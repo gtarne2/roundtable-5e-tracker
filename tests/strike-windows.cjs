@@ -221,7 +221,11 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
     return route.continue();
   });
   const submit = [firstForm.getByRole("button",{name:"Send reply",exact:true}),await choose(tab,first,"miss",true)];
-  await Promise.all(submit.map(control=>control.dispatchEvent("click")));
+  // Find both buttons before clicking either. Once one tab saves the reply, the other tab's card
+  // turns into "Reply saved" and has no Send reply button, so a click that still had to look for
+  // its button could wait forever on a slow runner.
+  const buttons = await Promise.all(submit.map(control=>control.elementHandle()));
+  await Promise.all(buttons.map(control=>control.dispatchEvent("click")));
   const answered = await phase(0,"answered");
   assert.deepEqual(answered.reply,{answer:"miss",reacted:true});
   await wait(()=>bodies.length,n=>n>=2,"Durable reply retry");
