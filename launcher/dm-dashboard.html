@@ -5,7 +5,7 @@
     <span class="dm-brand-mark"><svg class="icon" aria-hidden="true"><use href="#gi-dice-twenty-faces-twenty"/></svg></span>
     <div><p class="product-name">Roundtable: 5e Tracker</p><h1>DM dashboard</h1></div>
   </div>
-  <div class="dm-topbar-tools"><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-files-open" title="Game time, saved rosters and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
+  <div class="dm-topbar-tools"><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
 <dialog id="dm-rules" class="dm-rules" aria-labelledby="dm-rules-title">
   <div class="dm-rules-head">
@@ -207,26 +207,27 @@
       </section>
       <!-- Opened from Files in the header. It sits inside the panel so the panel's handlers reach it. -->
       <dialog id="dm-files" class="dm-files-dialog" aria-labelledby="dm-files-title">
-      <header class="panel-heading"><h2 id="dm-files-title"><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>Game time, rosters and files</h2>
+      <header class="panel-heading"><h2 id="dm-files-title"><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>Encounter files</h2>
         <form method="dialog"><button>Close</button></form></header>
       <div class="dm-tools">
-        <form id="dm-advance" class="dm-tool"><span class="dm-tool-title"><svg class="icon" aria-hidden="true"><use href="#gi-hourglass"/></svg>Game time</span>
-          <label>Advance game time <input name="amount" type="number" min="1" required></label>
-          <select name="unit" aria-label="Time unit"><option>seconds</option><option>rounds</option></select><button>Advance time</button></form>
-        <div class="dm-tool"><span class="dm-tool-title"><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>Rosters</span>
-          <form id="dm-save"><label>Roster name <input name="name" maxlength="120" required></label><button><svg class="icon" aria-hidden="true"><use href="#gi-save"/></svg><span>Save current roster</span></button></form>
-          <div class="dm-controls"><label>Saved roster <select id="dm-saves"></select></label>
-            <button data-edit="load"><svg class="icon" aria-hidden="true"><use href="#gi-load"/></svg><span>Load roster</span></button><button data-edit="new">New encounter</button></div>
-        </div>
-        <div class="dm-tool dm-prepared-tool"><span class="dm-tool-title"><svg class="icon" aria-hidden="true"><use href="#gi-crossed-swords"/></svg>Prepared fights</span>
-          <p class="dm-muted">Build a fight in this encounter (the difficulty shows as you add enemies), set their HP and conditions and put their tokens on the Owlbear map, then save it. Players aren't saved. Loading it between fights replaces the enemies and keeps the players; during a fight it adds them.</p>
-          <form id="dm-prepare-save" class="dm-prepare-save"><label>Fight name <input name="name" maxlength="120" required></label><button><svg class="icon" aria-hidden="true"><use href="#gi-save"/></svg><span>Save this fight's enemies</span></button></form>
-          <ul id="dm-prepared" class="dm-prepared"></ul>
-          <button type="button" id="dm-prepare-new">Prepare a fight…</button>
-        </div>
-        <div class="dm-tool"><span class="dm-tool-title">Portable encounter</span>
+        <form id="dm-advance" hidden>
+          <label>Game time <input name="amount" type="number" min="1" required></label>
+          <select name="unit" aria-label="Time unit"><option>seconds</option><option>rounds</option></select><button>Advance time</button>
+        </form>
+        <form id="dm-save">
+          <input name="name" aria-label="Encounter name" placeholder="Encounter name" maxlength="120" required autocomplete="off">
+          <button value="roster" class="dm-accent">Save roster</button>
+          <button value="prepared">Save enemies</button>
+          <small class="dm-muted">A roster keeps the turn order. Save enemies to reuse them with another party.</small>
+        </form>
+        <p role="status" id="dm-files-status"></p>
+        <div class="panel-heading"><h3>Saved in this room</h3><button type="button" id="dm-prepare-new">Prepare a fight…</button></div>
+        <ul id="dm-prepared" class="dm-prepared" aria-label="Saved in this room"></ul>
+        <div class="dm-file-actions">
+          <button data-edit="new">New encounter</button>
           <button type="button" id="dm-export-encounter">Export encounter</button>
-          <label>Import encounter <input id="dm-import-encounter" type="file" accept=".json,application/json"></label>
+          <button type="button" id="dm-import-open">Import encounter…</button>
+          <input id="dm-import-encounter" type="file" accept=".json,application/json" hidden>
         </div>
       </div>
       </dialog>

@@ -66,7 +66,10 @@ module.exports = async function encounterPortability({launch,pageFor,api,pkg}) {
   const rejoin = await launch("rejoin","join",targetInvite);
   const rejoinId = (await state(rejoin)).self_id;
   await targetPage.locator("#dm-initiative").waitFor();
-  await targetPage.setInputFiles("#dm-import-encounter",file);
+  await targetPage.getByRole("button",{name:"Files",exact:true}).click();
+  const choose = targetPage.waitForEvent("filechooser");
+  await targetPage.getByRole("button",{name:"Import encounter…",exact:true}).click();
+  await (await choose).setFiles(file);
   const dialog = targetPage.locator("#dm-encounter-import");
   await dialog.waitFor();
   const seats = dialog.locator("#dm-encounter-seats select");

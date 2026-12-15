@@ -173,19 +173,20 @@ const encounterTracker = (() => {
     const upNext = Boolean(sharedClock && next && mine(next));
     turnChime(party && running && active ? [sharedBoard?.id, round, active.id, mine(active) ? "turn" : upNext ? "next" : ""] : null);
     byId("round-number").textContent = running ? `Round ${round}` : party ? "Waiting for the DM" : "Encounter inactive";
-    byId("current-turn").textContent = !running || !active ? "" : party
-      ? (active.key === "owner" ? "Your turn" : "Turn: " + active.name)
-      : rows.length > 1 ? "Turn: " + active.name : "Solo turn";
-    byId("current-turn").hidden = !running;
-    byId("current-turn").classList.toggle("is-mine", party && mine(active));
+    const current = byId("current-turn");
+    current.hidden = !active || (party && active.key === "owner");
+    current.textContent = current.hidden ? "" : !party && rows.length === 1 ? "Solo turn"
+      : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + active.name;
+    current.classList.toggle("is-mine", party && mine(active));
     byId("encounter-owner").hidden = byId("combatant-panel").hidden = party;
     byId("end-encounter").hidden = !running || party;
     byId("next-turn").hidden = !running || party;
     byId("start-encounter").hidden = running || party;
     // Party rooms: only the owner of the current row ends it; the DM runs everything else.
     const endTurn = byId("end-my-turn");
-    // A row without an ID comes from a clock with no matching room view; there is nothing to end.
-    endTurn.hidden = !(sharedClock && running && mine(active) && active.id);
+    // The clock and order arrive separately. Wait for the same turn before sending the order's revision.
+    endTurn.hidden = !(sharedClock && mine(active) && active.id && sharedBoard?.running && sharedBoard.joined
+      && sharedBoard.current === active.id && sharedBoard.round === round);
     endTurn.dataset.row = endTurn.hidden ? "" : active.id;
     endTurn.textContent = active?.key === "owner" ? "End Turn" : "End " + (active?.name || "") + "'s turn";
     const banner = byId("party-encounter");
@@ -204,8 +205,7 @@ const encounterTracker = (() => {
         : !running ? "You're in. The DM starts the encounter."
         : mine(active) && active.key === "owner" && (progress.hp || initialHp())?.current === 0
           && !progress.deathSaves?.stable && !progress.deathSaves?.dead
-          ? "It's your turn. Make a death save on your HP card, then press End Turn."
-        : mine(active) ? "It's your turn. Press End Turn when you're done."
+          ? "Make a death save on your HP card before ending your turn."
         : upNext ? (next.key === "owner" ? "You're up next." : next.name + " is up next.")
         : "";
       note.hidden = !note.textContent;

@@ -109,13 +109,6 @@ const partyInitiative = (() => {
       } catch (error) { status.textContent = error.message; railError(error.message); }
       finally { busy = false; await refresh(); }
     }
-    function railError(message) {
-      const note = document.getElementById("party-encounter-note");
-      note.textContent = message;
-      note.hidden = false;
-      note.dataset.error = "true";
-      setTimeout(() => { delete note.dataset.error; document.dispatchEvent(new Event("preview-encounter-change")); }, 6000);
-    }
     const submit = score => {
       const companions = [...form.querySelectorAll("[data-companion]")].map(input => ({
         name:input.dataset.name, local_id:Number(input.dataset.companion), initiative:input.value === "" ? null : input.valueAsNumber
@@ -127,7 +120,7 @@ const partyInitiative = (() => {
       submit(form.elements.score.valueAsNumber);
     };
     leave.onclick = () => change({kind:"leave"});
-    // Combat rail: join with a roll, and end the turn when the current row is mine.
+    // Join from the order and finish the turn from Combat.
     const join = document.getElementById("party-join-form");
     join.onsubmit = event => {
       event.preventDefault();
@@ -155,7 +148,10 @@ const partyInitiative = (() => {
         status.textContent = "";
       } catch (error) {
         railError(error.message);
-      } finally { busy = false; endTurn.disabled = false; await refresh(); }
+      } finally {
+        try { await refresh(); }
+        finally { busy = false; endTurn.disabled = false; }
+      }
     };
     return async state => {
       const hadBoard = Boolean(board());

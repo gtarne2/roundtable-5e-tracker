@@ -106,17 +106,15 @@ const actionEconomy = (() => {
     if (focus) ([...controls.querySelectorAll("button:not(:disabled)")].find((button) => button.dataset.economyControl === focus) || enabled).focus();
   }
 
-  // Quick view on the combat rail: one chip per action. Clicking a spent one is a table
+  // One chip per action. Clicking a spent one is a table
   // override that makes it ready again; clicking a ready one records it.
   function renderChips(state) {
     const host = document.getElementById("economy-chips");
     if (!host) return;
     const progress = state.progress;
-    // A gold outline and flag on Combat options while it is this character's turn.
     const myTurn = Boolean(progress && progress.active !== false && progress.current && turnKey(state, progress.current) === "owner");
     document.getElementById("combat")?.classList.toggle("is-my-turn", myTurn);
-    const flag = document.getElementById("turn-flag");
-    if (flag) flag.hidden = !myTurn;
+    document.getElementById("options-heading").textContent = myTurn ? "Your turn" : "Combat options";
     host.hidden = !tracking(state, "owner") || progress?.active === false;
     if (host.hidden) return;
     const focus = document.activeElement?.dataset?.economyChip;

@@ -106,14 +106,15 @@ module.exports = async function monsterLibrary({launch,pageFor,open,api}) {
   async function saveRoster(name) {
     await el("#dm-files-open").click();
     await el("#dm-save [name=name]").fill(name);
-    await button("Save current roster").click();
-    await el("#dm-saves option").filter({hasText:name}).waitFor({state:"attached"});
+    await button("Save roster").click();
+    await el("#dm-prepared strong").filter({hasText:name}).waitFor({state:"attached"});
   }
   async function loadRoster(name, rows) {
     await el("#dm-files-open").click();
-    await el("#dm-saves").selectOption(name);
-    await button("Load roster").click();
-    await wait(async () => JSON.stringify((await board()).rows) === JSON.stringify(rows),"Named roster restored");
+    const revision = (await board()).revision;
+    await page.getByRole("listitem",{name,exact:true}).getByRole("button",{name:"Restore roster"}).click();
+    await wait(async () => (await board()).revision > revision, "Load " + name);
+    assert.deepEqual((await board()).rows, rows, "Restored " + name);
   }
   async function newEncounter() {
     await el("#dm-files-open").click();

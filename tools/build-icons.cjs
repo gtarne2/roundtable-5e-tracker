@@ -49,7 +49,7 @@ const generated = block();
 let stale = [];
 for (const target of targets) {
   const file = path.join(root, target);
-  const css = fs.readFileSync(file, "utf8");
+  const css = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
   const start = css.indexOf(BEGIN), end = css.indexOf(END);
   const next = start < 0
     ? css.replace(/\n*$/, "\n\n") + generated + "\n"

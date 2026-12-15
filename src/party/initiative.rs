@@ -1137,6 +1137,81 @@ struct Position {
     spots: BTreeMap<Uuid, MapSpot>,
 }
 
+impl Position {
+    fn empty() -> Self {
+        Self {
+            rows: vec![],
+            round: 1,
+            current: None,
+            spots: BTreeMap::new(),
+        }
+    }
+
+    // A prepared group can arrive more than once. Move every internal reference with it.
+    fn assign_fresh_ids(&mut self) {
+        let fresh: BTreeMap<_, _> = self.rows.iter().map(|r| (r.id, Uuid::new_v4())).collect();
+        for row in &mut self.rows {
+            row.id = fresh[&row.id];
+            match &mut row.actor {
+                Participant::Enemy(enemy) => {
+                    for timer in &mut enemy.timers {
+                        if let Some(anchor) = timer.anchor.and_then(|a| fresh.get(&a)) {
+                            timer.anchor = Some(*anchor);
+                        }
+                    }
+                }
+                Participant::Lair(lair) => {
+                    lair.owner = lair.owner.and_then(|o| fresh.get(&o).copied());
+                }
+                Participant::Player { .. } | Participant::Companion { .. } => {}
+            }
+        }
+        self.spots = std::mem::take(&mut self.spots)
+            .into_iter()
+            .filter_map(|(id, spot)| Some((*fresh.get(&id)?, spot)))
+            .collect();
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SaveKind {
+    Roster,
+    Prepared,
+}
+
+#[derive(Clone, Serialize)]
+struct SavedFight {
+    kind: SaveKind,
+    #[serde(flatten)]
+    position: Position,
+}
+
+impl<'de> Deserialize<'de> for SavedFight {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Stored {
+            kind: Option<SaveKind>,
+            #[serde(flatten)]
+            position: Position,
+        }
+        let Stored { kind, position } = Stored::deserialize(deserializer)?;
+        // Older rooms stored just a position. A prepared group always started at round
+        // one without a turn. Keep the old reuse behavior for ambiguous, unseated groups.
+        let kind = kind.unwrap_or_else(|| {
+            if position.current.is_some()
+                || position.round != 1
+                || position.rows.iter().any(|r| r.member().is_some())
+            {
+                SaveKind::Roster
+            } else {
+                SaveKind::Prepared
+            }
+        });
+        Ok(Self { kind, position })
+    }
+}
+
 /// Where a linked token stood on the DM's Owlbear map and the picture it showed (R109).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1205,7 +1280,7 @@ pub struct Fight {
     revision: u64,
     running: bool,
     position: Position,
-    saves: BTreeMap<String, Position>,
+    saves: BTreeMap<String, SavedFight>,
     #[serde(default)]
     templates: Vec<PlacedTemplate>,
     #[serde(default)]
@@ -1226,12 +1301,7 @@ impl Default for Fight {
             id: Uuid::nil(),
             revision: 0,
             running: false,
-            position: Position {
-                rows: vec![],
-                round: 1,
-                current: None,
-                spots: BTreeMap::new(),
-            },
+            position: Position::empty(),
             saves: BTreeMap::new(),
             templates: Vec::new(),
             areas: Vec::new(),
@@ -1509,12 +1579,11 @@ impl Fight {
                 view
             }).collect::<Vec<_>>()});
         if dm {
-            view["saves"] = json!(self.saves.keys().collect::<Vec<_>>());
             // R95: what each saved fight holds, for its summary and difficulty.
             view["save_details"] = json!(
                 self.saves
                     .iter()
-                    .map(|(name, saved)| {
+                    .map(|(name, SavedFight {kind, position: saved})| {
                         let enemies: Vec<Value> = saved
                             .rows
                             .iter()
@@ -1532,9 +1601,10 @@ impl Fight {
                                 json!({"name": e.name, "alias": e.alias, "template": template})
                             })
                             .collect();
-                        let players = saved.rows.iter().filter(|r| r.member().is_some()).count();
-                        json!({"name": name, "enemies": enemies, "players": players,
-                            "spots": saved.spots.len()})
+                        let players = saved.rows.iter().filter(|r| r.player().is_some()).count();
+                        let turn = saved.current.and_then(|id| named(&saved.rows, id)).map(|actor| actor.name);
+                        json!({"name": name, "kind": kind, "round": saved.round, "turn": turn,
+                            "enemies": enemies, "players": players, "spots": saved.spots.len()})
                     })
                     .collect::<Vec<_>>()
             );
@@ -1877,7 +1947,7 @@ impl Fight {
             && !self
                 .saves
                 .values()
-                .any(|s| s.rows.iter().any(|r| r.member() == Some(member)))
+                .any(|s| s.position.rows.iter().any(|r| r.member() == Some(member)))
         {
             return vec![];
         }
@@ -2455,7 +2525,7 @@ impl Fight {
             }
             Edit::Leave => {
                 rows.retain(|r| r.member() != Some(actor));
-                for save in self.saves.values_mut() {
+                for SavedFight { position: save, .. } in self.saves.values_mut() {
                     save.rows.retain(|r| r.member() != Some(actor));
                     if !save.rows.iter().any(|r| Some(r.id) == save.current) {
                         save.current = None;
@@ -3248,6 +3318,7 @@ impl Fight {
                         matches!(r.actor, Participant::Enemy(_) | Participant::Lair(_))
                     });
                     for row in &mut saved.rows {
+                        row.actions = Actions::default();
                         if let Participant::Lair(lair) = &mut row.actor {
                             lair.used.clear();
                         }
@@ -3258,9 +3329,6 @@ impl Fight {
                         .any(|r| matches!(r.actor, Participant::Enemy(_)))
                     {
                         return Err(Rejection::InvalidInput);
-                    }
-                    for row in &mut saved.rows {
-                        row.actions = Actions::default();
                     }
                     saved.round = 1;
                     saved.current = None;
@@ -3275,57 +3343,48 @@ impl Fight {
                     .map(|r| r.id)
                     .collect();
                 saved.spots.retain(|id, _| enemies.contains(id));
-                self.saves.insert(name.clone(), saved);
+                let kind = if *enemies_only {
+                    SaveKind::Prepared
+                } else {
+                    SaveKind::Roster
+                };
+                self.saves.insert(
+                    name.clone(),
+                    SavedFight {
+                        kind,
+                        position: saved,
+                    },
+                );
             }
             Edit::Load { name } => {
-                let mut saved = self
+                let SavedFight {
+                    kind,
+                    position: mut saved,
+                } = self
                     .saves
                     .get(name)
                     .cloned()
                     .ok_or(Rejection::InvalidInput)?;
-                let prepared = saved.rows.iter().all(|r| r.member().is_none());
-                if self.running && !prepared {
-                    return Err(Rejection::InvalidTransition);
-                }
-                if prepared {
-                    // New row IDs each time, so a fight can be loaded twice and the map places
-                    // fresh tokens (R109). Timers anchored to a saved row follow it.
-                    let fresh: BTreeMap<Uuid, Uuid> =
-                        saved.rows.iter().map(|r| (r.id, Uuid::new_v4())).collect();
-                    for row in &mut saved.rows {
-                        row.id = fresh[&row.id];
-                        if let Participant::Enemy(enemy) = &mut row.actor {
-                            for timer in &mut enemy.timers {
-                                if let Some(anchor) = timer.anchor.and_then(|a| fresh.get(&a)) {
-                                    timer.anchor = Some(*anchor);
-                                }
+                match kind {
+                    SaveKind::Roster if self.running => return Err(Rejection::InvalidTransition),
+                    SaveKind::Roster => self.position = saved,
+                    SaveKind::Prepared => {
+                        saved.assign_fresh_ids();
+                        if self.running {
+                            if rows.len() + saved.rows.len() > MAX_IMPORT_ROWS {
+                                return Err(Rejection::InvalidInput);
                             }
+                            let start = rows.len();
+                            rows.extend(saved.rows);
+                            number_duplicates(rows, start);
+                            self.position.spots.extend(saved.spots);
+                        } else {
+                            saved
+                                .rows
+                                .extend(rows.iter().filter(|r| r.member().is_some()).cloned());
+                            self.position = saved;
                         }
-                        if let Participant::Lair(lair) = &mut row.actor {
-                            lair.owner = lair.owner.and_then(|o| fresh.get(&o).copied());
-                        }
                     }
-                    saved.spots = std::mem::take(&mut saved.spots)
-                        .into_iter()
-                        .filter_map(|(id, spot)| Some((*fresh.get(&id)?, spot)))
-                        .collect();
-                }
-                if self.running {
-                    // Reinforcements: the saved enemies join the running fight by their scores.
-                    if rows.len() + saved.rows.len() > MAX_IMPORT_ROWS {
-                        return Err(Rejection::InvalidInput);
-                    }
-                    let start = rows.len();
-                    rows.extend(saved.rows);
-                    number_duplicates(rows, start);
-                    self.position.spots.extend(saved.spots);
-                } else {
-                    // A prepared fight has no players: keep the ones already in the order (R95).
-                    if prepared {
-                        let keep = self.position.rows.iter().filter(|r| r.member().is_some());
-                        saved.rows.extend(keep.cloned());
-                    }
-                    self.position = saved;
                 }
             }
             Edit::Prepare {
@@ -3345,12 +3404,17 @@ impl Fight {
                 if !self.saves.contains_key(name) && self.saves.len() >= MAX_SAVES {
                     return Err(Rejection::InvalidInput);
                 }
-                let fight = self.saves.entry(name.clone()).or_insert_with(|| Position {
-                    rows: vec![],
-                    round: 1,
-                    current: None,
-                    spots: BTreeMap::new(),
-                });
+                let saved = self
+                    .saves
+                    .entry(name.clone())
+                    .or_insert_with(|| SavedFight {
+                        kind: SaveKind::Prepared,
+                        position: Position::empty(),
+                    });
+                if saved.kind != SaveKind::Prepared {
+                    return Err(Rejection::InvalidTransition);
+                }
+                let fight = &mut saved.position;
                 if fight.rows.len() + added.len() > MAX_IMPORT_ROWS {
                     return Err(Rejection::InvalidInput);
                 }
@@ -3368,12 +3432,7 @@ impl Fight {
             }
             Edit::New if !self.running => {
                 self.id = Uuid::new_v4();
-                self.position = Position {
-                    rows: vec![],
-                    round: 1,
-                    current: None,
-                    spots: BTreeMap::new(),
-                };
+                self.position = Position::empty();
             }
             _ => return Err(Rejection::InvalidTransition),
         }

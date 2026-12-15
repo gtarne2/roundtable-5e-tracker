@@ -885,8 +885,7 @@ function setupDmInitiative(request, refresh) {
     const allowed = {start:!board.running && board.rows.length, next:board.running, end:board.running,
       move_up:index > 0 && row.score === board.rows[index-1].score, correct:board.running && row,
       edit:enemy, duplicate:enemy, reveal:enemy, reveal_group:enemy, remove:enemy || Boolean(row?.lair || row?.damage_recipient), group:enemy,
-      add_lair:true,
-      load:!board.running && board.saves.length, new:!board.running};
+      add_lair:true, new:!board.running};
     for (const b of panel.querySelectorAll("[data-edit]")) b.disabled = busy || !allowed[b.dataset.edit];
     // UX rework C: with "Screen that follows the fight" on, the panel shows one phase's tools
     // (set-up, fight, after) and hides, rather than greys, a tool that can't act right now.
@@ -913,7 +912,8 @@ function setupDmInitiative(request, refresh) {
     el("dm-export-encounter").disabled = busy || !board.rows.length;
     el("dm-group-open").disabled = busy || !board.rows.some(tickable);
     el("dm-group-open").classList.toggle("dm-cannot", !board.rows.some(tickable) || !board.running);
-    el("dm-import-encounter").disabled = busy || board.running;
+    el("dm-import-open").disabled = busy || board.running;
+    el("dm-advance").hidden = !board.running;
     const statBlock = el("dm-instance-stat-block");
     statBlock.hidden = !enemy?.template;
     renderMonsterStatBlock(statBlock.querySelector("div"), enemy?.template);
@@ -934,7 +934,8 @@ function setupDmInitiative(request, refresh) {
     // A greyed Start beside a running fight read as "can't start" (playtest 5): show it only
     // when there's something to start, and say the fight is on otherwise.
     panel.querySelector("[data-edit=start]").hidden = board.running;
-    el("dm-save").querySelector("button").disabled = busy;
+    for (const button of saveForm.querySelectorAll("button"))
+      button.disabled = busy || (button.value === "prepared" && !enemies.length);
     renderEnemyCard(row);
     renderTurns();
   }
@@ -949,6 +950,7 @@ function setupDmInitiative(request, refresh) {
     } catch (error) {
       status.textContent = error.message;
       form.querySelector("[role=status]").textContent = error.message;
+      if (files.open) filesStatus.textContent = error.message;
       return false;
     } finally { await refresh(); busy = false; controls(); }
   }
@@ -999,9 +1001,8 @@ function setupDmInitiative(request, refresh) {
       return;
     }
     const row = selected();
-    if (kind === "load" || kind === "new") closeFiles();
-    if (kind === "load") change({kind,name:el("dm-saves").value});
-    else if (kind === "reveal") change({kind,id:row.id,revealed:!row.enemy.revealed});
+    if (kind === "new") closeFiles();
+    if (kind === "reveal") change({kind,id:row.id,revealed:!row.enemy.revealed});
     else if (kind === "reveal_group") {
       const revealed = !row.enemy.revealed, ids = groupOf(row).map(r => r.id);
       for (const id of ids) if (!await change({kind:"reveal", id, revealed})) break;
@@ -1045,18 +1046,50 @@ function setupDmInitiative(request, refresh) {
   // DM sees the result and the status line.
   const files = el("dm-files");
   function closeFiles() { if (files.open) files.close(); }
-  el("dm-files-open").onclick = () => files.showModal();
+  el("dm-files-open").onclick = () => {
+    renderSaved(room.combat);
+    files.showModal();
+  };
   el("dm-advance").onsubmit = event => {
     event.preventDefault();
     closeFiles();
     const f = event.target.elements;
     change({kind:"advance",amount:f.amount.valueAsNumber,rounds:f.unit.value === "rounds"});
   };
-  el("dm-save").onsubmit = event => {
+  const saveForm = el("dm-save"), filesStatus = el("dm-files-status");
+  function resetSave() {
+    filesStatus.textContent = "";
+    delete saveForm.dataset.replace;
+    for (const b of files.querySelectorAll("[data-confirm]")) {
+      b.textContent = "Delete";
+      delete b.dataset.confirm;
+    }
+  }
+  saveForm.oninput = resetSave;
+  files.addEventListener("close", resetSave);
+  saveForm.onsubmit = async event => {
     event.preventDefault();
-    closeFiles();
-    change({kind:"save",name:event.target.elements.name.value.trim()});
+    const board = room.combat, input = saveForm.elements.name, name = input.value.trim();
+    if (!name) { input.focus(); filesStatus.textContent = "Enter an encounter name."; return; }
+    const prepared = event.submitter?.value === "prepared";
+    const existing = board.save_details.find(saved => saved.name === name);
+    const key = JSON.stringify([name, prepared, board.revision]);
+    if (existing && saveForm.dataset.replace !== key) {
+      saveForm.dataset.replace = key;
+      const label = existing.kind === "roster" ? "roster" : "enemies";
+      filesStatus.textContent = "Replace saved " + label + " “" + name + "”? Choose " + (prepared ? "Save enemies" : "Save roster") + " again to confirm.";
+      return;
+    }
+    resetSave();
+    const edit = {kind:"save", name, enemies_only:prepared};
+    if (prepared) edit.spots = board.spots || {};
+    if (await change(edit)) {
+      input.value = "";
+      closeFiles();
+      status.textContent = "Saved " + name + "." + (prepared && !Object.keys(edit.spots).length ? " No map positions linked." : "");
+    }
   };
+  el("dm-import-open").onclick = () => el("dm-import-encounter").click();
   // P10 portable encounters. The host owns the file; seats are re-paired explicitly on import.
   const importDialog = el("dm-encounter-import"), importForm = el("dm-encounter-import-form");
   let pendingEncounter;
@@ -1462,13 +1495,13 @@ function setupDmInitiative(request, refresh) {
     await refresh();
   });
 
-  // Prepared fights (R95): each saved fight with what it holds and how hard it is for the
-  // party, loaded or deleted in one click. Monster library "Add to" builds them.
-  function renderPrepared(board) {
-    const details = board.save_details || [];
+  // Each name has one action, determined by the saved kind and the current phase.
+  function renderSaved(board) {
+    const details = board.save_details;
     const list = el("dm-prepared");
     list.replaceChildren(...details.map(saved => {
-      const item = make("li");
+      const item = make("li"), prepared = saved.kind === "prepared";
+      item.setAttribute("aria-label", saved.name);
       const counts = new Map();
       for (const e of saved.enemies) {
         const kind = e.template?.monster?.name || e.name;
@@ -1476,47 +1509,55 @@ function setupDmInitiative(request, refresh) {
       }
       const what = [...counts].map(([kind, n]) => kind + (n > 1 ? " × " + n : "")).join(", ") || "No enemies";
       const head = make("div", null, "dm-prepared-head");
-      head.append(make("strong", saved.name), make("small", what + (saved.players ? " · saved with " + saved.players + (saved.players === 1 ? " player" : " players") : "")
-        + (saved.spots ? " · " + saved.spots + (saved.spots === 1 ? " token spot" : " token spots") + " on the map" : ""), "dm-muted"));
+      const description = prepared
+        ? (board.running ? "Adds enemies to this fight" : "Replaces enemies · Keeps players")
+        : "Roster · Round " + saved.round + (saved.turn ? " · " + saved.turn + " to act" : "");
+      const party = saved.players ? " · " + saved.players + (saved.players === 1 ? " player" : " players") : "";
+      const spots = saved.spots ? " · " + saved.spots + (saved.spots === 1 ? " map position" : " map positions") : "";
+      head.append(make("strong", saved.name), make("small", description + party + spots, "dm-muted"), make("small", what, "dm-muted"));
       const rating = table.difficultyOf(saved.enemies);
       if (rating) {
-        const line = make("small", rating.rating + " · " + rating.line, "dm-prepared-rating");
+        const line = make("small", rating.rating + " · " + rating.line + (rating.skipped || ""), "dm-prepared-rating");
         line.dataset.rating = rating.rating.toLowerCase().replace(/\s+/g, "-");
         line.title = rating.detail;
         head.append(line);
       }
-      const load = make("button", "Load");
-      load.type = "button";
-      // R109: a prepared fight can join a running one as reinforcements; a roster can't.
-      load.disabled = board.running && saved.players > 0;
-      if (board.running && !saved.players) load.textContent = "Add to fight";
-      load.title = board.running ? (saved.players ? "End the current encounter first" : "Adds these enemies to the running fight")
-        : saved.players ? "Replaces the order with this saved roster" : "Replaces the enemies and keeps the players in the order";
+      const load = make("button", prepared ? (board.running ? "Add to fight" : "Load enemies") : "Restore roster", "dm-accent");
+      load.disabled = board.running && !prepared;
+      load.title = prepared ? (board.running ? "Add fresh enemies to this fight" : "Replace enemies and keep the seated players")
+        : board.running ? "End the encounter to restore this roster" : "Restore the saved turn order, round and combatants";
       load.onclick = async () => {
         if (await change({kind:"load", name:saved.name})) {
           closeFiles();
           status.textContent = (board.running ? "Added " : "Loaded ") + saved.name + "." + (saved.spots ? " Owlbear puts the tokens where they were saved." : "");
         }
       };
-      const add = make("button", "Add monsters");
-      add.type = "button";
-      add.onclick = () => openPrepare(saved.name);
+      const actions = make("div", null, "dm-prepared-actions");
+      if (prepared) {
+        const add = make("button", "Add monsters");
+        add.onclick = () => openPrepare(saved.name);
+        actions.append(add);
+      }
       const forget = make("button", "Delete");
       forget.type = "button";
       forget.onclick = async () => {
-        if (forget.dataset.confirm !== "true") { forget.dataset.confirm = "true"; forget.textContent = "Delete " + saved.name + "?"; return; }
-        if (await change({kind:"forget", name:saved.name})) status.textContent = "Deleted " + saved.name + ".";
+        if (!forget.dataset.confirm) {
+          resetSave();
+          forget.dataset.confirm = "true";
+          forget.textContent = "Confirm delete";
+          return;
+        }
+        if (await change({kind:"forget", name:saved.name})) filesStatus.textContent = "Deleted " + saved.name + ".";
       };
-      const actions = make("div", null, "dm-prepared-actions");
-      actions.append(load, add, forget);
+      actions.append(load, forget);
       item.append(head, actions);
       return item;
     }));
     if (!details.length) list.append(make("li", "No saved fights yet.", "dm-muted"));
-    // The library's "Add to" lists fights with no players: the prepared ones.
+    // Only prepared groups can have monsters added in the library.
     const target = el("monster-target");
     const chosen = target.value;
-    const names = details.filter(d => !d.players).map(d => d.name);
+    const names = details.filter(d => d.kind === "prepared").map(d => d.name);
     target.replaceChildren(new Option("This encounter", ""), ...names.map(n => new Option(n, n)), new Option("New prepared fight…", "__new"));
     target.value = [...target.options].some(o => o.value === chosen) ? chosen : "";
     el("monster-add").dispatchEvent(new Event("prepare-target"));
@@ -1524,45 +1565,12 @@ function setupDmInitiative(request, refresh) {
   function openPrepare(name) {
     closeFiles();
     const target = el("monster-target");
-    if (name && ![...target.options].some(o => o.value === name)) target.add(new Option(name, name), target.options.length - 1);
     target.value = name || "__new";
     el("monster-add").dispatchEvent(new Event("prepare-target"));
     el("dm-open-library").click();
     if (!name) queueMicrotask(() => el("monster-add").elements.prepName.focus());
   }
   el("dm-prepare-new").onclick = () => openPrepare(null);
-  // R109: save the enemies in this encounter as a prepared fight, as they are now (HP,
-  // conditions, hidden or shown) and with their Owlbear token spots. Players aren't saved.
-  const prepSave = el("dm-prepare-save");
-  prepSave.onsubmit = async event => {
-    event.preventDefault();
-    const board = room?.combat, input = prepSave.elements.name, button = prepSave.querySelector("button");
-    const name = input.value.trim();
-    const enemies = (board?.rows || []).filter(row => row.enemy);
-    if (!enemies.length) { status.textContent = "Add enemies to this encounter first, then save them as a fight."; return; }
-    if (board.saves.includes(name) && button.dataset.confirm !== name) {
-      button.dataset.confirm = name;
-      button.querySelector("span").textContent = "Replace " + name + "?";
-      return;
-    }
-    delete button.dataset.confirm;
-    button.querySelector("span").textContent = "Save this fight's enemies";
-    const ids = new Set(enemies.map(row => row.id));
-    const spots = Object.fromEntries(Object.entries(board.spots || {}).filter(([id]) => ids.has(id)));
-    const placed = Object.keys(spots).length;
-    if (await change({kind:"save", name, enemies_only:true, spots})) {
-      input.value = "";
-      closeFiles();
-      status.textContent = "Saved " + name + ": " + enemies.length + (enemies.length === 1 ? " enemy" : " enemies")
-        + (placed ? ", " + placed + " with Owlbear token spots." : ". No Owlbear tokens were linked, so loading it places them in the middle of the map view.");
-    }
-  };
-  prepSave.elements.name.oninput = () => {
-    const button = prepSave.querySelector("button");
-    delete button.dataset.confirm;
-    button.querySelector("span").textContent = "Save this fight's enemies";
-  };
-
   // Keyboard shortcuts (R95): N runs Next Turn and D puts the cursor in the selected enemy's
   // damage box. They stay out of the way while typing, in a dialog, or with a modifier held.
   document.addEventListener("keydown", event => {
@@ -1617,7 +1625,7 @@ function setupDmInitiative(request, refresh) {
     }
     signature = next;
     damageSignature = damageNext;
-    const prior = order.value, save = el("dm-saves").value;
+    const prior = order.value;
     order.replaceChildren(...board.rows.map(row => new Option(
       (board.running && row.id === board.current ? "Current · " : "") + row.score + " · " + shownName(row) + (typeName(row) ? " (" + typeName(row) + ")" : "")
         + (row.enemy?.template?.pack.edition ? " · " + row.enemy.template.pack.edition : "")
@@ -1629,9 +1637,7 @@ function setupDmInitiative(request, refresh) {
       : board.rows.some(row => row.id === prior) ? prior : board.current || board.rows[0]?.id || "";
     currentEnemy = activeEnemy?.id;
     wasRunning = board.running;
-    el("dm-saves").replaceChildren(...board.saves.map(name => new Option(name,name)));
-    if (board.saves.includes(save)) el("dm-saves").value = save;
-    renderPrepared(board);
+    renderSaved(board);
     el("dm-round").textContent = board.running ? "Round " + board.round : "Encounter inactive";
     controls();
     followMap();

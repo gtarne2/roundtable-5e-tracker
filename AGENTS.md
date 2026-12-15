@@ -1,37 +1,19 @@
-# Working in this repository
+# Working on Roundtable
 
-These instructions are shared by Codex and Claude Code. Start in the repository root. Check `git status --short --branch` and preserve existing work, including untracked files.
+Make a turn easier for the person playing it. Show what they can do, what changed and who goes next. Keep the player in control of their sheet and the DM in control of the room.
 
-The current line is `dev`. GitHub's default branch (`codex/dev-character-sheet`) is stale, so branch from `dev` and open pull requests into `dev`. The user (Grant) has no Rust toolchain on the Windows PC. Once a change is on `dev`, GitHub Actions publishes the Windows zip ([how](docs/development.md#windows-builds-from-github)); a branch to try before merging needs a zip built in the cloud ([how](docs/development.md#windows-builds-from-the-cloud)). The backlog and dislikes are in the [handoff](docs/handoff.md#grants-backlog-and-preferences).
+## Find the right code
 
-## Load context for the task
+Start at the repository root with `git status --short --branch`. Preserve existing work, including untracked files. Base changes and pull requests on current `dev`. Check the [handoff](docs/handoff.md) when resuming.
 
-Read the relevant behavior in [requirements.md](docs/requirements.md) and the owning section of the [architecture map](docs/architecture.md#shipped-component-map). Follow the map to the entry point and its tests. Use `rg` to find the relevant headings, requirement IDs, and symbols before opening full files.
+Use `rg` to find the relevant [requirement](docs/requirements.md), [component](docs/architecture.md#shipped-component-map) and tests. Follow the existing entry point. For specific work see [multiplayer UI](docs/multiplayer-ui.md), [multiplayer phases](docs/local-multiplayer-plan.md#architecture-decisions-for-all-phases), [Owlbear](docs/architecture.md#owlbear-rodeo-link), [mechanics](docs/architecture.md#mechanics-overlay) or the bundled source audits for [2014](docs/srd51-pack.md) and [2024](docs/srd521-pack.md).
 
-| When | Read |
-| --- | --- |
-| Resuming or locating the current baseline | [Current handoff](docs/handoff.md) |
-| Implementing a multiplayer phase | [Common decisions](docs/local-multiplayer-plan.md#architecture-decisions-for-all-phases), the assigned phase, and the prerequisite handoff it depends on |
-| Reworking the multiplayer UI | [UI entry points, state boundaries and regression checklist](docs/multiplayer-ui.md) |
-| Building or validating a change | [Development commands and check matrix](docs/development.md) |
-| Owlbear extension, mechanics overlay or template art | [Owlbear link](docs/architecture.md#owlbear-rodeo-link) and [mechanics overlay](docs/architecture.md#mechanics-overlay) |
-| Changing bundled SRD data | [2014 source audit](docs/srd51-pack.md) or [2024 source audit](docs/srd521-pack.md) |
+## Prove the change
 
-Use the historical handoffs and research for specific questions. Keep large documents as links so each session can choose what to read.
+Use synthetic or sanitized fixtures. Keep personal saves and libraries out of Git. Run the [checks](docs/development.md#validation-matrix) that reach the changed behavior, including older saves or snapshots for format changes. Update requirements for lasting behavior and architecture for significant decisions. Leave [one current handoff](docs/handoff.md#handoff-procedure).
 
-## Implement and leave a handoff
+## Windows outputs
 
-- Keep the task focused on a testable outcome. Use the existing entry point, preserve layer ownership, and check supported older saves or snapshots when changing storage or wire formats.
-- Use synthetic or sanitized fixtures for automated tests. Keep personal Aurora saves and content libraries outside Git.
-- Run the smallest checks that cover the change. Record the exact commands, results, and outstanding checks in the [handoff](docs/handoff.md#handoff-procedure). Name the next recommended action and stop at the assigned scope.
-- Record durable behavior changes in [requirements.md](docs/requirements.md) and significant design decisions with their rationale in [architecture.md](docs/architecture.md).
-
-## Keep `target` tidy
-
-Every build and test copy on the user's Windows PC stays until someone deletes it. Reuse fixed output folders instead of creating new ones:
-
-- Keep `target\release` current. It holds the exes the user runs, including `Roundtable 5e Tracker.exe`. After any change that affects a built exe, finish with `cargo build --release --locked --bins` and `.\launcher\build.cmd` (no output argument) on the default target directory, so `target\release` has the latest build. If a running app blocks this, ask the user to close it and retry, and don't leave the work only in an alternate folder. Say in the handoff whether `target\release` was updated.
-- Package into `target\tracker-windows`. If a running app locks it, use `target\tracker-windows-alt`. Never name a package folder after a phase, commit, review or random suffix.
-- When a separate Cargo build is needed because a helper is running, set `CARGO_TARGET_DIR` to `target\alt-build` and reuse it. Do not create another `*-build` folder; each one costs 1–2 GB.
-- Put scratch output such as review copies, smoke checks and repro files under `target\tmp`, and delete what the session created before finishing.
-- Close any app, helper or party window the session launched before handing off. List anything that could not be deleted or closed in the handoff.
+- After executable changes, refresh `target\release` with `cargo build --release --locked --bins` then `.\launcher\build.cmd` without an output argument. If locked, ask to close the running app and retry. Report the result.
+- Reuse `target\tracker-windows` for packaging, or `target\tracker-windows-alt` if locked. If a running helper requires a separate Cargo build, reuse `target\alt-build` for `CARGO_TARGET_DIR` and restore the default for the final build.
+- Keep scratch work under `target\tmp`. Close apps and helpers you launched, remove only your scratch files and list any leftovers in the handoff.

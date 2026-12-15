@@ -8,7 +8,9 @@ const {chromium} = require("playwright");
 const root = path.resolve(__dirname, "..");
 const fixture = (name) => path.join(__dirname, "fixtures", name);
 const importer = process.env.AURORA_TEST_IMPORTER || path.join(root, "target", "debug", "combat-sheet.exe");
-const directory = fs.mkdtempSync(path.join(root, "target", "review-"));
+const scratch = path.join(root, "target", "tmp");
+fs.mkdirSync(scratch, {recursive: true});
+const directory = fs.mkdtempSync(path.join(scratch, "review-"));
 
 function generate(save, ...content) {
   return pathToFileURL(execFileSync(importer, ["--preview-dir", directory, save, ...content], {encoding: "utf8"}).trim()).href;
@@ -406,7 +408,9 @@ async function main() {
     await tactics.keyboard.press("Enter");
     // Undo sits in the character bar; what it would undo is its tooltip.
     await tactics.locator('#undo-turn[title="Undo recording Drive Back"]').waitFor();
-    assert.equal(await focusedText(), "Attack");
+    assert.equal(await focusedText(), "Attack again");
+    assert.equal(await bow.innerText(), "Attack again");
+    await expectText(tactics.locator("#option-inspector [data-option-availability]"), "1 left");
     const bladeRow = await row(tactics, "Practice Blade").boundingBox();
     const bladeFollowup = await followup(row(tactics, "Practice Blade")).boundingBox();
     assert.ok(bladeFollowup.x >= bladeRow.x && bladeFollowup.x + bladeFollowup.width <= bladeRow.x + bladeRow.width + 0.5,
@@ -430,6 +434,7 @@ async function main() {
     // Filtering the bow out moves the riders to the encounter rail, and back when it returns.
     await tactics.locator("#option-search").fill("Practice Blade");
     await tactics.locator("#attack-riders").getByRole("button", {name: "Sneak Attack used"}).waitFor();
+    await expectText(tactics.locator("#encounter #attack-sequence"), "Attack 2 of 2");
     await tactics.locator(".strike-followup").waitFor({state: "detached"});
     await tactics.locator("#option-search").fill("");
     await expectText(followup(row(tactics, "Practice Bow")), "Attack 2 of 2");
@@ -445,11 +450,11 @@ async function main() {
     assert.equal(await blade.isDisabled(), false);
     await row(tactics, "Practice Blade").locator(".option-title").click();
     await tactics.locator("#option-inspector").getByRole("button", {name: "Pin to Quick Actions"}).click();
-    const quickBlade = tactics.locator("#quick-items").getByRole("button", {name: "Attack Practice Blade"});
+    const quickBlade = tactics.locator("#quick-items").getByRole("button", {name: "Attack with Practice Blade"});
     await quickBlade.focus();
     await quickBlade.press("Enter");
     const quickEntry = tactics.locator("#quick-items [data-quick-entry]")
-      .filter({has: tactics.getByRole("button", {name: "Attack Practice Blade"})});
+      .filter({has: tactics.getByRole("button", {name: "Attack again with Practice Blade"})});
     await expectText(followup(quickEntry), "Attack 1 of 2 · 1 left");
     await tactics.keyboard.press("Tab");
     assert.equal(await focusedText(), "Add Sneak Attack · 3d6");
@@ -864,4 +869,6 @@ async function main() {
   }
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+main().then(() => {
+  if (path.dirname(directory) === scratch) fs.rmSync(directory, {recursive: true, force: true, maxRetries: 10});
+}).catch((error) => { console.error(error); process.exitCode = 1; });

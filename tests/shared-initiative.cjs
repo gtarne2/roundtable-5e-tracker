@@ -138,11 +138,23 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   assert.equal((await metrics(b)).ownerSpent,true);
   assert.equal(await a.locator("#next-turn").isVisible(),false);
   await a.locator("#encounter-settings").getByRole("button",{name:"Close",exact:true}).click();
+  await a.setViewportSize({width:1366,height:657});
+  const endTurn = a.getByRole("button",{name:"End Turn",exact:true});
+  await endTurn.waitFor();
   const blade = a.locator("#action-groups .option-row").filter({has:a.locator(".option-title",{hasText:"Practice Blade"})}).first().locator("[data-record-attack]");
+  await blade.scrollIntoViewIfNeeded();
+  const firstClick = await blade.boundingBox();
   await blade.click();
-  await a.locator("#attack-sequence").filter({hasText:"Attack 1 of 2"}).waitFor();
+  const strike = a.locator(".strike-followup");
+  await strike.filter({hasText:"Attack 1 of 2"}).waitFor();
+  assert.equal(await blade.innerText(),"Attack again");
+  assert.deepEqual(await blade.boundingBox(),firstClick,"The next attack stays under the pointer");
+  const endBox = await endTurn.boundingBox();
+  assert.ok(endBox && endBox.y + endBox.height <= 657,"End Turn fits without scrolling the party list");
   await blade.click();
-  await a.locator("#attack-sequence").filter({hasText:"Attack 2 of 2"}).waitFor();
+  await strike.filter({hasText:"Attack 2 of 2"}).waitFor();
+  assert.deepEqual(await endTurn.boundingBox(),endBox);
+  assert.equal(await a.locator("#attack-sequence:visible").count(),1);
   assert.ok(await blade.isDisabled());
 
   // Drop the dashboard response after the host commits, then retry the same UI action.
@@ -158,6 +170,7 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   await dashboard.waitForFunction(()=>!document.querySelector("#dm-initiative-status").textContent);
   assert.deepEqual(await board(),afterLostReply);
   await eventually(()=>metrics(a),s=>s.current==="companion:1","Separate companion turn");
+  await a.getByRole("button",{name:"End Opal moth's turn"}).waitFor();
   assert.equal((await metrics(a)).companionSpent,false);
   const before = await metrics(a);
   await edit({kind:"move_up",id:changed.id});
@@ -174,7 +187,7 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   assert.deepEqual([round2.elapsed,round2.focus,round2.companion,round2.effects],[6,18,7,[28,29,29,24]]);
   assert.equal(round2.ownerSpent,false);
   await blade.click();
-  await a.locator("#attack-sequence").filter({hasText:"Attack 1 of 2"}).waitFor();
+  await strike.filter({hasText:"Attack 1 of 2"}).waitFor();
   await eventually(()=>metrics(b),s=>s.round===2,"Second player caught up");
   await first.stop();
   const checkpoint = await board();
@@ -223,8 +236,8 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   assert.deepEqual([aligned.elapsed,aligned.sequence,aligned.focus,aligned.current],[15,13,9,"owner"]);
   await dashboard.locator("#dm-files-open").click();
   await dashboard.locator("#dm-save input").fill("Glass crossing");
-  await dmButton("Save current roster").click();
-  await eventually(board,s=>s.saves.includes("Glass crossing"),"Save roster");
+  await dmButton("Save roster").click();
+  await eventually(board,s=>s.save_details.some(saved=>saved.name==="Glass crossing"),"Save roster");
   const saved = await board();
   await dmButton("End encounter").click();
   // End asks once while enemies are still standing.
@@ -234,7 +247,7 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   await dmButton("New encounter").click();
   await eventually(board,s=>!s.rows.length,"New encounter");
   await dashboard.locator("#dm-files-open").click();
-  await dmButton("Load roster").click();
+  await dmButton("Restore roster").click();
   await eventually(board,s=>s.rows.length===6,"Load saved roster");
   assert.deepEqual((await board()).rows,saved.rows);
   await dmButton("Start encounter").click();

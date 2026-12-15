@@ -291,14 +291,6 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-toolbar button { padding: 5px 10px; }
 .dm-fixes { border-top: 0; padding-top: 0; margin-top: 0; }
 .dm-fixes button { font-size: 13px; padding: 4px 9px; }
-.dm-tools { display: grid; gap: 10px; margin-top: 10px; }
-.dm-tool { margin: 0 !important; padding: 10px 12px; border-radius: var(--round); background: var(--well); border: 1px solid var(--line-soft); }
-.dm-tool form, .dm-tool .dm-controls { margin: 6px 0 0 !important; }
-.dm-tool-title { display: flex; align-items: center; gap: 6px; flex-basis: 100%; font-weight: 650; color: var(--text); }
-.dm-tool-title .icon { color: var(--gold); }
-.dm-tool label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.dm-tool input:not([type=number]) { width: 15ch; }
-
 /* Selected combatant */
 .dm-focus-empty {
   display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 20px; color: var(--muted);
@@ -607,10 +599,26 @@ ul.dm-concentration { list-style: none; margin: 0 0 8px; padding: 0; display: gr
 .dm-member-link { cursor: pointer; }
 .dm-member-link:hover { text-decoration: underline; }
 
-/* Files dialog: game time, rosters and encounter files, opened from the header. */
-.dm-files-dialog { width: min(520px, calc(100vw - 32px)); }
-.dm-files-dialog .panel-heading { margin-bottom: 4px; }
-.dm-files-dialog .dm-tools { margin-top: 6px; }
+/* Encounter files */
+.dm-files-dialog { width: min(650px, calc(100vw - 24px)); }
+#dm-files .panel-heading { flex-wrap: nowrap; }
+#dm-files h2, #dm-files form, #dm-files button { margin: 0; }
+#dm-files button { min-height: 32px; justify-content: center; font-size: 13px; padding: 5px 10px; }
+.dm-tools { display: grid; gap: 12px; padding: 16px 20px; }
+.dm-tools > * { min-width: 0; }
+#dm-files #dm-advance[hidden], #dm-files-status:empty { display: none; }
+#dm-advance label { display: inline-flex; gap: 8px; align-items: center; }
+#dm-files #dm-save { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+#dm-save small { grid-column: 1 / -1; }
+.dm-file-actions { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+#dm-files [data-edit=new] { margin-right: auto; }
+#dm-files-status { overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .dm-tools { padding: 12px; }
+  #dm-files #dm-save { grid-template-columns: 1fr 1fr; }
+  #dm-save input { grid-column: 1 / -1; }
+  .dm-file-actions button { flex: 1 1 auto; }
+}
 
 /* R90: party rest buttons under the party overview */
 .dm-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
@@ -618,13 +626,12 @@ ul.dm-concentration { list-style: none; margin: 0 0 8px; padding: 0; display: gr
 .dm-rest-title { font-weight: 650; margin-right: auto; }
 .dm-rest-status { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 13px; }
 .dm-rest-status:empty { display: none; }
-/* Prepared fights (R95) */
-.dm-prepared { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; }
-.dm-prepared li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; padding: 6px 8px; border: 1px solid var(--line, var(--line)); border-radius: 8px; }
-.dm-prepared-head { display: grid; gap: 1px; min-width: 0; }
-.dm-prepared-actions { display: flex; gap: 4px; }
-.dm-prepare-save { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin: 6px 0; }
-.dm-prepared-actions button { font-size: 13px; padding: 4px 9px; }
+/* Saved rosters and reusable enemies */
+.dm-prepared { list-style: none; margin: 0; padding: 0; }
+.dm-prepared li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.dm-prepared-head { display: grid; gap: 2px; flex: 1 1 210px; min-width: 0; overflow-wrap: anywhere; }
+.dm-prepared-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.dm-prepared-actions button.dm-accent { min-width: 112px; }
 .dm-prepared-rating[data-rating="deadly"], .dm-prepared-rating[data-rating="above-high"] { color: #ff8a7a; }
 .dm-prepared-rating[data-rating="hard"], .dm-prepared-rating[data-rating="high"] { color: var(--gold); }
 
@@ -1077,9 +1084,6 @@ h1, h2, h3, h4 { text-wrap: balance; }
 :root[data-palette="light"] .dm-waiting-row[data-presence=offline] .dm-dot { background-color: var(--faint); box-shadow: none; }
 :root[data-palette="light"] .dm-toolbar { border-top-color: var(--line-soft); }
 :root[data-palette="light"] .dm-fixes { border-top-color: currentcolor; }
-:root[data-palette="light"] .dm-tool { background-color: var(--well); border-color: var(--line-soft); }
-:root[data-palette="light"] .dm-tool-title { color: var(--text); }
-:root[data-palette="light"] .dm-tool-title .icon { color: var(--gold); }
 :root[data-palette="light"] .dm-focus-empty { color: var(--muted); border-color: var(--line); }
 :root[data-palette="light"] .dm-focus-empty .icon { color: var(--line-strong); }
 :root[data-palette="light"] .dm-enemy-card { background-color: var(--well); border-color: var(--line-soft); }
@@ -1200,9 +1204,10 @@ h1, h2, h3, h4 { text-wrap: balance; }
 :root[data-palette="light"] .dm-difficulty-line[data-rating="deadly"] strong, :root[data-palette="light"] .dm-difficulty-line[data-rating="above-high"] strong { color: #b2392d; }
 :root[data-palette="light"] .dm-difficulty-line[data-rating="hard"] strong, :root[data-palette="light"] .dm-difficulty-line[data-rating="high"] strong { color: var(--gold); }
 :root[data-palette="light"] .dm-member-link:hover { text-decoration-color: currentcolor; }
+:root[data-palette="light"] .dm-file-actions { border-top-color: var(--line); }
 :root[data-palette="light"] .dm-rest { border-top-color: var(--line-soft); }
 :root[data-palette="light"] .dm-rest-status { color: var(--muted); }
-:root[data-palette="light"] .dm-prepared li { border-color: var(--line, var(--line)); }
+:root[data-palette="light"] .dm-prepared li { border-top-color: var(--line-soft); }
 :root[data-palette="light"] .dm-prepared-rating[data-rating="deadly"], :root[data-palette="light"] .dm-prepared-rating[data-rating="above-high"] { color: #b2392d; }
 :root[data-palette="light"] .dm-prepared-rating[data-rating="hard"], :root[data-palette="light"] .dm-prepared-rating[data-rating="high"] { color: var(--gold); }
 :root[data-palette="light"] { scrollbar-color: var(--line-strong) var(--well); }

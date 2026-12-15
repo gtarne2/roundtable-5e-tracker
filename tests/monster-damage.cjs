@@ -128,8 +128,8 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   const history = dashboard.locator('#dm-action-history li[data-action-id="' + actionId + '"]');
   await dashboard.locator("#dm-files-open").click();
   await dashboard.locator("#dm-save [name=name]").fill("Recorded before delivery");
-  await button("Save current roster").click();
-  await dashboard.locator("#dm-saves option").filter({hasText:"Recorded before delivery"}).waitFor({state:"attached"});
+  await button("Save roster").click();
+  await dashboard.locator("#dm-prepared strong").filter({hasText:"Recorded before delivery"}).waitFor({state:"attached"});
   const finalize = (i, decision) => ({kind:"finalize_damage",action_id:actionId,strike_id:strikes[i],decision});
   async function resolve(i) {
     const {amount,handled} = cases[i];
@@ -361,8 +361,7 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   await dashboard.locator("#recap-popup[open]").waitFor({state:"detached"});
   const revision = (await state(dm)).combat.revision;
   await dashboard.locator("#dm-files-open").click();
-  await dashboard.locator("#dm-saves").selectOption("Recorded before delivery");
-  await button("Load roster").click();
+  await button("Restore roster").click();
   await waitFor(()=>state(dm),view=>view.combat.revision===revision+1,"Named roster restored");
   await history.getByText(/Strike 1 · .*8 damage · accepted/).waitFor();
   const restoredDuplicate = await post(dm,"initiative",await editBody(finalize(0,{kind:"final",amount:8})));

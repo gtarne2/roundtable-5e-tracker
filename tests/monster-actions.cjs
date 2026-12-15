@@ -228,7 +228,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
 
   await page.locator("#dm-files-open").click();
   await page.locator("#dm-save [name=name]").fill("Orchard rehearsal");
-  await clickAndWait("Save current roster");
+  await clickAndWait("Save roster");
   await clickAndWait("End encounter");
   await order.selectOption(second);
   await order.selectOption(first);
@@ -240,8 +240,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await modal.waitFor({state:"hidden"});
   assert.equal(beam(await row(first)).spent,false);
   await page.locator("#dm-files-open").click();
-  await page.locator("#dm-saves").selectOption("Orchard rehearsal");
-  await clickAndWait("Load roster");
+  await clickAndWait("Restore roster");
   assert.equal(beam(await row(first)).queued,6);
   assert.equal((await row(first)).actions.legendary_left,1);
   await dm.stop();

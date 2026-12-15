@@ -15,14 +15,15 @@ const combatTools = (() => {
       && (state.progress?.current || encounterTracker.turns(state)[0]?.key) === "owner";
   }
 
-  function continuesAttack(state, timing) {
+  function attacksLeft(state, timing) {
     const sequence = state.progress?.attackSequence;
-    return timing === "action" && ownerTurn(state) && sequence?.turn === turn(state)
-      && sequence.count < attackCount && !actionEconomy.override(state, "owner", "action");
+    if (timing !== "action" || !ownerTurn(state) || sequence?.turn !== turn(state)
+      || actionEconomy.override(state, "owner", "action")) return 0;
+    return Math.max(0, attackCount - sequence.count);
   }
 
   function recordWeapon(state, timing) {
-    const continued = continuesAttack(state, timing);
+    const continued = attacksLeft(state, timing);
     if (!continued && !actionEconomy.spend(state, "owner", timing)) return false;
     if (timing !== "action" || !ownerTurn(state) || attackCount === 1) return true;
     const count = continued ? state.progress.attackSequence.count + 1 : 1;
@@ -62,8 +63,8 @@ const combatTools = (() => {
   const panel = document.createElement("div");
   panel.className = "strike-followup";
   panel.setAttribute("role", "group");
-  const panelText = document.createElement("p");
-  let followup = {text: "", nodes: []};
+  const sequenceText = byId("attack-sequence");
+  let riders = [];
   let refocus = null;
 
   function originOf(control) {
@@ -98,26 +99,24 @@ const combatTools = (() => {
     const state = previewEncounter.current();
     const attack = state.progress?.lastAttack;
     const origin = attack?.turn === turn(state) ? origins.get(attack.sequence) : null;
-    const tools = origin && (followup.text || followup.nodes.length) ? locate(origin) : null;
+    const tools = origin && (!sequenceText.hidden || riders.length) ? locate(origin) : null;
     if (tools) {
-      panelText.textContent = followup.text;
-      panelText.hidden = !followup.text;
       panel.setAttribute("aria-label", "Next for " + attack.name);
-      panel.replaceChildren(panelText, ...followup.nodes);
+      panel.replaceChildren(sequenceText, ...riders);
       if (panel.previousElementSibling !== tools) tools.after(panel);
       attackRiders.replaceChildren();
       attackRiders.hidden = true;
     } else {
       panel.remove();
-      panel.replaceChildren();
-      attackRiders.replaceChildren(...followup.nodes);
-      attackRiders.hidden = !followup.nodes.length;
+      attackRiders.before(sequenceText);
+      attackRiders.replaceChildren(...riders);
+      attackRiders.hidden = !riders.length;
     }
     const label = refocus;
     refocus = null;
     if (label == null) return;
     // Keep a keyboard user in place: the same control, the next open rider, then the weapon.
-    const open = followup.nodes.filter((node) => !node.disabled);
+    const open = riders.filter((node) => !node.disabled);
     const target = open.find((node) => node.textContent === label) || open[0]
       || tools?.querySelector("[data-record-attack]:not(:disabled)");
     target?.focus({preventScroll: true});
@@ -127,7 +126,6 @@ const combatTools = (() => {
     const state = previewEncounter.current();
     const progress = state.progress;
     const sequence = progress?.attackSequence;
-    const sequenceText = byId("attack-sequence");
     sequenceText.hidden = !sequence || sequence.turn !== turn(state) || !ownerTurn(state);
     sequenceText.textContent = sequenceText.hidden ? "" : "Attack " + sequence.count + " of " + attackCount + " · " + Math.max(0, attackCount - sequence.count) + " left";
     const attack = progress?.lastAttack;
@@ -160,7 +158,7 @@ const combatTools = (() => {
       add(rider.name, use.reason || use.summary || "",
         Boolean(use.reason || attack.maneuver || actionEconomy.reason(state, "owner", rider.timing)), () => recordRider(rider));
     }
-    followup = {text: sequenceText.textContent, nodes};
+    riders = nodes;
     place();
   }
 
@@ -255,5 +253,5 @@ const combatTools = (() => {
     filtersChanged();
   };
   document.addEventListener("preview-encounter-change", renderAttack);
-  return {recordWeapon, continuesAttack, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
+  return {recordWeapon, attacksLeft, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
 })();

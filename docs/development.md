@@ -34,11 +34,11 @@ cargo build --release --locked --bins
 .\launcher\build.cmd target\tracker-windows
 ```
 
-The launcher build and packaged rehearsals read the two release binaries from `target/release`. While an existing helper is running, set `CARGO_TARGET_DIR` to `target\alt-build` for both Cargo and packaging, and package into `target\tracker-windows-alt`. Reuse those folders rather than creating new ones, as described in [AGENTS.md](../AGENTS.md#keep-target-tidy). Rebuild `combat-sheet` after changing embedded sheet assets. Rebuild the release helpers or launcher package after changing their respective Rust code, native code, DM assets, or bundled data. Use Cargo's `--offline` when dependencies are already cached.
+The launcher build and packaged rehearsals read the two release binaries from `target/release`. While an existing helper is running, set `CARGO_TARGET_DIR` to `target\alt-build` for both Cargo and packaging, and package into `target\tracker-windows-alt`. Reuse those folders rather than creating new ones, as described in [AGENTS.md](../AGENTS.md#windows-outputs). Rebuild `combat-sheet` after changing embedded sheet assets. Rebuild the release helpers or launcher package after changing their respective Rust code, native code, DM assets, or bundled data. Use Cargo's `--offline` when dependencies are already cached.
 
 With the default Cargo target directory, run `.\launcher\build.cmd` without an output argument to update the repository shortcut's launcher in `target/release`. An open DM dashboard keeps its original helper. If Add to encounter rejects an unknown `license` or `schema_version` field, use **Exit refresh service** in the older launcher's tray menu, then choose **Party… → Resume DM room** in the current package. Protocol 2 requires updated helpers on all peers. Resume with the current package to reuse a saved binding.
 
-The solo browser suite defaults to `target/debug/combat-sheet.exe`. Set `AURORA_TEST_IMPORTER` to use another built importer. The packaged suite uses synthetic fixtures, isolated app-data directories and separate Chrome profiles under `target/`. It builds a temporary launcher and compiles the harness from the current DM assets on each run. A DM markup, CSS or JavaScript change can be rehearsed against unchanged release binaries. A change to an embedded player asset requires rebuilding the release `combat-sheet` for this harness. The suite needs current-user DPAPI and loopback sockets.
+The solo browser suite defaults to `target/debug/combat-sheet.exe`. Set `AURORA_TEST_IMPORTER` to use another built importer. The packaged suite uses synthetic fixtures, isolated app-data directories and separate Chrome profiles under `target/tmp/`. It builds a temporary launcher and compiles the harness from the current DM assets on each run. A DM markup, CSS or JavaScript change can be rehearsed against unchanged release binaries. A change to an embedded player asset requires rebuilding the release `combat-sheet` for this harness. The suite needs current-user DPAPI and loopback sockets.
 
 ## Validation matrix
 
@@ -52,7 +52,7 @@ Use a check that reaches the affected entry point. Add only the neighboring chec
 | Windows launcher, TLS, or Aurora refresh | `node tests/party-launcher.cjs --review-refresh` with current release binaries. |
 | Launcher browser activity | `node tests/party-launcher.cjs --lifecycle` with current release binaries. |
 | HP offers, grants, or sharing | Run `node tests/party-launcher.cjs` with `--offers`, `--actions`, or `--dashboard` for the affected flow. |
-| Shared initiative or clock | `node tests/party-launcher.cjs --initiative`. |
+| Player turn, shared initiative or saved fights | `node tests/party-launcher.cjs --saved-fights` uses untouched player and DM preferences. Run `node tests/party-launcher.cjs --initiative` for two players, a companion, extra attacks, button placement and reconnect. |
 | Manual monster actions and recovery | `node tests/party-launcher.cjs --monster-actions`. |
 | Finalized DM damage and owner receipts | `node tests/party-launcher.cjs --monster-damage` and the same command with `--fallback-writer`. |
 | DM save and reaction questions | `node tests/party-launcher.cjs --strike-windows` and the same command with `--fallback-writer`. |
@@ -76,7 +76,7 @@ To exercise refresh against a running launcher, use an isolated settings directo
 
 ## Windows builds from GitHub
 
-`.github/workflows/windows-build.yml` builds on a Windows runner for code pushed to `dev` or proposed in a PR into `dev`. It runs `cargo test --locked`, builds both release helpers and the launcher, and rehearses DM replies with both Web Locks and IndexedDB. Each successful run keeps the Windows zip as an artifact. A successful push to `dev` refreshes the [rolling Windows download](https://github.com/gtarne2/roundtable-5e-tracker/releases/download/dev-build/Roundtable-5e-Tracker-Windows.zip). The Mac player app builds in `.github/workflows/macos-player.yml` as a run artifact.
+`.github/workflows/windows-build.yml` builds on a Windows runner for code pushed to `dev` or proposed in a PR into `dev`. It runs `cargo test --locked`, builds both release helpers and the launcher, rehearses a player turn with fresh settings, and checks DM replies with both Web Locks and IndexedDB. Each successful run keeps the Windows zip as an artifact. A successful push to `dev` refreshes the [rolling Windows download](https://github.com/gtarne2/roundtable-5e-tracker/releases/download/dev-build/Roundtable-5e-Tracker-Windows.zip). The Mac player app builds in `.github/workflows/macos-player.yml` as a run artifact.
 
 ## Windows builds from the cloud
 

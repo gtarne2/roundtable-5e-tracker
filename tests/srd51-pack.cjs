@@ -26,7 +26,8 @@ module.exports = async function reviewBundledPack({launch,pageFor,open,api,distr
 
   await button("Monster library").click();
   await preview.getByText(/2014 · System Reference Document 5\.1/).waitFor();
-  assert.equal(await page.locator("#monster-pack").inputValue(),packId);
+  await page.locator("#monster-pack").selectOption(packId);
+  await page.locator("#monster-pack-credits").waitFor();
   const installed = await packs();
   assert.deepEqual(installed.map(({info,count})=>[info.id,count]),[[packId,317],["srd-5.2.1-monsters",330]]);
   await page.locator("#monster-search").fill("wolf");

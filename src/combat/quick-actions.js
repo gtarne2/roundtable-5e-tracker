@@ -116,7 +116,7 @@ function setupQuickActions(groups, updateAction) {
       tools.title = "Set up tracking on this feature to use it.";
     }
     const verb = run.matches("[data-use]") ? "Use" : run.textContent;
-    run.textContent = verb + " " + entry.name;
+    run.textContent = run.matches("[data-record-attack]") ? run.getAttribute("aria-label") : verb + " " + entry.name;
     run.setAttribute("aria-label", run.textContent);
     if (tools.title) run.title = tools.title;
     const stack = tools.querySelector("[data-consumable]");
@@ -173,7 +173,7 @@ function setupQuickActions(groups, updateAction) {
     const signature = next.map((entry) => entry.outerHTML).join("");
     if (signature === lastRender) return;
     lastRender = signature;
-    toggle.hidden = next.length === 0;
+    byId("quick-actions").hidden = next.length === 0;
     const expanded = new Set([...items.querySelectorAll("details[open]")]
       .map((details) => details.closest("[data-quick-entry]").dataset.quickEntry));
     const focused = document.activeElement.closest("[data-quick-entry]");

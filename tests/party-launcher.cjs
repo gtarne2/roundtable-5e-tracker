@@ -21,7 +21,7 @@ const dmAssets=["html","js","css"].map(ext=>"/resource:"+path.join(root,"launche
 for (const file of ["dm-initiative.js","dm-monsters.js","dm-monster-assist.js","dm-monster-actions.js","dm-table.js","dm-rules.js"]) dmAssets.push("/resource:"+path.join(root,"launcher",file)+","+file);
 for (const file of ["rules-search.js","rules-search.css"]) dmAssets.push("/resource:"+path.join(root,"src","combat",file)+","+file);
 execFileSync(csc,["/nologo","/main:PartyHarness","/out:"+harness,"/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Web.Extensions.dll","/resource:"+path.join(root,"src","combat","party.js")+",party.js",...dmAssets,...["tests/PartyHarness.cs","launcher/TrackerLauncher.cs","launcher/RefreshBridge.cs","launcher/PartySession.cs"].map(f=>path.join(root,f))],{cwd:root});
-const processes=new Set(), profiles=[];
+const processes=new Map(), profiles=[];
 async function launch(profile,mode,invite="") {
   const data=path.join(pkg,profile);
   fs.mkdirSync(data,{recursive:true});
@@ -44,8 +44,8 @@ async function launch(profile,mode,invite="") {
     }
   }
   const p=spawn(harness,isDm ? [] : [save,xml],{env:{...process.env,LOCALAPPDATA:data},windowsHide:true});
-  processes.add(p);
   const finished=once(p,"exit").then(()=>processes.delete(p));
+  processes.set(p,finished);
   let errors="";
   p.stderr.on("data",d=>errors+=d);
   const lines=createInterface({input:p.stdout});
@@ -80,7 +80,9 @@ async function pageFor(name,info,{localOnly=false,waitForHeartbeat=false}={}) {
     waitForHeartbeat && page.waitForResponse(info.refresh+"/heartbeat").then(response=>assert.equal(response.status(),200)),
     open(page,info)
   ]);
-  // Scenarios reach every dashboard control, so keep the "More options" sections open and the
+  // Exercise both sides of a new table without writing any settings.
+  if (process.argv.includes("--saved-fights")) return page;
+  // Other scenarios reach every dashboard control, so keep the "More options" sections open and the
   // classic screen (R116's phase screen hides tools a phase doesn't use). They also count rows,
   // so players join only when a scenario seats them, unless it asks for automatic seating.
   // R115 turned automatic acceptance on for new sheets; the offer scenarios check the Accept,
@@ -286,7 +288,103 @@ function lanPath(invite,route,body){
   });
 }
 
+async function reviewSavedFights() {
+  const dm = await launch("dm","dm");
+  const page = await pageFor("dm",dm);
+  const button = (name, scope=page) => scope.getByRole("button",{name,exact:true});
+  const files = page.locator("#dm-files");
+  const saved = name => files.getByRole("listitem",{name,exact:true});
+  const board = async () => (await (await api(dm,"state")).json()).combat;
+  const save = async (name, action) => {
+    await button("Files").click();
+    await files.getByLabel("Encounter name").fill(name);
+    await button(action).click();
+    await files.waitFor({state:"hidden"});
+  };
+  await page.locator("#dm-initiative[data-focused][data-phase=setup]").waitFor();
+  await button("Custom enemy").click();
+  const custom = page.locator("#dm-custom-form");
+  await custom.getByLabel("Name",{exact:true}).fill("Clockwork guard");
+  await custom.getByLabel("How many").fill("2");
+  await custom.getByLabel("Max HP").fill("12");
+  await button("Add to encounter",custom).click();
+  await page.locator("#dm-difficulty-line").waitFor();
+  assert.match(await page.locator("#dm-difficulty-line").innerText(), /Unrated/);
+  await button("Start encounter").click();
+  await button("Next Turn").click();
+  await page.locator("#dm-turns li").nth(1).getByText(/Current turn/).waitFor();
+  const original = await board();
+  assert.equal(original.current,original.rows[1].id);
+  await save("Bridge","Save roster");
+  await save("Guards","Save enemies");
+  await button("Files").click();
+  assert.ok(await button("Restore roster",saved("Bridge")).isDisabled());
+  await saved("Bridge").getByText(/Round 1 · Clockwork guard 2 to act/).waitFor();
+  assert.match(await saved("Guards").innerText(),/Unrated/);
+  await files.getByLabel("Encounter name").fill("Bridge");
+  await button("Save enemies").click();
+  await files.getByText(/Replace saved roster/).waitFor();
+  await page.keyboard.press("Escape");
+  await button("Files").click();
+  await button("Add to fight",saved("Guards")).click();
+  await files.waitFor({state:"hidden"});
+  const reinforced = await board();
+  assert.equal(new Set(reinforced.rows.map(r=>r.id)).size,4);
+  assert.equal(reinforced.current,original.current);
+  await button("End encounter").click();
+  await button("End it now").click();
+  await page.locator("#dm-initiative:not([data-phase=fight])").waitFor();
+  await button("Files").click();
+  await saved("Guards").getByText(/Replaces enemies · Keeps players/).waitFor();
+  await button("Restore roster",saved("Bridge")).click();
+  await files.waitFor({state:"hidden"});
+  assert.deepEqual((await board()).rows,original.rows);
+  assert.equal((await board()).current,original.current);
+
+  const guest = await launch("guest","join",(await (await api(dm,"invite")).json()).invite);
+  const sheet = await pageFor("guest",guest);
+  await sheet.keyboard.press("Escape");
+  await page.getByLabel("Initiative for Lark").fill("20");
+  await button("Add Lark to the turn order").click();
+  await page.locator("#dm-turns li").filter({hasText:"Lark"}).click();
+  const hp = page.locator(".dm-player-hp");
+  await hp.getByRole("spinbutton").fill("4");
+  await button("Damage",hp).click();
+  await sheet.locator("#key-stats [data-stat=hp]").filter({hasText:"23 / 27"}).waitFor();
+  await sheet.locator("#key-stats [data-hp-undo]").filter({hasText:"Undo 4 damage"}).click();
+  await sheet.locator("#key-stats [data-stat=hp]").filter({hasText:"27 / 27"}).waitFor();
+  await button("Start encounter").click();
+  await page.locator("#dm-initiative[data-phase=fight]").waitFor();
+  assert.equal((await board()).current,original.current);
+  // The clock can deliver the new turn before the player's copy of the order catches up.
+  const previous = await sheet.waitForResponse(async response => {
+    if (response.url() !== guest.url+"/state") return false;
+    const {combat} = await response.json();
+    return combat?.running && combat.current === original.current;
+  });
+  const json = await previous.json();
+  const holdOrder = route => route.fulfill({json,headers:{"Access-Control-Allow-Origin":"null"}});
+  await sheet.route("**/state",holdOrder);
+  await button("Next Turn").click();
+  await sheet.getByRole("heading",{name:"Your turn",exact:true}).waitFor();
+  assert.ok(await sheet.locator("#end-my-turn").isHidden(),"A stale turn order must not send End Turn");
+  await sheet.unroute("**/state",holdOrder);
+  const endTurn = button("End Turn",sheet);
+  await endTurn.waitFor();
+  const attack = button("Attack with Signal Bow",sheet.locator("#action-groups"));
+  await attack.click();
+  await sheet.locator("#last-attack").filter({hasText:"Signal Bow"}).waitFor();
+  assert.ok(await attack.isDisabled());
+  await endTurn.click();
+  await endTurn.waitFor({state:"hidden"});
+  const passed = await board();
+  assert.equal(passed.current,original.rows[0].id);
+  assert.equal(passed.round,2);
+  console.log("Fresh player took damage, undid it, attacked and handed the turn back after a named restore.");
+}
+
 async function main(){
+  if (process.argv.includes("--saved-fights")) return reviewSavedFights();
   if (process.argv.includes("--lifecycle")) {
     for (const mode of ["host","dm"]) {
       const session = await launch(mode,mode);
@@ -433,9 +531,11 @@ async function main(){
   await hostPage.getByText("Room closed",{exact:true}).waitFor();
   await guestPage.getByText("Room closed",{exact:true}).waitFor();
   console.log("Packaged launcher components, TLS, scoped loopback controls, refresh, separate profiles, invite errors, reconnect, DM lobby, leave and close passed.");
-  console.log("Checked package:",pkg);
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(async()=>{
-  for(const p of processes)p.stdin.end();
-  await Promise.all(profiles.map(p=>p.close()));
+  for (const p of processes.keys()) p.stdin.end();
+  await Promise.all([...processes.values(), ...profiles.map(p=>p.close())]);
+  // Only this run's mkdtemp directory. Leave failures for inspection.
+  if (!process.exitCode && path.dirname(pkg) === scratch)
+    fs.rmSync(pkg,{recursive:true,force:true,maxRetries:10});
 });

@@ -44,10 +44,14 @@ jobs:
         run: |
           npm install --prefix target/browser-tools --no-save --no-package-lock playwright@1.62.1
           npx --prefix target/browser-tools playwright install chromium
-      - name: Rehearse DM replies on Windows
+      - name: Rehearse player turns, saved fights and DM replies on Windows
         shell: pwsh
         run: |
           $env:NODE_PATH = (Resolve-Path 'target/browser-tools/node_modules').Path
+          node tests/party-launcher.cjs --initiative
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/party-launcher.cjs --saved-fights
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/party-launcher.cjs --strike-windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/party-launcher.cjs --strike-windows --fallback-writer

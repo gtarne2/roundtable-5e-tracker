@@ -123,7 +123,8 @@ impl RoomService {
             (_, None) => Err(Rejection::UnknownRoom),
         };
         let (outcome, connection) = match result {
-            Ok((room, change)) => {
+            Ok((mut room, change)) => {
+                room.order_offers(&change);
                 store::save(&tx, cmd.room_id, &room, &change)?;
                 (Ok(change.receipt), change.connection)
             }

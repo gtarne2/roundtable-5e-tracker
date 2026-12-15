@@ -140,6 +140,36 @@ fn send(service: &mut RoomService, room: Uuid, sender: Principal, recipient: Uui
         other => panic!("{other:?}"),
     }
 }
+#[test]
+fn recent_replies_follow_activity_across_restart() {
+    let db = Database::new();
+    let mut service = db.open();
+    let (room, first, _) = roster(&mut service, HostMode::Dm);
+    let sent: Vec<_> = (0..6)
+        .map(|_| send(&mut service, room, HOST, first))
+        .collect();
+    let ids = |service: &RoomService, who| {
+        service
+            .reconcile(who, room)
+            .unwrap()
+            .into_iter()
+            .map(|o| o.offer_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&service, FIRST), sent);
+    for &offer_id in sent[1..].iter().rev() {
+        run(&mut service, room, FIRST, Decline { offer_id });
+    }
+    run(&mut service, room, HOST, Expire { offer_id: sent[0] });
+    drop(service);
+    let resumed = db.open();
+    assert_eq!(
+        ids(&resumed, HOST),
+        sent.into_iter().rev().collect::<Vec<_>>()
+    );
+    assert!(ids(&resumed, SECOND).is_empty());
+}
+
 fn rejected<T>(result: Result<T, PartyError>, expected: Rejection) {
     assert!(
         matches!(result, Err(PartyError::Rejected(actual)) if actual == expected),

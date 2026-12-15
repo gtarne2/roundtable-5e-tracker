@@ -56,7 +56,11 @@ module.exports = async function reviewEditions({launch,pageFor,open,api,distribu
 
   await button("Monster library").click();
   await preview.getByText(title(editions[0]),{exact:true}).waitFor();
-  assert.equal(await page.locator("#monster-pack").inputValue(),editions[0].id);
+  assert.equal(await page.locator("#monster-pack option:checked").textContent(),"All packs");
+  await page.locator("#monster-search").fill("wolf");
+  const wolfPacks = await page.locator("#monster-matches option").evaluateAll(options =>
+    options.filter(option => option.value.endsWith("_MONSTER_WOLF")).map(option => option.dataset.pack));
+  assert.deepEqual(wolfPacks.sort(),editions.map(ed=>ed.id).sort());
   const installed = await packs();
   assert.deepEqual(installed.map(({info,count})=>[info.id,count]),editions.map(ed=>[ed.id,ed.count]));
   for (const ed of editions) {
@@ -78,14 +82,14 @@ module.exports = async function reviewEditions({launch,pageFor,open,api,distribu
   for (const [i,ed] of editions.entries()) {
     const row = wolves[i];
     const savedPack = row.enemy.template;
-    assert.equal(row.name,"Wolf");
+    assert.equal(row.name,"Wolf " + (i+1));
     assert.equal(row.score,ed.score);
     assert.equal(row.enemy.ac,ed.ac);
     assert.equal(row.enemy.hp,11);
     assert.equal(savedPack.revision,installed[i].revision);
     assert.deepEqual(savedPack.pack,ed.published);
     assert.match(savedPack.monster.stats.actions.find(rule=>rule.name==="Bite").text,ed.bite);
-    assert.match(await page.locator("#dm-order option").nth(i).textContent(),new RegExp("Wolf · " + ed.edition));
+    assert.match(await page.locator("#dm-order option").nth(i).textContent(),new RegExp(row.name + ".* · " + ed.edition));
   }
 
   const modern = editions[1];

@@ -6,6 +6,7 @@ license = "MIT"
 default-run = "combat-sheet"
 
 [dependencies]
+indexmap = { version = "2", features = ["serde"] }
 roxmltree = "0.21"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

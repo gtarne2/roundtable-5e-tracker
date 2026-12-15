@@ -507,6 +507,125 @@ fn map_damage_reaches_enemies_and_players() {
     );
 }
 
+#[test]
+fn an_enemy_only_roster_resumes_the_same_turn_even_after_restart() {
+    let mut t = table();
+    for who in [PLAYER, ALLY] {
+        edit(&mut t.service, t.room, who, json!({"kind":"leave"}));
+    }
+    for _ in 0..3 {
+        edit(&mut t.service, t.room, HOST, json!({"kind":"next"}));
+    }
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"save","name":"Cliffhanger"}),
+    );
+    let saved = view(&t.service, t.room, HOST);
+    assert_eq!(saved["round"], 2);
+    assert_eq!(saved["current"], saved["rows"][1]["id"]);
+    edit(&mut t.service, t.room, HOST, json!({"kind":"end"}));
+    edit(
+        &mut t.service,
+        t.room,
+        PLAYER,
+        json!({"kind":"submit","score":17,"companions":[]}),
+    );
+    t.service = RoomService::open(&t._db.0).unwrap();
+    for who in [HOST, PLAYER] {
+        t.service.execute(who, &command(t.room, Resume)).unwrap();
+    }
+    let load = json!({"kind":"load","name":"Cliffhanger"});
+    edit(&mut t.service, t.room, HOST, load.clone());
+    let restored = view(&t.service, t.room, HOST);
+    assert_eq!(restored["current"], saved["current"]);
+    assert_eq!(restored["rows"], saved["rows"]);
+    assert_eq!(restored["round"], saved["round"]);
+    assert_eq!(restored["save_details"][0]["kind"], "roster");
+    assert!(
+        view(&t.service, t.room, PLAYER)
+            .get("save_details")
+            .is_none()
+    );
+    edit(&mut t.service, t.room, HOST, json!({"kind":"start"}));
+    assert_eq!(view(&t.service, t.room, HOST)["current"], saved["current"]);
+    assert!(try_edit(&mut t.service, t.room, HOST, load).is_err());
+    let append =
+        json!({"kind":"prepare","name":"Cliffhanger","template":wolf(),"count":1,"score":1});
+    assert!(try_edit(&mut t.service, t.room, HOST, append).is_err());
+}
+
+#[test]
+fn old_room_saves_keep_their_meaning_when_the_last_player_leaves() {
+    let mut t = table();
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"save","name":"Party"}),
+    );
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"save","name":"Pack","enemies_only":true}),
+    );
+    for id in [&t.lark_member, &t.wren_member] {
+        let member = view(&t.service, t.room, HOST)["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["damage_recipient"] == *id)
+            .unwrap()["id"]
+            .clone();
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"remove","id":member}),
+        );
+    }
+    let paused = view(&t.service, t.room, HOST);
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"save","name":"Paused"}),
+    );
+    // Recreate the exact old on-disk shape, including the omitted save kind.
+    let db = rusqlite::Connection::open(&t._db.0).unwrap();
+    db.execute(
+        "UPDATE rooms SET state = json_remove(state,
+        '$.fight.saves.Party.kind', '$.fight.saves.Pack.kind', '$.fight.saves.Paused.kind')",
+        [],
+    )
+    .unwrap();
+    let kinds = |service: &RoomService| {
+        let board = view(service, t.room, HOST);
+        board["save_details"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (s["name"].as_str().unwrap().to_owned(), s["kind"].clone()))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    let expected = json!({"Party":"roster","Pack":"prepared","Paused":"roster"});
+    assert_eq!(Value::Object(kinds(&t.service)), expected);
+    for who in [PLAYER, ALLY] {
+        t.service.execute(who, &command(t.room, Leave)).unwrap();
+    }
+    assert_eq!(Value::Object(kinds(&t.service)), expected);
+    edit(&mut t.service, t.room, HOST, json!({"kind":"end"}));
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"load","name":"Paused"}),
+    );
+    assert_eq!(view(&t.service, t.room, HOST)["current"], paused["current"]);
+}
+
 /// R95: prepared fights are built without touching the current encounter, show what they
 /// hold, and load with the players already in the order.
 #[test]
@@ -539,6 +658,7 @@ fn prepared_fights_load_with_the_seated_players() {
         .clone();
     assert_eq!(den["enemies"].as_array().unwrap().len(), 4);
     assert_eq!(den["players"], 0);
+    assert_eq!(den["kind"], "prepared");
     assert_eq!(den["enemies"][0]["template"]["monster"]["name"], "Wolf");
     // Players can't prepare.
     assert!(
@@ -587,7 +707,7 @@ fn prepared_fights_load_with_the_seated_players() {
         HOST,
         json!({"kind":"forget","name":"Wolf den"}),
     );
-    assert_eq!(view(&t.service, t.room, HOST)["saves"], json!([]));
+    assert_eq!(view(&t.service, t.room, HOST)["save_details"], json!([]));
 }
 
 /// R101: healing and temporary HP one player sends another join the fight log, temp HP marked.

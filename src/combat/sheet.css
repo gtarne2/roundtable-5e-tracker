@@ -397,7 +397,7 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 .party-template-status { font-size: .85em; padding: 3px 6px; border-radius: 5px; background: #ffffff0d; }
 .party-template-status[data-state=waiting] { color: var(--gold); }
 .party-template-status[data-state=applied] { color: #79d39a; }
-#spell-turn-reminder, #attack-sequence { color: var(--teal); margin: 3px 0; }
+#spell-turn-reminder, #encounter > #attack-sequence { color: var(--teal); margin: 3px 0; }
 #attack-riders button { padding: 2px 5px; }
 .strike-followup { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .strike-followup > p { margin: 0; color: var(--teal); font-size: 12px; font-weight: 650; }
@@ -675,7 +675,6 @@ dialog::backdrop { background: #050a13bb; }
 @media (max-width: 720px) {
   .command-bar { flex-wrap: wrap; gap: 4px 10px; padding: 6px 8px; }
   .command-nav { order: 3; width: 100%; gap: 2px; }
-  #encounter-status { order: 4; flex-basis: 100%; }
   .command-nav a, .command-nav button { padding-inline: 5px; font-size: 11px; }
   section { scroll-margin-top: 89px; }
   .dashboard { grid-template-columns: minmax(0,1fr); grid-template-areas: "overview" "initiative" "combat" "sidebar"; padding: 5px; gap: 6px; }
@@ -941,6 +940,7 @@ body {
 .option-execute button[data-record-attack] { --icon: var(--gi-blade); }
 .option-execute button[data-cast-spell] { --icon: var(--gi-wand); }
 .option-execute button:is([data-record-attack], [data-cast-spell])::before { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; }
+.option-row .option-execute button.extra-attack::before { display: none; }
 .option-inspector h2, .option-inspector h3 { font-family: var(--serif); }
 
 /* Encounter rail */
@@ -956,12 +956,42 @@ body {
 #turn-order [aria-current="true"], #combat-turn-order li[aria-current] { box-shadow: inset 3px 0 var(--gold); }
 dialog { box-shadow: 0 24px 60px rgb(0 0 0 / .55); }
 @media (prefers-reduced-motion: reduce) { .hp-meter > span, .option-row, .ability-tile { transition: none; } }
-/* Keep room for the status line so long party messages wrap in a readable column; the tab row wraps first. */
-@media (min-width: 721px) { #encounter-status:not(:empty) { min-width: 200px; } }
+/* Keep the action under the pointer as feedback appears and fades. */
+#encounter-status { display: block; max-height: 2.6em; overflow: auto; }
+@media (max-width: 1440px) {
+  .command-bar { gap: 4px 10px; }
+  .command-nav :is(a, button) { padding-inline: 6px; }
+}
+@media (max-width: 1279px) {
+  .command-nav :is(a, button)::before, .brand span + span { display: none; }
+}
+@media (max-width: 1040px) {
+  .command-bar { flex-wrap: wrap; }
+  #encounter-status { order: 4; flex-basis: 100%; min-height: 2.6em; }
+}
+@media (max-width: 430px) {
+  .stat-grid { grid-template-columns: minmax(198px, 2fr) minmax(0, 1fr); }
+  .hp-card { grid-row: span 2; }
+  .command-nav { display: grid; grid-template-columns: repeat(3, auto); }
+  .command-nav :is(a, button) { justify-content: center; }
+  .command-tools { gap: 3px; }
+  .command-tools button { padding-inline: 6px; }
+  .identity h1 { font-size: 17px; }
+  .overview { padding: 6px; gap: 5px; }
+  #encounter-status { min-height: 1.3em; }
+}
+@media (max-width: 365px) {
+  .command-bar .brand, .stat-grid .stat-card > h3::before { display: none; }
+  .stat-grid .stat-card:not(.hp-card) { padding-inline: 3px; }
+  .stat-grid .stat-card:not(.hp-card) .stat-number { font-size: 12px; }
+  .command-tools { margin-inline: auto; }
+}
 
 /* Party encounter in the combat rail: who is in it, the shared order and End Turn */
 .party-encounter { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid #2f5f52; background: linear-gradient(180deg, #14302b, #10221f); }
 .party-encounter[hidden] { display: none; }
+.party-encounter:has(#party-join-form[hidden]) .party-encounter-title,
+.party-encounter:has(#party-join-form[hidden]):has(#party-encounter-note:empty) { display: none; }
 .party-encounter-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 13px; color: var(--muted); }
 .party-encounter-title strong { color: var(--teal); }
 .party-encounter-title .icon { width: 16px; height: 16px; color: var(--teal); }
@@ -1041,7 +1071,17 @@ body.party-encounter-active #combat-turn-order { max-height: 220px; }
 .economy-chip:disabled { cursor: default; }
 .workspace-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
 .workspace-title .economy-chips { margin-right: 0; }
-.turn-flag { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #1b1406; background: var(--gold); letter-spacing: .02em; }
+.is-my-turn #options-heading { color: var(--gold); }
+.workspace-title #end-my-turn { max-width: 100%; overflow-wrap: anywhere; }
+@media (min-width: 1080px) and (max-width: 1179px) {
+  .workspace-title { gap: 4px; }
+  .workspace-title .economy-chip { padding-inline: 5px; }
+  .workspace-tools .option-search { max-width: 120px; }
+}
+@media (max-width: 720px) {
+  .workspace-title { width: 100%; justify-content: space-between; }
+  .workspace-title .economy-chips { order: 3; flex-basis: 100%; }
+}
 .combat-workspace.is-my-turn { border-color: var(--gold) !important; box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(239, 197, 118, .22); }
 #sheet-settings { max-width: 520px; }
 .settings-group { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
@@ -1427,7 +1467,7 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .party-template-status { background-color: #0f0f0f0d; }
 :root[data-palette="light"] .party-template-status[data-state=waiting] { color: var(--gold); }
 :root[data-palette="light"] .party-template-status[data-state=applied] { color: #0d7d47; }
-:root[data-palette="light"] #spell-turn-reminder, :root[data-palette="light"] #attack-sequence { color: var(--teal); }
+:root[data-palette="light"] #spell-turn-reminder, :root[data-palette="light"] #encounter > #attack-sequence { color: var(--teal); }
 :root[data-palette="light"] .strike-followup > p { color: var(--teal); }
 :root[data-palette="light"] [data-dialog="rest-picker"] { border-color: #9c8257; color: var(--gold); }
 :root[data-palette="light"] .kind { color: var(--gold); }
@@ -1632,7 +1672,7 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .economy-chip[data-state=ready] { color: #297b4d; border-color: #55976f; background-color: #e0eae5; }
 :root[data-palette="light"] .economy-chip[data-state=spent] { color: var(--muted); background-color: transparent; text-decoration-color: currentcolor; }
 :root[data-palette="light"] .economy-chip[data-state=waiting] { color: var(--muted); background-color: transparent; }
-:root[data-palette="light"] .turn-flag { color: #f8f4ed; background-color: var(--gold); }
+:root[data-palette="light"] .is-my-turn #options-heading { color: var(--gold); }
 :root[data-palette="light"] .combat-workspace.is-my-turn { border-color: var(--gold) !important; box-shadow: 0 0 0 1px var(--gold), 0 0 14px #86620e38; }
 :root[data-palette="light"] .settings-group { border-color: var(--line); }
 :root[data-palette="light"] .settings-hint, :root[data-palette="light"] .settings-note { color: var(--muted); }

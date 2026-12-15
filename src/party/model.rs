@@ -5,6 +5,7 @@ use super::interruptions::{
 };
 use super::monster_actions::{DamageDecision, DamageRoll, Outcome};
 use super::wire::*;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
@@ -21,7 +22,8 @@ pub(super) struct Room {
     pub mode: HostMode,
     pub closed: bool,
     pub members: BTreeMap<Uuid, Member>,
-    offers: BTreeMap<Uuid, Offer>,
+    // The sheet shows the last three replies. Preserve the JSON map and its order across restarts.
+    offers: IndexMap<Uuid, Offer>,
     #[serde(default)]
     damage: BTreeMap<Uuid, DamageResolution>,
     #[serde(default)]
@@ -114,7 +116,7 @@ impl Room {
             mode,
             closed: false,
             members: BTreeMap::new(),
-            offers: BTreeMap::new(),
+            offers: IndexMap::new(),
             damage: BTreeMap::new(),
             damage_rolls: BTreeMap::new(),
             windows: BTreeMap::new(),
@@ -144,6 +146,19 @@ impl Room {
             return Err(Rejection::Forbidden);
         }
         Ok(id)
+    }
+
+    // Every change, including expiry and bulk changes, already emits one event per side.
+    // Use the sender's copy once. A retried command with no change keeps its place.
+    pub fn order_offers(&mut self, change: &Change) {
+        for (to, event) in &change.deliveries {
+            if let Event::OfferChanged { offer } = event
+                && *to == offer.sender
+                && let Some(index) = self.offers.get_index_of(&offer.offer_id)
+            {
+                self.offers.move_index(index, self.offers.len() - 1);
+            }
+        }
     }
 
     pub fn addressed_offers(&self, id: Uuid) -> Vec<Offer> {

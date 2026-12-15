@@ -202,10 +202,16 @@
         : charges.pool ? `${charges.uses} ${charges.uses === 1 ? "use" : "uses"} left` : "No charge pool";
     }
     const run = tools.querySelector("[data-record-attack], [data-cast-spell], [data-use], [data-feature-use], [data-charge-key]");
-    const continuingAttack = run?.matches("[data-record-attack]") && combatTools.continuesAttack(state, tools.dataset.turnCost);
-    const turnLimit = run && !run.hidden && !continuingAttack && feature?.textContent !== "Deactivate"
+    const attack = run?.matches("[data-record-attack]");
+    const remaining = attack ? combatTools.attacksLeft(state, tools.dataset.turnCost) : 0;
+    const turnLimit = run && !run.hidden && !remaining && feature?.textContent !== "Deactivate"
       ? actionEconomy.reason(state, "owner", tools.dataset.turnCost) : "";
-    if (run?.matches("[data-record-attack]")) run.disabled = false;
+    if (attack) {
+      run.disabled = false;
+      run.textContent = remaining ? "Attack again" : "Attack";
+      run.setAttribute("aria-label", run.textContent + " with " + run.dataset.recordAttack);
+      run.classList.toggle("extra-attack", remaining > 0);
+    }
     if (turnLimit && !cast?.hasAttribute("data-ritual-cast")) {
       run.disabled = true;
       unavailable = true;
@@ -216,10 +222,10 @@
     }
     badge.classList.toggle("turn-badge", Boolean(turnLimit) && !cast?.hasAttribute("data-ritual-cast"));
     card.classList.toggle("option-unavailable", unavailable);
-    availability.textContent = reason;
-    availability.hidden = !reason;
+    availability.textContent = remaining ? remaining + " left" : reason;
+    availability.hidden = !availability.textContent;
     badge.textContent = summary;
-    badge.hidden = !summary;
+    badge.hidden = !summary || (turnLimit && inspector.contains(card));
     if (reason) tools.title = reason;
     else tools.removeAttribute("title");
   }

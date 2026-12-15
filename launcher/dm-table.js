@@ -276,25 +276,27 @@ function setupDmTable({change, shownName, status}) {
   function xpOf(enemy) {
     const stats = enemy.template?.monster?.stats;
     if (!stats) return null;
-    if (Number.isInteger(stats.details?.xp)) return stats.details.xp;
-    const cr = String(stats.challenge || "").trim().match(/^(\d+\/\d+|\d+)/)?.[1];
+    if (Number.isInteger(stats.details?.xp) && stats.details.xp >= 0) return stats.details.xp;
+    const cr = String(stats.challenge ?? "").trim().match(/^(\d+\/\d+|\d+)(?=\s|\(|$)/)?.[1];
     return cr && CR_XP[cr] != null ? CR_XP[cr] : null;
   }
-  // `enemies` are rows with an `enemy`; a prepared fight passes its own (R95).
-  function difficulty(enemies = room.combat.rows.filter(r => r.enemy)) {
+  function difficulty(enemies) {
     if (!enemies.length) return null;
     const size = prefs.size || players().length || (room.members || []).filter(m => m.member_id !== room.self_id).length || 1;
     const level = prefs.level;
-    const known = enemies.map(r => xpOf(r.enemy)).filter(xp => xp !== null);
+    const known = enemies.map(xpOf).filter(xp => xp !== null);
     const unknown = enemies.length - known.length;
+    const standing = enemies.filter(enemy => enemy.hp !== 0).length;
+    if (!known.length) return {rating:"Unrated", line:"No XP or challenge rating",
+      detail:"Add a challenge rating or XP to estimate difficulty.", standing, count:enemies.length};
     const total = known.reduce((a, b) => a + b, 0);
-    const editions = enemies.map(r => r.enemy.template?.pack?.edition).filter(Boolean);
+    const editions = enemies.map(enemy => enemy.template?.pack?.edition).filter(Boolean);
     const rules = prefs.rules !== "auto" ? prefs.rules : editions.length && editions.every(e => /2024/.test(e)) ? "2024" : "2014";
-    const standing = enemies.filter(r => r.enemy.hp !== 0).length;
+    const skipped = unknown ? " · " + unknown + " unrated" : "";
     if (rules === "2024") {
       const [low, moderate, high] = DMG_2024[level - 1].map(v => v * size);
       const rating = total >= high ? (total > high ? "Above High" : "High") : total >= moderate ? "Moderate" : total >= low ? "Low" : "Below Low";
-      return {rating, rules, line: thousands(total) + " XP", detail: "2024 DMG budget for " + size + " level-" + level + " characters: Low " + thousands(low) + ", Moderate " + thousands(moderate) + ", High " + thousands(high) + ".", unknown, standing, count: enemies.length};
+      return {rating, skipped, line: thousands(total) + " XP", detail: "2024 DMG budget for " + size + " level-" + level + " characters: Low " + thousands(low) + ", Moderate " + thousands(moderate) + ", High " + thousands(high) + ".", standing, count: enemies.length};
     }
     const counted = known.length;
     let step = counted <= 1 ? 1 : counted === 2 ? 2 : counted <= 6 ? 3 : counted <= 10 ? 4 : counted <= 14 ? 5 : 6;
@@ -304,14 +306,14 @@ function setupDmTable({change, shownName, status}) {
     const adjusted = Math.round(total * multiplier);
     const [easy, medium, hard, deadly] = DMG_2014[level - 1].map(v => v * size);
     const rating = adjusted >= deadly ? "Deadly" : adjusted >= hard ? "Hard" : adjusted >= medium ? "Medium" : adjusted >= easy ? "Easy" : "Trivial";
-    return {rating, rules, line: thousands(adjusted) + " adjusted XP (" + thousands(total) + " × " + multiplier + ")",
+    return {rating, skipped, line: thousands(adjusted) + " adjusted XP (" + thousands(total) + " × " + multiplier + ")",
       detail: "2014 DMG thresholds for " + size + " level-" + level + " characters: Easy " + thousands(easy) + ", Medium " + thousands(medium) + ", Hard " + thousands(hard) + ", Deadly " + thousands(deadly) + ".",
-      unknown, standing, count: enemies.length};
+      standing, count: enemies.length};
   }
   let difficultyKey;
   function renderDifficulty(force = false) {
     const board = room?.combat;
-    const result = board && difficulty();
+    const result = board && difficulty(board.rows.map(row => row.enemy).filter(Boolean));
     const key = JSON.stringify([result, prefs]);
     if (!force && key === difficultyKey) return;
     difficultyKey = key;
@@ -319,10 +321,10 @@ function setupDmTable({change, shownName, status}) {
     if (!result) return;
     const line = el("dm-difficulty-line");
     // A one-line fold under the turn list (playtest 5): the DM checks it now and then.
-    line.replaceChildren(make("strong", result.rating), result.standing < result.count ? " · " + result.standing + " of " + result.count + " standing" : "");
+    line.replaceChildren(make("strong", result.rating), result.skipped || "", result.standing < result.count ? " · " + result.standing + " of " + result.count + " standing" : "");
     el("dm-difficulty-xp").textContent = result.line + ".";
     line.dataset.rating = result.rating.toLowerCase().replace(/\s+/g, "-");
-    el("dm-difficulty-detail").textContent = result.detail + (result.unknown ? " " + result.unknown + (result.unknown === 1 ? " enemy has" : " enemies have") + " no challenge rating and isn't counted." : "");
+    el("dm-difficulty-detail").textContent = result.detail + (result.skipped ? " Unrated enemies are excluded." : "");
   }
 
   // Fight recap (R86), once the encounter has ended.
@@ -359,7 +361,7 @@ function setupDmTable({change, shownName, status}) {
 
   return {
     callForm,
-    difficultyOf: enemies => room ? difficulty(enemies.map(enemy => ({enemy}))) : null,
+    difficultyOf: difficulty,
     render(state) {
       room = state;
       if (!room?.combat || room.ended) return;
