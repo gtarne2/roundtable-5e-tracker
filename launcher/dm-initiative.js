@@ -613,6 +613,16 @@ function setupDmInitiative(request, refresh) {
   let quickAmount = "", quickFocus = false, quickType = "", quickMagical = false;
   // R112: a second amount with its own type, such as a flame tongue's fire beside its slashing.
   let quickTwo = false, quickExtra = "", quickExtraType = "";
+  // Both presentations commit the final HP adjustment through the same room writer.
+  async function applyEnemyHp(row, delta) {
+    const enemy = row.enemy;
+    const hp = delta <= 0 ? Math.max(0, enemy.hp + delta) : Math.min(enemy.max_hp ?? Number.MAX_SAFE_INTEGER, enemy.hp + delta);
+    const next = {revealed:enemy.revealed, hp, max_hp:enemy.max_hp, ac:enemy.ac};
+    for (const name of ["name","alias","conditions","notes"]) next[name] = enemy[name] ?? "";
+    const board = room.combat;
+    const source = delta < 0 && board.running && board.current && board.current !== row.id ? board.current : undefined;
+    return await change({kind:"enemy", id:row.id, score:row.score, enemy:next, ...(source ? {source} : {})}) ? hp : null;
+  }
   function quickHp(row) {
     const enemy = row.enemy;
     const defenses = enemy.template?.monster.stats.defenses;
@@ -685,13 +695,8 @@ function setupDmInitiative(request, refresh) {
       const result = {note: list.map(part => part.result.note).filter(Boolean).join(", ")};
       const raw = list.reduce((sum, part) => sum + part.value, 0);
       const taken = list.reduce((sum, part) => sum + part.result.apply(part.value), 0);
-      const hp = sign < 0 ? Math.max(0, enemy.hp - taken) : Math.min(enemy.max_hp ?? Number.MAX_SAFE_INTEGER, enemy.hp + value);
-      const next = {revealed:enemy.revealed, hp, max_hp:enemy.max_hp, ac:enemy.ac};
-      for (const name of ["name","alias","conditions","notes"]) next[name] = enemy[name] ?? "";
-      // The fight log credits damage to whoever's turn it is, unless that is this enemy.
-      const board = room.combat;
-      const source = sign < 0 && board.running && board.current && board.current !== row.id ? board.current : undefined;
-      if (await change({kind:"enemy", id:row.id, score:row.score, enemy:next, ...(source ? {source} : {})})) {
+      const hp = await applyEnemyHp(row, sign < 0 ? -taken : value);
+      if (hp != null) {
         quickAmount = quickExtra = "";
         const why = result.note && taken !== raw ? " (" + raw + ", " + result.note + ")" : list.length > 1 ? " (" + list.map(part => part.value).join(" + ") + ")" : "";
         status.textContent = (sign < 0 ? "Damaged " + shownName(row) + " by " + taken + why : "Healed " + shownName(row) + " by " + value) + ". HP " + hp + (enemy.max_hp == null ? "" : " / " + enemy.max_hp) + ".";
@@ -938,6 +943,7 @@ function setupDmInitiative(request, refresh) {
       button.disabled = busy || (button.value === "prepared" && !enemies.length);
     renderEnemyCard(row);
     renderTurns();
+    scene?.update(!panel.hidden);
   }
 
   async function change(edit, base = room) {
@@ -966,10 +972,52 @@ function setupDmInitiative(request, refresh) {
     try { localStorage.setItem("aurora-dm-stat-block-open", String(statBlockDetails.open)); } catch {}
   });
   // Selection sync with Owlbear (R95): picking a row selects its token on the map.
-  order.onchange = () => {
+  order.onchange = () => selectRow(order.value);
+  function selectRow(id) {
+    order.value = id;
     controls();
     if (room?.owlbear_selected) request("owlbear_select", {row: order.value || null}).catch(() => {});
-  };
+  }
+
+  // R122: project only the initiative fields this private DM view needs. Re-evaluate
+  // player consent on every snapshot, including changes without a combat revision.
+  const scene = window.roundtableScenes?.connect({
+    role:"dm", settings:el("dm-settings"), anchor:el("dm-settings-open"),
+    project() {
+      const board = room.combat;
+      const rows = board.rows.map(row => {
+        const base = {id:row.id, name:shownName(row), score:row.score, shared:row.shared?.join(", ")};
+        if (row.lair) return {...base, kind:"Lair", skipped:lairSkipped(row)};
+        const enemy = row.enemy;
+        if (enemy) return {...base, kind:"Enemy", hp:enemy.hp, max:enemy.max_hp, ac:enemy.ac,
+          conditions:enemy.conditions, revealed:Boolean(enemy.revealed), skipped:enemy.hp === 0};
+        if (!row.damage_recipient) return {...base, kind:"Companion"};
+        const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
+        return {...base, kind:"Player", hp:vitals?.current_hp, max:vitals?.max_hp, temp:vitals?.temporary_hp,
+          ac:vitals?.effective_ac, conditions:vitals?.conditions?.join(", "), concentration:vitals?.concentration};
+      });
+      return {encounter:board.id, revision:board.revision, rows, phase:panel.dataset.phase, round:board.round,
+        acting:board.running ? board.current : null, next:board.running ? board.next : null, busy,
+        attention:["dm-areas","dm-calls","dm-zones","dm-concentration"].some(id => !el(id).hidden)};
+    },
+    async dispatch(action, id, amount) {
+      const board = room?.combat;
+      if (!board || room.ended || busy) return false;
+      if (action === "classic") return "classic";
+      if (action === "next") return board.running && board.current === id && change({kind:"next"});
+      const row = board.rows.find(item => item.id === id);
+      if (!row) return false;
+      if (action === "card") {
+        selectRow(id);
+        requestAnimationFrame(() => el("dm-enemy-detail").scrollIntoView({block:"nearest"}));
+        return "classic";
+      }
+      if (!row.enemy) return false;
+      if (action === "reveal") return change({kind:"reveal", id, revealed:!row.enemy.revealed});
+      if (!["damage","heal"].includes(action) || !Number.isInteger(amount) || amount < 1 || amount > 100000 || row.enemy.hp == null) return false;
+      return (await applyEnemyHp(row, action === "damage" ? -amount : amount)) != null;
+    }
+  });
   let mapSeq = null;
   function followMap() {
     const picked = room?.owlbear_selected;
@@ -1598,6 +1646,7 @@ function setupDmInitiative(request, refresh) {
     panel.hidden = !room?.combat || room.ended;
     if (!panel.hidden) watchConcentration();
     if (panel.hidden) {
+      scene?.update(false);
       signature = null;
       damageSignature = null;
       currentEnemy = null;
@@ -1616,6 +1665,7 @@ function setupDmInitiative(request, refresh) {
     if (signature === next) {
       followMap();
       renderTurns();
+      scene?.update(!panel.hidden);
       const row = selected();
       const member = row && !row.enemy && row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient);
       if (cardKey !== JSON.stringify([row, member?.inspection, board.running, board.current, dmInspiring(room)])) renderEnemyCard(row);

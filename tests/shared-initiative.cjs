@@ -119,6 +119,29 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   await dmButton("Group initiative by name").click();
   await eventually(board,s=>s.rows.filter(r=>r.enemy).every(r=>r.score===10),"Group initiative");
   assert.deepEqual((await board()).rows.filter(r=>r.enemy).map(r=>r.enemy.hp),[81,81,4]);
+  // R122: the packaged private scene and the Classic player must agree on visibility.
+  if (process.argv.includes("--scenes")) {
+    await dashboard.locator("#dm-settings-open").click();
+    await dashboard.locator("#scene-settings select").selectOption("wishing-pool");
+    await dashboard.locator("#scene-settings button").click();
+    const pool = dashboard.frameLocator("#combat-scene iframe");
+    await pool.locator("#round").click();
+    await pool.locator(".entry").filter({hasText:alias + " 1"}).click();
+    await pool.locator("#sheet").filter({hasText:"Violet snare"}).waitFor();
+    await pool.locator("#amount").fill("1");
+    await pool.locator('[data-edit="damage"]').click();
+    await eventually(board,s=>s.rows.find(r=>r.id===monster.id)?.enemy.hp===80,"Scene damage");
+    await pool.locator("#sheet .hp").filter({hasText:"80 / 92"}).waitFor();
+    await pool.locator("#amount").fill("1");
+    await pool.locator('[data-edit="heal"]').click();
+    await eventually(board,s=>s.rows.find(r=>r.id===monster.id)?.enemy.hp===81,"Scene healing");
+    await pool.locator('[data-action="reveal"]').click();
+    await eventually(()=>state(first),s=>s.combat.rows.some(r=>r.name===alias+" 1"),"Scene revealed the alias");
+    await pool.locator('[data-action="reveal"]').click();
+    await eventually(()=>state(first),s=>s.combat.rows.filter(r=>r.name==="DM turn").length===3,"Scene hid the alias");
+    await dashboard.locator(".scene-exit").click();
+    assert.equal(await select.inputValue(), monster.id);
+  }
   await dmButton("Reveal").click();
   await eventually(()=>state(first),s=>s.combat.rows.some(r=>r.name===alias+" 1"),"Public alias");
   await dmButton("Hide").click();

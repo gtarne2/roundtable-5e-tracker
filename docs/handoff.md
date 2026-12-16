@@ -1,10 +1,24 @@
 # Current development handoff
 
+**2026-12-16 · Cloud Linux · Windows DM scene integration · dev at f4486a8**
+
+**Current result** — The Windows DM dashboard offers **Settings → Combat scene → Wishing Pool → Open scene**. Classic remains the default. The scene uses the private turn list, shared vitals, next eligible row, final enemy HP adjustments, visibility and the dashboard writer. Click a lantern body to target or its caption to inspect. The round flower opens the full order. Use **Full card in Classic** for detailed actions, typed damage and player offers. A shortcut reopens the scene. Player sheets and Owlbear are unchanged.
+
+**Next** — On Windows build both release helpers, run `launcher\build.cmd` and rehearse `node tests/party-launcher.cjs --initiative --scenes` and `node tests/party-launcher.cjs --dashboard`. Check a real join, simultaneous edits, response loss and switching modes. Then add a separate player projection and connect it to existing sheet actions and End Turn eligibility.
+
+**Implementation** — R122 in [architecture](architecture.md#combat-scenes). The Maple Rain source, fonts, notices and Three.js are in `concepts/wishing-pool/`. The study and launcher share `procession.js`. The Node builder writes `target/tmp/combat-scenes.html` for the C# resource in `launcher/build.cmd`, `PartySession.cs` and the party harness. The live controls and scene host are in `src/scenes/`. The room adapter and shared HP helper are in `launcher/dm-initiative.js`. No runtime downloads or new package installs.
+
+**Passed here** — `node --check` on the changed JS and CJS and study scripts, `node tools/build-combat-scenes.cjs`, `node concepts/wishing-pool/build.cjs`, `node concepts/wishing-pool/check-motion.cjs`, `node tests/damage-defenses.cjs`, `node tools/build-light-palette.cjs --check` and Git whitespace checks. With `AURORA_TEST_CHROME=/usr/bin/chromium`, `node tests/combat-scenes.cjs` and its `--webgl` run passed. Both used the dashboard scripts and a simulated helper. Cases include an empty room, duplicate names, a downed lair owner, sharing revoked with the inspector open, stale and rejected commands, double advance, 28 rows, wallpaper, preferences, repeated switches and room closure.
+
+**Release status** — No Windows release refreshed here. Cargo is unavailable for `cargo test --locked --test party_room` and `cargo build --release --locked --bins`. The launcher build and packaged rehearsal need Windows and failed to start without `cmd.exe`. No helpers or browsers left running. Ignored build outputs are the generated launcher resource and `target/wishing-pool/index.html`.
+
+## Windows release baseline
+
 A player can see the next attack where they clicked and hand the turn back once the sheet and the room agree.
 
 **2026-12-14 · Windows · player turn and saved-fight update based on `dev` at `7e47f1b`.** The `table-flow` worktree's `target\release\Roundtable 5e Tracker.exe` and both helpers were rebuilt. Verify the commit on any package from GitHub before rehearsing.
 
-**Next action** — [watch one player take two turns on a second computer](next-implementations.md). Record the first hesitation, any wrong result and how long both screens take to agree. There is no human timing baseline.
+**Windows playtest** — [watch one player take two turns on a second computer](next-implementations.md). Record the first hesitation, any wrong result and how long both screens take to agree. There is no human timing baseline.
 
 ## Product baseline
 

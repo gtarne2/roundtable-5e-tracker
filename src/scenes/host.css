@@ -1,0 +1,32 @@
+#combat-scene {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  padding: 0;
+  background: #0c1727;
+  overflow: hidden;
+}
+#combat-scene[open] { display: block; }
+#combat-scene iframe { display: block; width: 100%; height: 100%; border: 0; }
+#combat-scene .scene-exit {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  border: 1px solid #f8d49566;
+  border-radius: 2em;
+  background: #0a1426cc;
+  color: #ffedc6;
+  padding: .45em 1em;
+  font: 500 15px Georgia, serif;
+}
+#combat-scene .scene-exit:hover { border-color: #f8d495; }
+#combat-scene[data-wallpaper] .scene-exit:not(:focus-visible) { opacity: 0; pointer-events: none; }
+#combat-scene .scene-loading { position: absolute; inset: 45% 0 auto; text-align: center; color: #ffedc6; }
+#scene-settings div { display: flex; gap: .75em; align-items: center; flex-wrap: wrap; }
+#scene-settings select { width: auto; }

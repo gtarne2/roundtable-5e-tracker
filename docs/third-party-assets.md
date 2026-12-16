@@ -15,6 +15,10 @@ The player sheet also draws icons with CSS masks from data URIs defined as `--gi
 
 The dashboard footer and the player sheet's ⚙ Settings → About show the credit. Keep this table, the footer and About in step when adding icons.
 
+## Wishing Pool
+
+The Windows DM scene bundles [Three.js under MIT](../concepts/wishing-pool/vendor/three-LICENSE.txt) and the [EB Garamond fonts under SIL OFL 1.1](../concepts/wishing-pool/art/OFL.txt). The scene builder embeds the full notices in the offline HTML alongside the assets.
+
 ## Notices in the packages
 
 The Windows zip and the Mac app ship `LICENSE.txt` (the project's MIT License), the two SRD notices and `THIRD-PARTY-NOTICES.txt`. That file lists every Rust crate compiled into the programs with its license text, plus the Owlbear Rodeo SDK and game-icons.net. After changing `Cargo.toml` or `Cargo.lock`, run `python tools/build-third-party-notices.py` (needs cargo) and commit the result; the Windows build fails on a stale file (`--check`).

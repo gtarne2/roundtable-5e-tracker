@@ -50,6 +50,7 @@ Use a check that reaches the affected entry point. Add only the neighboring chec
 | Player sheet, combat, or persistence | Select the relevant Rust suite such as `combat_sheet`, `encounter`, `effects`, or `companions`. Rebuild `combat-sheet` and run `node tests/browser-review.cjs` for the shipped sheet. |
 | Room commands, privacy, or restart | `cargo test --locked --test party_room`, plus the relevant packaged scenario below. |
 | Windows launcher, TLS, or Aurora refresh | `node tests/party-launcher.cjs --review-refresh` with current release binaries. |
+| DM combat scenes | Run `node concepts/wishing-pool/check-motion.cjs`, `node tests/combat-scenes.cjs` and `node tests/combat-scenes.cjs --webgl`. The dashboard rehearsal uses a simulated room. The WebGL run saves two screenshots under `target/tmp/scenes-work`. On Windows run `node tests/party-launcher.cjs --initiative --scenes` for real helpers and a joined player. |
 | Launcher browser activity | `node tests/party-launcher.cjs --lifecycle` with current release binaries. |
 | HP offers, grants, or sharing | Run `node tests/party-launcher.cjs` with `--offers`, `--actions`, or `--dashboard` for the affected flow. |
 | Player turn, shared initiative or saved fights | `node tests/party-launcher.cjs --saved-fights` uses untouched player and DM preferences. Run `node tests/party-launcher.cjs --initiative` for two players, a companion, extra attacks, button placement and reconnect. |
