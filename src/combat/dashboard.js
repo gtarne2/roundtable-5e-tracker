@@ -413,6 +413,10 @@
     sessionView.set("page", next);
     combatTools.placeStrike();
   }
+  document.addEventListener("roundtable-combat", () => {
+    navigate("combat");
+    byId("options-heading").scrollIntoView({block:"nearest"});
+  });
   document.addEventListener("preview-encounter-change", showOptions);
   document.addEventListener("click", (event) => {
     const control = event.target.closest("[data-session-nav]");

@@ -193,4 +193,76 @@ async function run() {
     await browser.close();
   }
 }
-run().catch(error => { console.error(error.message.slice(0,900), error.stack.split("\n").at(-1)); process.exitCode = 1; });
+async function runPlayer() {
+  const browser = await chromium.launch({
+    executablePath:process.env.AURORA_TEST_CHROME || undefined, args:["--disable-webgl"]
+  });
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:720}, reducedMotion:"reduce"});
+    page.setDefaultTimeout(12000);
+    const errors = [];
+    page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,700)); });
+    const fixture = `<!doctype html><head>${bundle}</head><body>
+      <button id="settings" data-dialog="sheet-settings" onclick="document.querySelector('dialog').showModal()">Settings</button>
+      ${read("src/combat/settings.html")}
+      <p id="party-saves" hidden></p>
+      <script>
+      const order = {id:"fight",revision:2,joined:true,running:true,round:2,current:"owner",next:"foe",
+        rows:[{id:"owner",key:"owner",name:"Aster",score:17},
+          {id:"foe",key:"party:foe",name:"DM turn",score:null,enemy:{hp:59,name:"Private Ogre"}},
+          {id:"moth",key:"companion:7",name:"Opal moth",score:6},
+          {id:"guest",key:"party:guest",name:"Brannoc",score:2,member_id:"private-member",hp:51}]};
+      const snapshot = {progress:{used:{spell:1}},companions:{cards:[{id:7,currentHp:3,maxHp:3,notes:"private-notes"}]}};
+      const previewEncounter = {current:()=>snapshot};
+      const encounterTracker = {hp:()=>({current:21,max:26}),resources:()=>[{key:"spell",name:"Level 1 slots",capacity:4}]};
+      const layoutPreferences = {pinnedResources:()=>["spell"]};
+      const turnReady = id => id === order.current && ["owner","moth"].includes(id);
+      let writes = 0, opened = 0;
+      document.addEventListener("roundtable-combat", () => opened++);
+      const adapter = window.connectPlayerScene({board:()=>order, turnReady, busy:()=>false,
+        async endTurnFor(id) {
+          if(!turnReady(id))return false;
+          writes++;
+          order.current=order.next;
+          order.revision++;
+          adapter.sync();
+          return true;
+        }});
+      adapter.sync();
+      </script></body>`;
+    await page.route("https://roundtable.test/", route => route.fulfill({contentType:"text/html",body:fixture}));
+    await page.goto("https://roundtable.test/");
+    const pool = page.frameLocator("#combat-scene iframe");
+    const action = name => pool.locator('[data-action="' + name + '"]');
+    await page.locator("#settings").click();
+    await page.locator("#scene-settings select").selectOption("wishing-pool");
+    await page.locator("#scene-settings button").click();
+    await pool.locator("#actor button").click();
+    await pool.locator("#sheet").filter({hasText:"21 / 26 HP"}).waitFor();
+    await pool.locator(".resources").filter({hasText:"3 / 4"}).waitFor();
+    const projection = await pool.locator("body").evaluate(() => JSON.stringify(view));
+    assert.doesNotMatch(projection, /Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+    await action("sheet").click();
+    await page.waitForFunction(() => opened === 1);
+    await page.locator("#scene-open").click();
+    await action("end").evaluate(button => {button.click();button.click();});
+    await pool.locator("#actor").filter({hasText:"DM turn"}).waitFor();
+    assert.equal(await action("end").isDisabled(), true);
+    assert.equal(await page.evaluate(() => writes), 1);
+    await page.locator("#party-saves").evaluate(node => {node.hidden=false;});
+    await pool.locator("#attention").filter({hasText:"Response needed"}).waitFor();
+    await pool.locator("#attention").click();
+    await page.waitForFunction(() => opened === 2);
+    await page.evaluate(() => {order.current="moth";adapter.sync();});
+    await page.locator("#scene-open").click();
+    await pool.locator("#actor").filter({hasText:"Opal moth"}).waitFor();
+    assert.equal(await action("end").isEnabled(), true);
+    await page.evaluate(() => {order.joined=false;adapter.sync();});
+    await page.locator("#combat-scene").waitFor({state:"hidden"});
+    assert.deepEqual(errors, []);
+    console.log("Joined-player scene passed. Own HP and slots, privacy, Combat handoff, prompts, End Turn and companion eligibility.");
+  } finally {
+    await browser.close();
+  }
+}
+(process.argv.includes("--player") ? runPlayer() : run()).catch(error => { console.error(error.message.slice(0,900), error.stack.split("\n").at(-1)); process.exitCode = 1; });

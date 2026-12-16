@@ -101,6 +101,7 @@ const partyInitiative = (() => {
     async function change(edit) {
       if (busy || !view?.combat) return;
       busy = true;
+      scene?.sync();
       try {
         await send(view, edit);
         // Leaving returns this sheet to solo turns for this encounter; submitting again rejoins.
@@ -138,22 +139,39 @@ const partyInitiative = (() => {
       note.hidden = false;
     };
     const endTurn = document.getElementById("end-my-turn");
-    endTurn.onclick = async () => {
-      const id = endTurn.dataset.row;
-      if (!id || busy || !view?.combat) return;
+    const turnReady = id => {
+      const combat = board();
+      const progress = previewEncounter.current().progress;
+      if (!id || !combat?.running || !combat.joined || combat.current !== id ||
+          progress?.round !== combat.round || progress?.partyClock?.encounter !== combat.id ||
+          progress.partyClock?.key !== view.room_id + "/" + view.self_id) return false;
+      const key = combat.rows.find(row => row.id === id)?.key;
+      return Boolean((key === "owner" || key?.startsWith("companion:")) && progress.current === key);
+    };
+    async function endTurnFor(id) {
+      if (!turnReady(id) || busy) return false;
       busy = true;
       endTurn.disabled = true;
+      scene?.sync();
       try {
         await send(view, {kind:"end_turn", id});
         status.textContent = "";
+        return true;
       } catch (error) {
         railError(error.message);
+        return false;
       } finally {
         try { await refresh(); }
-        finally { busy = false; endTurn.disabled = false; }
+        finally {
+          busy = false;
+          endTurn.disabled = false;
+          scene?.sync();
+        }
       }
-    };
-    return async state => {
+    }
+    endTurn.onclick = () => endTurnFor(endTurn.dataset.row);
+    const scene = window.connectPlayerScene?.({board, turnReady, endTurnFor, busy:() => busy});
+    const sync = async state => {
       const hadBoard = Boolean(board());
       view = state;
       // R110: a portrait that arrives or changes redraws the turn list.
@@ -237,6 +255,10 @@ const partyInitiative = (() => {
         order = signature;
         document.dispatchEvent(new Event("preview-encounter-change"));
       }
+    };
+    return async state => {
+      try { await sync(state); }
+      finally { scene?.sync(); }
     };
   }
   // Reaction calls from the DM (R82): a creature is leaving reach, casting a spell or attacking.

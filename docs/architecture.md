@@ -175,7 +175,7 @@ The dashboard keeps its existing poll and writer. On every room snapshot the DM 
 
 To add a built-in scene, register a name, ID and self-contained HTML in the builder. The frame accepts the parent port on `connect`, sends `ready`, receives `view` snapshots and submits `request` messages tagged with the displayed serial. The parent sends a `reply` after the command. Views can store presentation preferences through the port. Wishing Pool shares the art, renderer, order layout and sound from `concepts/wishing-pool/`. Its live controls are in `src/scenes/wishing-pool.js`. The standalone study has its own sample encounter and controls, which the launcher excludes.
 
-Players continue on their normal sheets. A future player surface needs its own allowed projection and commands. Do not reuse the private DM projection for a player or projector, even in wallpaper mode.
+R123 adds the same scene resource to Windows party sheets through `RefreshBridge`. The player adapter in `src/scenes/player.js` projects the permitted room order and reads the owner’s HP and resources from the local sheet. Companion vitals come from that owner’s cards. Both player presentations call the same End Turn function in `party-initiative.js`, which checks the current row, round, membership and applied clock before sending a command. Combat sheet returns to the existing Combat page with action drafts intact. A player or projector must never receive the DM projection, including in wallpaper mode.
 
 ### Owlbear Rodeo link
 

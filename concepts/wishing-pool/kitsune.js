@@ -76,6 +76,10 @@ function moonFox(s) {
       chin.set(0,-.749,1.045).applyQuaternion(head.quaternion);
       pillow.set(-.793+.285*tuck,.398+.127*step,1.475+.262*tuck).sub(chin);
       head.position.lerp(pillow,chinLoad*.98);
+      chin.add(head.position).add(root.position);
+      s.chinContact.set(chin.x,chin.y,chin.z,chinLoad);
+    }else{
+      s.chinContact.w=0;
     }
     chest.position.set(.042+lean,.589+.762*rise+.058*breath-.084*brace-.066*land-.22*groom-.42*bowStretch-.052*chinLoad,
       -.127+.157*rest+.527*p.forward);

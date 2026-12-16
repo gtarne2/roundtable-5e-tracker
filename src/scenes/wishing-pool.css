@@ -36,3 +36,6 @@
   .reading #attention { visibility: hidden; }
   #attention { top: 60px; }
 }
+
+.dossier .resources { display: grid; grid-template-columns: 1fr auto; gap: .6em 1em; font-size: max(14px, 2.2rem); text-align: left; }
+.dossier .resources dd { margin: 0; color: var(--gold); font-variant-numeric: tabular-nums; }

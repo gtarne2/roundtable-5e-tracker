@@ -95,21 +95,26 @@ function drawOrder() {
   if ($("#target").innerHTML !== aimed) $("#target").innerHTML = aimed;
   $("#round strong").textContent = view.phase === "fight" ? String(view.round).padStart(2, "0") : "–";
   const next = rowFor(view.next);
-  const nextTurn = icon("arrow") + (view.phase === "fight" ? "Next turn" : "Dashboard")
+  const player = view.role === "player";
+  const nextLabel = player ? view.canEnd ? "End turn" : "Waiting" : view.phase === "fight" ? "Next turn" : "Dashboard";
+  const nextTurn = icon("arrow") + nextLabel
     + (next ? `<small class="up-next">Next · ${escapeText(next.short)}</small>` : "");
   if (end.innerHTML !== nextTurn) end.innerHTML = nextTurn;
-  if (next) end.setAttribute("aria-label", "Next turn, " + next.name);
+  if (next) end.setAttribute("aria-label", nextLabel + ", next " + next.name);
   else end.removeAttribute("aria-label");
-  $('[data-action="inspect-actor"]').disabled = !rowFor(view.acting);
+  const first = $('[data-action="inspect-actor"]');
+  first.disabled = !player && !rowFor(view.acting);
+  first.lastElementChild.textContent = player ? "Combat sheet" : "Inspect";
+  $("#attention").textContent = player ? "Response needed ›" : "Review in Classic ›";
   $("#attention").hidden = !view.attention;
 }
 
 function roster() {
   const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" data-id="${row.token}">
-    <span>${row.score}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
+    <span>${row.score ?? ""}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
     <small>${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : ""}</small></button>`);
   return `<h1>Initiative</h1><div class="pages">${entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"}</div>
-    <button class="full" data-action="classic">Manage in Classic ${icon("arrow")}</button>`;
+    <button class="full" data-action="classic">${view.role === "player" ? "Combat sheet" : "Manage in Classic"} ${icon("arrow")}</button>`;
 }
 
 function inspector(row) {
@@ -121,6 +126,8 @@ function inspector(row) {
     <h1>${escapeText(row.name)}</h1>
     <p class="subtitle">${meta.join(" · ")}</p>${hp(row)}
     ${row.shared ? "<p>Sharing this turn · " + escapeText(row.shared) + "</p>" : ""}
+    ${row.resources?.length ? `<dl class="resources">${row.resources.map(item =>
+      `<dt>${escapeText(item.name)}</dt><dd>${item.remaining} / ${item.capacity}</dd>`).join("")}</dl>` : ""}
     ${row.conditions ? "<p>" + escapeText(row.conditions) + "</p>" : ""}
     ${row.concentration ? "<p>Concentrating · " + escapeText(row.concentration) + "</p>" : ""}
     ${row.kind === "Player" && row.hp == null && row.ac == null ? "<p>No shared vitals</p>" : ""}
@@ -133,7 +140,8 @@ function inspector(row) {
       <button data-action="target">${icon("focus")}${target === row.id ? "Clear target" : "Set target"}</button>
       ${enemy ? `<button data-action="reveal" data-edit="reveal">${icon("eye")}${row.revealed ? "Hide from players" : "Reveal to players"}</button>` : ""}
     </div></div>
-    <button class="full" data-action="card">Full card in Classic ${icon("arrow")}</button>`;
+    ${view.role === "player" ? `<button class="full" data-action="sheet">Combat sheet ${icon("arrow")}</button>`
+      : `<button class="full" data-action="card">Full card in Classic ${icon("arrow")}</button>`}`;
 }
 
 function render() {
@@ -156,8 +164,8 @@ function render() {
     }
     if ($(".pages")) $(".pages").scrollTop = same ? oldTop : row ? 0 : rosterTop;
   }
-  end.disabled = Boolean(view.busy || pending);
-  for (const node of document.querySelectorAll("[data-edit], #amount")) node.disabled = end.disabled;
+  end.disabled = Boolean(view.busy || pending || (view.role === "player" && !view.canEnd));
+  for (const node of document.querySelectorAll("[data-edit], #amount")) node.disabled = Boolean(view.busy || pending);
 }
 
 function inspect(row, fromList = false) {
@@ -240,6 +248,7 @@ function listen(preferences) {
       case "wallpaper": return wallpaper(true);
       case "reset": return document.dispatchEvent(new Event("reset-camera"));
       case "classic": return request("classic");
+      case "sheet": return request("sheet");
       case "card": return request("card", inspected);
       case "end": return view.phase === "fight" ? request("next", view.acting) : request("classic");
       case "order": return !scrollPanel.hidden && !inspected ? closeScroll() : inspect();
@@ -252,7 +261,7 @@ function listen(preferences) {
         return;
       }
       case "close": return closeScroll();
-      case "inspect-actor": return inspect(rowFor(view.acting));
+      case "inspect-actor": return view.role === "player" ? request("sheet") : inspect(rowFor(view.acting));
       case "inspect": return inspect(row, button.classList.contains("entry"));
       case "adjust": return adjust(button.dataset.edit);
       case "reveal": return request("reveal", inspected);

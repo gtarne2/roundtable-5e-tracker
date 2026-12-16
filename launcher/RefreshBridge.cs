@@ -61,6 +61,7 @@ internal sealed class RefreshBridge : IDisposable
             var html = File.ReadAllText(generated, Encoding.UTF8).Replace("<body data-profile=",
                 "<body " + (partyUrl == null ? "" : "data-party-url=\"" + WebUtility.HtmlEncode(partyUrl) + "\" ")
                 + "data-refresh-url=\"" + Url + "\" data-refresh-revision=\"" + revision + "\" data-profile=");
+            if (partyUrl != null) html = html.Replace("</head>", PartySession.CombatScenes() + "</head>");
             var destination = Path.Combine(previews, Path.GetFileName(generated));
             if (preview != null && preview != destination)
                 throw new InvalidOperationException("The Aurora save resolved to a different tracker session.");

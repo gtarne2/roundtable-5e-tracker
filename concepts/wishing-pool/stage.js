@@ -20,6 +20,7 @@ function moonStage(view, canvas, context) {
   const clock={value:0},gust={value:0},alert={value:0};
   const cover={value:0},meteor={value:new T.Vector2(-1,0)};
   const contacts=[V(),V(),V(),V()];
+  const chinContact=new T.Vector4();
   const lamps=[new T.Vector4(),new T.Vector4()];
   const sun=new T.OrthographicCamera(-7.6,7.6,6.4,-6.4,.2,48);
   sun.position.set(-9,16,4);
@@ -82,6 +83,7 @@ function moonStage(view, canvas, context) {
     uniform sampler2D lightMap;
     uniform mat4 lightSpace;
     uniform vec3 contact[4];
+    uniform vec4 chinContact;
     uniform vec4 lightBoat[2];
     float occlusion(vec3 n){
       vec3 p=(lightSpace*vec4(pos+n*.019,1.)).xyz*.5+.5;
@@ -120,10 +122,24 @@ function moonStage(view, canvas, context) {
         float sun=occlusion(n);
         vec3 ramp=mix(vec3(.375,.376,.58),vec3(.99,.887,.808),wash);
         ramp+=.105*max(0.,dot(n,normalize(vec3(.4,.7,1.))))*vec3(.85,.95,1.);
-        ramp+=vec3(.07,.18,.22)*bounce;
+        // The pool fills downward-facing fur with cool reflected light.
+        // Stretch the reflections along the current in world space.
+        vec2 shore=pos.xz*vec2(2.1,4.6);
+        float swell=sin(shore.y+time*.78+.46*sin(shore.x-time*.66));
+        float rippled=.5+.5*sin(shore.x+1.9*swell-time*.93);
+        float shimmer=smoothstep(.42,.98,rippled);
+        float water=exp(-.45*max(0.,pos.y-.36))*smoothstep(-1.25,1.5,pos.z);
+        float washUp=water*bounce*(.62+.38*shimmer);
+        ramp+=vec3(.037,.157,.267)*washUp;
         ramp*=mix(vec3(.713,.73,.855),vec3(1.),sun);
         #if defined(MASK) || defined(PINNA) || defined(PELT)
-          ramp=mix(ramp,vec3(.878,.874,.906),.298);
+          // Preserve readable markings with an open, cool fill on the face.
+          // The chest and paws have less fill so their profiles retain depth.
+          #ifdef MASK
+            ramp=mix(ramp,vec3(.79,.801,.866),.22);
+          #else
+            ramp=mix(ramp,vec3(.724,.762,.864),.13);
+          #endif
         #endif
         c*=ramp;
         #if defined(MASK) || defined(PINNA) || defined(PELT)
@@ -133,7 +149,14 @@ function moonStage(view, canvas, context) {
           c+=dye*vec3(.45,.31,.18)*max(0.,l)*(.13+edge)*sun;
         #endif
         c+=edge*vec3(.26,.355,.496)*(.34+.66*sun)+vec3(.045,.03,.02)*high;
-        c+=vec3(.046,.018,.007)*smoothstep(.4,1.5,pos.z);
+        vec3 fromGate=normalize(vec3(-.72,.55,-.43));
+        float rim=smoothstep(.29,.87,dot(n,fromGate))*(.26+.74*edge);
+        #if defined(PINNA) || defined(PLUME)
+          // Warm light through thin edges and the tips of the tails.
+          c+=vec3(.26,.134,.051)*rim*(.56+.44*sun)*(1.-cover*.68);
+        #else
+          c+=vec3(.086,.038,.017)*rim*(1.-cover*.65);
+        #endif
         c*=.79+.092*smoothstep(.32,1.14,pos.y);
         c=mix(c,vec3(.9,.905,.99),.18*smoothstep(.4,1.,c.b));
         #ifdef MASK
@@ -148,6 +171,12 @@ function moonStage(view, canvas, context) {
           c=min(c,vec3(.997,.943,.936))*(1.+.42*hairs);
         #endif
         c*=mix(vec3(.41,.48,.62),vec3(1.),smoothstep(.298,.464,pos.y));
+        #if defined(MASK) || defined(PELT)
+          // Contact is attached to the resting paw and follows its release.
+          vec3 crease=(pos-chinContact.xyz)*vec3(2.7,6.2,3.4);
+          float close=chinContact.w*exp(-dot(crease,crease));
+          c*=mix(vec3(1.),vec3(.58,.61,.71),close*.79);
+        #endif
         c+=vec3(.19,.085,.019)*alert*(bounce+.32)*smoothstep(.0,1.4,pos.z);
         #ifdef PLUME
           float tuft=st.x*6.283185+.15*cos(st.y*5.+st.x*18.84956);
@@ -299,7 +328,7 @@ function moonStage(view, canvas, context) {
   function material(kind,art) {
     if(!art && materials[kind])return materials[kind];
     const m=new T.ShaderMaterial({vertexShader,fragmentShader:pixel,side:T.DoubleSide,
-      uniforms:{time:clock,gust,alert,cover,art:{value:art||null},contact:{value:contacts},lightBoat:{value:lamps},...lightUniforms},defines:{[kind]:1}});
+      uniforms:{time:clock,gust,alert,cover,art:{value:art||null},contact:{value:contacts},chinContact:{value:chinContact},lightBoat:{value:lamps},...lightUniforms},defines:{[kind]:1}});
     if(!art)materials[kind]=m;
     return m;
   }
@@ -417,7 +446,7 @@ function moonStage(view, canvas, context) {
     const sprite=new T.Sprite(mat);sprite.layers.set(1);
     sprite.scale.set(w,h,1);sprite.position.set(x,y,z);p.add(sprite);return sprite;
   }
-  return {T,scene,camera,reflection,renderer,view,clock,gust,alert,cover,meteor,lamps,contacts,shadows,V,rand,random,mix,ease,clamp,rgb,blend,
+  return {T,scene,camera,reflection,renderer,view,clock,gust,alert,cover,meteor,lamps,contacts,chinContact,shadows,V,rand,random,mix,ease,clamp,rgb,blend,
     material,mesh,group,ball,box,post,ring,solid,grid,line,bake,texture,glow,lightMap};
 }
 

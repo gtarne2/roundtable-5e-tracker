@@ -180,6 +180,20 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   assert.equal(await a.locator("#attack-sequence:visible").count(),1);
   assert.ok(await blade.isDisabled());
 
+  if (process.argv.includes("--scenes")) {
+    await a.locator('[data-dialog="sheet-settings"]').click();
+    await a.locator("#scene-settings select").selectOption("wishing-pool");
+    await a.locator("#scene-settings button").click();
+    const playerPool = a.frameLocator("#combat-scene iframe");
+    await playerPool.locator('#actor button').click();
+    await playerPool.locator("#sheet").filter({hasText:"You"}).waitFor();
+    const playerProjection = await playerPool.locator("body").evaluate(() => JSON.stringify(view));
+    for (const marker of [name,attack,alias,"Violet snare",'"ac":31']) assert.ok(!playerProjection.includes(marker));
+    await playerPool.locator('[data-action="sheet"]').click();
+    await a.locator("#combat-scene").waitFor({state:"hidden"});
+    await strike.filter({hasText:"Attack 2 of 2"}).waitFor();
+  }
+
   // Drop the dashboard response after the host commits, then retry the same UI action.
   await dashboard.route("**/initiative", async route => {
     const response = await route.fetch();
@@ -202,7 +216,17 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   await edit({kind:"correct",id:(await board()).rows[1].id});
   await eventually(()=>metrics(a),s=>s.current==="companion:1","Restore pointer");
   assert.deepEqual(await metrics(a),before);
-  await edit({kind:"next"},dm,true);
+  if (process.argv.includes("--scenes")) {
+    await a.locator("#scene-open").click();
+    const playerPool = a.frameLocator("#combat-scene iframe");
+    await playerPool.locator("#actor").filter({hasText:"Opal moth"}).waitFor();
+    await playerPool.locator('[data-action="end"]').click();
+    await playerPool.locator('[data-action="end"]').filter({hasText:"Waiting"}).waitFor();
+    assert.equal(await playerPool.locator('[data-action="end"]').isDisabled(),true);
+    await a.locator(".scene-exit").click();
+  } else {
+    await edit({kind:"next"},dm,true);
+  }
   await eventually(()=>metrics(b),s=>s.current==="owner","Second owner's start");
   assert.equal((await metrics(b)).ownerSpent,false);
   for (let i=0;i<4;i++) await edit({kind:"next"});
