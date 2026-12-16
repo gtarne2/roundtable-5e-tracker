@@ -95,14 +95,17 @@ function drawOrder() {
   if ($("#target").innerHTML !== aimed) $("#target").innerHTML = aimed;
   $("#round strong").textContent = view.phase === "fight" ? String(view.round).padStart(2, "0") : "–";
   const next = rowFor(view.next);
-  end.innerHTML = icon("arrow") + (view.phase === "fight" ? "Next turn" : "Dashboard")
-    + `<small class="up-next">${next ? "Next · " + escapeText(next.short) : ""}</small>`;
+  const nextTurn = icon("arrow") + (view.phase === "fight" ? "Next turn" : "Dashboard")
+    + (next ? `<small class="up-next">Next · ${escapeText(next.short)}</small>` : "");
+  if (end.innerHTML !== nextTurn) end.innerHTML = nextTurn;
+  if (next) end.setAttribute("aria-label", "Next turn, " + next.name);
+  else end.removeAttribute("aria-label");
   $('[data-action="inspect-actor"]').disabled = !rowFor(view.acting);
   $("#attention").hidden = !view.attention;
 }
 
 function roster() {
-  const entries = view.rows.map(row => `<button class="entry" data-action="inspect" data-id="${row.token}">
+  const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" data-id="${row.token}">
     <span>${row.score}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
     <small>${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : ""}</small></button>`);
   return `<h1>Initiative</h1><div class="pages">${entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"}</div>

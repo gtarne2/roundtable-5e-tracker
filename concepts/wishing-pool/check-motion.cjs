@@ -72,6 +72,30 @@ for (const fps of [24, 30, 60, 144]) {
 }
 console.log("Fox timing, interrupted reaches, wake-up and reduced motion passed.");
 
+// The forward paw must finish moving before it takes the chin's weight.
+for (const fps of [24,60,144]) {
+  const dt=1/fps;
+  const settle=48.30107192835203;
+  for (const interrupt of [false,true]) {
+    const fox=controller();
+    let firstStep,firstContact,previous;
+    for(let tick=0;tick<5*fps;tick++){
+      const time=settle-1+tick*dt;
+      if(interrupt&&tick===Math.round(2.5*fps))fox.wake(time);
+      const pose=fox.sample(time,dt,0,0,false);
+      if(firstStep===undefined&&pose.step>.1)firstStep=time;
+      if(firstContact===undefined&&pose.chinLoad>.5)firstContact=time;
+      if(previous)assert(Math.abs(pose.chinLoad-previous.chinLoad)<4*dt);
+      if(pose.chinLoad>.8)assert(pose.tuck>.85&&pose.step<.18);
+      previous=pose;
+    }
+    assert(firstStep<firstContact&&firstContact-firstStep>.6, JSON.stringify({fps,interrupt,firstStep,firstContact}));
+    assert(interrupt?previous.chinLoad<.01:previous.chinLoad>.98);
+    assert.equal(fox.sample(settle,dt,0,0,true).chinLoad,0);
+  }
+}
+console.log("Paw placement, chin contact and interrupted settling passed.");
+
 // Sweep the production tail meshes through a reach, long rest and wake-up.
 // Inspect the rings before adding the fine hairs. The outside of a plume
 // must advance along its centre line even on the inside of a tight curve.
@@ -260,6 +284,27 @@ console.log("Turn continuity and distant lantern limits passed.");
     assert.equal(tracking.sample(63,1/fps,1,1,true,visitor).watchWeight,0);
   }
 }
+// A tap near a sleeping fox draws a short look, with no paw gesture.
+for (const fps of [24,60,144]) {
+  const fox=controller(), quiet=controller(), dt=1/fps;
+  const point={x:-1,y:0,z:4.5};
+  let look,recovered;
+  for(let i=0;i<=4*fps;i++){
+    const age=i*dt,t=62+age;
+    const pose=fox.sample(t,dt,0,0,false,{point,weight:1,splashAge:age});
+    const idle=quiet.sample(t,dt,0,0,false);
+    assert.equal(pose.reach,idle.reach);
+    if(i===Math.round(.3*fps)){
+      assert(pose.gazeX<idle.gazeX-.1,"Eyes should turn first");
+      assert(Math.abs(pose.turn-idle.turn)<Math.abs(pose.gazeX-idle.gazeX));
+    }
+    if(i===fps)look=pose;
+    if(i===4*fps)recovered=[pose,idle];
+  }
+  assert(look.open>.38&&look.rise>.33&&look.turn<-.3);
+  assert(Math.abs(recovered[0].turn-recovered[1].turn)<.001);
+  assert.equal(fox.sample(63,dt,0,0,true,{point,weight:1,splashAge:1}).watchWeight,0);
+}
 {
   const {shrineWeather,driftLeaf}=vm.runInNewContext(read("weather.js")+"\n({shrineWeather,driftLeaf})");
   const ease=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
@@ -282,9 +327,21 @@ console.log("Turn continuity and distant lantern limits passed.");
     }
     assert(nearest>=.368-1e-7&&nearest<.41);
     assert(p.x>.54,"Leaf must float past the lantern without lodging underneath");
+    const hit={x:0,y:0,z:0,w:1.37};
+    const drift={x:1,z:.3,lane:.3,spin:0,phase:1,radius:.07};
+    const lifted={...drift};
+    let peak=0;
+    for(let i=0;i<3*fps;i++){
+      driftLeaf(drift,1/fps,i/fps,[],0);
+      driftLeaf(lifted,1/fps,i/fps,[],0,[hit]);
+      peak=Math.max(peak,lifted.y-drift.y);
+    }
+    assert(peak>.016&&lifted.x>drift.x+.06);
+    assert.equal(lifted.y,drift.y,"The leaf must settle after the ripple passes");
+
   }
 }
-console.log("Gaze priority, weather timing and floating leaf clearance passed.");
+console.log("Splash attention, gaze priority, weather timing and floating leaf motion passed.");
 
 // Private health, turn order and weather use the same pure rules in the
 // browser and in Node. Test at the last-to-first turn, too.

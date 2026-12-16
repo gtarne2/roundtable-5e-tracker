@@ -1,8 +1,12 @@
 # Current development handoff
 
-**2026-12-16 · Cloud Linux · Windows DM scene integration · dev at f4486a8**
+**2026-12-16 · Cloud Linux · Wishing Pool final art pass · integration based on dev at f4486a8**
 
 **Current result** — The Windows DM dashboard offers **Settings → Combat scene → Wishing Pool → Open scene**. Classic remains the default. The scene uses the private turn list, shared vitals, next eligible row, final enemy HP adjustments, visibility and the dashboard writer. Click a lantern body to target or its caption to inspect. The round flower opens the full order. Use **Full card in Classic** for detailed actions, typed damage and player offers. A shortcut reopens the scene. Player sheets and Owlbear are unchanged.
+
+**Scene polish** — The shared motion brings a forepaw under the jaw before the kitsune settles. The cheek rests over the paw, nearby locks compress, and the bell and tassels settle at different rates. A nearby splash draws a short glance and sends floating leaves outward before the current catches them again. Tapping the moonlit wallpaper restores the controls. The DM scene gives the current initiative row a visible marker and exposes the full upcoming name to assistive technology.
+
+**Review** — The standalone scene builds to `target/wishing-pool/index.html`. Watch around 48 seconds after opening for the first quiet descent. The motion suite covers paw placement, sustained chin contact, interruption, reduced motion and ripple response. Chromium rehearsals use a simulated room. The full Windows build and joined-device test remain pending.
 
 **Next** — On Windows build both release helpers, run `launcher\build.cmd` and rehearse `node tests/party-launcher.cjs --initiative --scenes` and `node tests/party-launcher.cjs --dashboard`. Check a real join, simultaneous edits, response loss and switching modes. Then add a separate player projection and connect it to existing sheet actions and End Turn eligibility.
 

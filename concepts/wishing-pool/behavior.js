@@ -33,7 +33,7 @@ function foxBehavior(s){
   // smoothly decelerate out of the previous pose on the way to the next.
   const state={},speeds={};
   const joints={turn:25,tilt:18,nod:28,lean:17,roll:15,forward:20,
-    groom:22,rub:32,bowStretch:16,brace:25,reach:39,reachOut:39,curl:48,chase:32,pass:27,gazeX:58,gazeY:58};
+    groom:22,rub:32,bowStretch:16,tuck:22,step:29,chinLoad:17,brace:25,reach:39,reachOut:39,curl:48,chase:32,pass:27,gazeX:58,gazeY:58};
   function respond(p,dt){
     const steps=Math.max(1,Math.ceil(dt*160)),h=dt/steps;
     for(const key in joints){
@@ -73,10 +73,13 @@ function foxBehavior(s){
     const delay=cycle===0?0:sequence(cycle)*.97;
     const settle=watch(cycle);
     const riseAt=v=>(sleepy?.276:1)*hold(v,1.27+delay,2.43+delay,settle,settle+1.57);
-    const lift=max(riseAt(a),touchRise);
-    const rise=calm?.925:max(riseAt(a-.14),hold(since,.12,1.07,5.53,7.26));
+    const splashAge=calm?undefined:subject?.splashAge;
+    const alert=splashAge==null?0:subject.weight*hold(splashAge,.22,.83,1.54,2.7)*
+      (1-interest)*ease(6.8,8.1,a);
+    const lift=max(riseAt(a),touchRise,.52*alert);
+    const rise=calm?.925:max(riseAt(a-.14),hold(since,.12,1.07,5.53,7.26),.42*alert);
     const awake=calm?1:max(hold(a,.985+delay,1.47+delay,settle+.29,settle+1.36),
-      hold(since,.01,.215,5.81,6.78));
+      hold(since,.01,.215,5.81,6.78),.91*alert);
     const vigilance=calm?1:lift;
     const rest=1-vigilance;
     // Keep the current flight on a mid-swipe tap. A sleeping fox can
@@ -95,6 +98,18 @@ function foxBehavior(s){
     const stand=calm?0:hold(a,1.117+delay,1.684+delay,1.788+delay,2.519+delay);
     const settleIn=calm?0:hold(a,settle-.28,settle+.496,settle+.623,settle+1.745)*(1-interest);
     const nuzzle=calm?0:pulse(a,settle+1.453,.276,.584)*(1-interest);
+    // Slide one paw under the jaw before the shoulders come down.
+    // Leave the paw planted through a small splash or a sleepy look.
+    const nap = 1-hold(a,.61+delay,1.82+delay,settle-.52,settle+.71);
+    const pawAwake = hold(since,.09,.87,5.24,6.48);
+    const tuck = calm ? 0 : nap*(1-pawAwake);
+    const step = calm ? 0 : max(
+      (1-pawAwake)*(pulse(a,.79+delay,.31,.39)+pulse(a,settle-.42,.42,.48)),
+      pulse(since,.19,.29,.37)+pulse(since,5.34,.43,.59)
+    );
+    // The chin lands after the paw, then its weight stays there through a breath.
+    const chinLoad = calm ? 0 : tuck*ease(.44,.075,vigilance)*
+      (1-hold(since,0,.32,5.44,6.9))*(1-.64*nuzzle);
     // Brace on the opposite paw, flex the wrist, extend the toes,
     // withdraw to the body, then let the weight settle onto the pad.
     const brace=effort*hold(catchTime,-.947,-.543,.449,1.003);
@@ -141,8 +156,12 @@ function foxBehavior(s){
     const bowStretch=quiet*(cycle===0||washAt<settle-13||cycle%3===1?1:0)*
       hold(stretchAge,.13,1.67,2.58,4.34)*(1-groom);
     const relax=1-max(groom,bowStretch);
-    const watchWeight=calm||!subject?0:subject.weight*relax*vigilance*(1-interest)*
+    const ambientWatch=calm||!subject||splashAge!=null?0:subject.weight*relax*vigilance*(1-interest)*
       ease(7.94,9,a)*ease(settle-.22,settle-1.42,a);
+    const watchWeight=ambientWatch+alert*relax;
+    const splashEyes=splashAge==null?0:subject.weight*hold(splashAge,.09,.34,1.37,2.48)*
+      (1-interest)*relax*ease(6.8,8.1,a);
+    const eyeWeight=max(watchWeight,splashEyes);
     const dx=subject?subject.point.x-2.07:0,dy=subject?2.64-subject.point.y:0;
     const distance=subject?max(1.18,subject.point.z-.82):1;
     const yaw=Math.atan2(dx,distance),pitch=Math.atan2(dy,Math.hypot(distance,dx));
@@ -177,22 +196,24 @@ function foxBehavior(s){
       const left=side<0;
       const prick=twitch(a-(left?.79:1.174)-delay)+twitch(since-(left?.012:.276));
       const sound=twitch(a-listenAt+(side===listenSide?.263:-.269));
+      const splashEar=splashAge==null?0:subject.weight*twitch(splashAge-(left?.04:.12))*
+        ease(6.8,8.1,a)*(1-interest);
       const nap=sequence(beat+side+23)>.61?twitch(local-.64-6.87*sequence(beat+side+74)):0;
-      const flick=(left?rub*.43:0)+prick+.686*sound+.707*nap+(left?.679*twitch(a-4.11):.717*twitch(a-6.963));
+      const flick=(left?rub*.43:0)+prick+.686*sound+.707*nap+.64*splashEar+(left?.679*twitch(a-4.11):.717*twitch(a-6.963));
       const seek=hold(a,listenAt-.273,listenAt+.095,listenAt+.916,listenAt+1.559);
       const earLift=calm?1:max(hold(a,.854+delay+(left?0:.18),1.598+delay,settle+.839,settle+1.929),
-        hold(since,0,left?.261:.443,6.041,7.27));
+        hold(since,0,left?.261:.443,6.041,7.27),.73*alert);
       return {lift:earLift,flick:calm?0:flick,orient:calm?0:
         .18*chase*side+.165*watchWeight*side*Math.sin(yaw)+.359*seek*(side===listenSide?1:-.47)+.089*stretch};
     };
     const looking=mix(mix(turn,-.24+.092*rub,groom),track(yaw,.68),watchWeight);
     const bow=mix(mix(nod,.47-.14*rub,groom)+.141*bowStretch,track(pitch,.44),watchWeight);
     return respond({time:t,moth,summoned,calm,rise,rest,breath,brace,reach,reachOut,curl,land,
-      groom,rub,bowStretch,
+      groom,rub,bowStretch,tuck,step,chinLoad,
       lean:lean*relax+.142*(looking-turn)*relax+.12*groom,turn:looking,
       tilt:tilt*relax-.19*groom-.1*rub+.105*watchWeight*sin(t*2.05),nod:bow,roll:roll-.073*groom,
       forward:forward*relax+.096*watchWeight+.18*groom+.34*bowStretch,open,
-      gazeX:mix(gazeX,track(1.49*yaw,.98),watchWeight),gazeY:mix(gazeY,-track(pitch*1.8,.97),watchWeight),
+      gazeX:mix(gazeX,track(1.49*yaw,.98),eyeWeight),gazeY:mix(gazeY,-track(pitch*1.8,.97),eyeWeight),
       ear,interest,chase,pass,listen,sniff,stretch,slowBreath,watchWeight,
       recoil:effort*twitch(catchTime-.668),anticipate:effort*pulse(catchTime,-.946,.263,.406)},dt);
   }

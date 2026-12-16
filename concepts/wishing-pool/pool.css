@@ -1110,7 +1110,7 @@ dialog h2 { margin-right:auto; }
 .up-next {
   position:absolute;top:calc(100% + .4rem);left:50%;transform:translateX(-50%);
   width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-size:max(1.8rem,12px);font-weight:500;color:#f4dbc0;line-height:1.15;
+  font-size:max(1.91rem,13px);font-weight:600;color:#f4dbc0;line-height:1.15;
 }
 .table .up-next { width:19rem; }
 @media(max-aspect-ratio:5/4){

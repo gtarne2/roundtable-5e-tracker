@@ -112,19 +112,21 @@ function chestFur(s,root){
       }
       // The chin presses into the upper locks. The lower tips fan out
       // against the legs and shelf instead of scaling with the torso.
+      const jaw=1-ease(.19,.69,abs(rx-head.position.x));
+      const pressure=p.chinLoad*jaw*ease(0,.8,z);
       const press=ease(1.98,.96,head.position.y)*max(0,z);
       const curl=.373+.052*layer;
       const end=.029+.077*layer+.191*spread;
-      const dy=length*(1-.084*press);
+      const dy=length*(1-.084*press-.075*pressure);
       for(let i=g.begin;i<g.end;i++){
         const v=vertices[i],q=v.q,q2=q*q,mid=2*q*(1-q);
         const r=mid*curl+q2*end;
         const across=v.dx+g.sweep*q2;
         const out=r+v.dz+.061*q*spread;
-        const Y=ry-dy*(.77*q+.23*q2)+g.dy*q2-.084*press*q;
+        const Y=ry-dy*(.77*q+.23*q2)+g.dy*q2-.084*press*q-.137*pressure*mid;
         const floor=.054+.312*ease(.27,.678,spread)*max(0,z);
         const cushion=max(0,floor-Y);
-        const X=rx+nx*out+nz*across+g.dx*q2+nx*(cushion*.42+press*.119*q);
+        const X=rx+nx*out+nz*across+g.dx*q2+nx*(cushion*.42+press*.119*q+pressure*.099*mid);
         const Z=rz+nz*out-nx*across+g.dz*q2-nz*(.387*cushion+.098*press*q);
         pos.setXYZ(i,X,Y+cushion*.964,Z);
         norm.setXYZ(i,nx*v.nz+nz*v.nx+q*g.dx,v.ny+.147*mid+q*g.dy,nz*v.nz-nx*v.nx+q*g.dz);

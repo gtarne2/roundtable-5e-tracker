@@ -35,6 +35,8 @@ function startShrine(view){
   const rain=shrineRain(s);
   const weatherMode=document.getElementById("weather");
   let wet=0;
+  let splash=null;
+  const splashPoint=V();
   let lastMove=-20,noticed=-20,litAt=-20,actorId;
   function attention(a,calm,dt){
     const weather=shrineWeather(a,ease);
@@ -47,6 +49,10 @@ function startShrine(view){
     s.meteor.value.set(calm?-1:weather.meteor,weather.drift);
     const leaf=visitor(a,calm);
     if(calm)return null;
+    if(wall<.5&&splash){
+      const age=a-splash.at;
+      if(age>=0&&age<2.7)return {point:splashPoint,weight:splash.strength,splashAge:age};
+    }
     if(leaf?.weight)return leaf;
     const lamp=river.positionOf(actorId);
     const age=a-litAt;
@@ -168,7 +174,7 @@ function startShrine(view){
   doc.addEventListener("pointerup",e=>{
     if(!drag||e.pointerId!==drag.id)return;
     skipClick=drag.moved;drag=null;
-    if(skipClick||reduceMotion.matches)return;
+    if(skipClick||reduceMotion.matches||doc.body.classList.contains("wallpaper"))return;
     const ray=new T.Raycaster();
     ray.setFromCamera({x:e.clientX/width*2-1,y:1-e.clientY/height*2},camera);
     const hit=ray.intersectObject(fox.root,true)[0];
@@ -179,7 +185,14 @@ function startShrine(view){
       }
       skipClick=true;
     }else if(e.clientY>height*.53){
-      river.ripple(e.clientX,e.clientY,t,1.37);
+      const point=river.ripple(e.clientX,e.clientY,t,1.37);
+      if(!point)return;
+      // Keep one glance coherent while repeated taps still disturb the water.
+      const distance=Math.hypot(point.x-fox.root.position.x,point.z-fox.root.position.z);
+      if(distance<8&&(!splash||t-splash.at>=2.7)){
+        splashPoint.copy(point);
+        splash={at:t,strength:mix(.53,1,ease(8,2.5,distance))};
+      }
       if(view===window)waterDrop(e.clientX/width*2-1);
       skipClick=true;
     }

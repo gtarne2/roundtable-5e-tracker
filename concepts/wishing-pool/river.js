@@ -201,6 +201,7 @@ function moonRiver(s){
     const p=id===undefined?place(x,y):positionOf(id);
     if(!p)return;
     ripples.unshift(ripples.pop().set(p.x,p.z,t,strength));
+    return p;
   }
 
   const paperCache=new Map();

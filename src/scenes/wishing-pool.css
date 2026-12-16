@@ -14,6 +14,7 @@
 }
 #sheet .entry { display: grid; grid-template-columns: 3rem 3rem 1fr auto; width: 100%; text-align: left; overflow-wrap: anywhere; }
 #sheet .entry small, #sheet .entry svg, #sheet .full, #sheet .choices svg, #sheet .subtitle { color: var(--gold); }
+#sheet .entry[aria-current="step"] { background: #f6d9af16; box-shadow: inset 2px 0 var(--gold); }
 #sheet button:hover { background: #f6d9af12; }
 .dossier { text-align: center; overflow-wrap: anywhere; }
 .dossier .emblem { margin: 1.4rem auto 0; }

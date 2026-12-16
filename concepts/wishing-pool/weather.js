@@ -60,7 +60,7 @@ function mapleVisitor(s){
 
 // Advect the fallen leaves in pool coordinates. Split the current around
 // each moving hull and keep the tip of the leaf outside the cedar rim.
-function driftLeaf(p,dt,t,boats,wind){
+function driftLeaf(p,dt,t,boats,wind,hits=[]){
   const {sin,cos,hypot}=Math;
   const h=Math.min(dt,.12);
   const flow=.082+.047*sin(p.phase)+.09*wind;
@@ -68,6 +68,20 @@ function driftLeaf(p,dt,t,boats,wind){
   p.z+=h*((p.lane-p.z)*.32+.032*cos(p.x*4-1.54*t));
   p.spin+=h*(.25+.3*cos(p.phase+t));
   p.y=.017+.006*sin(t*2+p.phase);
+  // The moving crest lifts the leaf and carries it away from the splash.
+  // Apply it before the hull test so a wave cannot push a leaf through a boat.
+  for(const hit of hits){
+    const age=t-hit.z;
+    if(age<0||age>2.7)continue;
+    const x=p.x-hit.x,z=p.z-hit.y,d=hypot(x,z);
+    const offset=d-1.67*age;
+    if(d<.001||Math.abs(offset)>.85)continue;
+    const wave=hit.w*(1-Math.exp(-16*age))*Math.exp(-8*offset*offset-1.05*age);
+    p.x+=h*.32*wave*x/d;
+    p.z+=h*.32*wave*z/d;
+    p.spin+=h*wave*1.29*sin(p.phase+z);
+    p.y+=.051*wave*cos(offset*7);
+  }
   for(const boat of boats){
     if(!boat.w)continue;
     const x=p.x-boat.x,z=p.z-boat.y;
@@ -108,7 +122,7 @@ function fallenMaples(s){
   });
   return (t,dt,boats)=>{
     leaves.forEach((p,i)=>{
-      driftLeaf(p,dt,t,boats,s.gust.value);
+      driftLeaf(p,dt,t,boats,s.gust.value,s.waterHits);
       tile.position.set(p.x,p.y,p.z);
       tile.rotation.set(-1.48+.097*Math.sin(t*2+p.phase),.1,p.spin);
       tile.scale.setScalar(p.radius*s.ease(6.8,6.25,Math.abs(p.x)));

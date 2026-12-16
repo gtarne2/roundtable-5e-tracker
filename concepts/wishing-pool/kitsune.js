@@ -3,7 +3,7 @@
 // The face, markings and eyelids all use the same curved facial surface.
 // Local +Z points out of the muzzle and +Y points towards the ears.
 function moonFox(s) {
-  const {scene,V,ease,group,ball,post,ring,grid,mesh,line,bake}=s;
+  const {T,scene,V,ease,group,ball,post,ring,grid,mesh,line,bake}=s;
   const {sin,cos,PI}=Math, tau=2*PI;
   const root=group(scene,2.23,.34,.04);
   const red=0xc32130,ink=0x190e27,gold=0xfeb640;
@@ -39,58 +39,85 @@ function moonFox(s) {
     line(gem,[[-.043,-.27,.241],[0,-.223,.228],[.043,-.27,.241]],.007,0xffdf86,"BRASS",6,4);
     ball(gem,0,-.269,.243,.011,.011,.011,0xffedae,"PAINT",6);
   }
-  for(let side of [-1,1]){
+  const tassels=[];
+  for(const side of [-1,1]){
     line(bell,[[0,0,0],[.245*side,.11,0],[.333*side,.05,0],[.28*side,-.063,.02],[.046*side,0,.034]],.04,red);
-    ball(bell,.28*side,-.138,-.054,.064,.09,.059,red,"SILK",12);
-    post(bell,.295*side,-.227,-.047,.078,.085,.063,gold,"METAL");
+    const fringe=new T.Group();
+    fringe.position.set(.28*side,-.095,-.049);
+    ball(fringe,0,-.043,-.005,.064,.09,.059,red,"SILK",12);
+    post(fringe,.015*side,-.132,.002,.078,.085,.063,gold,"METAL");
     for(let j=0;j<11;j++){
       const x=(j-5)*.012;
-      line(bell,[[.3*side+x,-.246,-.046],[.354*side+x*1.48,-.425,-.032],[.407*side+x*1.96,-.705+.045*cos(j*6.6),.031*sin(j)]],
+      line(fringe,[[.02*side+x,-.151,.003],[.074*side+x*1.48,-.33,.017],[.127*side+x*1.96,-.61+.045*cos(j*6.6),.049+.031*sin(j)]],
         u=>.018-.011*u**4,j%2?0xe82622:0xb2131b,"SILK",8,4);
     }
+    bake(fringe);
+    tassels.push({fringe,side,pitch:0,velocity:0});
   }
   bake(bell);
+  for(const {fringe} of tassels)bell.add(fringe);
   const legs=[limb(root,-1),limb(root,1)];
   const tails=moonTails(s,root);
-  const shoulder=V(),hook=V(),previous=V();
-  let swing=0,speed=0;
+  const shoulder=V(),hook=V(),previous=V(),chin=V(),pillow=V();
+  let swing=0,speed=0,pitch=0,pitchSpeed=0;
   function update(t,dt,focusX,focusY,calm){
     const p=behavior.sample(t,dt,focusX,focusY,calm,s.subject);
     const {turn,nod,tilt,rise,breath,rest,lean,reach,reachOut,curl,brace,land,roll}=p;
-    const {groom,rub,bowStretch}=p;
+    const {groom,rub,bowStretch,tuck,step,chinLoad}=p;
     const lift=1-rest;
     const height=1.028+lift*1.31+.031*p.slowBreath*lift+.017*breath+.069*p.stretch-
       .086*reach-.067*land+.091*p.pass-.034*p.sniff-.064*p.anticipate-.67*groom+.082*rub-.67*bowStretch;
     head.position.set(-.162+.509*lean+turn*.313-.092*reachOut,height,
       .347+.621*rest+p.forward+.079*lift*(1-rise));
-    head.rotation.set(nod,turn,tilt,"YXZ");
-    chest.position.set(.042+lean,.589+.762*rise+.058*breath-.084*brace-.066*land-.22*groom-.42*bowStretch,
+    head.rotation.set(nod-.064*chinLoad,turn-.147*chinLoad,tilt+.096*chinLoad,"YXZ");
+    if(chinLoad>0){
+      // Seat the underside of the jaw over the pad in rock coordinates.
+      // Keep this contact through the small motion of a sleeping breath.
+      chin.set(0,-.749,1.045).applyQuaternion(head.quaternion);
+      pillow.set(-.793+.285*tuck,.398+.127*step,1.475+.262*tuck).sub(chin);
+      head.position.lerp(pillow,chinLoad*.98);
+    }
+    chest.position.set(.042+lean,.589+.762*rise+.058*breath-.084*brace-.066*land-.22*groom-.42*bowStretch-.052*chinLoad,
       -.127+.157*rest+.527*p.forward);
     chest.rotation.set(.015+nod*.137,turn*.424,roll,"YXZ");
     chest.scale.set(1+.021*breath,.736+.264*rise,.985+.016*breath);
     body(p,dt,chest,head);
     hook.set(0,.218,1.173).multiply(chest.scale).applyQuaternion(chest.quaternion).add(chest.position);
-    if(calm||dt>.22||dt<=0){swing=0;speed=0}
-    else{
+    if(calm||dt>.22||dt<=0){
+      swing=speed=pitch=pitchSpeed=0;
+      for(const cloth of tassels)cloth.pitch=cloth.velocity=0;
+    }else{
       const steps=Math.ceil(dt*90),h=dt/steps;
       const target=Math.max(-.39,Math.min(.39,1.99*(hook.x-previous.x)/dt));
+      const depth=Math.max(-.28,Math.min(.28,1.34*(hook.z-previous.z)/dt));
       for(let i=0;i<steps;i++){
+        pitchSpeed+=h*(61*(depth-pitch)-8.1*pitchSpeed);
+        pitch+=pitchSpeed*h;
+        for(const cloth of tassels){
+          const pull=-.092*pitchSpeed-.038*cloth.side*speed;
+          cloth.velocity+=h*(36*(pull-cloth.pitch)-6.3*cloth.velocity);
+          cloth.pitch+=cloth.velocity*h;
+        }
         speed+=h*(82*(target-swing)-8.7*speed);
         swing+=speed*h;
       }
     }
     previous.copy(hook);
     bell.position.copy(hook);
-    bell.rotation.set(-.316+.044*p.slowBreath-.079*reach,.418*turn,swing+.13*p.recoil);
+    bell.rotation.set(-.316+.044*p.slowBreath-.079*reach+pitch-.13*chinLoad,.418*turn,swing+.13*p.recoil);
+    for(const {fringe,side,pitch} of tassels){
+      fringe.rotation.set(pitch+.11*chinLoad,side*.37*pitch,side*.06*chinLoad-.42*pitch);
+    }
     bell.scale.setScalar(.796+.204*lift);
     for(const {flex,paw,side} of legs){
       if(side<0){
-        const liftPaw=.747*reach+.203*curl+.714*groom+.407*rub;
+        const liftPaw=.747*reach+.203*curl+.714*groom+.407*rub+.127*step;
 
-        paw.position.set(-.714-.311*reach-.307*reachOut+.048*curl-.107*groom-.231*rub,
-          .161+liftPaw,1.161+.733*reachOut-.146*curl+.393*groom+.36*bowStretch);
+        paw.position.set(-.714+.285*tuck-.311*reach-.307*reachOut+.048*curl-.107*groom-.231*rub,
+          .161+liftPaw,1.161+.262*tuck+.733*reachOut-.146*curl+.393*groom+.36*bowStretch);
         paw.rotation.set(-1.111*reachOut+.362*curl,-.294*reachOut-.125*curl,-.314*reach+.155*curl);
-        paw.rotation.x-=.93*groom+.173*rub;
+        paw.rotation.x-=.93*groom+.173*rub+.17*step;
+        paw.rotation.y-=.14*tuck;
         paw.rotation.z-=.29*groom;
       }else paw.position.z=1.349+.267*bowStretch;
       shoulder.set(chest.position.x+.616*side,chest.position.y-.071+.064*roll*side,
