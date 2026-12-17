@@ -748,6 +748,10 @@ function setupMonsterActions(el, change, selectRow) {
   el("dm-clear-roll").onclick = () => change({kind:"monster_action", id:row.id,
     action:{kind:"queue_roll", rule:rule().id, roll:null}});
 
+  // Read the live target only while this actor's controls are in the pool.
+  // Keep the Classic quick-strike draft independent.
+  let poolAim;
+  render.aim = get => { poolAim = get; };
   el("dm-preview-action").onclick = () => {
     const power = rule();
     if (!power) return;
@@ -771,7 +775,9 @@ function setupMonsterActions(el, change, selectRow) {
         .flatMap(entry => [...entry.input.strikes].reverse().map(strike => strike.target))
         .find(target => target && rows.some(row => row.id === target));
       const players = rows.filter(row => !row.enemy && (row.damage_recipient || !room.combat.rows.includes(row)));
-      const defaultTarget = recent || (players.length === 1 ? players[0].id : "");
+      const aim = poolAim?.();
+      const poolTarget = rows.find(candidate => candidate.id === aim)?.id;
+      const defaultTarget = poolTarget || recent || (players.length === 1 ? players[0].id : "");
       const add = Object.assign(make("button", "Add strike or target"), {type:"button"});
       const remove = Object.assign(make("button", "Remove last strike"), {type:"button"});
       // R121: a strike with alternatives has an Attack picker; changing it rebuilds the row's

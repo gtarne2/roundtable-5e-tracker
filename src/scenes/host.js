@@ -4,7 +4,38 @@
 // Classic keeps polling and owns all mutations while the dialog is open.
 window.roundtableScenes = (() => {
   const registry = /* built-in scenes */[];
-  function connect({settings, anchor, role, project, dispatch}) {
+  let refreshOption;
+  // A target is a suggestion only during the originating sheet click. A later
+  // Classic action must never inherit an earlier pool selection.
+  const aims = new WeakMap();
+  function invoke(control, row) {
+    if (row) aims.set(control, row);
+    try { control.click(); }
+    finally { aims.delete(control); }
+  }
+  function connect({settings, anchor, role, project, dispatch, tools}) {
+    const folio = sceneFolio();
+    // Share the same disambiguated names across lanterns, private panels and
+    // attack notes. Keep assigned numbers through sorting or a creature leaving.
+    const labels = new Map();
+    let encounter, rows;
+    const rowFor = id => rows?.find(row => row.id === id);
+    const target = () => selection && rowFor(selection.id);
+    function nameRows(view) {
+      if (encounter !== view.encounter) labels.clear();
+      encounter = view.encounter;
+      rows = view.rows;
+      const counts = new Map();
+      for (const row of rows) if (!row.masked) counts.set(row.name,(counts.get(row.name) || 0)+1);
+      for (const row of rows) {
+        if (row.masked) continue;
+        if (!labels.has(row.name) && counts.get(row.name) > 1) labels.set(row.name,new Map());
+        const group = labels.get(row.name);
+        if (!group) continue;
+        if (!group.has(row.id)) group.set(row.id,group.size+1);
+        row.name += " · "+group.get(row.id);
+      }
+    }
     const key = "roundtable-scene-" + role;
     const group = document.createElement("fieldset");
     group.id = "scene-settings";
@@ -25,13 +56,23 @@ window.roundtableScenes = (() => {
     document.body.append(dialog);
     let port, selection, serial = 0, previous, pending = false, available = false, timer;
     const send = message => port?.postMessage(message);
-    function close() {
+    function dispose() {
+      folio.close();
       clearTimeout(timer);
       port?.close();
-      port = previous = null;
+      port = previous = rows = null;
+      labels.clear();
       dialog.close();
       dialog.replaceChildren();
       dialog.removeAttribute("data-wallpaper");
+    }
+    // Preserve the camera, animal and sound graph across short trips to the sheet.
+    // Returning to the default scene, changing rooms or leaving destroys the frame.
+    function pause() {
+      if (!port) return dispose();
+      folio.close();
+      send({type:"pause", paused:true});
+      dialog.close();
     }
     function update(enabled = available) {
       available = enabled;
@@ -39,10 +80,12 @@ window.roundtableScenes = (() => {
       shortcut.hidden = !choice.value;
       if (shortcut.textContent !== choice.selectedOptions[0].text) shortcut.textContent = choice.selectedOptions[0].text;
       shortcut.disabled = group.querySelector("button").disabled = !enabled || !choice.value;
-      if (!enabled && dialog.open) close();
+      if (!enabled && dialog.childElementCount) dispose();
       if (!port) return;
       const view = project();
-      if (selection && (selection.encounter !== view.encounter || !view.rows.some(row => row.id === selection.id))) selection = null;
+      nameRows(view);
+      if (selection && (selection.encounter !== view.encounter || !view.rows.some(row => row.id === selection.id && !row.masked))) selection = null;
+      folio.update(view.encounter);
       const signature = JSON.stringify(view);
       if (signature === previous) return;
       previous = signature;
@@ -50,7 +93,7 @@ window.roundtableScenes = (() => {
     }
     async function receive(event) {
       const data = event.data;
-      if (event.target !== port || !data) return;
+      if (event.target !== port || !data || !dialog.open) return;
       if (data.type === "wallpaper") {
         dialog.toggleAttribute("data-wallpaper", data.enabled === true);
         return;
@@ -58,7 +101,7 @@ window.roundtableScenes = (() => {
       if (data.type === "target") {
         const view = project();
         if (view.encounter === data.encounter) {
-          selection = view.rows.some(row => row.id === data.id) ? {encounter:view.encounter, id:data.id} : null;
+          selection = view.rows.some(row => row.id === data.id && !row.masked) ? {encounter:view.encounter, id:data.id} : null;
         }
         return;
       }
@@ -78,8 +121,10 @@ window.roundtableScenes = (() => {
       else {
         pending = true;
         try {
-          const result = await dispatch(data.action, data.id, data.amount);
-          if (result === "classic") close();
+          const result = ["actions","responses","history"].includes(data.action)
+            ? tools?.(data.action, data.id, folio, {target, rowFor, refreshOption})
+            : await dispatch(data.action, data.id, data.amount);
+          if (result === "classic" && reply === port) pause();
           else if (!result) error = "Change declined. Check the dashboard and try again.";
         } catch {
           error = "No confirmation from the room. Check Classic before retrying.";
@@ -94,6 +139,13 @@ window.roundtableScenes = (() => {
       const scene = registry.find(item => item.id === choice.value);
       if (!scene || !available || dialog.open) return;
       settings.close();
+      if (port) {
+        dialog.showModal();
+        update();
+        send({type:"pause", paused:false});
+        dialog.querySelector("iframe").focus();
+        return;
+      }
       const frame = document.createElement("iframe");
       frame.title = scene.name;
       frame.sandbox = "allow-scripts";
@@ -101,7 +153,7 @@ window.roundtableScenes = (() => {
       exit.type = "button";
       exit.className = "scene-exit";
       exit.textContent = "‹ Classic";
-      exit.onclick = close;
+      exit.onclick = pause;
       const loading = document.createElement("div");
       loading.className = "scene-loading";
       loading.textContent = "Opening " + scene.name + "…";
@@ -130,14 +182,14 @@ window.roundtableScenes = (() => {
       dialog.prepend(frame);
     }
     choice.onchange = () => {
+      dispose();
       try { localStorage.setItem(key, choice.value); } catch {}
       update();
     };
-    dialog.onclose = () => { if (!dialog.open && dialog.childElementCount) close(); };
-    dialog.oncancel = event => { event.preventDefault(); close(); };
+    dialog.oncancel = event => { event.preventDefault(); pause(); };
     group.querySelector("button").onclick = shortcut.onclick = open;
     update(false);
     return {update};
   }
-  return {connect};
+  return {connect, invoke, aimFor:control => aims.get(control), registerOptions(update) { refreshOption = update; }};
 })();

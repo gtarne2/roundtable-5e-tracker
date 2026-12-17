@@ -139,14 +139,19 @@ const partyInitiative = (() => {
       note.hidden = false;
     };
     const endTurn = document.getElementById("end-my-turn");
+    const aligned = (combat = board()) => {
+      if (!combat?.joined) return false;
+      if (!combat.running) return true;
+      const progress = previewEncounter.current().progress;
+      const actor = combat.rows.find(row=>row.id === combat.current);
+      return Boolean(actor && progress?.round === combat.round && progress.current === actor.key
+        && progress.partyClock?.encounter === combat.id && progress.partyClock?.key === view.room_id + "/" + view.self_id);
+    };
     const turnReady = id => {
       const combat = board();
-      const progress = previewEncounter.current().progress;
-      if (!id || !combat?.running || !combat.joined || combat.current !== id ||
-          progress?.round !== combat.round || progress?.partyClock?.encounter !== combat.id ||
-          progress.partyClock?.key !== view.room_id + "/" + view.self_id) return false;
+      if (!id || !combat?.running || combat.current !== id || !aligned(combat)) return false;
       const key = combat.rows.find(row => row.id === id)?.key;
-      return Boolean((key === "owner" || key?.startsWith("companion:")) && progress.current === key);
+      return key === "owner" || Boolean(key?.startsWith("companion:"));
     };
     async function endTurnFor(id) {
       if (!turnReady(id) || busy) return false;
@@ -170,7 +175,7 @@ const partyInitiative = (() => {
       }
     }
     endTurn.onclick = () => endTurnFor(endTurn.dataset.row);
-    const scene = window.connectPlayerScene?.({board, turnReady, endTurnFor, busy:() => busy});
+    const scene = window.connectPlayerScene?.({board, turnReady, endTurnFor, aligned:() => !busy && aligned(), busy:() => busy});
     const sync = async state => {
       const hadBoard = Boolean(board());
       view = state;

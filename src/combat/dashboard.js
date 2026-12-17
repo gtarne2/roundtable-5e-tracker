@@ -230,6 +230,7 @@
     else tools.removeAttribute("title");
   }
 
+  window.roundtableScenes?.registerOptions(updateAction);
   const quick = setupQuickActions(groups, updateAction);
   companionControls.start();
 
@@ -487,7 +488,7 @@
     const attack = event.target.closest("[data-record-attack]");
     if (attack) {
       if (!attack.disabled) {
-        encounterTracker.recordAttack(attack.dataset.recordAttack, attack.closest("article"), combatTools.originOf(attack));
+        encounterTracker.recordAttack(attack.dataset.recordAttack, attack.closest("article"), combatTools.originOf(attack), window.roundtableScenes?.aimFor(attack)?.name);
       }
       return;
     }

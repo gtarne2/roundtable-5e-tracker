@@ -768,7 +768,7 @@ const encounterTracker = (() => {
     // Enter in the quick box has no single meaning, so it does nothing.
     if (event.key === "Enter" && event.target.matches?.("[data-hp-amount]")) event.preventDefault();
   });
-  function recordAttack(name, card, origin) {
+  function recordAttack(name, card, origin, targetName) {
     return update((progress, state) => {
       const sequence = combatTools.recordWeapon(state, card.querySelector(".option-execute")?.dataset.turnCost);
       if (!sequence) return false;
@@ -778,7 +778,7 @@ const encounterTracker = (() => {
         round: progress.active === false ? null : progress.round, sequence: ++progress.sequence};
       combatTools.noteStrike(progress.lastAttack.sequence, origin);
       byId("encounter-status").textContent = "Recorded attack with " + name + ".";
-      const label = ["Attack with " + name, typeof sequence === "string" ? sequence : "", roll].filter(Boolean).join(" · ");
+      const label = ["Attack with " + name, targetName && "Target " + targetName, typeof sequence === "string" ? sequence : "", roll].filter(Boolean).join(" · ");
       previewEncounter.log(state, "attack", label, source);
       return "attacking with " + name;
     });

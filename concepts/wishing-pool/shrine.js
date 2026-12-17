@@ -93,7 +93,7 @@ function startShrine(view){
     river.layout();
   }
   function paint(ms){
-    if(view.closed||doc.hidden)return;
+    if(view.closed||doc.hidden||doc.body.hasAttribute("data-paused"))return;
     if(ms&&!paced(ms)){
       frame=view.requestAnimationFrame(paint);
       return;
@@ -224,6 +224,7 @@ function startShrine(view){
   });
   monitor.observe(doc.getElementById("lanterns"),{childList:true});
   monitor.observe(doc.body,{attributes:true,attributeFilter:["class"]});
+  doc.addEventListener("scene-pause",reset);
   reduceMotion.addEventListener("change",reset);
   controls.addEventListener("change",settings);
   doc.addEventListener("visibilitychange",reset);
@@ -233,6 +234,7 @@ function startShrine(view){
     doc.removeEventListener("visibilitychange",reset);
     reactions.dispose();
     view.cancelAnimationFrame(frame);monitor.disconnect();
+    doc.removeEventListener("scene-pause",reset);
     reduceMotion.removeEventListener("change",reset);
   };
   view.addEventListener("pagehide",()=>{cleanup();renderer.dispose()},{once:true});

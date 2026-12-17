@@ -197,7 +197,7 @@ const concentrationControls = (() => {
           companionControls.conjure(state, card, proposal.focus ? state.focus.active?.id : null);
         }
         const situational = proposal.advantageSelected ? "Advantage · " + proposal.advantage : "";
-        previewEncounter.log(state, "cast", ["Cast " + proposal.name, kind, roll, situational].filter(Boolean).join(" · "), source);
+        previewEncounter.log(state, "cast", ["Cast " + proposal.name, proposal.attackTarget && "Target " + proposal.attackTarget, kind, roll, situational].filter(Boolean).join(" · "), source);
         castName = String(proposal.name).slice(0, 80);
       }
       if (result && proposal.map) {
@@ -516,6 +516,8 @@ const concentrationControls = (() => {
       advantage: tools.dataset.conditionalAdvantage, dc: tools.dataset.saveDc, damage: tools.dataset.baseDamage,
       damageType: tools.dataset.damageType, extraDamage: tools.dataset.extraDamage, spellSave: tools.dataset.spellSave, colour: tools.dataset.spellColour,
       look: tools.dataset.spellLook, buff: readBuff(tools.dataset.spellBuff), summon: readSummon(tools.dataset.spellSummon)};
+    const aim = window.roundtableScenes?.aimFor(control);
+    if (aim && tools.dataset.baseAttack) proposal.attackTarget = aim.name;
     proposal.healing = tools.hasAttribute("data-healing-cast");
     const mapReady = partyInitiative.templates.available() && Boolean(tools.dataset.spellArea);
     const saveSpell = partyInitiative.templates.available() && Boolean(proposal.spellSave && proposal.dc && proposal.damage);
@@ -571,6 +573,21 @@ const concentrationControls = (() => {
       .map((pool) => new Option(pool.name, pool.key)));
     openSave(proposal);
     openMap(tools, Boolean(focus));
+    if (aim) {
+      // Sheet, room and map use different keys. Only select existing choices,
+      // and let the caster review or change every one before confirming.
+      const member = aim.key !== "owner" && aim.member_id && partyActions.members().find(m => m.member_id === aim.member_id);
+      const key = member ? partyActions.memberKey(member) : aim.key;
+      const choose = (id, value) => {
+        const boxes = [...byId(id).querySelectorAll("input[type=checkbox]")];
+        if (boxes.some(box => box.value === value)) for (const box of boxes) box.checked = box.value === value;
+      };
+      if (proposal.healing) choose("cast-healing-targets", key?.replace(/^companion:/,""));
+      if (tracking) choose("cast-targets", key);
+      if (saveReady) choose("cast-save-targets", aim.id);
+      if (mapReady && [...castForm.elements.mapAim.options].some(option => option.value === aim.id))
+        castForm.elements.mapAim.value = aim.id;
+    }
     openSummon(proposal);
     renderCost();
     castDialog.showModal();

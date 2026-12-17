@@ -39,3 +39,17 @@
 
 .dossier .resources { display: grid; grid-template-columns: 1fr auto; gap: .6em 1em; font-size: max(14px, 2.2rem); text-align: left; }
 .dossier .resources dd { margin: 0; color: var(--gold); font-variant-numeric: tabular-nums; }
+#sheet .roster-head { display:flex; align-items:center; justify-content:space-between; }
+#sheet .roster-head button { color:var(--gold); min-height:34px; font-size:max(14px,2.1rem); }
+#find-order { width:100%; min-height:34px; font-size:max(15px,2.22rem); border:1px solid var(--line); border-radius:.55rem; padding:.6rem 1.15rem; background:#0003; margin-bottom:.8rem; }
+#find-order::placeholder { color:#fff1d4a6; }
+#empty-order { text-align:center; padding:1em; }
+#sheet .budget { font-size:max(13px,1.9rem); color:var(--gold); }
+#sheet .budget .used { color:#dabfc0; }
+#sheet .dossier .emblem { margin-top:.7rem; }
+#sheet .dossier .flower { width:6rem; height:6rem; }
+#sheet .dossier h1 { margin:.5rem 0; }
+#sheet .dossier .choices { margin-top:.8rem; }
+#sheet .dossier + .full { flex-shrink:0; }
+#sheet .entry[hidden] { display:none; }
+.float:disabled { opacity:1; }

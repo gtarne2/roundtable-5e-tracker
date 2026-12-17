@@ -880,6 +880,8 @@ function setupDmInitiative(request, refresh) {
   const kindOf = row => row?.enemy?.template?.monster?.name || String(row?.enemy?.name || "").replace(/\s+\d{1,3}$/, "");
   const groupOf = row => !row?.enemy ? [] : (room?.combat?.rows || []).filter(r => r.enemy
     && kindOf(r) === kindOf(row) && Boolean(r.enemy.revealed) === Boolean(row.enemy.revealed));
+  let sceneActor;
+  const actionRow = () => sceneActor ? room.combat.rows.find(row=>row.id === sceneActor) : selected();
   const renderActions = setupMonsterActions(el, change, id => { order.value = id; controls(); });
 
   function controls() {
@@ -912,7 +914,7 @@ function setupDmInitiative(request, refresh) {
     el("dm-victory").hidden = !(board.running && enemies.length && enemies.every(r => r.enemy.hp === 0));
     // The turn buttons are set first, so a fault drawing the monster actions can't leave
     // Start or Next Turn stuck disabled (playtest 5).
-    try { renderActions(room, row, busy); }
+    try { renderActions(room, actionRow(), busy); }
     catch (error) { console.error(error); status.textContent = "Couldn't show the monster actions: " + error.message; }
     el("dm-export-encounter").disabled = busy || !board.rows.length;
     el("dm-group-open").disabled = busy || !board.rows.some(tickable);
@@ -981,6 +983,19 @@ function setupDmInitiative(request, refresh) {
 
   // R122: project only the initiative fields this private DM view needs. Re-evaluate
   // player consent on every snapshot, including changes without a combat revision.
+  const responseNodes = ["dm-areas","dm-calls","dm-zones","dm-concentration"].map(el);
+  function recentEvents() {
+    return (room.combat.log || []).slice(-40).map(entry => {
+      const source = entry.by?.name;
+      const target = entry.to?.name;
+      const amount = [entry.amount,entry.temp ? "temporary HP" : entry.kind === "heal" ? "HP restored" : "damage"].join(" ");
+      const what = {
+        damage:[target,amount,entry.what], heal:[target,amount,entry.what], down:[entry.who?.name,"Down"],
+        spell:[entry.spell], reaction:["Reaction",entry.note], lair:["Lair",entry.action]
+      }[entry.kind] || [];
+      return {round:entry.round,label:[source,...what].filter(Boolean).join(" · ")};
+    });
+  }
   const scene = window.roundtableScenes?.connect({
     role:"dm", settings:el("dm-settings"), anchor:el("dm-settings-open"),
     project() {
@@ -990,6 +1005,7 @@ function setupDmInitiative(request, refresh) {
         if (row.lair) return {...base, kind:"Lair", skipped:lairSkipped(row)};
         const enemy = row.enemy;
         if (enemy) return {...base, kind:"Enemy", hp:enemy.hp, max:enemy.max_hp, ac:enemy.ac,
+          actions:Boolean(row.actions), budget:row.actions && [row.actions.action,row.actions.bonus,row.actions.reaction],
           conditions:enemy.conditions, revealed:Boolean(enemy.revealed), skipped:enemy.hp === 0};
         if (!row.damage_recipient) return {...base, kind:"Companion"};
         const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
@@ -998,7 +1014,38 @@ function setupDmInitiative(request, refresh) {
       });
       return {encounter:board.id, revision:board.revision, rows, phase:panel.dataset.phase, round:board.round,
         acting:board.running ? board.current : null, next:board.running ? board.next : null, busy,
-        attention:["dm-areas","dm-calls","dm-zones","dm-concentration"].some(id => !el(id).hidden)};
+        attention:responseNodes.some(node => !node.hidden)};
+    },
+    tools(action, id, folio, {target, rowFor}) {
+      if (room?.ended || !room?.combat || busy) return false;
+      const board = room.combat;
+      if (action === "history") folio.history(board.id, recentEvents, "Combat history");
+      else if (action === "responses") folio.replies(board.id,responseNodes);
+      else if (action === "actions") {
+        const actor = board.rows.find(row => row.id === id && row.enemy && row.actions);
+        if (!actor) return false;
+        folio.show(rowFor(id).name,board.id,({body,borrow,close,onClose}) => {
+          const context = document.createElement("p");
+          context.className = "folio-state";
+          body.append(context);
+          sceneActor = id;
+          onClose(() => {
+            if (el("dm-action-dialog").open) el("dm-action-dialog").close();
+            sceneActor = null;
+            renderActions.aim(null);
+            if (room?.combat) renderActions(room,selected(),busy);
+          });
+          borrow(el("dm-monster-actions"));
+          renderActions(room,actor,busy);
+          renderActions.aim(() => target()?.id);
+          return () => {
+            if (!actionRow()?.actions) return close();
+            const turn = room.combat.current === id ? "Acting" : "Off turn";
+            context.textContent = [turn, target() && "Target · "+target().name].filter(Boolean).join("   /   ");
+          };
+        });
+      } else return false;
+      return true;
     },
     async dispatch(action, id, amount) {
       const board = room?.combat;
@@ -1669,7 +1716,7 @@ function setupDmInitiative(request, refresh) {
       const row = selected();
       const member = row && !row.enemy && row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient);
       if (cardKey !== JSON.stringify([row, member?.inspection, board.running, board.current, dmInspiring(room)])) renderEnemyCard(row);
-      if (damageSignature !== damageNext) renderActions(room, selected(), busy);
+      if (damageSignature !== damageNext) renderActions(room, actionRow(), busy);
       damageSignature = damageNext;
       return;
     }

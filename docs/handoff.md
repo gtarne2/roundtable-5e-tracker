@@ -1,16 +1,14 @@
 # Current development handoff
 
-**2026-12-16 · Cloud Linux · Wishing Pool final art pass · integration based on dev at f4486a8**
+**2026-12-17 · Cloud Linux · Wishing Pool combat pass 1 · based on local dev 52147d5, cumulative from f4486a8**
 
-**Current result** — Wishing Pool is available from Settings in the Windows DM dashboard and attached player sheet. R122 covers DM targeting, inspection, enemy HP and visibility, and Next Turn. R123 gives joined players their visible order, own HP and resources, and End Turn for their own turn or a separately acting companion. Combat sheet returns to the existing attack, spell and reply workflows. The DM and player adapters each use the existing room poll and writer.
+**Current result** — The DM and joined player can open combat tools from Wishing Pool. The private scroll in `src/scenes/` uses the sheet and dashboard controls for spells, attacks, HP and responses. The player can roll checks and saves locally. Selected lanterns suggest eligible targets. The initiative list supports search, stable duplicate labels and recent activity. Classic pauses the scene. See [combat scene architecture](architecture.md#combat-scenes), R122 and R123. Integration points are `tools/build-combat-scenes.cjs`, the DM initiative and monster action scripts, player combat scripts and the shared renderer pause handlers.
 
-**Scene polish** — Reflected pool light follows the underside of the guardian’s coat in world space. The ears and tails catch warmer light, and the cheek-to-paw shadow moves with the sleeping pose. The shared renderer retains the settling animation, independent tassels, water interaction and reduced-motion behavior.
+**Passed** — Ran `node tools/build-combat-scenes.cjs`, `node concepts/wishing-pool/check-motion.cjs`, `node tests/damage-defenses.cjs`, syntax checks and `git diff --check`. With Playwright and `AURORA_TEST_CHROME=/usr/bin/chromium`, ran `node tests/combat-scenes.cjs` with no flags, `--player`, `--webgl` and `--player --webgl`. These use simulated rooms. Covered phone-width controls, 28 entries, privacy, permission changes, stale casts, slot and reaction spends, one outgoing heal, DM preview cancellation, a retained reply draft, turn eligibility, and pause/resume.
 
-**Passed** — The offline bundle rebuilt and the motion suite passed. Chromium rehearsals with simulated rooms exercised DM turns, WebGL and the joined-player scene including privacy, visible resources, prompt handoff and turn eligibility. Verified matched lighting renders of the sleeping pose.
+**Next** — On Windows run `cargo build --release --locked --bins`, then `.\launcher\build.cmd` without arguments. Run `node tests/party-launcher.cjs --initiative --scenes` and `node tests/party-launcher.cjs --dashboard`. Verify a second weapon attack started in the pool after the first in Classic, then a companion turn and reconnect with a second device. Build the debug sheet for `node tests/stat-buffs.cjs`. These commands could not run here because Cargo, cmd.exe and the compiled sheet were unavailable. Windows release binaries have not been refreshed.
 
-**Next** — Build the Windows helpers and refresh the launcher. Run `node tests/party-launcher.cjs --initiative --scenes` and `node tests/party-launcher.cjs --dashboard`. The first suite now exercises the scene on both the DM and a joined player, including a return to the Classic attack workflow and a companion End Turn. Then run a two-device encounter with a real join and reconnect. This Linux workspace has neither Cargo nor `cmd.exe`, so the packaged rehearsal could not launch here.
-
-**Outputs** — See [combat scene architecture](architecture.md#combat-scenes). The standalone rehearsal is `target/wishing-pool/index.html` and the launcher resource is `target/tmp/combat-scenes.html`. Review files live under `/workspace/shared`.
+**Outputs** — The launcher resource is `target/tmp/combat-scenes.html`. The standalone study remains separate. The cumulative patch and a player screenshot are under `/workspace/shared`. No test apps or scratch files remain.
 
 ## Windows release baseline
 

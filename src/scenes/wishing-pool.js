@@ -5,6 +5,9 @@
 const $ = selector => document.querySelector(selector);
 const table = null; // The private dashboard never opens a public copy.
 const tokens = new Map();
+let query = "", opener, paused = false;
+const canInspect = row => row && !row.masked && (view.role !== "player" || ["You","Your companion"].includes(row.kind));
+const normalize = value => value.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
 const compact = matchMedia("(max-aspect-ratio: 5/4)");
 const escapeText = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -29,7 +32,7 @@ function notify(message) {
 function decorate(rows) {
   const palette = Object.keys(colors);
   const marks = ["compass", "shield", "sun", "moon", "leaf", "crown", "eye", "star", "lotus", "fire", "wind"];
-  const names = new Map();
+  const captions = new Map();
   for (const row of rows) {
     if (!tokens.has(row.id)) tokens.set(row.id, tokens.size + 1);
     row.token = tokens.get(row.id);
@@ -37,24 +40,26 @@ function decorate(rows) {
     for (const c of row.id) seed = (Math.imul(seed, 31) + c.codePointAt(0)) >>> 0;
     row.mark = row.kind === "Lair" ? "tower" : marks[seed % marks.length];
     [row.angle, row.glow] = colors[palette[seed % palette.length]];
-    row.short = row.name.length <= 13 ? row.name : row.name.slice(0, 11).trim() + "…";
-    if (!names.has(row.short)) names.set(row.short, []);
-    names.get(row.short).push(row);
+    // Shorten only the water caption. Keep the identifying suffix in view.
+    const short = row.name.replace(/ · (\d+)$/, " $1");
+    const chars = Array.from(short);
+    const tail = Math.min(6,short.match(/\s\d+$/)?.[0].length || 4);
+    row.short = chars.length <= 13 ? short : chars.slice(0,12-tail).join("").trimEnd()+"…"+chars.slice(-tail).join("");
+    if (!captions.has(row.short)) captions.set(row.short,[]);
+    captions.get(row.short).push(row);
   }
-  for (const group of names.values()) {
-    if (group.length > 1) group.forEach((row, i) => {
-      row.short += " " + (i + 1);
-      row.name += " · " + (i + 1);
-    });
+  for (const group of captions.values()) if (group.length > 1) {
+    for (const row of group) if (!row.masked) row.short = Array.from(row.short).slice(0,8).join("")+"… #"+row.token;
   }
 }
 
 function lantern(row, index, count) {
   const acting = row.id === view.acting, aimed = row.id === target;
-  const title = escapeText(row.name) + (acting || aimed ? " · Inspect" : " · Select target · Shift+Enter to inspect");
+  const title = escapeText(row.name) + (row.masked ? "" : !canInspect(row) ? aimed ? " · Clear target" : " · Select target"
+    : acting || aimed ? " · Inspect" : " · Select target · Shift+Enter to inspect");
   const depth = count === 1 ? .5 : Math.sin(Math.PI * index / (count - 1));
   return `<button class="float ${acting ? "active" : ""} ${aimed ? "aimed" : ""} ${row.skipped ? "down" : ""} ${row.concentration ? "focused" : ""}"
-    data-action="select" data-id="${row.token}" data-crest="${row.mark}" aria-label="${title}"
+    data-action="select" ${row.masked ? "disabled" : ""} data-id="${row.token}" data-crest="${row.mark}" aria-label="${title}"
     style="--tint:${row.angle}deg;--glow:${row.glow};--depth:${depth};--delay:-${row.token * .73}s">
     <span class="raft"><span class="case"><span class="side left"></span><span class="side right"></span>
     <span class="lid"></span><span class="lamp">${icon(row.mark)}</span></span></span>
@@ -70,8 +75,11 @@ function hp(row) {
 function vitals(row, label, hint) {
   const title = `<span class="overline">${label}</span>`;
   if (!row) return title + `<span class="name long">${hint}</span>`;
-  return `<button class="inspect" data-action="inspect" data-id="${row.token}">${title}
-    <span class="name ${row.name.length > 17 ? "long" : ""}">${escapeText(row.name)}</span>${hp(row)}</button>`;
+  const name = `<span class="name ${row.name.length > 17 ? "long" : ""}">${escapeText(row.name)}</span>`;
+  if (row.masked) return title + name;
+  const action = canInspect(row) ? "Inspect" : row.id === target ? "Clear target" : "Select target";
+  return `<button class="inspect" data-action="inspect" data-id="${row.token}" aria-label="${label} · ${escapeText(row.name)} · ${action}">${title}
+    ${name}${hp(row)}</button>`;
 }
 
 function drawOrder() {
@@ -88,7 +96,7 @@ function drawOrder() {
   }
   $("#order").classList.toggle("paged", count > capacity);
   for (const button of document.querySelectorAll("#order > button")) button.hidden = count <= capacity;
-  $("#range").textContent = count > capacity ? (page + 1) + " – " + ((page + capacity - 1) % count + 1) + " / " + count : "";
+  $("#range").textContent = count > capacity ? (page + capacity > count ? capacity + " of " + count : (page + 1) + " – " + (page + capacity) + " / " + count) : "";
   const active = vitals(rowFor(view.acting), "Acting", view.phase === "after" ? "Fight ended" : "Awaiting start");
   const aimed = vitals(rowFor(target), "Target", count ? "Select a lantern" : "No combatants");
   if ($("#actor").innerHTML !== active) $("#actor").innerHTML = active;
@@ -104,17 +112,31 @@ function drawOrder() {
   else end.removeAttribute("aria-label");
   const first = $('[data-action="inspect-actor"]');
   first.disabled = !player && !rowFor(view.acting);
-  first.lastElementChild.textContent = player ? "Combat sheet" : "Inspect";
-  $("#attention").textContent = player ? "Response needed ›" : "Review in Classic ›";
+  first.lastElementChild.textContent = player || rowFor(view.acting)?.actions ? "Actions" : "Inspect";
+  $("#attention").textContent = player ? "Table updates ›" : "Review table ›";
   $("#attention").hidden = !view.attention;
 }
 
 function roster() {
-  const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" data-id="${row.token}">
+  const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" ${row.masked ? "disabled" : ""} data-id="${row.token}">
     <span>${row.score ?? ""}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
     <small>${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : ""}</small></button>`);
-  return `<h1>Initiative</h1><div class="pages">${entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"}</div>
+  return `<div class="roster-head"><h1>Initiative</h1><button data-action="history">${view.role === "player" ? "My activity" : "History"}</button></div>
+    ${view.rows.length > size() || query ? '<input id="find-order" type="search" placeholder="Find in order" aria-label="Find in order" autocomplete="off">' : ""}
+    <div class="pages"><p id="empty-order" hidden>No matches</p>${entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"}</div>
     <button class="full" data-action="classic">${view.role === "player" ? "Combat sheet" : "Manage in Classic"} ${icon("arrow")}</button>`;
+}
+
+function filterOrder() {
+  const terms = normalize(query).trim().split(/\s+/);
+  let found = false;
+  for (const button of sheet.querySelectorAll(".entry")) {
+    const row = byToken(button);
+    const words = normalize([row.name, row.kind, row.conditions, row.score, button.textContent].join(" "));
+    button.hidden = !terms.every(term => words.includes(term));
+    found ||= !button.hidden;
+  }
+  if ($("#empty-order")) $("#empty-order").hidden = found || !view.rows.length;
 }
 
 function inspector(row) {
@@ -136,7 +158,9 @@ function inspector(row) {
       <input id="amount" type="number" inputmode="numeric" required min="1" max="100000" placeholder="Amount">
       <button type="button" data-action="adjust" data-edit="damage">Damage</button><button type="button" data-action="adjust" data-edit="heal">Heal</button>
     </div>` : ""}
+    ${row.budget ? '<p class="budget">'+row.budget.map((ready,i)=>'<span class="'+(ready?"ready":"used")+'">'+["Action","Bonus","Reaction"][i]+(ready?" ready":" used")+'</span>').join(" · ")+'</p>' : ""}
     <div class="choices">
+      ${row.actions || row.kind === "You" ? '<button data-action="actions">'+icon("book")+'Actions</button>' : ""}
       <button data-action="target">${icon("focus")}${target === row.id ? "Clear target" : "Set target"}</button>
       ${enemy ? `<button data-action="reveal" data-edit="reveal">${icon("eye")}${row.revealed ? "Hide from players" : "Reveal to players"}</button>` : ""}
     </div></div>
@@ -155,32 +179,64 @@ function render() {
     const same = row && sheet.dataset.token === String(row.token);
     const amount = same && $("#amount");
     const oldTop = $(".pages")?.scrollTop;
-    const focus = document.activeElement === amount;
+    const focused = document.activeElement;
+    const focus = focused === amount;
+    const restoring = !row && !sheet.dataset.token;
+    const cursor = focused.id === "find-order" ? focused.selectionStart : null;
     sheet.innerHTML = lastSheet = html;
     sheet.dataset.token = row?.token || "";
     if (amount && $("#amount")) {
       $("#amount").value = amount.value;
       if (focus) $("#amount").focus();
     }
-    if ($(".pages")) $(".pages").scrollTop = same ? oldTop : row ? 0 : rosterTop;
+    if ($("#find-order")) {
+      $("#find-order").value = query;
+      filterOrder();
+      if (cursor != null) {
+        $("#find-order").focus({preventScroll:true});
+        $("#find-order").setSelectionRange(cursor,cursor);
+      }
+    }
+    if ($(".pages")) $(".pages").scrollTop = same || restoring ? oldTop || 0 : row ? 0 : rosterTop;
+    if (focused.matches(".entry")) $('.entry[data-id="'+focused.dataset.id+'"]')?.focus({preventScroll:true});
+    else if (same && focused.dataset.action) sheet.querySelector('[data-action="'+focused.dataset.action+'"]')?.focus({preventScroll:true});
   }
   end.disabled = Boolean(view.busy || pending || (view.role === "player" && !view.canEnd));
   for (const node of document.querySelectorAll("[data-edit], #amount")) node.disabled = Boolean(view.busy || pending);
 }
 
 function inspect(row, fromList = false) {
+  if (row?.masked) return;
+  if (scrollPanel.hidden) opener = document.activeElement;
   if (fromList) rosterTop = $(".pages").scrollTop;
-  else rosterTop = 0;
+  else { rosterTop = 0; query = ""; }
+  if (row && !canInspect(row)) {
+    chooseTarget(row);
+    if (fromList) closeScroll();
+    return;
+  }
   inspected = row?.id;
   back.hidden = !fromList;
   scrollPanel.hidden = false;
   render();
-  $('[data-action="close"]').focus({preventScroll:true});
+  ($("#find-order") || $('[data-action="close"]')).focus({preventScroll:true});
 }
 
 function closeScroll() {
   scrollPanel.hidden = true;
   inspected = null;
+  query = "";
+  render();
+  const previous = opener?.isConnected && opener !== document.body ? opener : null;
+  (previous || $("#round")).focus({preventScroll:true});
+  opener = null;
+}
+
+function chooseTarget(row) {
+  if (!row || row.masked) return;
+  target = target === row.id ? null : row.id;
+  if (target) chime("target");
+  port.postMessage({type:"target", encounter:view.encounter, id:target});
   render();
 }
 
@@ -225,9 +281,15 @@ function listen(preferences) {
     const input = $("#amount");
     if (input.reportValidity()) request(action, inspected, input.valueAsNumber);
   }
+  sheet.oninput = event => {
+    if (event.target.id !== "find-order") return;
+    query = event.target.value;
+    filterOrder();
+    $(".pages").scrollTop = 0;
+  };
   document.oncontextmenu = event => {
     const button = event.target.closest(".float");
-    if (!button) return;
+    if (!button || !canInspect(byToken(button))) return;
     event.preventDefault();
     inspect(byToken(button));
   };
@@ -241,7 +303,7 @@ function listen(preferences) {
       return;
     }
     const row = byToken(button);
-    const prior = target;
+
     switch (button.dataset.action) {
       case "options": return options($("#options").hidden);
       case "audio": return toggleAudio(button);
@@ -261,21 +323,22 @@ function listen(preferences) {
         return;
       }
       case "close": return closeScroll();
-      case "inspect-actor": return view.role === "player" ? request("sheet") : inspect(rowFor(view.acting));
+      case "inspect-actor": return view.role === "player" || rowFor(view.acting)?.actions ? request("actions",view.acting) : inspect(rowFor(view.acting));
+      case "actions": return request("actions", inspected);
+      case "responses": return request("responses");
+      case "history": return request("history");
       case "inspect": return inspect(row, button.classList.contains("entry"));
       case "adjust": return adjust(button.dataset.edit);
       case "reveal": return request("reveal", inspected);
-      case "target": target = target === inspected ? null : inspected; break;
+      case "target": return chooseTarget(rowFor(inspected));
       case "select":
         if (event.shiftKey || event.target.closest(".caption") || row.id === view.acting || row.id === target) return inspect(row);
-        target = row.id;
-        chime("target");
-        break;
+        return chooseTarget(row);
       case "find": page = processionStart(view.rows, row.id, size()); break;
       case "previous": page--; break;
       case "next": page++; break;
     }
-    if (target !== prior) port.postMessage({type:"target", encounter:view.encounter, id:target});
+
     render();
   };
   document.onkeydown = event => {
@@ -284,14 +347,29 @@ function listen(preferences) {
     if (key === "escape") {
       if ($("main").inert) wallpaper(false);
       else if (!$("#options").hidden) options(false);
+      else if ($("#find-order") && query) {
+        $("#find-order").value = query = "";
+        filterOrder();
+      } else if (!back.hidden && !scrollPanel.hidden) back.click();
       else if (!scrollPanel.hidden) closeScroll();
       else return;
       event.preventDefault();
       return;
     }
+    if (key === "enter" && event.target.id === "find-order") {
+      event.preventDefault();
+      return sheet.querySelector(".entry:not([hidden]):not(:disabled)")?.click();
+    }
     if (key === "enter" && event.target.id === "amount") return adjust("damage");
     if (event.target.closest("input,select,textarea")) return;
-    if (key === "w") { options(false); wallpaper(!$("main").inert); }
+    if (!document.querySelector("main").inert && scrollPanel.hidden && key === "h") request("history");
+    else if (!$("main").inert && scrollPanel.hidden && key === "a") $('[data-action="inspect-actor"]').click();
+    else if (!$("main").inert && scrollPanel.hidden && view.rows.length > size() && ["arrowleft","arrowright","home"].includes(key)) {
+      event.preventDefault();
+      page = key === "home" ? processionStart(view.rows,view.acting,size()) : page + (key === "arrowleft" ? -1 : 1);
+      render();
+    }
+    else if (key === "w") { options(false); wallpaper(!$("main").inert); }
     else if (!$("main").inert && key === "i") inspect();
     else if (!$("main").inert && key === "m") toggleAudio($('[data-action="audio"]'));
   };
@@ -299,6 +377,16 @@ function listen(preferences) {
 
 function receive(event) {
   const data = event.data;
+  if (data.type === "pause") {
+    paused = data.paused;
+    if (paused && !scrollPanel.hidden) closeScroll();
+    if (paused) options(false);
+    document.body.toggleAttribute("data-paused",paused);
+    document.dispatchEvent(new Event("scene-pause"));
+    if (audio && $('[data-action="audio"]').getAttribute("aria-pressed") === "true")
+      (paused ? audio.suspend() : audio.resume()).catch(()=>notify("Toggle sound to resume audio."));
+    return;
+  }
   if (data.type === "reply") {
     if (data.error) notify(data.error);
     else $("#notice").hidden = true;
@@ -316,11 +404,12 @@ function receive(event) {
     target = data.target;
     inspected = null;
     tokens.clear();
+    query = "";
     scrollPanel.hidden = true;
   }
   decorate(view.rows);
-  if (!rowFor(target)) target = null;
-  if (inspected && !rowFor(inspected)) {
+  if (!rowFor(target) || rowFor(target).masked) target = null;
+  if (inspected && !canInspect(rowFor(inspected))) {
     inspected = null;
     back.hidden = true;
   }
@@ -334,7 +423,7 @@ function receive(event) {
     $("#result").textContent = view.acting ? "Round " + view.round + ". Acting " + rowFor(view.acting)?.name
       + (view.next ? ". Next " + rowFor(view.next)?.name : "") : "Encounter inactive";
   }
-  if (fresh || old.phase !== "fight" || view.phase !== "fight" || view.revision !== old.revision + 1) return;
+  if (paused || fresh || old.phase !== "fight" || view.phase !== "fight" || view.revision !== old.revision + 1) return;
   if (view.round !== old.round) signalPool("round");
   if (old.acting !== view.acting && rowFor(old.acting) && rowFor(view.acting)) {
     trace(rowFor(old.acting).token, rowFor(view.acting).token, "gold");
@@ -352,7 +441,7 @@ window.addEventListener("message", event => {
   port.onmessage = receive;
   for (const node of document.querySelectorAll("[data-icon]")) node.innerHTML = icon(node.dataset.icon);
   $(".round-flower").innerHTML = rosette(12, 30);
-  $("#tools").insertAdjacentHTML("beforebegin", '<button hidden id="attention" data-action="classic">Review in Classic ›</button>');
+  $("#tools").insertAdjacentHTML("beforebegin", '<button hidden id="attention" data-action="responses">Review in Classic ›</button>');
   listen(event.data.preferences);
   port.postMessage({type:"ready"});
 });

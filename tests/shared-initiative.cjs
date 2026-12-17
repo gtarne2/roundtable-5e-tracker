@@ -174,16 +174,26 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   assert.deepEqual(await blade.boundingBox(),firstClick,"The next attack stays under the pointer");
   const endBox = await endTurn.boundingBox();
   assert.ok(endBox && endBox.y + endBox.height <= 657,"End Turn fits without scrolling the party list");
-  await blade.click();
+  if (process.argv.includes("--scenes")) {
+    await a.locator('[data-dialog="sheet-settings"]').click();
+    await a.locator("#scene-settings select").selectOption("wishing-pool");
+    await a.locator("#scene-settings button").click();
+    await a.frameLocator("#combat-scene iframe").locator('[data-action="inspect-actor"]').click();
+    const actions = a.locator("#scene-folio");
+    await actions.locator("input[type=search]").fill("Practice Blade");
+    await actions.locator("summary:visible").first().click();
+    await actions.getByRole("button",{name:"Attack again with Practice Blade"}).first().click();
+    await actions.locator(".folio-riders").filter({hasText:"Attack 2 of 2"}).waitFor();
+    await actions.getByRole("button",{name:"Close panel"}).click();
+    await a.locator(".scene-exit").click();
+  } else await blade.click();
   await strike.filter({hasText:"Attack 2 of 2"}).waitFor();
   assert.deepEqual(await endTurn.boundingBox(),endBox);
   assert.equal(await a.locator("#attack-sequence:visible").count(),1);
   assert.ok(await blade.isDisabled());
 
   if (process.argv.includes("--scenes")) {
-    await a.locator('[data-dialog="sheet-settings"]').click();
-    await a.locator("#scene-settings select").selectOption("wishing-pool");
-    await a.locator("#scene-settings button").click();
+    await a.locator("#scene-open").click();
     const playerPool = a.frameLocator("#combat-scene iframe");
     await playerPool.locator('#actor button').click();
     await playerPool.locator("#sheet").filter({hasText:"You"}).waitFor();

@@ -278,7 +278,7 @@ function startPoolIllustration(view) {
   }
 
   function paint(time) {
-    if (view.closed) return;
+    if (view.closed || doc.body.hasAttribute("data-paused")) return;
     if (!reduceMotion.matches) frame = view.requestAnimationFrame(paint);
     if (time && time - last < 15.5) return;
     if (time && last) tick += Math.min(.3, (time - last) / 1000);
@@ -326,6 +326,7 @@ function startPoolIllustration(view) {
     last = 0;
     paint(0);
   };
+  doc.addEventListener("scene-pause", reset);
   reduceMotion.addEventListener("change", reset);
   view.addEventListener("pagehide", () => {
     orderChanges.disconnect();

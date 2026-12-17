@@ -8,15 +8,16 @@ function projectPlayerScene(board, ready, busy, attention, ownStats, companions)
       const card = companions.find(card => card.id === Number(row.key.slice("companion:".length)));
       return {...base, kind:"Your companion", hp:card?.currentHp, max:card?.maxHp, temp:card?.temporary, resources:card?.resources?.map(({name,remaining,capacity}) => ({name,remaining,capacity}))};
     }
-    return {...base, kind:row.name === "DM turn" && row.score == null ? "DM turn" : "Combatant"};
+    const masked = row.score == null;
+    return {...base, masked, kind:masked ? "DM turn" : "Combatant"};
   });
   return {role:"player", encounter:board.id, revision:board.revision, rows, phase:board.running ? "fight" : "setup",
     round:board.round, acting:board.running ? board.current : null, next:board.running ? board.next : null,
     canEnd:ready, busy, attention};
 }
 
-window.connectPlayerScene = ({board, turnReady, endTurnFor, busy}) => {
-  const prompts = ["party-offer-rail","party-saves","party-calls"].map(id => document.getElementById(id)).filter(Boolean);
+window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
+  const prompts = [...document.querySelectorAll("#party-offer-rail,#party-saves,#party-calls,.party-questions,#concentration-save,#party-templates")];
   function project() {
     const order = board();
     const state = previewEncounter.current();
@@ -33,6 +34,19 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, busy}) => {
     settings:document.getElementById("sheet-settings"),
     anchor:document.querySelector('[data-dialog="sheet-settings"]'),
     project,
+    tools(action, id, folio, {target, refreshOption}) {
+      const order = board();
+      if (!order?.joined) return false;
+      if (action === "actions") {
+        folio.show(encounterTracker.ownerName || "Your turn", order.id, panel =>
+          sceneActions(panel, board, target, refreshOption, aligned));
+      } else if (action === "responses") {
+        folio.replies(order.id,prompts);
+      } else if (action === "history") {
+        folio.history(order.id, () => previewEncounter.current().progress?.activity || [], "Your activity");
+      } else return false;
+      return true;
+    },
     dispatch(action, id) {
       if (action === "next") return endTurnFor(id);
       if (action === "sheet" || action === "classic") {

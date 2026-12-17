@@ -35,7 +35,7 @@ function wishingPool() {
 function buildScenes() {
   const scenes = [{id:"wishing-pool", name:"Wishing Pool", html:Buffer.from(wishingPool()).toString("base64")}];
   return "<style>" + read("src/scenes/host.css") + "</style><script>\n"
-    + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/player.js") + "\n</script>";
+    + read("src/scenes/folio.js") + "\n" + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/actions.js") + "\n" + read("src/scenes/player.js") + "\n</script>";
 }
 
 module.exports = buildScenes;
