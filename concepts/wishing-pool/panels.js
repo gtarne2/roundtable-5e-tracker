@@ -35,7 +35,7 @@ function changeHp(row, delta, effect, critical = false) {
   render();
   if (inRoster) {
     sheet.querySelector(".pages").scrollTop = top;
-    sheet.querySelector(`.member[data-id="${row.id}"] .roster-hp`)?.focus({preventScroll:true});
+    sheet.querySelector(`.member[data-id="${row.id}"] .roster-name`)?.focus({preventScroll:true});
   }
   let summary = `${row.name} · ${before} → ${row.hp} HP`;
   if (absorbed) summary += " · " + absorbed + " absorbed";
@@ -276,7 +276,7 @@ function editEntry(row) {
 
 function addEntry() {
   const names = [...library.keys()].sort();
-  const form = panel("Add to initiative", `
+  const form = panel("Add to turn order", `
     <button class="small custom" type="button">+ Custom player</button>
     <label>Search ${names.length} creatures · SRD 5.1<input type="search" name="query" placeholder="Creature name" autofocus></label>
     <select name="monster" aria-label="Creature" size="5" required></select>
@@ -338,6 +338,7 @@ function statusSheet(row) {
     <button class="status-health" data-action="hp">${row.hp} / ${row.max} HP · ${row.temp || 0} temporary ${icon("edit")}</button>
     ${row.hp===0 ? `<section><h3>${outcome}</h3>${dots("passes","Successes")}${dots("failures","Failures")}</section>` : ""}
     <div class="tally"><label for="exhaustion">Exhaustion</label><select id="exhaustion">${[0,1,2,3,4,5,6].map(n=>`<option ${n===(row.exhaustion||0)?"selected":""}>${n}</option>`).join("")}</select></div>
+    ${row.id !== fight.acting ? '<button class="status-health" data-action="act">Make current turn ' + icon("arrow") + '</button>' : ""}
     <h3>Conditions</h3><div class="conditions">${conditions5e.map((name,i)=>
       `<button data-action="condition" data-index="${i}" aria-pressed="${effects.includes(name)}">${effects.includes(name)?"✓ ":""}${name}</button>`).join("")}</div>
     </div>`;

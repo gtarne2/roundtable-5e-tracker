@@ -131,7 +131,12 @@ function chestFur(s,root){
         const cushion=max(0,floor-Y);
         const X=rx+nx*out+nz*across+g.dx*q2+nx*(cushion*.42+press*.119*q+pressure*.099*mid);
         const Z=rz+nz*out-nx*across+g.dz*q2-nz*(.387*cushion+.098*press*q);
-        pos.setXYZ(i,X,Y+cushion*.964,Z);
+        // At rest the outer locks slide over the near wrist. The loft
+        // varies by strand so their ends break up the shoulder outline.
+        const overWrist=ease(.22,.47,X)*ease(.99,.71,X)*max(0,nz);
+        const drape=overWrist*ease(.79,.32,Y)*ease(.06,.46,q);
+        const loft=drape*(.22+.23*p.rest)*(.8+.23*sin(phase));
+        pos.setXYZ(i,X,Y+cushion*.964+.072*loft,Z+loft);
         norm.setXYZ(i,nx*v.nz+nz*v.nx+q*g.dx,v.ny+.147*mid+q*g.dy,nz*v.nz-nx*v.nx+q*g.dz);
       }
     }

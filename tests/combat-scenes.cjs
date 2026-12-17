@@ -121,9 +121,22 @@ async function run() {
     await wait("#sheet", "No shared vitals");
     assert.doesNotMatch(await scene.locator("main").innerText(), /Blessed|23 \/ 32|AC 17/);
     await action("close").click();
-    await scene.locator(".float").nth(2).click();
+    // A name and its lantern share a hit region. The hint follows the
+    // current action, including the second tap after selecting a target.
+    const ogreLantern = scene.locator(".float").nth(2);
+    await scene.locator(".float.active").hover();
+    await wait("#tip","Acting · Inspect");
+    await ogreLantern.hover();
+    await wait("#tip","Set target");
+    await ogreLantern.locator(".caption").click();
     await wait("#target", "Ogre · 2");
+    await ogreLantern.hover();
+    await wait("#tip","Target · Inspect");
+    await ogreLantern.click();
+    await wait("#sheet","Hidden from players");
+    await action("close").click();
     await action("order").click();
+    await wait("#sheet h1","Turn order");
     await scene.locator(".entry").nth(1).click();
     await wait("#sheet", "Skipped");
     await wait("#target", "Ogre · 2");

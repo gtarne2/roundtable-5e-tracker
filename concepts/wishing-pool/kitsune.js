@@ -63,7 +63,7 @@ function moonFox(s) {
   function update(t,dt,focusX,focusY,calm){
     const p=behavior.sample(t,dt,focusX,focusY,calm,s.subject);
     const {turn,nod,tilt,rise,breath,rest,lean,reach,reachOut,curl,brace,land,roll}=p;
-    const {groom,rub,bowStretch,tuck,step,chinLoad}=p;
+    const {groom,rub,bowStretch,tuck,step,chinLoad,withdraw,trail}=p;
     const lift=1-rest;
     const height=1.028+lift*1.31+.031*p.slowBreath*lift+.017*breath+.069*p.stretch-
       .086*reach-.067*land+.061*p.scent+.091*p.pass-.034*p.sniff-.064*p.anticipate-.67*groom+.082*rub-.67*bowStretch;
@@ -114,19 +114,35 @@ function moonFox(s) {
     }
     bell.scale.setScalar(.796+.204*lift);
     for(const {flex,paw,side} of legs){
-      if(side<0){
-        const liftPaw=.747*reach+.203*curl+.714*groom+.407*rub+.127*step;
-
-        paw.position.set(-.714+.285*tuck-.311*reach-.307*reachOut+.048*curl-.107*groom-.231*rub,
-          .161+liftPaw,1.161+.262*tuck+.733*reachOut-.146*curl+.393*groom+.36*bowStretch);
-        paw.rotation.set(-1.111*reachOut+.362*curl,-.294*reachOut-.125*curl,-.314*reach+.155*curl);
-        paw.rotation.x-=.93*groom+.173*rub+.17*step;
-        paw.rotation.y-=.14*tuck;
-        paw.rotation.z-=.29*groom;
-      }else paw.position.z=1.349+.267*bowStretch;
-      shoulder.set(chest.position.x+.616*side,chest.position.y-.071+.064*roll*side,
-        .134+p.forward*.45+(side<0?.333*reach:0));
-      flex(shoulder);
+      const leading=side<0;
+      const stride=leading ? bowStretch : trail;
+      const swingStep=4*stride*(1-stride);
+      const load=leading ? chinLoad : Math.max(brace,groom,step);
+      const fold=leading ? .68*curl+.56*groom+.38*withdraw : 0;
+      if(leading){
+        // Lead the sweep with the elbow. The pad rolls open just
+        // before contact, folds inward and lands beside the muzzle.
+        const liftPaw=.686*reach+.21*curl+.106*withdraw+.695*groom+.383*rub+.127*step;
+        paw.position.set(
+          -.714+.285*tuck-.31*reach-.309*reachOut+.108*curl+.164*withdraw-.105*groom-.231*rub-.065*step,
+          .161+liftPaw+.073*swingStep,
+          1.161+.262*tuck+.733*reachOut-.21*curl-.108*withdraw+.393*groom+.36*stride+.07*step
+        );
+        paw.rotation.set(
+          -1.014*reachOut+.49*curl-.93*groom-.173*rub-.197*step-.12*swingStep,
+          -.29*reachOut-.14*tuck+.252*withdraw-.089*step,
+          -.314*reach+.253*curl-.29*groom+.106*rub+.124*withdraw
+        );
+      }else{
+        paw.position.set(.596+.042*swingStep,.161+.059*swingStep,1.349+.282*stride);
+        paw.rotation.set(-.115*swingStep,.067*stride,.047*load);
+      }
+      const spread=leading ? .043*reachOut : 0;
+      paw.scale.set(1+.045*load+spread,1-.058*load,1+.026*load);
+      shoulder.set(chest.position.x+(.616-.13*rest)*side,
+        chest.position.y-.071+.064*roll*side-.035*load,
+        .134+p.forward*.45+(leading?.333*reach:0)-.125*rest);
+      flex(shoulder,fold,load,rest);
       s.contacts[side<0?0:1].set(root.position.x+paw.position.x,paw.position.z+root.position.z+.16,
         1-ease(.162,.43,paw.position.y));
     }

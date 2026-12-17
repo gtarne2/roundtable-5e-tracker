@@ -114,7 +114,7 @@ function filterRoster() {
 }
 
 function roster() {
-  return `<div class="roster-title"><h1>Initiative</h1>
+  return `<div class="roster-title"><h1>Turn order</h1>
     ${fight.rows.length > 8 ? `<input type="search" id="find-member" autocomplete="off" maxlength="64"
       placeholder="Find in order" aria-label="Find by name, creature, role or condition" value="${escapeText(rosterQuery)}">` : ""}
     <button data-action="add" class="small">+ Add</button></div>
@@ -122,20 +122,17 @@ function roster() {
       <p id="no-matches" class="empty" role="status" hidden>No matching combatants</p>
       ${fight.rows.map(row => `<div class="member ${row.id === fight.acting ? "current" : ""}" data-id="${row.id}">
         <strong>${row.score}</strong>
-        <button data-action="inspect" title="Inspect ${escapeText(row.name)}" class="roster-name">
+        <button data-action="inspect" aria-label="Inspect ${escapeText(row.name)}" class="roster-name">
           <span style="color:${colors[row.color][1]}">${icon(row.mark)}</span><span>${escapeText(row.name)}${statusNote(row) ? "<small>"+statusNote(row)+"</small>" : ""}</span>
         </button>
-        <button data-action="hp" class="roster-hp" aria-label="Adjust ${escapeText(row.name)} hit points, ${row.hp} of ${row.max}">
-          <span>${row.hp}${row.temp?" +"+row.temp:""} HP<i style="width:${row.hp/row.max*100}%"></i></span>
-        </button>
-        <button data-action="act" ${row.id === fight.acting ? "disabled" : ""}>${row.id === fight.acting ? "Acting" : "Act"}</button>
-        <button data-action="aim" aria-label="Target ${escapeText(row.name)}" aria-pressed="${row.id === fight.target}" ${row.id === fight.acting ? "disabled" : ""}>${icon("focus")}</button>
-        <button data-action="edit" aria-label="Edit ${escapeText(row.name)}">${icon("edit")}</button>
+        <span class="roster-hp">${row.hp}${row.temp ? " +" + row.temp : ""} HP</span>
+        ${row.id === fight.acting ? '<span class="turn-state">' + turnMark(true,false) + 'Acting</span>'
+          : row.id === fight.target ? '<span class="turn-state">' + turnMark(false,true) + 'Target</span>'
+          : '<button data-action="aim" aria-label="Target ' + escapeText(row.name) + '">' + icon("focus") + '</button>'}
       </div>`).join("")}
     </div>
     <div class="samples"><button data-action="sample">Load ${fight.rows.length === 8 ? 24 : 8} entries</button>
-    <button data-action="history" aria-keyshortcuts="H">History</button>
-    <button data-action="credits">Credits</button></div>`;
+    <button data-action="history" aria-keyshortcuts="H">History</button></div>`;
 }
 
 function statusNote(row) {
@@ -237,12 +234,12 @@ function lanterns(rows, isPublic) {
     const aimed = row.id === fight.target;
     const [angle, glow] = colors[row.color];
     const depth = rows.length > 1 ? Math.sin(Math.PI * index / (rows.length - 1)) : 0.5;
-    const status = acting ? "Inspect actor" : aimed ? "Inspect target" : "Select target";
+    const status = acting ? "Acting · Inspect" : aimed ? "Target · Inspect" : "Set target";
     const title = `${escapeText(row.name)}${row.concentrating ? " · Concentrating" : ""}`;
     const label = isPublic ? row.short : caption(row);
     const tag = isPublic ? "div" : "button";
     return `<${tag} class="float ${acting ? "active" : ""} ${aimed ? "aimed" : ""} ${row.hp === 0 ? "down" : ""} ${row.concentrating ? "focused" : ""}"
-      ${isPublic ? "" : `data-action="select" data-caption="${title}"`} data-id="${row.id}" data-crest="${row.mark}" aria-label="${title}${isPublic ? "" : " · " + status + " · Shift+Enter to inspect"}" style="--tint:${angle}deg;--glow:${glow};--depth:${depth.toFixed(2)};--delay:-${row.id * 0.73}s">
+      ${isPublic ? "" : `data-action="select"`} data-id="${row.id}" data-crest="${row.mark}" aria-label="${title}${isPublic ? "" : " · " + status}" style="--tint:${angle}deg;--glow:${glow};--depth:${depth.toFixed(2)};--delay:-${row.id * 0.73}s">
       <span class="raft">
         <span class="case">
           <span class="side left"></span><span class="side right"></span>
@@ -250,21 +247,22 @@ function lanterns(rows, isPublic) {
           <span class="lamp">${icon(row.mark)}</span>
         </span>
       </span>
-      <span class="caption">${escapeText(label)}</span>
+      <span class="caption">${turnMark(acting, aimed)}${escapeText(label)}</span>
     </${tag}>`;
   }).join("");
 }
 
 function vitals(row, role, isPublic = false) {
-  if (!row) return '<span class="overline">Target</span><span class="name">Select a lantern</span>';
+  if (!row) return turnHeading(role) + '<span class="name">Select a lantern</span>';
   const tag = isPublic ? "div" : "button";
   const name = escapeText(row.name);
-  const hp = isPublic ? "" : `<button data-action="hp" data-id="${row.id}" class="hp" aria-label="Adjust ${name} hit points, ${row.hp} of ${row.max}">
-    <span class="meter"><i style="width:${row.hp / row.max * 100}%"></i></span>${row.hp} / ${row.max} HP${row.temp ? "<small> +"+row.temp+"</small>" : ""}</button>`;
+  const hp = isPublic ? "" : `<span class="hp">
+    <span class="meter"><i style="width:${row.hp / row.max * 100}%"></i></span>${row.hp} / ${row.max} HP${row.temp ? "<small> +"+row.temp+"</small>" : ""}</span>`;
   return `<${tag} class="inspect" ${isPublic ? "" : `data-action="inspect" data-id="${row.id}" aria-label="Inspect ${name}"`}>
-    <span class="overline">${role}</span>
+    ${turnHeading(role)}
     <span class="name ${row.name.length > 17 ? "long" : ""}">${name}</span>
-  </${tag}>${hp}`;
+    ${hp}
+  </${tag}>`;
 }
 
 // Retain focus and the last projected hit regions when opening a sheet.
@@ -282,7 +280,10 @@ function showLanterns(container, first, size, isPublic) {
   }).join("");
   const markup = lanterns(isPublic ? near.map(publicRow) : near, isPublic) + lights;
   if (visibleLanterns.get(container) === markup) return;
+  const focus = container.ownerDocument.activeElement;
+  const token = container.contains(focus) && focus.dataset.id;
   container.innerHTML = markup;
+  if (token) container.querySelector(`.float[data-id="${token}"]`)?.focus({preventScroll:true});
   visibleLanterns.set(container, markup);
 }
 
@@ -470,7 +471,7 @@ function command(button) {
     case "aim":
       offset = pageFor(id, capacity());
       select(id);
-      return inspect(fight.acting, !compact.matches);
+      return closeScroll();
     case "act":
       remember("Acting · " + person(id).name);
       chooseActor(fight, id);
@@ -521,21 +522,6 @@ function command(button) {
   }
 }
 
-function tooltip(event) {
-  const button = event.target.closest('#tools > button,.float,.waiting,#order > button,#round,.slots button,.identity button,.member button,[data-action="end"]');
-  const tip = $("#tip");
-  tip.hidden = true;
-  if (!button || dialog.open || button.matches(".float.active,.float.aimed")) return;
-  const label = event.target.closest(".caption") ? "Inspect " + person(Number(button.dataset.id)).name
-    : button.dataset.caption || button.getAttribute("aria-label");
-  if (!label) return;
-  const rect = button.getBoundingClientRect();
-  tip.textContent = label;
-  tip.hidden = false;
-  tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, rect.left + (rect.width - tip.offsetWidth) / 2)) + "px";
-  tip.style.top = (rect.top > tip.offsetHeight + 14 ? rect.top - tip.offsetHeight - 10 : rect.bottom + 10) + "px";
-}
-
 function syncOverlay() {
   for (const section of document.querySelectorAll("#tools, #order, footer")) {
     section.inert = compact.matches && !scrollPanel.hidden;
@@ -558,18 +544,7 @@ function listen() {
   };
   document.addEventListener("pointerdown", dismissOptions);
   document.addEventListener("focusin", dismissOptions);
-  document.addEventListener("pointerover", tooltip);
-  document.addEventListener("pointerout", () => $("#tip").hidden = true);
-  document.addEventListener("focusin", e => {
-    if (e.target.matches(":focus-visible")) tooltip(e);
-  });
-  document.addEventListener("focusout", () => $("#tip").hidden = true);
-  document.addEventListener("contextmenu", event => {
-    const lantern = event.target.closest("button.float");
-    if (!lantern || dialog.open) return;
-    event.preventDefault();
-    inspect(Number(lantern.dataset.id));
-  });
+  installPoolHints();
   document.addEventListener("click", event => {
     $("#tip").hidden = true;
     if (document.body.classList.contains("wallpaper")) return wallpaper(false);
@@ -578,10 +553,10 @@ function listen() {
     const control = event.target.closest("button[data-action]");
     if (control?.closest("#options")) menuButton.focus({preventScroll:true});
     if (control !== menuButton && !event.target.closest("#sound")) displayOptions(false);
-    if (control?.matches(".float") && (event.shiftKey || event.target.closest(".caption"))) {
-      return inspect(Number(control.dataset.id));
+    if (control && !dialog.open) {
+      command(control);
+      if (control.dataset.action === "select") hintAfterTarget(event, control);
     }
-    if (control && !dialog.open) command(control);
   });
   document.addEventListener("fullscreenchange", () => {
     const full = Boolean(document.fullscreenElement);
@@ -609,10 +584,6 @@ function listen() {
         sheet.querySelector(".member:not([hidden]) .roster-name")?.click();
       }
       return;
-    }
-    if (event.key === "Enter" && event.shiftKey && event.target.matches(".float")) {
-      event.preventDefault();
-      return inspect(Number(event.target.dataset.id));
     }
     if (event.metaKey || event.ctrlKey) {
       if (event.key === "z") {

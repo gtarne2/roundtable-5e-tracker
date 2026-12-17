@@ -326,7 +326,10 @@ function foxSculpt(s){
     }
     return surfaceNet([52,106,126],.019,V(-.48,-.315,-1.66),form,(x,y,z)=>{
       const crease=bell(sin(x*PI/.173)*2.68)*ease(.21,.436,z);
-      return blend(pearl,0x97677d,.58*crease+.32*ease(-.095,-.218,y)+.23*ease(.38,1.29,y));
+      const toe=blend(pearl,0x97677d,.58*crease+.32*ease(-.095,-.218,y));
+      // The ruff shelters the proximal forearm, even as the paw turns.
+      const forearm=.8*(y-wrist.y)-.6*(z-wrist.z);
+      return blend(toe,0x807598,.52*ease(.14,.92,forearm));
     });
   }
 
@@ -376,42 +379,22 @@ function foxSculpt(s){
     return g;
   }
 
-  // The short coat shares the wrist and elbow deformation with the
-  // surface underneath. Sweep each lock downhill on the tapered limb,
-  // with a few longer guard hairs on its outer and trailing edges.
+  // Comb shallow ridges into the continuous coat. A separate layer
+  // can turn inside out where the carpus folds under the forearm.
   function forelegCoat(skin){
-    let state=921;
-    const rand=()=>((state=Math.imul(48271,state)>>>0)/4294967296);
-    const points=Array.from(skin.attributes.position.array);
-    const tints=Array.from(skin.attributes.tint.array);
-    const indices=Array.from(skin.index.array);
-    for(let i=0;i<265;i++){
-      const a=i*2.399963+.18*rand(),d=.48+.84*rand();
-      const edge=.5-.5*cos(a);
-      const length=Math.min(d-.22,(.168+.168*rand())*(.81+.45*edge));
-      const width=.062+.136*rand(),bend=.38*(rand()-.5)-.14*sin(a);
-      const hue=.96+.07*rand();
-      for(let j=0;j<=6;j++)for(let k=0;k<=3;k++){
-        const u=k/1.5-1,v=j/6,arc=sin(PI*v);
-        const angle=a+width*u*(1-v*v)+v*bend;
-        const t=d-v*length;
-        const radius=.225+.145*ease(.129,1.13,t);
-        const lift=-.022*(1-v)+.014*arc*(1-u*u)+(.015+.053*edge)*v*v;
-        const x=(radius+lift)*sin(angle),r=(radius+lift)*cos(angle);
-        const y=wrist.y+.8*t+.6*r,z=wrist.z-.6*t+.8*r;
-        const q=points.length/3;
-        points.push(x,y,z);
-        const color=blend(pearl,0x97677d,.23*ease(.38,1.29,y));
-        const highlight=hue+.021*arc+.038*v;
-        tints.push(...color.map(c=>c*highlight));
-        if(k&&j)indices.push(q-5,q-1,q-4,q-1,q,q-4);
-      }
+    const {position,normal}=skin.attributes;
+    const p=V(),out=V();
+    for(let i=0;i<position.count;i++){
+      p.fromBufferAttribute(position,i);
+      const y=p.y-wrist.y,z=p.z-wrist.z;
+      const d=.8*y-.6*z;
+      const length=ease(.19,.48,d)*ease(1.42,1.05,d);
+      if(!length)continue;
+      const a=Math.atan2(p.x,.6*y+.8*z)+.13*sin(3*d+2*p.x);
+      const lock=.0037*sin(13*a+2*d)+.0019*cos(23*a-3*d);
+      p.addScaledVector(out.fromBufferAttribute(normal,i),length*lock);
+      position.setXYZ(i,p.x,p.y,p.z);
     }
-    skin.setAttribute("position",new T.Float32BufferAttribute(points,3));
-    skin.setAttribute("tint",new T.Float32BufferAttribute(tints,3));
-    skin.setAttribute("uv",new T.BufferAttribute(new Float32Array(points.length/3*2),2));
-    skin.setIndex(indices);
-    skin.computeVertexNormals();
     return skin;
   }
 
@@ -448,9 +431,12 @@ function foxSculpt(s){
     const skinMesh=mesh(paw,skin,"PELT");
     skinMesh.frustumCulled=false;
     const fixed=bindSkin.attributes.position,pos=skin.attributes.position;
-    const parts=[];
+    const parts=[],sheltered=[];
+    const coat=skin.attributes.tint;
     for(let i=0;i<pos.count;i++){
       const y=fixed.getY(i)-wrist.y,z=fixed.getZ(i)-wrist.z;
+      const shade=ease(.31,-.06,fixed.getZ(i))*ease(.02,.26,fixed.getY(i));
+      if(shade>0)sheltered.push({i,shade,r:coat.getX(i),g:coat.getY(i),b:coat.getZ(i)});
       const d=.8*y-.6*z;
       if(d<=.04)continue;
       const v=min(1,d/reach);
@@ -459,13 +445,26 @@ function foxSculpt(s){
     }
     const across=V(),axis=V(),depth=V(),worldX=V(1,0,0);
     const curve=V(),inv=new T.Quaternion();
-    function flex(shoulder){
+    let lastRest;
+    function flex(shoulder,fold,load,rest){
+      // The low ruff filters the light reaching the wrist. Lift this
+      // cool shadow with the chest so a raised paw catches the sun.
+      if(lastRest!==rest){
+        for(const {i,shade,r,g,b} of sheltered){
+          const weight=shade*rest;
+          coat.setXYZ(i,r*(1-.49*weight),g*(1-.49*weight),b*(1-.27*weight));
+        }
+        coat.needsUpdate=true;
+        lastRest=rest;
+      }
       inv.copy(paw.quaternion).invert();
-      axis.copy(shoulder).sub(paw.position).applyQuaternion(inv).sub(wrist);
+      axis.copy(shoulder).sub(paw.position).applyQuaternion(inv).divide(paw.scale).sub(wrist);
       const length=axis.length();
       axis.normalize();
       depth.crossVectors(worldX,axis).normalize();across.crossVectors(axis,depth);
-      curve.set(.064*side,-.021,-.115).applyQuaternion(inv);
+      // The elbow folds out and back as the wrist draws in. Keep a
+      // softer bend when the foreleg is bearing the chest's weight.
+      curve.set(side*(.049+.083*fold),-.024-.066*load,-.1-.143*fold-.057*load).applyQuaternion(inv);
       for(const p of parts){
         const t=length*p.v+p.extension;
         const x=p.x*across.x+t*axis.x+p.curve*curve.x;

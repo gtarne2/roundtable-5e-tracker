@@ -17,7 +17,7 @@ function wishingPool() {
   const notices = ["art/OFL.txt", "vendor/three-LICENSE.txt", "../../LICENSE"].map(source);
   // Share the stage, artwork and instruments with the study. Only the host owns combat.
   const layout = source("index.html").split("<!-- embedded data -->")[0]
-    .replace(/^\s*<button data-action="(?:table|victory|undo|fullscreen)".*$/gm, "")
+    .replace(/^\s*<button data-action="(?:table|victory|credits|undo|fullscreen)".*$/gm, "")
     .replace('<link rel="stylesheet" href="pool.css">', () => "<style>" + css + read("src/scenes/wishing-pool.css") + "</style>")
     .replace('src="art/pool.webp"', () => 'src="' + data("art/pool.webp") + '"')
     .replace('<section id="scroll"', '<section hidden id="scroll"')

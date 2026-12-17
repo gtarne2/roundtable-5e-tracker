@@ -24,8 +24,8 @@ function lanternSigns(s){
   const fire=mesh(spirit,grid(18,18,(u,v)=>{
     const a=tau*u,r=.076*Math.pow(sin(v*PI),.68)*(1.32-v);
     return [cos(a)*r+.076*v*v,.256*v,sin(a)*r];
-  },(u,v)=>blend([1.55,1.41,.73],[1.3,.39,.036],v**1.72)),"PAINT");
-  const aura=glow(spirit,0,.11,.019,.86,.85,0xffa72f,.91);
+  },(u,v)=>blend([.97,1.55,1.22],[.13,.85,.89],v**1.72)),"PAINT");
+  const aura=glow(spirit,0,.11,.019,.86,.85,0x62ffe1,.87);
   glow(spirit,0,.066,.082,.27,.29,0xfffcce,.79);
   const crown=group(scene);
   ring(crown,0,.023,0,.527,.009,0xff945f,"PAINT",60).rotation.x=PI/2;

@@ -33,7 +33,7 @@ function foxBehavior(s){
   // smoothly decelerate out of the previous pose on the way to the next.
   const state={},speeds={};
   const joints={scent:11,quiver:31,shift:8,turn:25,tilt:18,nod:28,lean:17,roll:15,forward:20,
-    groom:22,rub:32,bowStretch:16,tuck:22,step:29,chinLoad:17,brace:25,reach:39,reachOut:39,curl:48,chase:32,pass:27,gazeX:58,gazeY:58};
+    groom:22,rub:32,bowStretch:16,tuck:22,step:29,chinLoad:17,brace:22,reach:31,reachOut:35,curl:32,withdraw:24,trail:18,chase:32,pass:27,gazeX:58,gazeY:58};
   function respond(p,dt){
     const steps=Math.max(1,Math.ceil(dt*160)),h=dt/steps;
     for(const key in joints){
@@ -103,21 +103,21 @@ function foxBehavior(s){
     const nap = 1-hold(a,.61+delay,1.82+delay,settle-.52,settle+.71);
     const pawAwake = hold(since,.09,.87,5.24,6.48);
     const tuck = calm ? 0 : nap*(1-pawAwake);
-    const step = calm ? 0 : max(
-      (1-pawAwake)*(pulse(a,.79+delay,.31,.39)+pulse(a,settle-.42,.42,.48)),
-      pulse(since,.19,.29,.37)+pulse(since,5.34,.43,.59)
-    );
+    // The pad lifts through the transfer and comes down at the end
+    // of its arc. A tap while already standing leaves both feet planted.
+    const step = 4*tuck*(1-tuck);
     // The chin lands after the paw, then its weight stays there through a breath.
     const chinLoad = calm ? 0 : tuck*ease(.44,.075,vigilance)*
       (1-hold(since,0,.32,5.44,6.9))*(1-.64*nuzzle);
     // Brace on the opposite paw, flex the wrist, extend the toes,
     // withdraw to the body, then let the weight settle onto the pad.
     const brace=effort*hold(catchTime,-.947,-.543,.449,1.003);
-    const reach=effort*hold(catchTime,-.566,-.065,.094,.744);
-    const reachOut=effort*hold(catchTime,-.417,.04,.134,.616);
-    const curl=effort*(.75*pulse(catchTime,-.575,.227,.356)+
-      .64*pulse(catchTime,.021,.287,.38));
-    const land=effort*pulse(catchTime,.597,.156,.339);
+    const reach=effort*hold(catchTime,-.731,-.086,.088,.927);
+    const reachOut=effort*hold(catchTime,-.441,.019,.126,.651);
+    const curl=effort*(.92*pulse(catchTime,-.73,.32,.38)+
+      .74*pulse(catchTime,.081,.28,.48));
+    const withdraw=effort*pulse(catchTime,.068,.43,.463);
+    const land=effort*pulse(catchTime,.793,.156,.36);
     const listenAt=9.46+(settle-12.1)*sequence(cycle+38);
     // Independent quiet looks, half blinks and sleepy ear flicks. Each
     // window has enough empty time on both ends to leave poses continuous.
@@ -155,6 +155,8 @@ function foxBehavior(s){
     const stretchAge=a-settle+7.86;
     const bowStretch=quiet*(cycle===0||washAt<settle-13||cycle%3===1?1:0)*
       hold(stretchAge,.13,1.67,2.58,4.34)*(1-groom);
+    // One forepaw steps out to support the bow, the other follows.
+    const trail=quiet*hold(stretchAge,.48,1.84,2.94,4.51)*(1-groom);
     const relax=1-max(groom,bowStretch);
     const ambientWatch=calm||!subject||splashAge!=null?0:subject.weight*relax*vigilance*(1-interest)*
       ease(7.94,9,a)*ease(settle-.22,settle-1.42,a);
@@ -221,7 +223,7 @@ function foxBehavior(s){
     };
     const looking=mix(mix(turn,-.24+.092*rub,groom),track(yaw,.68),watchWeight);
     const bow=mix(mix(nod,.47-.14*rub,groom)+.141*bowStretch,track(pitch,.44),watchWeight);
-    return respond({time:t,moth,summoned,calm,rise,rest,breath,brace,reach,reachOut,curl,land,
+    return respond({time:t,moth,summoned,calm,rise,rest,breath,brace,reach,reachOut,curl,withdraw,land,trail,
       groom,rub,bowStretch,tuck,step,chinLoad,scent,quiver,shift,wind,
       lean:lean*relax+.142*(looking-turn)*relax+.12*groom+.134*shift,turn:looking-.115*scent+.036*shift,
       tilt:tilt*relax-.19*groom-.1*rub+.105*watchWeight*sin(t*2.05),nod:bow-.263*scent+.033*sampling,roll:roll-.073*groom-.045*shift,

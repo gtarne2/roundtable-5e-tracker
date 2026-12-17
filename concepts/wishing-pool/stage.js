@@ -99,15 +99,42 @@ function moonStage(view, canvas, context) {
     uniform vec3 contact[4];
     uniform vec4 chinContact;
     uniform vec4 lightBoat[2];
+    #ifdef RIDGE
+      float rockSeed(vec2 p){
+        vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }
+      float rockNoise(vec2 p){
+        vec2 cell=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        return mix(mix(rockSeed(cell),rockSeed(cell+vec2(1.,0.)),f.x),
+                   mix(rockSeed(cell+vec2(0.,1.)),rockSeed(cell+1.),f.x),f.y);
+      }
+    #endif
     float occlusion(vec3 n){
       vec3 p=(lightSpace*vec4(pos+n*.019,1.)).xyz*.5+.5;
       if(max(abs(p.x-.5),abs(p.y-.5))>.494)return 1.;
+      #ifdef PELT
+        // Scatter the canopy and chest shadows through the undercoat.
+        // A broad penumbra keeps the shadow edge off the wrist seam.
+        float light=0.;
+        vec2 tap=vec2(1.,0.);
+        for(int i=0;i<16;i++){
+          vec2 dx=.009*sqrt((float(i)+.5)/16.)*tap;
+          float z=texture2D(lightMap,p.xy+dx).r-p.z;
+          light+=smoothstep(-.005,.002,z);
+          tap=mat2(-.73737,.67549,-.67549,-.73737)*tap;
+        }
+        return .24+.76*light/16.;
+      #else
       float a=0.;
       for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
         float dz=texture2D(lightMap,p.xy+vec2(float(i),float(j))*.00179).r-p.z;
           a+=smoothstep(-.0032,.0003,dz);
       }
       return a/9.;
+      #endif
     }
     void main(){
       if(pos.y<-.025) discard;
@@ -253,19 +280,26 @@ function moonStage(view, canvas, context) {
         c+=vec3(.09,.025,.013)*edge;
       #elif defined(RIDGE)
         float depth=length(pos.xz-vec2(0.,4.));
-        float jut=sin(pos.x*.7+pos.z+.6*pos.y);
-        float crack=pos.z*1.68+pos.x*1.74+.61*pos.y+jut*1.5;
-        float ribs=sin(crack+.51*cos(crack*3.2))+.52*sin(pos.x*8.8+pos.y*4.5);
-        float face=.72+.39*dot(n,vec3(-.76,.56,.32))+.064*ribs+.1*jut;
+        // Project across the curved horizon so the stone stays fixed
+        // on each ridge when the camera turns. Erode the faces at
+        // different scales, with finer broken highlights near the summit.
+        vec2 rock=vec2(st.x*depth*3.84,pos.y)*vec2(.52,.39);
+        float ledge=rockNoise(rock*.51);
+        rock+=vec2(1.24*ledge,.56*rockNoise(rock+4.1));
+        float cleft=rockNoise(rock);
+        float grain=rockNoise(mat2(2.2,1.7,-1.7,2.2)*rock);
+        float grit=rockNoise(rock*8.3+grain);
+        float ribs=(cleft-.5)+.46*(grain-.5)+.21*(grit-.5);
+        float face=.77+.23*dot(n,vec3(-.76,.56,.32))+.22*ribs+.11*(ledge-.5);
         float over=smoothstep(21.,56.,depth);
         float veil=.34+.46*over;
         float glow=exp(-.018*pow(abs(pos.x+.18*depth),2.));
         vec3 cloud=mix(vec3(.26,.31,.56),vec3(.81,.42,.46),glow*.78);
         c=mix(dye*face,cloud,veil*(1.-smoothstep(1.,10.,pos.y)*.65));
-        float crest=smoothstep(.76,1.,st.y+.068*ribs);
+        float crest=smoothstep(.76,1.,st.y+.19*ribs);
         float sideLight=max(0.,-n.x)*smoothstep(1.,5.,pos.y);
         c+=vec3(.20,.088,.043)*glow*sideLight;
-        c+=vec3(.21,.15,.19)*crest*(.18+.82*sideLight)*(.65+.35*jut);
+        c+=vec3(.21,.15,.19)*crest*(.18+.82*sideLight)*(.35+.65*ledge);
       #elif defined(CEDAR)
         float reflected=smoothstep(.0,.89,st.x);
         c*=.61+.4*reflected;

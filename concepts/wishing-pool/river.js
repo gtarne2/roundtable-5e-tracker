@@ -230,7 +230,7 @@ function moonRiver(s){
       const wash=(a,t)=>"rgb("+s.blend(a,dye,t).map(q=>Math.round(255*q)).join(",")+")";
       for(const [at,c] of [[0,0x782731],[.12,0xb6412b],[.34,0xffac4a],[.55,0xffce67],
         [.72,0xff9949],[.92,0xb93922],[1,0x711e2a]]){
-        const role=color==="#36162a"||color==="#fff5cf"||color==="#fa3928";
+        const role=color==="#36162a"||color==="#91ffef"||color==="#fa3928";
         light.addColorStop(at,wash(c,at>.15&&at<.8?(role?.68:.39):.16));
       }
       ctx.fillStyle=light;ctx.fillRect(0,0,w,h);
@@ -448,8 +448,8 @@ function moonRiver(s){
       const progress=reduceMotion.matches?1:ease(0,.76,t-entry.start);
       base.lerpVectors(entry.origin,entry.berth,progress);
       const motion=lamp.motion(t,dt,base,lamp.size,ripples);
-      const lanternColor=wall>.49?"#ff9a38":acting?"#fff5cf":aimed?"#fa3928":node.style.getPropertyValue("--glow");
-      const tint=colors[i].setRGB(...s.blend(0xff852f,parseInt(lanternColor.slice(1),16),.23));
+      const lanternColor=wall>.49?"#ff9a38":acting?"#91ffef":aimed?"#fa3928":node.style.getPropertyValue("--glow");
+      const tint=colors[i].setRGB(...s.blend(0xff852f,parseInt(lanternColor.slice(1),16),acting && wall<.49 ? .68 : .23));
       const down=node.classList.contains("down")&&wall<.49;
       const ember=phase+3.1*t+.56*sin(5.73*t-phase);
       const fire=.053*sin(ember)+.032*cos(2.38*ember+phase)+.012*sin(11.52*t+id);

@@ -43,6 +43,7 @@
           <label for="mix-effects">Effects<input id="mix-effects" type="range" min="0" max="100" value="100" data-bus="effects" aria-label="Effects" aria-valuetext="100%"><output for="mix-effects">100%</output></label>
         </details>
         <button data-action="victory" aria-label="Celebrate victory on both screens"><span data-icon="star"></span>Celebrate victory</button>
+        <button data-action="credits"><span data-icon="book"></span>Credits</button>
         <button data-action="undo" hidden><span data-icon="undo"></span>Undo<kbd>Ctrl Z</kbd></button>
       </div>
     </nav>
@@ -50,7 +51,7 @@
       <div class="silk">
         <i class="cord" aria-hidden="true"></i>
         <header>
-          <button data-action="back" data-icon="left" aria-label="Back to initiative" hidden></button>
+          <button data-action="back" data-icon="left" aria-label="Back to turn order" hidden></button>
           <span data-icon="lotus"></span>The Wishing Pool<span data-icon="lotus"></span>
           <button data-action="close" data-icon="close" aria-label="Close scroll"></button>
         </header>
@@ -66,7 +67,7 @@
     <footer>
       <button class="lacquer" data-action="abilities"><span data-icon="book"></span><span>Abilities</span></button>
       <section class="vitals" id="actor" aria-label="Acting"></section>
-      <button id="round" data-action="order" aria-label="Manage initiative" aria-keyshortcuts="I" aria-controls="scroll" aria-expanded="false">
+      <button id="round" data-action="order" aria-label="Turn order" aria-keyshortcuts="I" aria-controls="scroll" aria-expanded="false">
         <span class="round-flower"></span>
         <span class="round-face">Round<strong></strong></span>
       </button>

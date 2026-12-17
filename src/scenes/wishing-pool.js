@@ -56,14 +56,14 @@ function decorate(rows) {
 function lantern(row, index, count) {
   const acting = row.id === view.acting, aimed = row.id === target;
   const title = escapeText(row.name) + (row.masked ? "" : !canInspect(row) ? aimed ? " · Clear target" : " · Select target"
-    : acting || aimed ? " · Inspect" : " · Select target · Shift+Enter to inspect");
+    : acting ? " · Acting · Inspect" : aimed ? " · Target · Inspect" : " · Set target");
   const depth = count === 1 ? .5 : Math.sin(Math.PI * index / (count - 1));
   return `<button class="float ${acting ? "active" : ""} ${aimed ? "aimed" : ""} ${row.skipped ? "down" : ""} ${row.concentration ? "focused" : ""}"
     data-action="select" ${row.masked ? "disabled" : ""} data-id="${row.token}" data-crest="${row.mark}" aria-label="${title}"
     style="--tint:${row.angle}deg;--glow:${row.glow};--depth:${depth};--delay:-${row.token * .73}s">
     <span class="raft"><span class="case"><span class="side left"></span><span class="side right"></span>
     <span class="lid"></span><span class="lamp">${icon(row.mark)}</span></span></span>
-    <span class="caption">${escapeText(row.short)}</span></button>`;
+    <span class="caption">${turnMark(acting, aimed)}${escapeText(row.short)}</span></button>`;
 }
 
 function hp(row) {
@@ -73,7 +73,7 @@ function hp(row) {
 }
 
 function vitals(row, label, hint) {
-  const title = `<span class="overline">${label}</span>`;
+  const title = turnHeading(label);
   if (!row) return title + `<span class="name long">${hint}</span>`;
   const name = `<span class="name ${row.name.length > 17 ? "long" : ""}">${escapeText(row.name)}</span>`;
   if (row.masked) return title + name;
@@ -120,8 +120,9 @@ function drawOrder() {
 function roster() {
   const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" ${row.masked ? "disabled" : ""} data-id="${row.token}">
     <span>${row.score ?? ""}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
-    <small>${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : ""}</small></button>`);
-  return `<div class="roster-head"><h1>Initiative</h1><button data-action="history">${view.role === "player" ? "My activity" : "History"}</button></div>
+    <small>${turnMark(row.id === view.acting, row.id === target)}
+      ${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : row.id === target ? "Target" : ""}</small></button>`);
+  return `<div class="roster-head"><h1>Turn order</h1><button data-action="history">${view.role === "player" ? "My activity" : "History"}</button></div>
     ${view.rows.length > size() || query ? '<input id="find-order" type="search" placeholder="Find in order" aria-label="Find in order" autocomplete="off">' : ""}
     <div class="pages"><p id="empty-order" hidden>No matches</p>${entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"}</div>
     <button class="full" data-action="classic">${view.role === "player" ? "Combat sheet" : "Manage in Classic"} ${icon("arrow")}</button>`;
@@ -287,13 +288,9 @@ function listen(preferences) {
     filterOrder();
     $(".pages").scrollTop = 0;
   };
-  document.oncontextmenu = event => {
-    const button = event.target.closest(".float");
-    if (!button || !canInspect(byToken(button))) return;
-    event.preventDefault();
-    inspect(byToken(button));
-  };
+  installPoolHints();
   document.onclick = event => {
+    $("#tip").hidden = true;
     if ($("main").inert) return wallpaper(false);
     if (event.target.closest("#mixer,#graphics,#sound label")) return;
     const button = event.target.closest("button[data-action]");
@@ -332,8 +329,10 @@ function listen(preferences) {
       case "reveal": return request("reveal", inspected);
       case "target": return chooseTarget(rowFor(inspected));
       case "select":
-        if (event.shiftKey || event.target.closest(".caption") || row.id === view.acting || row.id === target) return inspect(row);
-        return chooseTarget(row);
+        if (row.id === view.acting || row.id === target) return inspect(row);
+        chooseTarget(row);
+        if (canInspect(row)) hintAfterTarget(event, button);
+        return;
       case "find": page = processionStart(view.rows, row.id, size()); break;
       case "previous": page--; break;
       case "next": page++; break;

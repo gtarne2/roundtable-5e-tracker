@@ -111,47 +111,41 @@ function recliningFox(s,root,sculpt){
   s.contacts[2].set(root.position.x+1.496,root.position.z+1.253,1);
   s.contacts[3].set(root.position.x+2.32,root.position.z+.614,.83);
 
-  // Sweep short locks tangentially from the thigh. Take each root's
-  // pigment, grain and normal from the leg itself, then comb toward
-  // the heel. Only the guard hairs lift clear of the underlying coat.
+  // Fine guard hairs at the silhouette. Follow the thigh's changing
+  // curvature and pigment all the way to the tips, including at the hock.
   const fall=V(),across=V(),n=V(),start=V(),q=V(),dir=V();
   const hair=[],tints=[],normals=[],tex=[],indices=[];
   for(let i=0;i<position.count;i++){
     start.fromBufferAttribute(position,i);
-    if(start.y<.702||start.z<-.28||random()>.031)continue;
+    if(start.y<.68 || start.z<-.31 || random()>.063)continue;
     n.fromBufferAttribute(normal,i);
-    if(n.z<.112||n.y<-.41)continue;
-    const flank=ease(1.54,2.771,start.x);
-    const len=(.157+.222*random())*(.65+flank*.567);
-    const width=.047+random()*.048;
-    fall.set(.098+flank*.688+.153*random(),-1,0);
+    if(n.z<-.1 || n.y<-.44)continue;
+    const flank=ease(1.48,2.75,start.x);
+    const length=(.063+.14*random())*(.73+.48*flank);
+    const width=.0025+.006*random();
+    fall.set(.12+flank*.74+.17*random(),-1,0);
     fall.addScaledVector(n,-fall.dot(n)).normalize();
     across.crossVectors(fall,n).normalize();
-    const pigment=shade(start.x,start.y,start.z);
-    const hue=random()*.109-.072;
-    for(let strand=-1;strand<=1;strand++){
-      const fine=strand!==0,cols=fine?1:4;
-      const reach=len*(fine?.84+.32*random():1);
-      for(let j=0;j<=8;j++){
-        const t=j/8,arc=sin(PI*t),r=width*(1-t)*(.87+1.039*arc);
-        for(let k=0;k<=cols;k++){
-          const u=k/cols*2-1,off=fine?.7*strand+.071*u:u;
-          const index=hair.length/3;
-          q.copy(start).addScaledVector(across,r*off+.018*t*t*strand)
-            .addScaledVector(fall,reach*t);
-          // A circular arc round the knee keeps the inner layers flush.
-          const curve=reach*reach*t*t*.572;
-          const lift=-.028*(1-t)+.012*arc*(1-off*off)+.039*t*t;
-          q.addScaledVector(n,lift-curve);
-          dir.copy(n).addScaledVector(fall,reach*t*.938)
-            .addScaledVector(across,.135*off*arc).normalize();
-          hair.push(q.x,q.y,q.z);normals.push(dir.x,dir.y,dir.z);
-          tex.push(...lay(q.x,q.y,q.z));
-          const f=1+hue*t+.047*arc*(1-abs(off));
-          tints.push(pigment[0]*f,pigment[1]*f,pigment[2]*f);
-          if(j&&k)indices.push(index-cols-2,index-1,index-cols-1,index-1,index,index-cols-1);
-        }
+    const lift=.012+.024*random();
+    for(let j=0;j<=5;j++){
+      const t=j/5;
+      q.copy(start).addScaledVector(fall,length*t);
+      const {x,y,z}=q;
+      const d=fold(x,y,z);
+      dir.set(fold(x+.004,y,z)-d,fold(x,y+.004,z)-d,fold(x,y,z+.004)-d);
+      const slope=dir.length()/.004;
+      dir.normalize();
+      q.addScaledVector(dir,lift*t*t-.009*(1-t)-d/max(.45,slope));
+      const pigment=shade(q.x,q.y,q.z);
+      const index=hair.length/3;
+      for(const sign of [-1,1]){
+        const r=width*sign*(1-t*t);
+        hair.push(q.x+r*across.x,q.y+r*across.y,q.z+r*across.z);
+        normals.push(dir.x,dir.y,dir.z);
+        tex.push(...lay(q.x,q.y,q.z));
+        tints.push(...pigment);
       }
+      if(j)indices.push(index-2,index,index-1,index-1,index,index+1);
     }
   }
   const veil=new T.BufferGeometry();

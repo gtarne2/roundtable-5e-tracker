@@ -381,16 +381,21 @@ console.log("Splash attention, gaze priority, weather timing and floating leaf m
   assert(shower("rain",0,ease)>.7);
   for(const fps of [24,60,144]){
     const fox=controller();
-    let peak=0,bow=0;
+    let peak=0,bow=0,lead=0,trail=0,release=0;
     for(let i=0;i<=120*fps;i++){
       const p=fox.sample(i/fps,1/fps,0,0,false);
       assert(p.groom*p.reach<.001);
       peak=Math.max(peak,p.rub);
       bow=Math.max(bow,p.bowStretch);
+      lead=Math.max(lead,p.bowStretch-p.trail);
+      trail=Math.max(trail,p.trail-p.bowStretch);
+      release=Math.max(release,p.withdraw*(1-p.reachOut));
     }
     assert(peak>.9&&bow>.99);
+    assert(lead>.18 && trail>.15,"Stagger the forepaws through the stretch");
+    assert(release>.48,"Roll the wrist back before planting the pad");
     const pose=fox.sample(21.6,1/fps,0,0,true);
-    assert.equal(pose.groom+pose.bowStretch,0);
+    assert.equal(pose.groom+pose.bowStretch+pose.trail+pose.withdraw,0);
   }
   console.log("Showers, grooming and foreleg stretch passed.");
 }

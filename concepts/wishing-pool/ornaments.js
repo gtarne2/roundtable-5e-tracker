@@ -48,3 +48,52 @@ function rosette(count, radius) {
   return `<svg class="flower" viewBox="-50 -50 100 100" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".58">
     <circle r="${radius + 1}"/><circle r="${radius - 1.5}"/>${petals.join("")}</svg>`;
 }
+
+// Use the same marks on the water, the turn order and the footer.
+function turnMark(acting, aimed) {
+  const star = acting ? '<span class="actor-mark">' + icon("star") + '</span>' : "";
+  const sight = aimed ? '<span class="target-mark">' + icon("focus") + '</span>' : "";
+  return star + sight;
+}
+
+function turnHeading(role) {
+  return '<span class="overline">' + turnMark(role === "Acting", role === "Target") + role + '</span>';
+}
+
+// The hit region includes the caption. Its hint always describes the
+// next click, including when a target changes underneath a still pointer.
+function hintAfterTarget(event, button) {
+  if (event.pointerType !== "touch" || button.classList.contains("aimed")) return;
+  const current = document.querySelector('.float.aimed[data-id="' + button.dataset.id + '"]');
+  if (current && current !== button) current.classList.add("tap-again");
+}
+
+function installPoolHints() {
+  const tip = document.getElementById("tip");
+  const hide = () => { tip.hidden = true; };
+  const show = event => {
+    if (event.pointerType === "touch") return;
+    const button = event.target.closest('#tools > button,.float,.waiting,#order > button,#round,.slots button,.identity button,.member button');
+    hide();
+    if (!button || button.disabled || document.querySelector("dialog[open]")) return;
+    const label = button.getAttribute("aria-label");
+    if (!label) return;
+    const rect = button.getBoundingClientRect();
+    tip.textContent = label;
+    tip.hidden = false;
+    const left = rect.left + (rect.width - tip.offsetWidth) / 2;
+    tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, left)) + "px";
+    tip.style.top = (rect.top > tip.offsetHeight + 14 ? rect.top - tip.offsetHeight - 10 : rect.bottom + 10) + "px";
+  };
+  document.addEventListener("pointerover", show);
+  document.addEventListener("pointerout", hide);
+  document.addEventListener("pointerdown", () => {
+    hide();
+    document.querySelector(".tap-again")?.classList.remove("tap-again");
+  });
+  document.addEventListener("focusin", event => {
+    if (event.target.matches(":focus-visible")) show(event);
+  });
+  document.addEventListener("focusout", hide);
+  document.addEventListener("keydown", hide);
+}
