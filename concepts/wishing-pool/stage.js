@@ -42,6 +42,9 @@ function moonStage(view, canvas, context) {
     varying vec3 pos,N,dye;
     varying vec2 st;
     uniform float time,gust;
+    #ifdef VIBRISSA
+      uniform float tension;
+    #endif
     void main(){
       pos=(modelMatrix*vec4(position,1.)).xyz;
       N=normalize(vec3(vec4(normalMatrix*normal,0.)*viewMatrix));
@@ -55,6 +58,12 @@ function moonStage(view, canvas, context) {
           +.38*sin(time*4.22+position.y*6.7);
         pos.xy+=freeEnd*wind*vec2(.009,.023);
       #endif
+      #ifdef VIBRISSA
+        float lever=smoothstep(.26,1.32,abs(position.x));
+        float tremor=sin(time*4.17+position.x*1.37+position.y*22.);
+        vec3 flex=vec3(.034*gust,.098*tension+.016*tremor,.12*tension-.033);
+        pos+=mat3(modelMatrix)*flex*lever;
+      #endif
       #ifdef MAPLE
         float phase=time*1.46+pos.x*.83+pos.z*.92;
         float tip=uv.y*uv.y;
@@ -62,6 +71,11 @@ function moonStage(view, canvas, context) {
         pos.x+=(.048*sin(phase)+.138*gust)*(.24+.93*uv.y);
         pos.y+=.031*cos(phase*1.18)+tip*(.035+.045*gust)*flutter;
         pos.z+=tip*.056*sin(phase*2.1+uv.x*1.34);
+      #endif
+      #ifdef CEDAR
+        float push=sin(time*1.34+pos.x*.53+pos.z*.31)+gust*1.9;
+        pos.x+=.029*uv.x*uv.x*push;
+        pos.y+=.016*uv.y*push;
       #endif
       #ifdef HERB
         pos.x+=.013*sin(2.*time+pos.z*5.)+.036*gust;
@@ -77,7 +91,7 @@ function moonStage(view, canvas, context) {
     varying vec2 st;
     uniform float time,alert,cover;
     uniform sampler2D art;
-    #if defined(MASK) || defined(PINNA) || defined(PELT)
+    #if defined(MASK) || defined(PINNA) || defined(PELT) || defined(PLUME)
       uniform sampler2D grain;
     #endif
     uniform sampler2D lightMap;
@@ -90,7 +104,8 @@ function moonStage(view, canvas, context) {
       if(max(abs(p.x-.5),abs(p.y-.5))>.494)return 1.;
       float a=0.;
       for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-        a+=step(p.z-.0014,texture2D(lightMap,p.xy+vec2(float(i),float(j))*.00131).r);
+        float dz=texture2D(lightMap,p.xy+vec2(float(i),float(j))*.00179).r-p.z;
+          a+=smoothstep(-.0032,.0003,dz);
       }
       return a/9.;
     }
@@ -180,19 +195,28 @@ function moonStage(view, canvas, context) {
         c+=vec3(.19,.085,.019)*alert*(bounce+.32)*smoothstep(.0,1.4,pos.z);
         #ifdef PLUME
           float tuft=st.x*6.283185+.15*cos(st.y*5.+st.x*18.84956);
+          vec2 lock=vec2(.5+.414*cos(tuft+.07*sin(st.y*12.)),.16+.63*st.y);
+          float fibres=texture2D(grain,lock).r-.5;
+          c*=1.+.52*fibres;
           float busy=cos(tuft*31.)+.5*cos(51.*tuft+st.y*4.);
           float fine=cos(97.*tuft+st.y*3.7)+cos(156.*tuft);
           c*=1.+.034*busy+.021*fine*(1.-smoothstep(.004,.011,fwidth(st.x)));
           float a=st.x*6.283185;
-          float w=st.y+.037*cos(a*4.+2.3);
+          float w=st.y+.037*cos(a*4.+2.3)+.028*fibres;
           float swirl=sin(14.*a+8.*st.y+1.1*cos(st.y*8.));
           c+=vec3(.022,.017,.016)*swirl*(.56+.44*sin(87.*a+st.y*13.));
           float band=min(abs(w-.745),abs(w-.768));
           float goldLine=1.-smoothstep(.0025,.008,band);
           float diamond=abs(w-.704)+.047*abs(sin(a*4.+2.3));
           c=mix(c,vec3(1.,.8,.42),max(goldLine,1.-smoothstep(.021,.028,diamond))*.67);
-          c+=vec3(.31,.16,.058)*smoothstep(.8,1.,w);
+          float silk=smoothstep(.75,.99,w);
+          c+=vec3(.31,.16,.058)*silk;
+          c+=vec3(.13,.08,.022)*goldLine*smoothstep(.27,.94,edge);
+          c*=1.-.16*(1.-smoothstep(.04,.67,st.y));
+          c+=vec3(.132,.083,.038)*smoothstep(.53,.97,edge)*sun;
         #endif
+      #elif defined(VIBRISSA)
+        c*=.73+.268*abs(l);
       #elif defined(BRASS)
         vec3 ray=reflect(-v,n);
         float pool=smoothstep(-.51,-.28,ray.y);
@@ -210,6 +234,10 @@ function moonStage(view, canvas, context) {
       #elif defined(SILK)
         c*=.76+.54*l+.13*bounce;
         c+=edge*vec3(.4,.16,.1)+.23*high;
+      #elif defined(WINDOW)
+        float panel=.74+.31*sin(3.14159*st.y);
+        float bars=smoothstep(.12,.32,abs(sin(st.y*9.42)));
+        c=dye*panel*(.81+.19*bars)*(.98+.027*sin(2.6*time+pos.x*7.));
       #elif defined(SHRINE_LAMP)
         float hot=pow(1.-abs(2.*st.y-1.),.58)*(.4+.65*max(0.,dot(n,v)));
         c=mix(vec3(.78,.205,.131),vec3(1.18,.884,.389),hot);
@@ -223,18 +251,43 @@ function moonStage(view, canvas, context) {
         float light=.97+.033*sin(wick)+.021*cos(wick*2.71)+flame*(.13+.064*dart);
         c=texture2D(art,st,-.65).rgb*falloff*light;
         c+=vec3(.09,.025,.013)*edge;
+      #elif defined(RIDGE)
+        float depth=length(pos.xz-vec2(0.,4.));
+        float jut=sin(pos.x*.7+pos.z+.6*pos.y);
+        float crack=pos.z*1.68+pos.x*1.74+.61*pos.y+jut*1.5;
+        float ribs=sin(crack+.51*cos(crack*3.2))+.52*sin(pos.x*8.8+pos.y*4.5);
+        float face=.72+.39*dot(n,vec3(-.76,.56,.32))+.064*ribs+.1*jut;
+        float over=smoothstep(21.,56.,depth);
+        float veil=.34+.46*over;
+        float glow=exp(-.018*pow(abs(pos.x+.18*depth),2.));
+        vec3 cloud=mix(vec3(.26,.31,.56),vec3(.81,.42,.46),glow*.78);
+        c=mix(dye*face,cloud,veil*(1.-smoothstep(1.,10.,pos.y)*.65));
+        float crest=smoothstep(.76,1.,st.y+.068*ribs);
+        float sideLight=max(0.,-n.x)*smoothstep(1.,5.,pos.y);
+        c+=vec3(.20,.088,.043)*glow*sideLight;
+        c+=vec3(.21,.15,.19)*crest*(.18+.82*sideLight)*(.65+.35*jut);
+      #elif defined(CEDAR)
+        float reflected=smoothstep(.0,.89,st.x);
+        c*=.61+.4*reflected;
+        c+=vec3(.18,.092,.041)*st.y*smoothstep(.27,.93,st.x)*max(0.,-n.x);
       #elif defined(CASCADE)
-        float flow=st.y*16.+time*6.1;
-        float streak=sin(54.*st.x+1.3*sin(flow*.3)+pos.x*39.);
-        float jet=sin(st.x*137.+sin(3.*flow+pos.x*14.));
-        float froth=1.-smoothstep(.0,.23+.068*streak+.06*jet,st.y);
-        c+=vec3(.36,.436,.53)*froth+.054*jet;
-        c+=vec3(.13,.19,.26)*(.38*streak+.47*sin(flow+streak)+.67*smoothstep(.81,.99,st.y));
-        c+=vec3(.25,.17,.11)*pow(abs(2.*st.x-1.),3.);
+        // v follows flight time down a ballistic sheet, so the streaks
+        // get longer as they accelerate over the drop.
+        float a=pos.x*38.+.78*sin(st.x*21.+pos.z);
+        float phase=st.y*9.8+time*10.6;
+        float thread=sin(a+.29*sin(a*4.+phase))*.54+.46*sin(2.61*a+phase*.27);
+        float spray=sin(2.24*phase+thread*1.4+pos.x*72.);
+        float foam=1.-smoothstep(.03,.27+.074*thread+.06*spray,st.y);
+        float jet=pow(.5+.5*sin(phase+2.5*thread+2.*pos.x),4.);
+        c=mix(vec3(.105,.341,.547),dye,.43+.32*thread+.17*jet);
+        c+=vec3(.27,.36,.38)*(.72*foam+.4*jet+.78*smoothstep(.75,.98,st.y));
+        c+=vec3(.085,.128,.153)*spray;
       #elif defined(MAPLE)
         vec4 paint=texture2D(art,st);
         if(paint.a<.49)discard;
         float backlight=exp(-.32*length(pos-vec3(-3.2,3.33,1.5)));
+        float glow=exp(-1.12*length(pos-vec3(-5.38,3.38,1.59)));
+        backlight+=1.8*glow+.12*smoothstep(2.5,4.8,pos.y);
         float light=.59+.26*abs(l)+.16*st.y+.63*backlight;
         c=dye*paint.rgb*light+vec3(.34,.12,.028)*backlight*st.y;
         c+=vec3(.24,.092,.026)*smoothstep(.89,1.,st.y);
@@ -258,12 +311,16 @@ function moonStage(view, canvas, context) {
         c*=.84+.45*l+.12*groove+.09*fibre-.41*fissure+.23*whorl*cos(157.*knot);
         c+=vec3(.291,.119,.071)*edge*(.43+.27*fibre+.23*groove);
         c=mix(c,vec3(.114,.217,.146),smoothstep(.93,1.39,n.y+.25*split+.24*fibre)*.6);
+        vec3 lit=pos-vec3(-5.83,3.28,1.42);
+        c+=vec3(1.,.37,.06)*(.27+.71*max(0.,dot(n,-normalize(lit))))/(1.+dot(lit,lit)*2.);
       #elif defined(MOSS)
         float small=fract(sin(dot(floor(pos.xz*217.),vec2(41.53,57.19)))*2848.27);
         float mossCover=.47+.21*sin(pos.x*19.+sin(pos.z*22.))+.22*cos(23.*pos.z)+.27*small;
         c=mix(c,vec3(.34,.553,.226),.75*mossCover);
         c*=.69+.37*l+.35*n.y+.22*small;
-        c*=1.-.61*occlusion(n);
+        c*=.49+.28*occlusion(n);
+        c*=vec3(.88,.88,1.08);
+        c+=vec3(.026,.054,.067)*edge;
         c*=.62+.38*smoothstep(.02,.25,pos.y);
         for(int i=0;i<4;i++){
           vec2 q=(pos.xz-contact[i].xy)*vec2(2.46,2.01);
@@ -318,10 +375,21 @@ function moonStage(view, canvas, context) {
       #endif
       float dist=length(pos-cameraPosition);
       float haze=smoothstep(19.,56.,dist);
+      #ifdef RIDGE
+        haze*=.36;
+      #endif
       vec3 air=mix(vec3(.29,.44,.67),vec3(.18,.15,.45),smoothstep(0.,11.,pos.y));
       c=mix(c,air,haze*.66);
       float fog=(.58+.26*sin(pos.x*.62+pos.z*.17+time*.38)+.16*cos(pos.x*.89-time*.51));
       c=mix(c,vec3(.52,.45,.76),smoothstep(18.,32.,dist)*.72*exp(-.48*pos.y)*fog);
+      #if defined(CEDAR) || defined(RIDGE) || defined(PAINT) || defined(RIVERSTONE)
+        // Rolling bands of mist sit in the low places between the hills.
+        float drift=pos.x*.41+pos.z*.25+time*.095;
+        float low=pos.y-.4*sin(drift)-.23*sin(pos.z*.71+time*.13+drift);
+        float vapor=exp(-.86*abs(low-.89-.037*(dist-20.)));
+        float silver=exp(-.054*abs(pos.x+.18*dist));
+        c=mix(c,mix(vec3(.25,.42,.62),vec3(.89,.52,.47),silver*silver),(.36+.26*cover)*vapor*smoothstep(18.,39.,dist));
+      #endif
       gl_FragColor=vec4(c,1.);
     }`;
   const materials={};

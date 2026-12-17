@@ -9,7 +9,7 @@ function moonFox(s) {
   const red=0xc32130,ink=0x190e27,gold=0xfeb640;
   const chest=group(root),head=group(root),face=group(head),ears=[],eyes=[];
   const sculpt=foxSculpt(s),{mask,pinna,eye,limb}=sculpt;
-  mask(face);
+  const sniff=mask(face);
   for(const side of [-1,1]){
     ears.push(pinna(head,side));
     eyes.push(eye(head,side));
@@ -66,7 +66,7 @@ function moonFox(s) {
     const {groom,rub,bowStretch,tuck,step,chinLoad}=p;
     const lift=1-rest;
     const height=1.028+lift*1.31+.031*p.slowBreath*lift+.017*breath+.069*p.stretch-
-      .086*reach-.067*land+.091*p.pass-.034*p.sniff-.064*p.anticipate-.67*groom+.082*rub-.67*bowStretch;
+      .086*reach-.067*land+.061*p.scent+.091*p.pass-.034*p.sniff-.064*p.anticipate-.67*groom+.082*rub-.67*bowStretch;
     head.position.set(-.162+.509*lean+turn*.313-.092*reachOut,height,
       .347+.621*rest+p.forward+.079*lift*(1-rise));
     head.rotation.set(nod-.064*chinLoad,turn-.147*chinLoad,tilt+.096*chinLoad,"YXZ");
@@ -98,7 +98,7 @@ function moonFox(s) {
         pitchSpeed+=h*(61*(depth-pitch)-8.1*pitchSpeed);
         pitch+=pitchSpeed*h;
         for(const cloth of tassels){
-          const pull=-.092*pitchSpeed-.038*cloth.side*speed;
+          const pull=.143*p.wind*sin(3*t+cloth.side)-.092*pitchSpeed-.038*cloth.side*speed;
           cloth.velocity+=h*(36*(pull-cloth.pitch)-6.3*cloth.velocity);
           cloth.pitch+=cloth.velocity*h;
         }
@@ -110,7 +110,7 @@ function moonFox(s) {
     bell.position.copy(hook);
     bell.rotation.set(-.316+.044*p.slowBreath-.079*reach+pitch-.13*chinLoad,.418*turn,swing+.13*p.recoil);
     for(const {fringe,side,pitch} of tassels){
-      fringe.rotation.set(pitch+.11*chinLoad,side*.37*pitch,side*.06*chinLoad-.42*pitch);
+      fringe.rotation.set(pitch+.11*chinLoad,side*.37*pitch,side*.06*chinLoad-.42*pitch+.183*p.wind);
     }
     bell.scale.setScalar(.796+.204*lift);
     for(const {flex,paw,side} of legs){
@@ -135,7 +135,8 @@ function moonFox(s) {
       ear.rotation.set(-.101-.416*(1-e.lift)+.306*e.flick+.153*e.orient+.156*s.alert.value,
         side*(.353+e.orient-.174*e.flick-.194*s.alert.value),side*(-.045-.273*(1-e.lift)-.427*e.flick+.16*e.orient));
     }
-    for(const eye of eyes)eye(p.open,p.gazeX,p.gazeY);
+    sniff(p);
+    for(const eye of eyes)eye(p,dt);
     tails(t,p,dt);
     return p;
   }
@@ -184,7 +185,7 @@ function moonTails(s,root){
       const floor=i===6;
       // Drive from the pelvis. Each successive section follows the
       // preceding one, so the tip is still in flight as the paw lands.
-      const impulse=.451*p.reach+.164*p.listen+.213*p.interest-.19*p.anticipate;
+      const impulse=(p.wind||0)*.163+.451*p.reach+.164*p.listen+.213*p.interest-.19*p.anticipate;
       for(let j=0;j<steps;j++){
         bend[0].x=impulse;
         for(let k=1;k<bend.length;k++){
@@ -197,7 +198,7 @@ function moonTails(s,root){
       for(let k=0;k<5;k++){
         const [x,y,z]=points[k],a=k/4;
         const phase=t*(.823+.061*i)-2.63*a+i*2.18+.214*sin(.963*t+i);
-        const motion=a*a*(.344+.335*p.rise+.17*p.interest);
+        const motion=a*a*(.233+.426*p.rise+.17*p.interest+.069*sin(t*.18+i*1.73));
         const swish=bend[k].x;
         const tip=sin(phase)+.448*cos(phase*1.63+i);
         const waveHeight=floor?.134:.24;

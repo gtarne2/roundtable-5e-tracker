@@ -148,3 +148,66 @@ function moths(ctx, state, tick, x, y, scale, speck) {
   }
   ctx.restore();
 }
+
+// Long-necked silhouettes cross the distant saddle in loose formation.
+// The wrist trails the shoulder as a wing folds, then opens on the glide.
+function craneFlight(time,index){
+  const {sin,cos}=Math;
+  const cycle=Math.floor(time/116);
+  const age=time-cycle*116-22-8*sin(cycle*5.77);
+  if(age<0||age>28)return null;
+  const elapsed=age-index*(.57+.09*sin(4*cycle+index));
+  const phase=elapsed*(7.5+.13*index)+index*3.27;
+  const side=index%2?-1:1;
+  const bank=.17*sin(elapsed*.74+index)+.16*side;
+  const glide=Math.min(1,Math.max(0,.72+sin(elapsed*1.45+index*1.42)));
+  const stroke=.78*cos(phase)*glide;
+  return {
+    x:-10+(elapsed-13)*3.69,
+    y:4.37+.52*sin(.59*elapsed)+.26*index*side+.086*stroke,
+    z:-39+elapsed*.41+1.24*side*index,
+    bank,shoulder:.22+stroke,wrist:-.17+glide*.48*cos(phase-.98)
+  };
+}
+
+function moonCranes(s){
+  const {scene,group,line,ball,mesh,grid,blend,bake}=s;
+  const birds=[];
+  const ink=0x231831,down=0x514059;
+  for(let i=0;i<5;i++){
+    const bird=group(scene);
+    const body=group(bird);
+    ball(body,0,0,0,.31,.083,.084,down,"PAINT",9);
+    line(body,[[.21,.01,0],[.33,.066,0],[.57,.085,0]],t=>.052-.028*t,ink,"PAINT",7,4);
+    ball(body,.61,.099,0,.078,.049,.046,ink,"PAINT",7);
+    line(body,[[.647,.101,0],[.834,.082,0]],t=>.023-.022*t,ink,"PAINT",4,4);
+    for(const z of [-.018,.018])
+      line(body,[[-.16,-.031,z],[-.47,-.054,z],[-.71,-.117,z]],t=>.017-.011*t,ink,"PAINT",5,3);
+    bake(body);
+    const wings=[];
+    for(const sign of [-1,1]){
+      const arm=group(bird),hand=group(arm,0,0,sign*.43);
+      mesh(arm,grid(3,7,(u,v)=>[.173-u*(.342+.08*v),.065*Math.sin(v*Math.PI),sign*.43*v],
+        (u,v)=>blend(down,ink,.51*u+.3*v)),"PAINT");
+      mesh(hand,grid(22,7,(u,v)=>{
+        const span=.56*(1-.33*(u-.31)**2-.034*Math.cos(44*u));
+        return [.173-.422*u-.218*v*v,-.13*v*v,sign*v*span];
+      },(u,v)=>blend(down,ink,.25*u+.75*v)),"PAINT");
+      wings.push({arm,hand,sign});
+    }
+    bird.traverse(node=>node.layers.set(1));
+    bird.rotation.order="YXZ";bird.rotation.y=-.12;
+    birds.push({bird,wings});
+  }
+  return t=>birds.forEach(({bird,wings},i)=>{
+    const p=craneFlight(t,i);
+    bird.visible=!!p;
+    if(!p)return;
+    bird.position.set(p.x,p.y,p.z);
+    bird.rotation.x=p.bank;
+    for(const {arm,hand,sign} of wings){
+      arm.rotation.x=-sign*p.shoulder;
+      hand.rotation.x=-sign*p.wrist;
+    }
+  });
+}

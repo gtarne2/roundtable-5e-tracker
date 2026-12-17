@@ -8,8 +8,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "behavior.js"), "utf8");
 const make = vm.runInNewContext(source + "\nfoxBehavior");
-function controller() {
-  return make({
+function controller(gust={value:0}) {
+  return make({gust,
     mix: (a,b,u) => a + (b-a)*u,
     ease(a,b,x) {
       const u = Math.min(1, Math.max(0, (x-a)/(b-a)));
@@ -394,3 +394,46 @@ console.log("Splash attention, gaze priority, weather timing and floating leaf m
   }
   console.log("Showers, grooming and foreleg stretch passed.");
 }
+
+// Let the fox test the breeze between encounters. Reaching, sleeping,
+// following a splash and reduced motion all have priority over scent.
+for(const fps of [24,60,144]){
+  const gust={value:0}, fox=controller(gust);
+  let high=0,sniff=0,low=0;
+  for(let i=0;i<65*fps;i++){
+    const t=i/fps;
+    gust.value = (t>13 && t<17 || t>58 || t<10) ? .9 : 0;
+    const pose=fox.sample(t,1/fps,0,0,false);
+    if(t>13&&t<17){
+      high=Math.max(high,pose.scent);
+      sniff=Math.max(sniff,pose.quiver);
+    }
+    if(t>60)low=Math.max(low,pose.quiver);
+    if(t>55||pose.reach>.1)assert(pose.scent<.001);
+    assert(Number.isFinite(pose.ear(-1).flick));
+  }
+  assert(high>.95&&sniff>.61,"Catch the scent with the muzzle");
+  assert(low<.51,"Sleeping whiskers twitch less than a full sniff");
+  const watching=controller(gust).sample(15,1/fps,0,0,false,{
+    point:{x:1,y:0,z:3},weight:1,splashAge:1
+  });
+  assert(watching.watchWeight>.95 && watching.scent<.001,"A splash takes priority over the breeze");
+  const still=fox.sample(64,1/fps,0,0,true);
+  assert.equal(still.wind+still.scent+still.quiver+still.shift,0);
+}
+const flight=vm.runInNewContext(read("wildlife.js")+"\ncraneFlight");
+for(let i=0;i<5;i++){
+  assert.equal(flight(3.45,i),null);
+  assert.equal(flight(56,i),null);
+  let previous;
+  for(let tick=0;tick<28*24;tick++){
+    const bird=flight(22+tick/24,i);
+    assert(Object.values(bird).every(Number.isFinite));
+    if(previous){
+      assert(bird.x>previous.x && bird.x-previous.x<.17);
+      assert(Math.abs(bird.shoulder-previous.shoulder)<.32);
+    }
+    previous=bird;
+  }
+}
+console.log("Wind response, sleep, reduced motion and crane flight passed.");

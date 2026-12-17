@@ -74,7 +74,7 @@ function moonRiver(s){
   const drift=Array.from({length:8},()=>new T.Vector2());
   const contact=Array.from({length:8},()=>V());
   const surface=new T.ShaderMaterial({
-    uniforms:{wind:s.gust,drift:{value:drift},contact:{value:contact},shoal:{value:koi.texture},sky:{value:mirror.texture},time:clock,lamps:{value:sources},hue:{value:colors},hits:{value:ripples}},
+    uniforms:{wind:s.gust,cover:s.cover,drift:{value:drift},contact:{value:contact},shoal:{value:koi.texture},sky:{value:mirror.texture},time:clock,lamps:{value:sources},hue:{value:colors},hits:{value:ripples}},
     vertexShader:`varying vec3 pos;varying vec4 projected;
       uniform vec4 lamps[8];
       uniform vec3 contact[8];
@@ -94,7 +94,7 @@ function moonRiver(s){
         gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
       }`,
     fragmentShader:`
-      uniform float time,wind;
+      uniform float time,wind,cover;
       uniform vec2 drift[8];
       uniform sampler2D sky,shoal;
       uniform vec4 lamps[8],hits[4];
@@ -169,6 +169,20 @@ function moonRiver(s){
         vec3 depth=mix(vec3(.032,.085,.194),vec3(.012,.184,.193),angle);
         float sparkle=pow(clamp(.59*n.y+.31*grain,0.,1.),9.);
         vec3 res=mix(reflection*vec3(.76,.87,1.03),depth,.2+.76*angle);
+        // Moonlight breaks into a path of highlights on crests facing
+        // the viewer. World bearing keeps it under the moon during an orbit.
+        vec3 sight=normalize(pos-cameraPosition);
+        float bearing=abs(sight.x-.181*sight.z+.045*n.x);
+        float facing=exp(-84.*bearing*bearing)*(1.-smoothstep(.28,.61,angle));
+        float silver=pow(clamp(.46+.49*n.y+.16*grain,0.,1.),5.);
+        res+=vec3(.94,.496,.243)*facing*(.032+.61*silver)*(1.-.84*cover);
+        // A tongue of aerated water curls out of the bottom cascade.
+        vec2 wash=(p-vec2(-1.54,-12.71))*vec2(.88,.55);
+        float reach=length(wash);
+        float scallop=reach+.119*crossWave+.12*grain;
+        float froth=.5+.5*cos(23.*scallop-3.9*t);
+        float stream=(1.-smoothstep(.13,1.16,scallop))*smoothstep(-.15,.12,wash.y);
+        res+=vec3(.24,.46,.57)*stream*(.43+.7*froth+.37*grain);
         vec2 belowUV=vec2(uv.x,1.-uv.y)+n*vec2(.0021,.0026);
         vec3 carp=texture2D(shoal,belowUV).rgb;
         float clearWater=smoothstep(.065,.33,angle)*(.65+.17*crossWave);

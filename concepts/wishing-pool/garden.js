@@ -131,8 +131,17 @@ function mossBank(s){
     const x=.31+j*.038,z=edge(x)+.082*(rand()-.4);
     const r=.063+.17*rand();
     const y=.077+.058*sin(x*5.1)+.086*rand();
-    const rock=ball(bank,x,y,z,r*1.72,r*.68,r,blend(0x142036,0x455368,rand()),"STONE",8);
+    const rock=ball(bank,x,y,z,r*1.72,r*.68,r,blend(0x142036,0x455368,rand()),"RIVERSTONE",8);
     rock.rotation.y=rand()*2;
+    rock.rotation.z=.26*sin(5*x+3*z);
+    // Break up repeated rounded stones with shallow planes and fine seams.
+    const stone=rock.geometry.attributes.position;
+    for(let k=0;k<stone.count;k++){
+      const a=stone.getX(k),b=stone.getY(k),f=stone.getZ(k);
+      const crag=1+.11*sin(a*6+b*3+z*11)+.074*cos(f*6+x*17);
+      stone.setXYZ(k,a*crag,Math.min(.74,b*crag),f*crag);
+    }
+    rock.geometry.computeVertexNormals();
     if(j%4===0)continue;
     const c=blend(0x10434a,0x528244,rand());
     const h=Math.min(.31,y+.56*r);
@@ -173,6 +182,38 @@ function mossBank(s){
         const u=m/14;
         const px=x+u*dx,py=.216+h*sin(2.25*u),pz=z+u*.19;
         for(let d of [-1,1])sprig(px,py,pz,(.1*d+.036*dx)*(1-.75*u),.073*(1-.6*u)-.026*u,.06*d,.014*(1-.58*u),blend(0x11525c,0x548f4b,rand()));
+      }
+    }
+  }
+
+  // Bind fine ground cover to the same sloping lip as the planted paws.
+  // Broad leaves alternate with sprays of bronze-tipped grass.
+  for(let i=0;i<158;i++){
+    const x=.29+rand()*3.89;
+    const r=.62+.296*rand(),d=(x-2.22)/1.962;
+    if(Math.abs(d)>r)continue;
+    const z=1.09+1.224*sqrt(r*r-d*d);
+    const y=.305-.34*pow(r,12);
+    const tall=abs(x-2.21)>1.35||x>1.83&&x<2.34;
+    const scale=(tall?.128:.058)*(.55+rand());
+    const green=blend(0x104145,0x5b8843,rand());
+    for(let k=0;k<9;k++){
+      const a=2.4*k+i*.71;
+      const len=scale*(.39+rand());
+      sprig(x,y,z,.71*cos(a)*len,len*(1+.34*sin(a)),sin(a)*len,.007+rand()*.009,green);
+    }
+  }
+  for(const [x,z,side] of [[.71,1.71,-1],[1.18,2.064,-1],[2.32,2.25,1],[3.47,2.05,1],[3.97,1.72,1]]){
+    for(let j=0;j<4;j++){
+      const stem=x+side*(j-.8)*.08,reach=(.22+.22*rand())*side;
+      const h=.11+.18*rand(),pitch=.04+.15*rand();
+      for(let k=0;k<10;k++){
+        const t=k/10,px=stem+t*reach,py=.176+h*sin(t*2.68);
+        for(const d of [-1,1]){
+          const r=(1-.82*t)*.116;
+          sprig(px,py,z+t*pitch,r*(d+.37*side),r*(.57-t*.81),.074*d,.017-.009*t,
+            blend(0x12555a,0x8ab052,.12+.42*t));
+        }
       }
     }
   }

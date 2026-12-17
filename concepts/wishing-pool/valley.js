@@ -64,23 +64,24 @@ function moonValley(s) {
   const heavens=mesh(scene,new T.SphereGeometry(95,32,20),sky);
   heavens.frustumCulled=false;heavens.renderOrder=-5;
   heavens.layers.set(1);
+  // Curved ridges keep the entire lake enclosed during a camera orbit.
+  // Open a saddle on the bearing of the moon, then stagger the nearer spurs.
   const cliffs=group(scene);
   for(let l=0;l<4;l++){
-    const z=-54+l*10;
-    const count=234;
-    const base=Array.from({length:count+1},(_,i)=>{
-      const q=i/count,x=(q-.5)*88;
-      const a=Math.max(0,Math.sin(q*76+l*4.15));
-      const b=Math.max(0,Math.sin(q*34-l*2.4));
-      const notch=Math.min(1,Math.abs(x/(14-z)+.166)*4+.03);
-      const ridge=.68*sin(18*q+1.34*l)+.49*sin(83*q+2.7*l)+.38*sin(137*q+7*l);
-      return (1.44+powMountain(a)*4.3+b*3.1+ridge+.67*rand())*(1-l*.153)*notch;
+    const count=234,r=68-l*11;
+    const ridge=Array.from({length:count+1},(_,i)=>{
+      const a=3.84*(i/count-.5),phase=l*3.759;
+      const folds=.56*sin(16*a+phase)+.32*cos(31*a-phase)+.16*sin(65*a+phase);
+      const notch=s.ease(.018,.30,Math.abs(a+.181+.046*sin(phase)));
+      const crest=Math.pow(.5+.5*cos(a*8.7+phase),1.74);
+      return 1.15+r*(.004+.017*l*.15+(.045+.093*crest+.05*folds+.02*rand())*(.15+.85*notch)*(1-l*.167));
     });
-    function powMountain(a){return Math.pow(a,1.76)}
     mesh(cliffs,grid(count,6,(u,v)=>{
-      const k=Math.round(count*u);
-      return [(u-.5)*88+1.16*Math.sin(5*v+u*23),base[k]*v-.12,z+Math.sin(k*.43)*1.5+.51*rand()];
-    },(u,v)=>blend(0x8886bb,l>1?0x0d1737:0x412e67,v*(.63+l*.086)+.1*rand())),"PAINT");
+      const a=(u-.5)*3.84;
+      const spur=.033*sin(28*a+v*2.6+l)+.023*cos(53*a+v*4)+.013*rand();
+      const d=r*(.84+.16*v+spur);
+      return [d*sin(a),v*(ridge[Math.round(u*count)]+.34)-.34,4-d*cos(a)];
+    },(u,v)=>blend(0x847fb6,l>1?0x131937:0x322653,v*(.65+l*.093)+.1*rand())),"RIDGE");
   }
   const land=group(scene);
   function rock(p,x,y,z,w,h,d,c){
@@ -125,7 +126,8 @@ function moonValley(s) {
 function shrineGarden(s,rock){
   const {scene,T,V,mesh,grid,line,group,solid,bake,glow,post,ring,box,ball,rand,random,blend,clock}=s;
   const {sin,cos,PI,pow,sqrt}=Math,tau=2*PI;
-  const timber=group(scene),lanterns=[],glimmers=[],ribbons=[];
+  const forest=cedarForest(s);
+  const timber=group(scene),lanterns=[],glimmers=[],ribbons=[],streamers=[];
   const red=0xc62927, lacquer=0x501429,black=0x170d21,gold=0xe88734,flame=[1.62,1.04,.43];
   function torch(p,x,y,z,size,hang=false){
     const holder=group(p,x,y,z);holder.scale.setScalar(size);
@@ -134,7 +136,31 @@ function shrineGarden(s,rock){
       ball(holder,0,0,0,.355,.476,.355,flame,"SHRINE_LAMP",24);
       for(let j=-3;j<=3;j++)ring(holder,0,j*.113,0,.355*sqrt(1-j*j*.056),.006,red,"SILK",24).rotation.x=PI/2;
       for(const a of [-1,1])post(holder,0,.438*a,0,.203,.203,.082,black);
-      post(holder,0,-.628,0,.027,.054,.34,red,"SILK");
+      // Turned collars, a crest cut in the shade and silk below the lamp.
+      for(const sign of [-1,1]){
+        ring(holder,0,.403*sign,0,.207,.017,gold,"METAL",24).rotation.x=PI/2;
+        post(holder,0,.465*sign,0,.151,.16,.017,gold,"METAL",20);
+      }
+      for(let j=0;j<6;j++){
+        const seal=group(holder);seal.rotation.y=j*PI/3;
+        ring(seal,0,0,.36,.108,.011,lacquer,"SILK",24);
+        for(let n=0;n<5;n++){
+          const petal=group(seal);petal.rotation.z=n*2*PI/5;
+          ball(petal,0,.051,.358,.02,.046,.009,lacquer,"SILK",7);
+        }
+      }
+      const tie=group(scene);
+      holder.updateWorldMatrix(true,false);
+      tie.position.set(0,-.479,0).applyMatrix4(holder.matrixWorld);
+      holder.getWorldScale(tie.scale);
+      ball(tie,0,-.038,0,.051,.058,.051,red,"SILK",8);
+      post(tie,0,-.089,0,.046,.044,.034,gold,"METAL",10);
+      for(let n=-3;n<=3;n++){
+        line(tie,[[n*.01,-.097,0],[n*.014,-.214,.013],[n*.027,-.436+.026*cos(n*4),.03*sin(n)]],
+          u=>.013-.007*u,n%2?red:0xfc4828,"SILK",6,3);
+      }
+      bake(tie);tie.traverse(o=>o.layers.set(1));
+      streamers.push(tie);
     }else{
       post(holder,0,-.261,0,.243,.079,.2,black);
       post(holder,0,-1,0,.087,.117,1.47,lacquer);
@@ -252,11 +278,29 @@ function shrineGarden(s,rock){
       const terrace=group(shrine,0,i*1.085,0),w=1-i*.092;
       terrace.scale.set(w,1,w);
       box(terrace,0,.367,0,2.294,.881,2.294,0x371832);
+      // Projecting eaves and uneven room light keep the windows from
+      // reading as a strip of identical rectangles across the mountain.
+      for(const sign of [-1,1]){
+        box(terrace,0,.198,1.19*sign,2.67,.05,.121,0xb9563b,"SILK");
+        box(terrace,1.19*sign,.198,0,.121,.05,2.67,0xb9563b,"SILK");
+        for(const k of [-1,1]){
+          box(terrace,1.115*k,.415,1.124*sign,.118,.866,.118,0xad3428,"LACQUER");
+        }
+      }
       for(let j=-3;j<=3;j++){
         for(let n of [-1,1]){
-          box(terrace,j*.289,.41,n*1.152,.174,.43,.042,j===1?0xfb5930:flame,"PAINT");
-          box(terrace,n*1.152,.41,j*.289,.042,.43,.174,j%2?0xe34a1d:flame,"PAINT");
+          box(terrace,j*.289,.41,n*1.152,.174,.43,.042,blend(0x732231,flame,.6+.37*sin(x*7+j*4+i*2.3)),"WINDOW");
+          box(terrace,n*1.152,.41,j*.289,.042,.43,.174,blend(0x913441,flame,.58+.41*cos(j*4+i+x)),"WINDOW");
         }
+      }
+      for(let side=0;side<4;side++){
+        const roof=group(terrace);
+        roof.rotation.y=PI*side*.5;
+        mesh(roof,grid(32,7,(u,v)=>{
+          const x=2*u-1;
+          return [x*(1.73-.96*v),.684+.601*v*v+.225*x**4*(1-v)+.011*cos(94*u),1.73-.96*v];
+        },(u,v)=>blend(0x15142e,0x60435a,.26+.17*cos(94*u)+.49*v)),"SILK");
+        line(roof,[[-1.73,.914,1.73],[-1.22,.736,1.73],[0,.701,1.73],[1.22,.736,1.73],[1.73,.914,1.73]],.022,0xe09b51,"METAL",18,4);
       }
       post(terrace,0,1.016,0,.749,2.38,.693,0x140d2c,"SILK",4).rotation.y=.785;
       for(let a of [-1,1])for(let n of [-1,1]){
@@ -278,7 +322,7 @@ function shrineGarden(s,rock){
     rock(timber,x,-.19,z,random(.9,2.64),h*1.4,1.4,0x0f2130);
     for(let j=0;j<3;j++){
       const height=random(.42,2.44);
-      for(let i=0;i<3;i++)post(timber,x+j*.289,h+height*i*.243,z,.02,(.426-.061*i)*height,height*.737,0x142343,"STONE",6);
+      forest.tree(x+(j-1)*.53,h-.58,z+.3*cos(j*4+x),height*1.39);
     }
   }
   for(const a of [-1,1]){
@@ -299,7 +343,9 @@ function shrineGarden(s,rock){
   bake(timber);
   const plants=groveTrees(s,torch);
   const fall=mapleWind(s);
-  moonGorge(s,rock);
+  moonGorge(s,rock,forest);
+  forest.finish();
+  const cranes=moonCranes(s);
   cascadeMist(s);
   bankFlowers(s);
   mossBank(s);
@@ -309,8 +355,12 @@ function shrineGarden(s,rock){
       boat.rotation.set(.058*cos(i+t),t*.215+i,.126*sin(i-t*1.46));
     });
     glimmers.forEach((m,i)=>m.material.opacity=.671+.109*sin(3*t+i)+.06*sin(6*t-i));
+    streamers.forEach((tie,i)=>{
+      const a=2.86*t+.739*i;
+      tie.rotation.set(.071*sin(a)+.087*s.gust.value,.19*cos(a*.82),.069*cos(a)+s.gust.value*(.51+.173*sin(a)));
+    });
     ribbons.forEach((m,i)=>m.rotation.set(.166*sin(4*t+i),.655*sin(3*t+i),.32*cos(2.7*t+i*.55)+.8*s.gust.value));
-    plants(t,dt);fall(t,dt);
+    plants(t,dt);fall(t,dt);cranes(t);
   };
 }
 
@@ -495,7 +545,7 @@ function mapleWind(s){
 
 // The pass behind the gate. Three staggered ledges keep the stream in
 // silhouette even from the oblique viewpoints in wallpaper mode.
-function moonGorge(s,rock){
+function moonGorge(s,rock,forest){
   const {scene,group,ball,line,mesh,grid,post,bake,random,rand,blend}=s;
   const bank=group(scene);
   function pine(x,y,z,height,lean){
@@ -532,7 +582,9 @@ function moonGorge(s,rock){
     [-1.86,.72,-13.5,.16,.735],[-1.446,.8,-13.31,.45,.82],[-1.13,.828,-13.26,.26,.84]]){
     mesh(bank,grid(16,24,(u,v)=>{
       const t=1-v;
-      return [x+(u-.5)*w*(1+.3*t*t)-.124*t,y-h*t*t,z+.62*t+.022*Math.sin(u*19)];
+      const lip=.04*Math.sin(x*19+u*5)+.024*Math.sin(u*17);
+      return [x+(u-.5)*w*(1.14+.45*t*t)-.124*t+lip*t,
+        y-h*t*t+lip*.62,z+(.67+.082*Math.sin(10*x+u*6))*t+.038*Math.sin(u*19)];
     },(u,v)=>blend(0x4379a5,0xb4dfe2,.3*v+.52*rand())),flow);
     for(let i=0;i<6;i++){
       ball(bank,x+random(-w*.65,w*.65)-.12,y-h,z+.55+random(-.1,.15),w*.41,random(.03,.114),.14,0x8cbed0,"PAINT",6);
@@ -550,10 +602,7 @@ function moonGorge(s,rock){
     const x=random(-4.6,1.14),h=random(.34,1.43)*(.45+Math.min(1,Math.abs(x+1.35)*.44));
     if(x>-.79&&x<.6)continue;
     const z=random(-23,-20.7);
-    for(let j=0;j<4;j++){
-      const r=h*(.211-.035*j);
-      post(bank,x,1.65+h*(.184+.221*j),z,0,r,.49*h,blend(0x12153a,0x31416a,rand()),"PAINT",6);
-    }
+    forest.tree(x,1.28,z,h*1.44,(rand()+rand()+rand()+rand())*.25);
   }
   for(let j=0;j<35;j++){
     const x=-1.55+random(-.58,.68),y=random(.017,.086);
@@ -606,4 +655,81 @@ function bankFlowers(s){
     ball(bank,x,y,z,r*1.65,r*.47,r*.89,j%6?0x2e6661:0xb34728,"STONE",6);
   }
   bake(bank);
+}
+
+// Each cedar is a stack of uneven, folded sprays. The entire stand shares
+// one mesh and a private seed so it never changes the garden's placement.
+function cedarForest(s){
+  const {T,scene,blend,grid,mesh,group,bake}=s;
+  const {sin,cos,PI}=Math;
+  let seed=1278;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const positions=[],colors=[],indices=[],uv=[];
+  function point(x,y,z,color,h,tip){
+    positions.push(x,y,z); colors.push(...color);uv.push(h,tip);
+    return positions.length/3-1;
+  }
+  function tree(x,y,z,h,variation=rand()){
+    const lean=(rand()-.5)*.21,phi=6.28*rand(),r=h*(.136+.095*rand());
+    const shade=blend(0x091431,0x0f343d,variation);
+    const light=blend(0x34536c,0x387579,rand());
+    const layers=h>2?9:6;
+    const at=(t,dx,dz,color,f)=>point(x+h*lean*t*t+dx,y+h*t,z+dz,color,t,f);
+    // A narrow conical heart prevents the sky showing through the trunk.
+    const peak=at(1,0,0,light,0);
+    const base=at(-.21,0,0,shade,0);
+    for(let i=0;i<6;i++){
+      const a=PI/3*i;
+      const j=at(.21,.32*r*sin(a),.32*r*cos(a),shade,0);
+      const k=i===0?base+6:j-1;
+      indices.push(j,k,peak,k,j,base);
+    }
+    for(let j=0;j<layers;j++){
+      const v=j/layers,t=.16+.785*v;
+      const span=r*(1-.84*v)*(.84+.26*rand());
+      const top=at(Math.min(1.013,t+.226),0,0,blend(shade,light,.35+.48*v),0);
+      const count=h>2?10:7;
+      for(let k=0;k<count;k++){
+        const a=phi+j*2.23+k*2*PI/count;
+        const d=span*(.69+rand()*.42);
+        const drop=t-(.012+rand()*.086)*(1-.53*v);
+        const edge=blend(shade,light,(.09+.39*v+.32*rand())*(.72-.27*sin(a)));
+        const branch=at(drop,d*sin(a),d*cos(a),edge,1);
+        const under=at(t+.038,.61*d*sin(a+.31),.61*d*cos(a+.31),shade,.3);
+        const prev=k===0?top+2*count:branch-1;
+        indices.push(top,prev,branch,top,branch,under);
+      }
+    }
+  }
+  function finish(){
+    const shore=group(scene);
+    const coast=a=>26.4+2.1*cos(a*5)+1.39*sin(a*11);
+    const banks=a=>.86+.49*cos(14*a)+.4*sin(7*a)+.11*sin(38*a);
+    mesh(shore,grid(240,9,(u,v)=>{
+      const a=3.86*(u-.5),d=coast(a)+v*6;
+      return [sin(a)*d,-.21+(banks(a)+.41*rand())*s.ease(0,.35,v)+1.26*v,4-d*cos(a)];
+    },(u,v)=>blend(0x12162e,0x264546,.21+v*.42+.33*rand())),"RIVERSTONE");
+    for(let i=0;i<290;i++){
+      const a=3.81*((i+rand())/290-.5),d=coast(a)+1.25+rand()*3.9;
+      const size=s.ease(.31,1.03,Math.abs(a));
+      const h=(.6+2.2*rand()**2)*(.44+size+.18*sin(a*17));
+      tree(d*sin(a),banks(a)-.39,d*-cos(a)+4,h);
+    }
+    // A chain of small islands breaks up the open water at each end.
+    for(const side of [-1,1])for(let i=0;i<9;i++){
+      const x=side*(12.9+rand()*5),z=1.3-i*1.67,h=.37+rand()*1.14;
+      mesh(shore,grid(23,6,(u,v)=>{
+        const a=2*PI*u,r=(1-v**3)*(1+.07*sin(a*5)+.064*cos(a*7+z));
+        return [x+r*2.3*sin(a),-.26+h*v*(1+.14*cos(a*3)*r),z+r*1.92*cos(a)];
+      },(u,v)=>blend(0x131730,0x25444d,v*.85+.13*rand())),"RIVERSTONE");
+      for(let j=0;j<5;j++)tree(x+rand()*2-1,h*.65-.36,z+rand()-.5,.86+rand()*2.56);
+    }
+    const g=new T.BufferGeometry();
+    for(const [key,data,n] of [["position",positions,3],["tint",colors,3],["uv",uv,2]])
+      g.setAttribute(key,new T.Float32BufferAttribute(data,n));
+    g.setIndex(indices);g.computeVertexNormals();
+    mesh(scene,g,"CEDAR").layers.set(1);
+    bake(shore);shore.traverse(node=>node.layers.set(1));
+  }
+  return {tree,finish};
 }

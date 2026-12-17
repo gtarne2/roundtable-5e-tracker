@@ -68,9 +68,9 @@ function startShrine(view){
   canvas.id="shrine";
   doc.getElementById("scenery").append(canvas);
   doc.body.classList.add("moonlit");
-  let width,height,last=0,t=0,frame,wall=0;
+  let width,height,last=0,t=0,frame,wall=0,autoMotion=1;
   let pointerX=0,pointerY=0,orbit=0,zoom=0,pan=0,raise=0,tilt=0,dolly=0;
-  let drag=null,skipClick=false,touch=-30;
+  let drag=null,skipClick=false,touch=-30,manual=false;
   const aim=V();
   const {cos,sin}=Math;
   const controls=document.getElementById("graphics");
@@ -114,18 +114,24 @@ function startShrine(view){
     const rate=calm?1:1-Math.exp(-dt*3.18);
     wall+=((doc.body.classList.contains("wallpaper")?1:0)-wall)*rate;
     const narrow=1-ease(.75,1.69,camera.aspect);
-    const cx=2.31*narrow;
+    const cx=2.31*narrow+.26*(1-narrow)*(1-wall);
     const responsiveness=calm?1:1-Math.exp(-dt*8);
     orbit+=(pan-orbit)*responsiveness;
     tilt+=(raise-tilt)*responsiveness;
     zoom+=(dolly-zoom)*responsiveness;
-    const turn=mix(Math.min(1,camera.aspect*mix(.35,.61,ease(.65,1.5,camera.aspect))),1,wall)*(orbit*(.49+.51*wall)+.042*sin(a*.394))+wall*.184*sin(a*.467);
+    // Keep the combat framing quiet and let a deliberate orbit or zoom
+    // hold its composition. A reset returns to the slow wallpaper drift.
+    autoMotion+=((manual||calm?0:1)-autoMotion)*rate;
+    const travel=autoMotion;
+    const sway=travel*(.016*sin(a*.181)+wall*(.119*sin(a*.123)+.036*sin(a*.235)));
+    const sweep=mix(Math.min(1,camera.aspect*mix(.35,.61,ease(.65,1.5,camera.aspect))),1,wall);
+    const turn=sweep*(orbit*(.49+.51*wall)+sway);
     const close=calm?0:ease(0,1.43,t-touch)*ease(5.91,3.36,t-touch);
     const zoomLimit=wall*ease(.4,3.22,zoom);
-    const radius=14.64-zoom*mix(.38-.28*narrow,1,wall)-wall*1.9-close*(.39+.8*wall)*(1-zoomLimit)+.35*cos(a*.53)+.17*zoomLimit;
+    const radius=14.92-zoom*mix(.38-.28*narrow,1,wall)-wall*1.9-close*(.39+.8*wall)*(1-zoomLimit)+travel*(.112+.2*wall)*cos(a*.153)+.17*zoomLimit;
     const follow=wall*(1-narrow)*Math.min(1,.76*wall+.57*close+zoom*.21);
     aim.set(cx+follow*1.79+wall*zoom*.124,1.18+wall*.63+close*.263*(1-zoomLimit)+zoom*.132-.11*zoomLimit,0);
-    const height=3.25+.17*sin(a*.574)+wall*.31+tilt*(.29+.71*wall);
+    const height=3.25+travel*(.046+.105*wall)*sin(a*.209)+wall*.31+tilt*(.29+.71*wall);
     const ceiling=river.ceiling(aim.x,turn,height,radius);
     aim.y=mix(Math.min(aim.y,ceiling),aim.y,wall);
     camera.position.set(aim.x+sin(turn)*radius,height,cos(turn)*radius);
@@ -160,6 +166,7 @@ function startShrine(view){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
     if(Math.abs(dx)+Math.abs(dy)>6)drag.moved=true;
     if(drag.moved){
+      manual=true;
       pan=Math.max(-.61,Math.min(.61,drag.pan-dx/width*1.48));
       raise=Math.max(-1.05,Math.min(1.62,drag.raise+dy/height*3.24));
       refresh();
@@ -202,16 +209,17 @@ function startShrine(view){
   },true);
   doc.addEventListener("wheel",e=>{
     if(e.target.closest("#scroll,dialog,button,#tools"))return;
+    manual=true;
     dolly=Math.min(3.22,Math.max(-1.88,dolly-e.deltaY*.0039));refresh();
   },{passive:true});
-  doc.addEventListener("reset-camera",()=>{pan=dolly=raise=0;refresh()});
+  doc.addEventListener("reset-camera",()=>{manual=false;pan=dolly=raise=0;refresh()});
   doc.addEventListener("dblclick",e=>{
     if(e.target.closest("#scroll,dialog,button,#tools"))return;
-    pan=dolly=raise=0;refresh();
+    manual=false;pan=dolly=raise=0;refresh();
   });
   doc.addEventListener("keydown",e=>{
     if(e.key.toLowerCase()==="r"&&!e.target.closest("input,textarea,select")&&!doc.querySelector("dialog[open]")&&!e.ctrlKey&&!e.metaKey){
-      pan=dolly=raise=0;refresh();
+      manual=false;pan=dolly=raise=0;refresh();
     }
   });
   if(view===window)createRipple=(x,y,id)=>river.ripple(x,y,t,1,id);

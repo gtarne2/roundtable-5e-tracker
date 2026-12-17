@@ -87,6 +87,8 @@ function foxSculpt(s){
     earFur=s.material("PINNA");
     earFur.uniforms.grain={value:grain};
     s.material("PELT").uniforms.grain={value:grain};
+    s.material("PLUME").uniforms.grain={value:grain};
+    const whiskers=group(face.parent);
     for(const side of [-1,1]){
       for(let j=0;j<15;j++){
         const x=.146+j%5*.041,y=-.479-Math.floor(j/5)*.041-.024*sin(j);
@@ -94,13 +96,22 @@ function foxSculpt(s){
       }
       for(let j=0;j<4;j++){
         const x=.237+.013*j,y=-.484-.023*j;
-        line(face,[[side*x,y,skin(x,y)],[side*.479,y+.071-.014*j,1.408-j*.05],
+        line(whiskers,[[side*x,y,skin(x,y)],[side*.479,y+.043-.014*j,1.408-j*.05],
           [side*.844,y+.094-.059*j,1.319-j*.087],[side*(1.265-j*.066),y+.087-.099*j,.92]],
-          u=>.0046*(1-u*u),0xefdace,"PAINT",14,3);
+          u=>.0049*(1-u**1.56),0xffe4d1,"VIBRISSA",18,4);
       }
     }
-    muzzle(face);
+    bake(whiskers);
+    const vibrissa=s.material("VIBRISSA");
+    vibrissa.uniforms.tension={value:0};
+    const nose=muzzle(face);
     bake(face);
+    return p=>{
+      // The roots stay put. The muzzle lifts the whiskers during a sniff.
+      vibrissa.uniforms.tension.value=.65*p.quiver+.23*p.scent+.54*p.reach+.14*p.breath;
+      nose.scale.set(1+.046*p.quiver,1-.051*p.quiver,1+.037*p.quiver);
+      nose.position.y=-.429+.009*p.quiver;
+    };
   }
 
   function muzzle(face){
@@ -113,7 +124,7 @@ function foxSculpt(s){
       line(face,lip,u=>.009+.004*sin(PI*u)-.008*u**5,ink,"PAINT",20,5);
     }
     line(face,[-.479,-.531,-.577,-.618].map(y=>[0,y,skin(0,y)+.008]),.008,ink,"PAINT",10,5);
-    const nose=group(face,0,-.429,1.561);
+    const nose=group(face.parent,0,-.429,1.561);
     mesh(nose,grid(54,27,(u,v)=>{
       const a=(u-.5)*tau,b=(v-.5)*PI;
       return [.151*sin(a)*cos(b)*(1+.426*sin(b)),.094*sin(b)+.014*abs(sin(a))-.012*cos(5*a)*cos(b)**3,
@@ -126,6 +137,8 @@ function foxSculpt(s){
         t=>.007*sin(PI*t),0x593144,"PAINT",10,4);
     }
     ball(nose,-.032,.048,.113,.029,.007,.005,0xb68a89,"PAINT",8);
+    bake(nose);
+    return nose;
   }
 
   function pinna(parent,side){
@@ -198,10 +211,17 @@ function foxSculpt(s){
 
   function eye(head,side){
     const eyeMaterial=new T.ShaderMaterial({
-      uniforms:{alert:s.alert,look:{value:new T.Vector2()},side:{value:side}},side:T.DoubleSide,
-      vertexShader:`varying vec2 pt;void main(){pt=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      uniforms:{alert:s.alert,cover:s.cover,aperture:{value:1},look:{value:new T.Vector2()},side:{value:side}},side:T.DoubleSide,
+      vertexShader:`varying vec2 pt,shine;
+        void main(){
+          pt=uv;
+          vec3 v=normalize(cameraPosition-(modelMatrix*vec4(position,1.)).xyz);
+          vec3 ray=normalize(v+vec3(-.61,.65,.35));
+          shine=vec2(dot(ray,modelMatrix[0].xyz),dot(ray,modelMatrix[1].xyz));
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
       fragmentShader:`
-        varying vec2 pt; uniform vec2 look;uniform float side,alert;
+        varying vec2 pt,shine; uniform vec2 look;uniform float side,alert,aperture,cover;
         float glow(vec2 q,vec2 centre,vec2 stretch){
           vec2 d=(q-centre)/stretch;
           return exp(-dot(d,d));
@@ -218,17 +238,22 @@ function foxSculpt(s){
           iris=mix(iris,vec3(.18,.053,.113),smoothstep(.8,.975,r));
           vec3 color=mix(iris,vec3(.325,.13,.19),smoothstep(.95,1.07,r));
           color+=vec3(.22,.135,.091)*smoothstep(.99,1.34,r);
-          float pupil=length(p*vec2(2.47,1.29));
+          float pupil=length(p*vec2(2.47/aperture,1.29));
           color=mix(vec3(.053,.028,.112),color,smoothstep(.866,.935,pupil));
           color=mix(color,vec3(.097,.021,.108),smoothstep(.09,.614,pt.y)*.86);
           // Cool reflection from the sky and a broken crescent of moonlight.
-          float blue=glow(p,vec2(.02,.4),vec2(.79,.22));
-          color+=blue*vec3(.126,.11,.28);
-          color+=vec3(.23,.18,.28)*glow(p,vec2(-.46,.28),vec2(.34,.166));
-          color+=vec3(1.,.994,.87)*(1.-smoothstep(.112,.174,length(p-vec2(-.383,.31))));
-          color+=vec3(1.,.88,.564)*(1.-smoothstep(.031,.069,length(p-vec2(-.578,.05))));
-          color+=vec3(.93,.76,.46)*(1.-smoothstep(.058,.092,length(p-vec2(.44,-.374))));
-          color+=vec3(.91,.67,.25)*glow(p,vec2(.17,-.624),vec2(.106,.043));
+          // The amber iris travels under a curved, wet cornea. The moon
+          // and reflected paper lights move with the viewer and the skull.
+          vec2 glass=pt-.25*look-.54*shine;
+          vec2 spec=glass-vec2(-.17-.064*side,.158);
+          float arc=glass.y-.19+.28*glass.x*glass.x;
+          color+=vec3(.107,.105,.276)*glow(vec2(glass.x,arc),vec2(0.),vec2(.87,.194));
+          color+=vec3(.257,.168,.259)*glow(spec,vec2(0.),vec2(.33,.205));
+          color+=vec3(1.,.993,.886)*(1.-smoothstep(.102,.161,length(spec)))*(1.-.36*cover);
+          color+=vec3(1.,.805,.51)*(1.-smoothstep(.037,.074,length(spec+vec2(.21,.208))));
+          color+=vec3(.92,.76,.5)*glow(glass,vec2(.37,-.49),vec2(.079,.088));
+          color+=vec3(.84,.62,.25)*glow(p,vec2(.15,-.637),vec2(.163,.048));
+          color+=vec3(.22,.107,.016)*(1.-smoothstep(.01,.041,abs(r-.796)))*fire;
           color+=alert*vec3(.45,.26,.07)*fire;
           gl_FragColor=vec4(color,1.);
         }`});
@@ -239,7 +264,12 @@ function foxSculpt(s){
         m.frustumCulled=false;
         return {rows,...m.geometry.attributes};
       });
-    return (open,dx,dy)=>{
+    return (pose,dt)=>{
+      const {gazeX:dx,gazeY:dy}=pose;
+      const open=pose.open*(1-.073*pose.scent*(1+side));
+      const pupil=eyeMaterial.uniforms.aperture;
+      const target=1+.174*s.cover.value+.129*pose.chase+.109*pose.interest+.07*pose.watchWeight;
+      pupil.value+=(target-pupil.value)*(pose.calm||dt<=0?1:1-exp(-dt*4.3));
       eyeMaterial.uniforms.look.value.set(.229*dx-.023*side,.041+.17*dy);
       for(let k=0;k<pieces.length;k++){
         const {rows,position,uv}=pieces[k];

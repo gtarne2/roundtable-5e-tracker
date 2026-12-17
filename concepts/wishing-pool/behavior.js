@@ -32,7 +32,7 @@ function foxBehavior(s){
   // An interruption can arrive during a swipe. Preserve momentum and
   // smoothly decelerate out of the previous pose on the way to the next.
   const state={},speeds={};
-  const joints={turn:25,tilt:18,nod:28,lean:17,roll:15,forward:20,
+  const joints={scent:11,quiver:31,shift:8,turn:25,tilt:18,nod:28,lean:17,roll:15,forward:20,
     groom:22,rub:32,bowStretch:16,tuck:22,step:29,chinLoad:17,brace:25,reach:39,reachOut:39,curl:48,chase:32,pass:27,gazeX:58,gazeY:58};
   function respond(p,dt){
     const steps=Math.max(1,Math.ceil(dt*160)),h=dt/steps;
@@ -162,6 +162,19 @@ function foxBehavior(s){
     const splashEyes=splashAge==null?0:subject.weight*hold(splashAge,.09,.34,1.37,2.48)*
       (1-interest)*relax*ease(6.8,8.1,a);
     const eyeWeight=max(watchWeight,splashEyes);
+    // A smell on the breeze. Tip the nose up, draw two short breaths,
+    // then let the weight return to the opposite shoulder. An actual
+    // stimulus always takes priority over sampling the air.
+    const wind=calm?0:(s.gust?.value||0);
+    const quietLook=quiet*relax*ease(8.3,10.2,a)*ease(settle-1,settle-3,a)*
+      (1-listen)*(1-eyeWeight)*(1-interest);
+    const scent=quietLook*ease(.09,.66,wind);
+    const inhale=sin(13.4*t+1.8*sin(t*2.14));
+    const sampling=scent*max(0,inhale)**2;
+    const shift=quietLook*(.74*sin(.71*t+.73*cos(t*.38))+.26*sin(1.03*t+1.54));
+    const dream=calm?0:chinLoad*hold(local,5.2,5.56,6.14,6.64)*sequence(beat+16);
+    const quiver=sniff+.82*sampling+dream*(.48+.48*sin(23*t));
+    const wisp=dream*twitch(local-5.62);
     const dx=subject?subject.point.x-2.07:0,dy=subject?2.64-subject.point.y:0;
     const distance=subject?max(1.18,subject.point.z-.82):1;
     const yaw=Math.atan2(dx,distance),pitch=Math.atan2(dy,Math.hypot(distance,dx));
@@ -199,20 +212,20 @@ function foxBehavior(s){
       const splashEar=splashAge==null?0:subject.weight*twitch(splashAge-(left?.04:.12))*
         ease(6.8,8.1,a)*(1-interest);
       const nap=sequence(beat+side+23)>.61?twitch(local-.64-6.87*sequence(beat+side+74)):0;
-      const flick=(left?rub*.43:0)+prick+.686*sound+.707*nap+.64*splashEar+(left?.679*twitch(a-4.11):.717*twitch(a-6.963));
+      const flick=(left?rub*.43+.48*wisp:0)+prick+.686*sound+.707*nap+.64*splashEar+(left?.679*twitch(a-4.11):.717*twitch(a-6.963));
       const seek=hold(a,listenAt-.273,listenAt+.095,listenAt+.916,listenAt+1.559);
       const earLift=calm?1:max(hold(a,.854+delay+(left?0:.18),1.598+delay,settle+.839,settle+1.929),
         hold(since,0,left?.261:.443,6.041,7.27),.73*alert);
       return {lift:earLift,flick:calm?0:flick,orient:calm?0:
-        .18*chase*side+.165*watchWeight*side*Math.sin(yaw)+.359*seek*(side===listenSide?1:-.47)+.089*stretch};
+        .18*chase*side+.165*watchWeight*side*Math.sin(yaw)+.359*seek*(side===listenSide?1:-.47)+.089*stretch+.186*scent};
     };
     const looking=mix(mix(turn,-.24+.092*rub,groom),track(yaw,.68),watchWeight);
     const bow=mix(mix(nod,.47-.14*rub,groom)+.141*bowStretch,track(pitch,.44),watchWeight);
     return respond({time:t,moth,summoned,calm,rise,rest,breath,brace,reach,reachOut,curl,land,
-      groom,rub,bowStretch,tuck,step,chinLoad,
-      lean:lean*relax+.142*(looking-turn)*relax+.12*groom,turn:looking,
-      tilt:tilt*relax-.19*groom-.1*rub+.105*watchWeight*sin(t*2.05),nod:bow,roll:roll-.073*groom,
-      forward:forward*relax+.096*watchWeight+.18*groom+.34*bowStretch,open,
+      groom,rub,bowStretch,tuck,step,chinLoad,scent,quiver,shift,wind,
+      lean:lean*relax+.142*(looking-turn)*relax+.12*groom+.134*shift,turn:looking-.115*scent+.036*shift,
+      tilt:tilt*relax-.19*groom-.1*rub+.105*watchWeight*sin(t*2.05),nod:bow-.263*scent+.033*sampling,roll:roll-.073*groom-.045*shift,
+      forward:forward*relax+.096*watchWeight+.18*groom+.34*bowStretch+.12*scent,open:open*(1-.51*scent),
       gazeX:mix(gazeX,track(1.49*yaw,.98),eyeWeight),gazeY:mix(gazeY,-track(pitch*1.8,.97),eyeWeight),
       ear,interest,chase,pass,listen,sniff,stretch,slowBreath,watchWeight,
       recoil:effort*twitch(catchTime-.668),anticipate:effort*pulse(catchTime,-.946,.263,.406)},dt);

@@ -98,9 +98,12 @@ function chestFur(s,root){
       const rx=c.x+nx*radius,rz=c.z+nz*radius;
       const ry=c.y+y*height+spread*.053+p.roll*nx*.75+follow*p.nod*.27;
       const breeze=(.038*sin(p.time*2.79+g.a*2)+.015*sin(p.time*4.91+phase))*(.52+p.breath*.42);
+      // Air reaches the exposed cheek first and then rolls through the
+      // outer locks. The inner coat stays sheltered behind the collar.
+      const gust=p.wind*(.065+.028*layer)*(.77+.23*sin(phase+3.2*p.time))*(1-.36*x);
       const lag=.91+.25*sin(phase);
-      const tx=breeze-lag*.122*velocity.x-.045*turn+.10*p.reach*min(0,x);
-      const ty=-.122*velocity.y+.041*p.breath+.017*cos(p.time*2+phase);
+      const tx=breeze+gust-lag*.122*velocity.x-.045*turn+.10*p.reach*min(0,x);
+      const ty=.28*gust-.122*velocity.y+.041*p.breath+.017*cos(p.time*2+phase);
       const tz=.052*p.breath-.126*velocity.z+.165*p.reach*max(0,-x);
       if(reset){g.dx=tx;g.dy=ty;g.dz=tz;g.vx=g.vy=g.vz=0}
       else for(let j=0;j<steps;j++){
