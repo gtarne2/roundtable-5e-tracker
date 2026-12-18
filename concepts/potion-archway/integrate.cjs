@@ -149,7 +149,8 @@ function body(html) {
 
 // Returns the frame document. `scripts` are the shared contract and controller.
 module.exports = function potionArchway(scripts, adapter) {
-  const html = fs.readFileSync(here("artifact.html"), "utf8");
+  // Git on Windows may check text out with CRLF; the edits are written with LF.
+  const html = fs.readFileSync(here("artifact.html"), "utf8").replace(/\r\n/g, "\n");
   const css = fs.readFileSync(path.join(__dirname, "../../src/scenes/potion-archway.css"), "utf8");
   const vendor = fs.readFileSync(here("vendor/three-r187-archway.js"), "utf8");
   const notices = [here("vendor/three-LICENSE.txt"), here("fonts/OFL-IM-Fell-English.txt"), here("fonts/OFL-Alegreya-Sans.txt"),
