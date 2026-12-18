@@ -146,6 +146,12 @@ function body(html) {
 
   // Lifting a bottle is a look, never a target or an action; masked turns stay on the sill.
   edit("function liftCard(o){", "function liftCardDemo(o){");
+  // R125: the parchment's rows and the letters run on Roundtable's abilities, prompts and forms.
+  edit("function useAbility(j,point){", "function useAbilityDemo(j,point){");
+  edit("function useSkill(s,point){", "function useSkillDemo(s,point){");
+  edit("function ltDraw(L){", "function ltDrawDemo(L){");
+  edit("function ltResult(L){", "function ltResultDemo(L){");
+  edit("function ltChoose(L,i){", "function ltChooseDemo(L,i){");
   edit("function liftUp(o){if(holding||", "function liftUp(o){if(!o||o.masked)return;if(holding||");
   edit("liftO=o;liftTo=1;liftRot=0;sel=F.indexOf(o);o.sl=1;hud();", "liftO=o;liftTo=1;liftRot=0;o.sl=1;");
 

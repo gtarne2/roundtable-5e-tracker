@@ -25,7 +25,7 @@ const scene = connectCombatScene({
 
 /* ---------- Roundtable bridge (runs inside bootArchway, after the room is built) ---------- */
 var PAUSED = false, looping = true, bellRang = 0;
-var rtView = null, rtPanel = null, rtInspect = null, rtOpener = null, rtTimer = 0;
+var rtPaperFor = null, rtView = null, rtPanel = null, rtInspect = null, rtOpener = null, rtTimer = 0;
 var rtSound = PREFS.sound === "on";
 const rtById = new Map();
 const rtEsc = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -171,24 +171,19 @@ function rtActionsId() {
   if (!rtView) return {ok:false};
   if (rtView.role === "player") return {ok:true, id:undefined};
   const pickable = row => row && row.kind === "Enemy" && row.actions === true && !row.masked;
-  for (const id of [rtInspect, rtView.acting, scene.target]) if (pickable(rtRow(id))) return {ok:true, id};
+  for (const id of [rtPaperFor, rtInspect, rtView.acting, scene.target]) if (pickable(rtRow(id))) return {ok:true, id};
   return {ok:false};
 }
-function rtRequest(action, id, amount) {
-  if (scene.request(action, id, amount)) { hud(); rtRender(); return true; }
+function rtRequest(action, id, amount, detail) {
+  if (scene.request(action, id, amount, detail)) { hud(); rtRender(); return true; }
   if (rtView?.busy || scene.pending) rtNotify("Waiting for the room to confirm the previous change.");
   return false;
 }
-function paperTap(hit) {
-  // The inked "table is waiting" line on the parchment opens replies instead.
-  if (hit && !hit.back && rtView?.attention && hit.cy > PH - (PORT ? 230 : 190) && hit.cy < PH - (PORT ? 160 : 128)) { sfx("paper"); rtRequest("responses"); return; }
-  const pickActions = rtActionsId();
-  if (!pickActions.ok) {
-    rtNotify(rtView?.role === "dm" ? "Actions open for a monster with actions. Target one or wait for its turn." : "Actions are unavailable right now.");
-    return;
-  }
-  sfx("paper");
-  rtRequest("actions", pickActions.id);
+// The parchment comes up to read; taps on it while held are the artifact's own (rows, corner).
+function paperTap() {
+  if (holding) { putDown(); return; }
+  if (ltHeld) return;
+  pickUp();
 }
 function requestTurn() {
   if (!rtView) return false;
@@ -308,7 +303,7 @@ function drawRight(c, o) {
     const actions = dm ? row.kind === "Enemy" && row.actions === true : row.kind === "You";
     bookButton(x, "R", scene.target === o.id ? "Clear target" : "Set target", actions ? M - 130 : M, y + 40, actions ? 230 : 300, "#8a4a00",
       () => { scene.setTarget(scene.target === o.id ? null : o.id); bookDirty = true; });
-    if (actions) bookButton(x, "R", "Actions", M + 130, y + 40, 230, "#2c4c86", () => { bookDown(); rtRequest("actions", dm ? o.id : undefined); });
+    if (actions) bookButton(x, "R", "Actions", M + 130, y + 40, 230, "#2c4c86", () => { bookDown(); rtPaperFor = dm ? o.id : null; rtPage = 0; pickUp(); });
     y += 110;
   }
   // The order, top to bottom; the open page is underlined.
@@ -447,65 +442,387 @@ addEventListener("keydown", event => {
     return;
   }
   if (key === "enter" && event.target.id === "rtAmount") { event.preventDefault(); rtBox.querySelector('[data-edit="damage"]')?.click(); return; }
-  if (event.target.closest("input,select,textarea")) return;
+  if (event.target.closest("input,select,textarea") || rtTyping) return;
   if (key === "h") rtRequest("history");
   else if (key === "a") paperTap();
   else if (key === "o" || key === "t") openBook();
-  else if (key === "r" && rtView.attention) rtRequest("responses");
 }, true);
 
-/* ---------- the parchment: this turn's Actions at a glance ---------- */
+/* ---------- the parchment: this turn's abilities, in ink (R125) ---------- */
+// Pick it up to read it; tap a line to use that ability through Roundtable. The DM's
+// parchment lists the acting or targeted monster's rules. The back holds the next page.
+var rtPage = 0;
 function rtPaperState() {
   if (!rtView) return null;
   const player = rtView.role === "player", own = player ? rtView.rows.find(row => row.kind === "You") : null;
   const pickActions = rtActionsId(), who = player ? own : rtRow(pickActions.id);
-  return {player, title:player ? (own ? own.name : "Your sheet") : who ? who.name : "Actions",
-    acting:rtRow(rtView.acting)?.name || "", target:rtRow(scene.target)?.name || "", ok:pickActions.ok,
-    resources:(own?.resources || []).slice(0, 6), budget:who?.budget || null, attention:Boolean(rtView.attention), PORT, fontsDone};
+  const list = player ? (rtView.abilities || []).map(a => ({id:a.id, name:a.name, hint:[a.hint, a.cost].filter(Boolean).join(" · "), ok:a.ok, kind:a.kind}))
+    : (who?.rules || []).map(r => ({id:r.id, name:r.name, hint:[{action:"action", bonus:"bonus", reaction:"reaction", legendary:"legendary", manual:"free"}[r.cost] || r.cost,
+      r.uses && r.uses[0] + " of " + r.uses[1] + " left"].filter(Boolean).join(" · "), ok:r.ready, kind:"rule"}));
+  return {player, who:who?.id ?? null, title:player ? (own ? own.name : "Your sheet") : who ? who.name : "Monster actions",
+    acting:rtRow(rtView.acting)?.name || "", target:rtRow(scene.target)?.name || "", list, holding, flipped, page:rtPage,
+    resources:(own?.resources || []).slice(0, 4), budget:who?.budget || null, news:rtView.news || "", PORT, fontsDone,
+    flash:flashRow, f:flashT > 0 ? Math.round(flashT * 30) : 0};
 }
+const rtPer = () => Math.max(3, Math.floor((PH - (PORT ? 330 : 270)) / (PORT ? 66 : 56)));
 function sigF() { return JSON.stringify(rtPaperState()); }
-function sigB() { return [PORT, fontsDone].join("|"); }
-function drawFront0() {
-  const st = rtPaperState(), x = px;
-  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, pCv.width, pCv.height); x.drawImage(pBase, 0, 0); x.setTransform(PSC, 0, 0, PSC, 0, 0);
-  rows = [];
-  if (st) {
-    const L = PORT ? 60 : 74;
-    x.textAlign = "left"; x.fillStyle = "#3a220e"; x.font = (PORT ? 54 : 62) + 'px "IM Fell English SC", serif';
-    x.fillText(fitName(x, st.title, PW - 2 * L), L, PORT ? 104 : 108);
-    x.font = 'italic 30px "IM Fell English", serif'; x.fillStyle = "#6a4a28";
-    const line = [st.acting && "Acting · " + st.acting, st.target && "Target · " + st.target].filter(Boolean).join("     ");
-    x.fillText(fitName(x, line || "Nobody is acting yet", PW - 2 * L), L, PORT ? 152 : 156);
-    x.strokeStyle = "rgba(90,50,20,.45)"; x.lineWidth = 2; x.beginPath(); x.moveTo(60, PORT ? 180 : 184); x.lineTo(PW - 60, PORT ? 180 : 184); x.stroke();
-    let y = PORT ? 250 : 254;
-    const items = st.resources.length ? st.resources.map(r => [r.name, r.remaining, r.capacity])
-      : st.budget ? st.budget.map((ready, i) => [["Action", "Bonus action", "Reaction"][i], ready ? 1 : 0, 1]) : [];
-    for (const [name, left, total] of items) {
-      x.font = '38px "IM Fell English SC", serif'; x.fillStyle = left > 0 ? "#2a1708" : "rgba(70,45,20,.45)";
-      x.fillText(fitName(x, name, PW - 2 * L - 260), L, y);
-      const pips = Math.min(total, 8);
-      for (let k = 0; k < pips; k++) {
-        const cx = PW - 84 - k * 30, cy = y - 12, lit = k < Math.min(left, pips);
-        x.fillStyle = "#f3ead2"; x.fillRect(cx - 6, cy - 6, 12, 24); x.strokeStyle = "#6a4512"; x.lineWidth = 2; x.strokeRect(cx - 6, cy - 6, 12, 24);
-        if (lit) { x.fillStyle = "#ff9a2a"; x.beginPath(); x.ellipse(cx, cy - 15, 5, 9, 0, 0, 7); x.fill(); }
-      }
-      if (total > 8) { x.font = 'italic 24px "IM Fell English", serif'; x.textAlign = "right"; x.fillText(left + " / " + total, PW - 84 - 8 * 30, y); x.textAlign = "left"; }
-      y += PORT ? 62 : 56;
-    }
-    if (st.attention) {
-      x.textAlign = "center"; x.fillStyle = "#8a2a1a"; x.font = 'italic ' + (PORT ? 32 : 34) + 'px "IM Fell English", serif';
-      x.fillText(st.player ? "The table is waiting on you · tap here" : "The table has news for you · tap here", PW / 2, PH - (PORT ? 180 : 146));
-    }
-    x.textAlign = "center"; x.fillStyle = st.ok ? "#7a3a10" : "#7a5a38"; x.font = 'italic ' + (PORT ? 36 : 40) + 'px "IM Fell English", serif';
-    const call = st.ok ? "Tap the parchment to open Actions" : st.player ? "Actions open from your sheet" : "Target a monster to open its actions";
-    x.fillText(call, PW / 2, PH - (PORT ? 120 : 84));
+function sigB() { return JSON.stringify([rtPaperState(), "back"]); }
+// One side of the parchment: a header, a page of ability lines, and a footer.
+function rtPaperSide(x, st, side) {
+  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, x.canvas.width, x.canvas.height); x.drawImage(pBase, 0, 0); x.setTransform(PSC, 0, 0, PSC, 0, 0);
+  const hits = [];
+  if (!st) return hits;
+  const L = PORT ? 60 : 70, per = rtPer(), pages = Math.max(1, Math.ceil(st.list.length / per));
+  const page = Math.min(pages - 1, st.page + (side === "back" ? 1 : 0));
+  x.textAlign = "left"; x.fillStyle = "#3a220e"; x.font = (PORT ? 50 : 56) + 'px "IM Fell English SC", serif';
+  x.fillText(fitName(x, st.player ? st.title.split(" ")[0] + "’s abilities" : st.title, PW - 2 * L - (PORT ? 0 : 330)), L, PORT ? 96 : 100);
+  x.font = 'italic 28px "IM Fell English", serif'; x.fillStyle = "#6a4a28";
+  const aim = st.target ? "Target: " + st.target : "No target yet";
+  if (PORT) x.fillText(fitName(x, aim, PW - 2 * L), L, 140); else { x.textAlign = "right"; x.fillText(fitName(x, aim, 320), PW - L, 98); x.textAlign = "left"; }
+  let top = PORT ? 162 : 126;
+  const extra = st.resources.length ? st.resources.map(r => r.name + " " + r.remaining + "/" + r.capacity).join("   ·   ")
+    : st.budget ? st.budget.map((ready, i) => ["Action", "Bonus", "Reaction"][i] + (ready ? " ready" : " spent")).join("   ·   ") : "";
+  if (extra) { x.font = 'italic 24px "IM Fell English", serif'; x.fillStyle = "#7a4a1a"; x.fillText(fitName(x, extra, PW - 2 * L), L, top + 6); top += 26; }
+  x.strokeStyle = "rgba(90,50,20,.45)"; x.lineWidth = 2; x.beginPath(); x.moveTo(60, top); x.lineTo(PW - 60, top); x.stroke();
+  const shown = side === "back" && page === st.page ? [] : st.list.slice(page * per, page * per + per), rh = PORT ? 66 : 56;
+  let y = top + 14;
+  if (!st.list.length) {
+    x.textAlign = "center"; x.font = 'italic 32px "IM Fell English", serif'; x.fillStyle = "#6a4a28";
+    const say = st.player ? "Nothing to use from your sheet right now." : st.who ? "This creature has no actions written down." : "Target a monster, or wait for one to act.";
+    wrap(x, say, PW - 160).forEach((line, k) => x.fillText(line, PW / 2, y + 90 + k * 40));
   }
-  inkify(x); parchTex.needsUpdate = true;
+  shown.forEach((a, k) => {
+    const y0 = y + k * rh, y1 = y0 + rh, j = page * per + k, ny = y0 + rh * .62;
+    if (j === flashRow && flashT > 0) { x.fillStyle = `rgba(255,190,80,${.45 * flashT})`; x.fillRect(50, y0 + 3, PW - 100, rh - 6); }
+    x.textAlign = "left"; x.fillStyle = a.ok ? "#2a1708" : "rgba(70,45,20,.42)"; x.font = (PORT ? 38 : 36) + 'px "IM Fell English SC", serif';
+    x.fillText(fitName(x, a.name, PW - 2 * L - (PORT ? 200 : 300)), L + 4, ny);
+    x.textAlign = "right"; x.font = 'italic 24px "IM Fell English", serif'; x.fillStyle = a.ok ? "#7a4a1a" : "rgba(90,60,30,.4)";
+    x.fillText(fitName(x, a.hint || "", PORT ? 190 : 290), PW - L, ny);
+    if (!a.ok) {
+      x.font = (PORT ? 38 : 36) + 'px "IM Fell English SC", serif';
+      const w = Math.min(PW - 2 * L - (PORT ? 200 : 300), x.measureText(a.name).width);
+      x.strokeStyle = "rgba(110,60,30,.5)"; x.lineWidth = 2.4; x.beginPath(); x.moveTo(L, ny - 11); x.lineTo(L + 10 + w, ny - 13); x.stroke();
+    }
+    if (k < shown.length - 1) { x.strokeStyle = "rgba(90,50,20,.16)"; x.lineWidth = 1; x.beginPath(); x.moveTo(80, y1); x.lineTo(PW - 80, y1); x.stroke(); }
+    hits.push({x0:50, x1:PW - 50, y0, y1, ab:a, j});
+  });
+  // Footer: what happened last, and the way to more pages.
+  x.textAlign = "left"; x.font = 'italic 25px "IM Fell English", serif'; x.fillStyle = "#7a5a38";
+  const foot = st.news ? "“" + st.news + "”" : st.holding ? "Tap a line to use it · tap a bottle to aim" : "Tap the parchment to pick it up";
+  x.fillText(fitName(x, foot, PW - 2 * L - 300), L, PH - (PORT ? 118 : 56));
+  if (side === "back" && page + 1 < pages) {
+    x.textAlign = "right"; x.font = 'italic 28px "IM Fell English SC", serif'; x.fillStyle = "#7a3a10";
+    x.fillText("More ›", PW - L, PH - (PORT ? 118 : 56));
+    hits.push({x0:PW - 260, x1:PW - 40, y0:PH - (PORT ? 160 : 96), y1:PH - (PORT ? 96 : 30), more:1});
+  }
+  if (side === "front" && st.page > 0) {
+    x.textAlign = "right"; x.font = 'italic 28px "IM Fell English SC", serif'; x.fillStyle = "#7a3a10";
+    x.fillText("‹ First page", PW - L - 330, PH - (PORT ? 118 : 56));
+    hits.push({x0:PW - 640, x1:PW - 360, y0:PH - (PORT ? 160 : 96), y1:PH - (PORT ? 96 : 30), more:-1});
+  }
+  return hits;
+}
+function drawFront0() {
+  const st = rtPaperState(), hits = rtPaperSide(px, st, "front");
+  rows = hits.map(h => ({y0:h.y0, y1:h.y1, hit:h}));
+  inkify(px);
+  if (st && st.list.length > rtPer() * (st.page + 1)) dogEar(px, "Turn over");
+  parchTex.needsUpdate = true;
 }
 function drawBack0() {
-  const x = bx;
-  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, bCv.width, bCv.height); x.drawImage(pBase, 0, 0); x.setTransform(PSC, 0, 0, PSC, 0, 0);
-  inkify(x); backTex.needsUpdate = true;
+  const st = rtPaperState(), hits = rtPaperSide(bx, st, "back");
+  skillHits = hits.map(h => ({x0:h.x0, x1:h.x1, y0:h.y0, y1:h.y1, hit:h}));
+  inkify(bx); backTex.needsUpdate = true;
+}
+// The artifact's row and skill taps land here (its demo versions are renamed at build).
+function useAbility(j, point) { rtUseHit(rows[j]?.hit, point); }
+function useSkill(s, point) { rtUseHit(s?.hit, point); }
+function rtUseHit(hit, point) {
+  if (!hit || !rtView) return;
+  if (hit.more) { rtPage = Math.max(0, rtPage + hit.more * 2); if (hit.more > 0) flip(); drawParch(); return; }
+  const a = hit.ab, st = rtPaperState();
+  if (!a.ok) { note(a.name + " is not available right now."); sfx("paper"); return; }
+  const sent = st.player ? rtRequest("use", undefined, undefined, {ability:a.id}) : rtRequest("use", st.who, undefined, {ability:a.id});
+  if (!sent) return;
+  rtUsing = performance.now();
+  flashRow = hit.j; flashT = 1;
+  const tgt = F[sel], col = new THREE.Color(rtView.role === "dm" ? 0xff8a6a : 0xffc070);
+  if (tgt && point) { comet(point, topOf(tgt), col); setTimeout(() => burst(topOf(tgt), col, 40, true, 1), 1500); }
+  sfx("whoosh");
+  setTimeout(putDown, 450);
+}
+
+/* ---------- letters: the table's real prompts and forms (R125) ---------- */
+// Each letter is a card or form Roundtable is showing this viewer. Prompts drift in
+// through the arch; a form opened from the parchment comes straight to hand. Tapping
+// inked words sets or presses the real control; Roundtable checks and applies it.
+var rtLt = new Map(), rtLtQ = [], rtOps = [], rtUsing = 0, rtTyping = null;
+LSEAL.form = ["#5a3a1a", "#a8743c"]; LSEAL.note = LSEAL.offer;
+const rtLtData = id => rtView?.letters?.find(letter => letter.id === id);
+function rtLetters() {
+  const now = new Map((rtView?.letters || []).map(letter => [letter.id, letter]));
+  for (const [id, L] of rtLt) {
+    const d = now.get(id);
+    if (!d) { rtLtGone(L); rtLt.delete(id); continue; }
+    if (d.sig !== L.data.sig) { L.data = rtLtShape(L, d); L.err = ""; ltDraw(L); }
+  }
+  rtLtQ = rtLtQ.filter(id => now.has(id) && !rtLt.has(id));
+  for (const id of now.keys()) if (!rtLt.has(id) && !rtLtQ.includes(id)) rtLtQ.push(id);
+  rtLtPump();
+  rtOpPump();
+}
+// Keep numbers and words the viewer is still writing until Roundtable has them.
+function rtLtShape(L, d) {
+  const data = {...d, items:d.items.map(item => ({...item}))};
+  for (const item of data.items) if (L.local?.has(item.k)) {
+    if (String(L.local.get(item.k)) === String(item.v)) L.local.delete(item.k); else item.v = L.local.get(item.k);
+  }
+  data.from = d.kind === "form" ? "" : rtView.role === "dm" ? "From the table" : "From the table";
+  data.to = rtView.role === "dm" ? "the Dungeon Master" : (rtView.rows.find(row => row.kind === "You")?.name || "you").split(" ")[0];
+  return data;
+}
+function rtLtPump() {
+  while (rtLtQ.length) {
+    const d = rtLtData(rtLtQ[0]);
+    if (!d) { rtLtQ.shift(); continue; }
+    const L = letters.find(sheet => sheet.st8 === "off") || (letters.length < 6 ? ltMake() : null);
+    if (!L) return;
+    rtLtQ.shift();
+    L.rid = d.id; L.local = new Map(); L.err = ""; L.scroll = 0; L.long = false; L.gone = false; L.pressed = null;
+    L.data = rtLtShape(L, d); L.kind = d.kind in LSEAL ? d.kind : "offer"; L.data.kind = L.kind; L.choice = -1;
+    rtLt.set(d.id, L);
+    const used = new Set(letters.filter(sheet => sheet !== L && sheet.st8 !== "off").map(sheet => sheet.spot));
+    let spot = 0; while (used.has(spot) && spot < 2) spot++;
+    L.spot = spot; L.cracked = false; L.hk = 0; ltDraw(L);
+    const R0 = LSPOT[spot], yaw = rnd(-.35, .25), ex = rnd(-.9, .9);
+    L.restP.copy(R0);
+    L.restQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
+    L.t0 = performance.now(); L.t = 0; L.fold = 1; L.root.visible = true;
+    if (d.kind === "form" && performance.now() - rtUsing < 6000 && !ltHeld && !holding) {
+      // A form you just asked for: it comes straight up off the table into your hand.
+      L.root.position.copy(R0); L.root.quaternion.copy(L.restQ); L.st8 = "rest"; L.path = {sl:new THREE.Vector3()};
+      if (bookHold) bookDown();
+      ltOpen(L);
+    } else {
+      const sl = new THREE.Vector3(rnd(-.03, .03), 0, rnd(.02, .045));
+      L.path = {P:[new THREE.Vector3(ex * 1.4, 1.3, -6), new THREE.Vector3(ex * .5, .9, -2.2), new THREE.Vector3(.15 + rnd(-.1, .1), .5, -.1), R0.clone().sub(sl)],
+        sl, D:RM ? 1.2 : rnd(4, 4.6), sa:rnd(-.45, .45), ph:rnd(0, 6.28), f:rnd(.62, .74), y0:rnd(0, 6.28), A:rnd(.14, .2), out:false};
+      L.st8 = "fly";
+      if (brPh < 0) brPh = 1.2;
+      setTimeout(() => { gust = Math.max(gust, 1); if (sndOn && AC) noiseHit(0, 1.4, "bandpass", 900, .7, .05, 2600); }, 700);
+    }
+  }
+}
+// Roundtable no longer shows it (answered, withdrawn or closed): the wind takes it.
+function rtLtGone(L) {
+  L.gone = true; L.rid = null;
+  if (rtTyping?.L === L) rtTyping = null;
+  if (L.st8 === "held") { L.choice = Math.max(0, L.choice); ltHeld = null; L.st8 = "fold"; L.t = 0; }
+  else if (L.st8 === "closing") L.choice = Math.max(0, L.choice);
+  else if (L.st8 === "rest") ltOut(L);
+}
+function ltResult() {}
+// The sheet's own control decides: tapping an inked word sends one answer.
+function ltChoose(L, i) {
+  const act = L.acts?.[i];
+  if (act) act();
+}
+function rtAnswer(L, key, value, press) {
+  if (!L.rid) return;
+  if (press) { L.pressed = key; L.choice = 0; ltDraw(L); sfx("scratch"); }
+  rtOps.push({id:L.rid, key, value, L});
+  rtOpPump();
+}
+function rtOpPump() {
+  while (rtOps.length && !scene.pending) {
+    const op = rtOps[0], d = rtLtData(op.id);
+    if (!d) { rtOps.shift(); continue; }
+    if (scene.request("answer", undefined, undefined, {letter:op.id, sig:d.sig, key:op.key, value:op.value})) { rtOps.shift(); return; }
+    rtOps.shift();
+    if (rtView?.busy) { op.L.err = "The room is busy. Try again in a moment."; ltDraw(op.L); }
+  }
+}
+function rtLtReply(error, submitted) {
+  const L = rtLt.get(submitted?.detail?.letter);
+  if (L && error) { L.err = error; L.pressed = null; L.choice = -1; if (L.local) L.local.clear(); ltDraw(L); }
+  rtOpPump();
+}
+// Numbers and words: edit locally, then send once the hand pauses.
+function rtLocal(L, item, value) {
+  L.local.set(item.k, value); item.v = value; ltDraw(L);
+  clearTimeout(L.commit);
+  L.commit = setTimeout(() => rtAnswer(L, item.k, value), 650);
+}
+addEventListener("keydown", event => {
+  if (!rtTyping || event.ctrlKey || event.metaKey || event.altKey) return;
+  const {L, item} = rtTyping;
+  if (!L.rid || ltHeld !== L) { rtTyping = null; return; }
+  let v = String(item.v ?? "");
+  if (event.key === "Enter" || event.key === "Escape" || event.key === "Tab") { rtTyping = null; ltDraw(L); }
+  else if (event.key === "Backspace") v = v.slice(0, -1);
+  else if (event.key.length === 1 && (item.t === "write" || /[0-9-]/.test(event.key))) v = (v + event.key).slice(0, 120);
+  else return;
+  event.preventDefault(); event.stopImmediatePropagation();
+  if (event.key !== "Enter" && event.key !== "Escape" && event.key !== "Tab") rtLocal(L, item, v);
+}, true);
+
+// Drawing: the letter is laid out like a short handwritten note. Long forms scroll.
+const RT_INK = "#2a1a10", RT_DIM = "rgba(42,26,16,.62)", RT_OFF = "rgba(42,26,16,.32)";
+function rtInkBox(x, x0, y0, w, h, strong) {
+  x.strokeStyle = strong ? "rgba(42,26,16,.75)" : "rgba(42,26,16,.5)"; x.lineWidth = strong ? 2.8 : 2.2; x.beginPath();
+  for (let k = 0; k <= 4; k++) { const px = [x0, x0 + w, x0 + w, x0, x0][k] + rnd(-1.5, 1.5), py = [y0, y0, y0 + h, y0 + h, y0][k] + rnd(-1.5, 1.5); k ? x.lineTo(px, py) : x.moveTo(px, py); }
+  x.stroke();
+}
+function rtCircle(x, cx, cy, w, h) { x.strokeStyle = "rgba(120,20,20,.85)"; x.lineWidth = 3.4; x.beginPath(); x.ellipse(cx, cy, w, h, -.04, 0, Math.PI * 2); x.stroke(); }
+function ltDraw(L) {
+  if (!L.hi) { const c = mkC(LCW * 2, LCH * 2); L.mt.dispose(); L.mt.image = c; L.mc = c; L.hi = true; }
+  const d = L.data, x = L.mc.getContext("2d"), hits = [], M = 48, W = LCW - 2 * M;
+  x.setTransform(2, 0, 0, 2, 0, 0); ltPaper(x, LCW, LCH); ltCrease(x, LCW, LPH); ltCrease(x, LCW, LPH * 2);
+  const foot = L.long ? 70 : 14;
+  x.save(); x.beginPath(); x.rect(0, 14, LCW, LCH - 14 - foot); x.clip();
+  x.shadowColor = "rgba(42,26,16,.5)"; x.shadowBlur = 1;
+  let y = 58 - (L.scroll || 0);
+  const hit = (x0, y0, x1, y1, act) => hits.push({box:[x0, y0, x1, y1], act});
+  x.textAlign = "center";
+  if (d.from) { x.font = '24px "IM Fell English SC", serif'; x.fillStyle = RT_DIM; x.fillText(d.from, LCW / 2, y); y += 40; }
+  x.font = '42px "IM Fell English SC", serif'; x.fillStyle = RT_INK;
+  for (const line of wrap(x, d.title || "A note", W)) { x.fillText(line, LCW / 2, y + 30); y += 46; }
+  x.strokeStyle = "rgba(42,26,16,.45)"; x.lineWidth = 2; x.beginPath(); x.moveTo(200, y + 4); x.lineTo(400, y + 4); x.stroke(); y += 30;
+  if (L.err) { x.font = 'italic 25px "IM Fell English", serif'; x.fillStyle = "#8a1a12"; for (const line of wrap(x, L.err, W)) { y += 30; x.fillText(line, LCW / 2, y); } y += 16; }
+  const items = d.items;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.t === "text") {
+      x.textAlign = "left"; x.font = '27px "IM Fell English", serif'; x.fillStyle = RT_INK;
+      for (const line of wrap(x, item.x, W)) { y += 33; x.fillText(line, M, y); }
+      y += 12;
+    } else if (item.t === "press") {
+      // A run of buttons becomes a row (or rows) of inked boxes.
+      const run = [];
+      while (i < items.length && items[i].t === "press") run.push(items[i++]);
+      i--;
+      x.font = '27px "IM Fell English SC", serif';
+      const sizes = run.map(p => Math.min(W, Math.max(118, x.measureText(rtWord(p.x)).width + 44)));
+      let k = 0;
+      y += 14;
+      while (k < run.length) {
+        let n = 0, width = 0;
+        while (k + n < run.length && width + sizes[k + n] + (n ? 18 : 0) <= W) { width += sizes[k + n] + (n ? 18 : 0); n++; }
+        n = Math.max(1, n);
+        let bx = (LCW - Math.min(W, width)) / 2;
+        for (let m = 0; m < n; m++) {
+          const p = run[k + m], w = sizes[k + m], h = 58;
+          x.globalAlpha = p.off ? .4 : 1; rtInkBox(x, bx, y, w, h, p.main);
+          if (p.main) rtInkBox(x, bx + 4, y + 4, w - 8, h - 8, false);
+          x.textAlign = "center"; x.fillStyle = RT_INK; x.fillText(fitName(x, rtWord(p.x), w - 20), bx + w / 2, y + 38);
+          x.globalAlpha = 1;
+          if (L.pressed === p.k) rtCircle(x, bx + w / 2, y + h / 2, w * .58, h * .7);
+          if (!p.off) hit(bx, y, bx + w, y + h, () => rtAnswer(L, p.k, null, true));
+          bx += w + 18;
+        }
+        k += n; y += 74;
+      }
+    } else if (item.t === "pick") {
+      x.textAlign = "left"; x.font = 'italic 23px "IM Fell English", serif'; x.fillStyle = RT_DIM;
+      y += 30; x.fillText(item.x || "Choose", M, y); y += 8;
+      x.font = '26px "IM Fell English", serif';
+      const options = item.o, at = Math.max(0, options.findIndex(o => o[0] === item.v));
+      if (options.length > 8) {
+        // A long list: step through it.
+        y += 40; x.textAlign = "center"; x.fillStyle = RT_INK;
+        x.fillText(fitName(x, options[at]?.[1] || "", W - 140), LCW / 2, y);
+        x.font = '34px "IM Fell English", serif';
+        x.fillText("‹", M + 20, y); x.fillText("›", LCW - M - 20, y);
+        const step = dir => { let n = at; do n = (n + dir + options.length) % options.length; while (options[n][2] && n !== at); rtAnswer(L, item.k, options[n][0]); item.v = options[n][0]; ltDraw(L); };
+        if (!item.off) { hit(M - 10, y - 36, M + 60, y + 14, () => step(-1)); hit(LCW - M - 60, y - 36, LCW - M + 10, y + 14, () => step(1)); }
+        y += 18;
+      } else {
+        let lx = M, ly = y + 36;
+        for (const [value, text, off] of options) {
+          const w = x.measureText(text).width + 26;
+          if (lx + w > LCW - M && lx > M) { lx = M; ly += 42; }
+          x.textAlign = "left"; x.fillStyle = off || item.off ? RT_OFF : RT_INK; x.fillText(text, lx + 13, ly);
+          if (value === item.v) rtCircle(x, lx + w / 2, ly - 9, w / 2 + 4, 22);
+          if (!off && !item.off) { const v = value; hit(lx, ly - 32, lx + w, ly + 12, () => { item.v = v; ltDraw(L); rtAnswer(L, item.k, v); }); }
+          lx += w + 10;
+        }
+        y = ly + 16;
+      }
+    } else if (item.t === "tick") {
+      y += 40; x.globalAlpha = item.off ? .4 : 1;
+      rtInkBox(x, M, y - 24, 28, 28, false);
+      if (item.v) { x.strokeStyle = "rgba(42,26,16,.9)"; x.lineWidth = 3.4; x.beginPath(); x.moveTo(M + 4, y - 10); x.lineTo(M + 12, y); x.lineTo(M + 34, y - 32); x.stroke(); }
+      x.textAlign = "left"; x.font = '26px "IM Fell English", serif'; x.fillStyle = RT_INK;
+      const lines = wrap(x, item.x || "", W - 50);
+      lines.forEach((line, k) => x.fillText(line, M + 46, y + k * 32));
+      x.globalAlpha = 1;
+      if (!item.off) hit(M - 6, y - 34, LCW - M, y + 8 + (lines.length - 1) * 32, () => { item.v = !item.v; ltDraw(L); rtAnswer(L, item.k, item.v); });
+      y += (lines.length - 1) * 32 + 6;
+    } else if (item.t === "num" || item.t === "write") {
+      y += 32; x.textAlign = "left"; x.font = 'italic 23px "IM Fell English", serif'; x.fillStyle = RT_DIM;
+      x.fillText(fitName(x, item.x || (item.t === "num" ? "Amount" : "Note"), W), M, y);
+      y += 46;
+      const typing = rtTyping?.L === L && rtTyping.item.k === item.k;
+      const shown = String(item.v ?? "") || (typing ? "" : item.t === "num" ? "—" : "…");
+      x.globalAlpha = item.off ? .4 : 1;
+      if (item.t === "num") {
+        const cx = LCW / 2;
+        x.textAlign = "center"; x.font = '44px "IM Fell English", serif'; x.fillStyle = RT_INK; x.fillText(shown + (typing ? "|" : ""), cx, y);
+        x.strokeStyle = "rgba(42,26,16,.4)"; x.lineWidth = 1.6; x.beginPath(); x.moveTo(cx - 70, y + 10); x.lineTo(cx + 70, y + 10); x.stroke();
+        const bump = d2 => { const n = Number(item.v) || 0, v = String(Math.max(item.min === "" ? -Infinity : Number(item.min), Math.min(item.max === "" ? Infinity : Number(item.max), n + d2))); rtLocal(L, item, v); };
+        [[-5, cx - 220], [-1, cx - 140], [1, cx + 140], [5, cx + 220]].forEach(([d2, bx2]) => {
+          x.font = '24px "IM Fell English SC", serif'; x.beginPath(); x.strokeStyle = "rgba(42,26,16,.5)"; x.lineWidth = 2; x.arc(bx2, y - 12, 26, 0, 7); x.stroke();
+          x.fillText((d2 > 0 ? "+" : "−") + Math.abs(d2), bx2, y - 3);
+          if (!item.off) hit(bx2 - 32, y - 44, bx2 + 32, y + 20, () => bump(d2));
+        });
+        if (!item.off) hit(cx - 90, y - 44, cx + 90, y + 16, () => { rtTyping = {L, item}; ltDraw(L); });
+      } else {
+        x.textAlign = "left"; x.font = '28px "IM Fell English", serif'; x.fillStyle = RT_INK;
+        const lines = wrap(x, shown + (typing ? "|" : ""), W);
+        lines.forEach((line, k) => x.fillText(line, M, y + k * 34));
+        x.strokeStyle = "rgba(42,26,16,.4)"; x.lineWidth = 1.4; x.beginPath(); x.moveTo(M, y + 10 + (lines.length - 1) * 34); x.lineTo(LCW - M, y + 10 + (lines.length - 1) * 34); x.stroke();
+        if (!item.off) hit(M, y - 34, LCW - M, y + 14 + (lines.length - 1) * 34, () => { rtTyping = {L, item}; ltDraw(L); });
+        y += (lines.length - 1) * 34;
+      }
+      x.globalAlpha = 1; y += 14;
+    } else if (item.t === "fold") {
+      y += 38; x.textAlign = "left"; x.font = 'italic 25px "IM Fell English", serif'; x.fillStyle = "#6a3a14";
+      x.fillText((item.v ? "▾ " : "▸ ") + item.x, M, y);
+      hit(M - 6, y - 30, LCW - M, y + 10, () => rtAnswer(L, item.k, null));
+    }
+  }
+  const end = y + (L.scroll || 0) + 40;
+  x.restore();
+  // Scrolling for long forms: inked arrows at the top and foot of the sheet.
+  const room = LCH - foot;
+  for (let k = hits.length - 1; k >= 0; k--) if (hits[k].box[1] > room || hits[k].box[3] < 14) hits.splice(k, 1);
+  if (!L.long && end > LCH - 14) { L.long = true; ltDraw(L); return; }
+  if (end > room) {
+    x.font = '30px "IM Fell English", serif'; x.textAlign = "center"; x.fillStyle = RT_DIM;
+    if ((L.scroll || 0) > 0) { x.fillText("⌃ earlier", LCW - 90, 40); hit(LCW - 170, 8, LCW - 10, 52, () => { L.scroll = Math.max(0, L.scroll - 420); ltDraw(L); }); }
+    if ((L.scroll || 0) + room < end) { x.fillText("more ⌄", LCW - 90, LCH - 18); hit(LCW - 170, LCH - 56, LCW - 10, LCH - 2, () => { L.scroll = (L.scroll || 0) + 420; ltDraw(L); }); }
+  }
+  x.shadowBlur = 0; L.mt.needsUpdate = true;
+  L.boxes = hits.map(h => h.box); L.acts = hits.map(h => h.act);
+  // The outside, and the seal.
+  const a = L.ac.getContext("2d"); ltPaper(a, LCW, LPH); a.fillStyle = RT_INK; a.textAlign = "center";
+  a.font = 'italic 54px "IM Fell English", serif'; a.fillText("To " + d.to, LCW / 2, 110);
+  a.font = '26px "IM Fell English SC", serif'; a.fillStyle = "rgba(42,26,16,.6)"; a.fillText(d.kind === "form" ? "to be filled in" : "by the night wind", LCW / 2, 150); L.at.needsUpdate = true;
+  const s = L.sc.getContext("2d"), [c0, c1] = LSEAL[d.kind] || LSEAL.offer, g = s.createRadialGradient(54, 50, 6, 64, 64, 64);
+  g.addColorStop(0, c1); g.addColorStop(.6, c0); g.addColorStop(1, c0); s.fillStyle = g; s.fillRect(0, 0, 128, 128);
+  s.strokeStyle = "rgba(0,0,0,.35)"; s.fillStyle = "rgba(0,0,0,.28)"; s.lineWidth = 5; s.beginPath(); s.arc(64, 64, 44, 0, 7); s.stroke(); s.lineWidth = 6; s.lineCap = "round"; s.beginPath();
+  if (d.kind === "attack") { s.moveTo(40, 88); s.lineTo(88, 40); s.moveTo(88, 88); s.lineTo(40, 40); s.stroke(); }
+  else if (d.kind === "save") { s.moveTo(44, 42); s.lineTo(84, 42); s.lineTo(84, 66); s.quadraticCurveTo(84, 86, 64, 94); s.quadraticCurveTo(44, 86, 44, 66); s.closePath(); s.stroke(); }
+  else if (d.kind === "conc") { for (let k = 0; k < 40; k++) { const t = k / 40 * Math.PI * 3.4, r = 4 + k * .8; k ? s.lineTo(64 + Math.cos(t) * r, 64 + Math.sin(t) * r) : s.moveTo(64 + Math.cos(t) * r, 64 + Math.sin(t) * r); } s.stroke(); }
+  else if (d.kind === "form") { s.moveTo(46, 90); s.lineTo(84, 40); s.moveTo(46, 90); s.lineTo(56, 86); s.stroke(); }
+  else { s.moveTo(64, 90); s.bezierCurveTo(30, 64, 40, 36, 64, 52); s.bezierCurveTo(88, 36, 98, 64, 64, 90); s.fill(); }
+  L.st.needsUpdate = true;
+}
+const rtWord = text => text === "×" ? "Set aside" : text;
+// Each frame: answered letters that are still landing leave once they touch down; free sheets take the next letter.
+function rtLtTick() {
+  for (const L of letters) if (L.gone && L.st8 === "rest") ltOut(L);
+  if (rtLtQ.length) rtLtPump();
 }
 
 // Lifting a bottle shows only what the projection shares.
@@ -525,6 +842,7 @@ const rtRing = new THREE.Mesh(new THREE.RingGeometry(.15, .19, 56), new THREE.Me
   opacity:0, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4}));
 rtRing.rotation.x = -Math.PI / 2; S.add(rtRing);
 function bridgeTick(dt) {
+  rtLtTick();
   const o = F[sel];
   rtRing.visible = Boolean(o);
   if (o) {
@@ -561,6 +879,19 @@ window.__archway = {
   hud:() => ({acting:rtRow(rtView?.acting)?.name ?? null, target:rtRow(scene.target)?.name ?? null, round:$("rnd").textContent,
     tags:F.map(o => [o.n, tagStatus(o, "")])}),
   paused:() => PAUSED, loop:() => looping,
+  // R125 hooks: the parchment's lines, the letters on the table, and writing on them as a tap would.
+  parchment:() => ({holding, list:rtPaperState()?.list.map(a => [a.name, a.ok]) || []}),
+  use:name => { const st = rtPaperState(), j = st?.list.findIndex(a => a.name === name); if (!(j >= 0)) return false; rtUseHit({ab:st.list[j], j}); return true; },
+  letters:() => [...rtLt.values()].map(L => ({id:L.rid, state:L.st8, kind:L.kind, title:L.data.title, err:L.err,
+    items:L.data.items.map(item => [item.t, item.x, item.v ?? null, Boolean(item.off)])})),
+  open:id => { const L = rtLt.get(id); if (!L || ltHeld) return false; if (L.st8 === "rest") ltOpen(L); return L.st8 === "held"; },
+  ink:(id, label, value) => {
+    const L = rtLt.get(id), item = L?.data.items.find(entry => entry.t !== "text" && entry.x === label && !entry.off);
+    if (!item) return false;
+    if (item.t === "num" || item.t === "write") { L.local.set(item.k, String(value)); rtAnswer(L, item.k, String(value)); }
+    else rtAnswer(L, item.k, item.t === "press" || item.t === "fold" ? null : value, item.t === "press");
+    return true;
+  },
   looks:() => F.map(o => [o.id, o.shape, o.fl[0], o.u.c1.value.getHexString()])
 };
 
@@ -569,10 +900,11 @@ return {
     rtView = {...next, rows:next.rows.map(row => ({...row}))};
     if (fresh) { rtPanel = null; rtInspect = null; rtLastPanel = ""; bookSel = -1; if (bookHold) bookDown(); }
     const turn = fresh || previous?.acting !== rtView.acting;
+    if (turn) { rtPaperFor = null; rtPage = 0; }
     rtRoster(fresh, previous);
     for (const o of F) rtSync(o, o.row);
     if (fresh && rtView.acting != null) rtMoth(rtView.acting);
-    hud(); rtRender();
+    hud(); rtRender(); rtLetters();
     if (turn || previous?.round !== rtView.round) {
       const acting = rtRow(rtView.acting), next2 = rtRow(rtView.next);
       $("rtResult").textContent = acting ? "Round " + rtView.round + ". Acting " + acting.name + (next2 ? ". Next " + next2.name : "") : "Encounter inactive";
@@ -586,7 +918,8 @@ return {
     if (rtView) hud();
   },
   reply(error, submitted) {
-    if (error) rtNotify(error);
+    if (submitted?.action === "answer") rtLtReply(error, submitted);
+    else if (error) rtNotify(error);
     else if (submitted && ["damage", "heal"].includes(submitted.action) && $("rtAmount")) $("rtAmount").value = "";
     hud(); rtRender();
   },

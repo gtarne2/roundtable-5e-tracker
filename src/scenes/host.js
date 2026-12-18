@@ -13,8 +13,12 @@ window.roundtableScenes = (() => {
     try { control.click(); }
     finally { aims.delete(control); }
   }
-  function connect({settings, anchor, role, project, dispatch, tools}) {
+  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], abilities, use, news}) {
     const folio = sceneFolio();
+    const current = () => registry.find(item => item.id === choice.value);
+    // Only a scene that draws letters receives prompts, forms, abilities and monster rules.
+    const reads = () => Boolean(port && dialog.open && current()?.letters);
+    const letters = sceneLetters({sources:() => prompts, active:reads, changed:() => update()});
     // Share the same disambiguated names across lanterns, private panels and
     // attack notes. Keep assigned numbers through sorting or a creature leaving.
     const labels = new Map();
@@ -57,6 +61,7 @@ window.roundtableScenes = (() => {
     let port, selection, serial = 0, previous, pending = false, available = false, timer;
     const send = message => port?.postMessage(message);
     function dispose() {
+      letters.release();
       folio.close();
       clearTimeout(timer);
       port?.close();
@@ -70,6 +75,7 @@ window.roundtableScenes = (() => {
     // Returning to the default scene, changing rooms or leaving destroys the frame.
     function pause() {
       if (!port) return dispose();
+      letters.release();
       folio.close();
       send({type:"pause", paused:true});
       dialog.close();
@@ -83,6 +89,12 @@ window.roundtableScenes = (() => {
       if (!enabled && dialog.childElementCount) dispose();
       if (!port) return;
       const view = {...project(), role};
+      if (reads()) {
+        letters.watch();
+        view.letters = letters.project();
+        view.abilities = abilities?.(refreshOption) || [];
+        view.news = news?.() || "";
+      } else for (const row of view.rows) delete row.rules;
       nameRows(view);
       if (selection && (selection.encounter !== view.encounter || !view.rows.some(row => row.id === selection.id && !row.masked))) selection = null;
       folio.update(view.encounter);
@@ -119,16 +131,20 @@ window.roundtableScenes = (() => {
       const view = update();
       const reply = port;
       let error;
-      if (data.serial !== serial) error = "The order changed. Check the new turn and try again.";
-      else if (!view || !sceneCanRequest(view, data.action, data.id, data.amount)) {
-        error = "Change declined. Check the dashboard and try again.";
+      const reading = data.action === "answer" || data.action === "use";
+      if (data.serial !== serial && !reading) error = "The order changed. Check the new turn and try again.";
+      else if (!view || !sceneCanRequest(view, data.action, data.id, data.amount, data.detail)) {
+        error = data.action === "answer" ? "That letter changed. Read it again." : "Change declined. Check the dashboard and try again.";
       } else {
         pending = true;
         try {
-          const result = ["actions","responses","history"].includes(data.action)
+          const result = data.action === "answer" ? letters.answer(data.detail) || true
+            : data.action === "use" ? await use?.(data.id, data.detail.ability, {target, rowFor, refreshOption})
+            : ["actions","responses","history"].includes(data.action)
             ? tools?.(data.action, data.id, folio, {target, rowFor, refreshOption})
             : await dispatch(data.action, data.id, data.amount);
           if (result === "classic" && reply === port) pause();
+          else if (typeof result === "string" && result !== "classic") error = result;
           else if (!result) error = "Change declined. Check the dashboard and try again.";
         } catch {
           error = "No confirmation from the room. Check Classic before retrying.";
@@ -140,7 +156,7 @@ window.roundtableScenes = (() => {
       if (reply === port) send({type:"reply", error});
     }
     function open() {
-      const scene = registry.find(item => item.id === choice.value);
+      const scene = current();
       if (!scene || !available || dialog.open) return;
       settings.close();
       if (port) {

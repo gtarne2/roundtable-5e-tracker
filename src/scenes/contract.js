@@ -17,7 +17,7 @@ function sceneCanEndTurn(view) {
   return view.phase === "fight" && view.acting != null && (view.role === "dm" || view.canEnd === true);
 }
 
-function sceneCanRequest(view, action, id, amount) {
+function sceneCanRequest(view, action, id, amount, detail) {
   const dm = view.role === "dm";
   const row = view.rows.find(item => item.id === id && !item.masked);
   switch (action) {
@@ -35,6 +35,13 @@ function sceneCanRequest(view, action, id, amount) {
       return sceneCanEndTurn(view) && id === view.acting;
     case "reveal":
       return dm && row?.kind === "Enemy";
+    // R125: scenes that read letters and abilities (see src/scenes/letters.js).
+    case "use":
+      return dm ? row?.kind === "Enemy" && Boolean(row.rules?.some(rule => rule.id === detail?.ability && rule.ready))
+        : id == null && Boolean(view.abilities?.some(item => item.id === detail?.ability && item.ok));
+    case "answer":
+      return Boolean(view.letters?.some(letter => letter.id === detail?.letter && letter.sig === detail.sig)) &&
+        (detail.cancel === true || typeof detail.key === "string");
     case "damage":
     case "heal":
       return dm && row?.kind === "Enemy" && row.hp != null &&

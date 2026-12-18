@@ -124,3 +124,5 @@ body:has(#combat-scene[open]) :is(#cast-dialog,#dm-action-dialog,#damage-dialog,
 #scene-folio .folio-health span { margin-right:auto; font-variant-numeric:tabular-nums; }
 #scene-folio .folio-health button:first-of-type { color:#ffb9ac; }
 #scene-folio .folio-health button:last-of-type { color:#aceacb; }
+/* R125: a form the letter scene is showing stays open for its own code, out of sight under the scene. */
+dialog.scene-ghost{position:fixed;left:-200vw;top:0;opacity:0;pointer-events:none}

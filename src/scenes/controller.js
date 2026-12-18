@@ -82,15 +82,15 @@ function connectCombatScene({onConnect, onView, onPause, onReply, onTarget, onCu
       onTarget?.(target);
       return true;
     },
-    request(action, id, amount) {
-      if (!view || paused || pending || view.busy || !sceneCanRequest(view, action, id, amount)) return false;
+    request(action, id, amount, detail) {
+      if (!view || paused || pending || (view.busy && action !== "answer") || !sceneCanRequest(view, action, id, amount, detail)) return false;
       if (action === "next") {
         const now = performance.now();
         if (now - lastTurn < 550) return false;
         lastTurn = now;
       }
-      pending = {action, id};
-      port.postMessage({type:"request", serial, action, id, amount});
+      pending = {action, id, detail};
+      port.postMessage({type:"request", serial, action, id, amount, detail});
       return true;
     },
     setWallpaper(enabled) {

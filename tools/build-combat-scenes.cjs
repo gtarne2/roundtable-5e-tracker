@@ -41,10 +41,10 @@ const sceneClientScripts = () => [sceneContract(), read("src/scenes/controller.j
 
 function buildScenes(additionalScenes = []) {
   const scenes = [{id:"wishing-pool", name:"Wishing Pool", html:wishingPool()},
-    {id:"potion-archway", name:"Potion Archway", html:potionArchway()}, ...additionalScenes]
-    .map(({id,name,html}) => ({id,name,html:Buffer.from(html).toString("base64")}));
+    {id:"potion-archway", name:"Potion Archway", html:potionArchway(), letters:true}, ...additionalScenes]
+    .map(({id,name,html,letters}) => ({id,name,html:Buffer.from(html).toString("base64"), ...(letters ? {letters:true} : {})}));
   return "<style>" + read("src/scenes/host.css") + "</style><script>\n"
-    + sceneContract() + "\n" + read("src/scenes/folio.js") + "\n" + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/actions.js") + "\n" + read("src/scenes/player.js") + "\n</script>";
+    + sceneContract() + "\n" + read("src/scenes/folio.js") + "\n" + read("src/scenes/letters.js") + "\n" + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/actions.js") + "\n" + read("src/scenes/player.js") + "\n</script>";
 }
 
 module.exports = buildScenes;

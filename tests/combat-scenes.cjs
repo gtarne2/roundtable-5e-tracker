@@ -98,6 +98,7 @@ async function run() {
       const row = board.rows.find(row => row.id === edit.id);
       if (edit.kind === "enemy") row.enemy = edit.enemy;
       else if (edit.kind === "reveal") row.enemy.revealed = edit.revealed;
+      else if (edit.kind === "monster_action") row.actions.action = false;
       else if (edit.kind === "next") {
         board.current = board.next;
         board.next = player.id;
@@ -370,12 +371,11 @@ async function archwayDm({page, scene, board, state, writes, errors, scratch, pl
   assert.equal(await archwayApi(scene, "acting()"), player.id);
   await page.screenshot({path:path.join(scratch, "archway-dm.png")});
   step("actions");
-  // The parchment opens the shared monster Actions panel for the targeted monster.
+  // The parchment lists the targeted monster's rules (not ready off its turn), with no panel.
   await archwayApi(scene, "paper()");
-  const folio = page.locator("#scene-folio");
-  await folio.locator("#dm-preview-action").waitFor();
-  assert.equal(await folio.locator("h2").textContent(), "Ogre · 2");
-  await page.locator("#scene-folio > header button").click();
+  await until(scene, () => window.__archway.parchment().list.some(([name, ok]) => name === "Thunder" && !ok), "Thunder listed");
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  await archwayApi(scene, "paper()");
   step("grimoire");
   // The grimoire holds Turn order and a page per combatant, with the DM's HP and reveal tools.
   await archwayApi(scene, "journal()");
@@ -402,6 +402,7 @@ async function archwayDm({page, scene, board, state, writes, errors, scratch, pl
   await hudIs(scene, "round", "4", "round 4");
   assert.equal(writes.filter(c => c.edit.kind === "next").length, 1);
   assert.equal(await archwayApi(scene, "acting()"), "1");
+  await archwayLettersDm({page, scene, writes, scratch, player});
   step("switch");
   // Switching renderers keeps the encounter and the viewer's target.
   await page.locator(".scene-exit").click();
@@ -419,6 +420,47 @@ async function archwayDm({page, scene, board, state, writes, errors, scratch, pl
   await page.locator("#combat-scene").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
   console.log("Potion Archway DM scene passed offline. No menus, roster, target, Actions, grimoire HP, reveal, history, bell and scene switching.");
+}
+// R125: the parchment uses a monster rule; its Preview form comes to hand as a letter.
+async function archwayLettersDm({page, scene, writes, scratch, player}) {
+  step("parchment");
+  await archwayApi(scene, "paper()");
+  await until(scene, () => window.__archway.parchment().holding && window.__archway.parchment().list.some(([name, ok]) => name === "Thunder" && ok), "Thunder ready");
+  await page.screenshot({path:path.join(scratch, "archway-parchment.png")});
+  assert.equal(await archwayApi(scene, 'use("Thunder")'), true);
+  await until(scene, () => window.__archway.letters().some(letter => letter.kind === "form" && letter.state === "held"), "form in hand");
+  assert.ok(await page.locator("#dm-action-dialog").evaluate(node => node.open && node.classList.contains("scene-ghost")));
+  const form = (await archwayApi(scene, "letters()")).find(letter => letter.kind === "form");
+  assert.match(form.title, /Thunder/);
+  const labels = form.items.map(item => item[1]);
+  assert.ok(labels.includes("Target") && labels.includes("Table outcome") && labels.includes("Record action"), labels.join("|"));
+  await page.screenshot({path:path.join(scratch, "archway-form.png")});
+  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Target", ${JSON.stringify(player.id)})`);
+  await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Target" && item[2] === "owner:one"), "target written");
+  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Table outcome", "hit")`);
+  await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Table outcome" && item[2] === "hit"), "outcome written");
+  const before = writes.length;
+  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Record action")`);
+  await until(scene, () => !window.__archway.letters().some(letter => letter.kind === "form"), "form sent");
+  const record = writes.slice(before).find(command => command.edit.kind === "monster_action");
+  assert.equal(record?.edit.action.kind, "record");
+  assert.equal(record.edit.action.action.strikes[0].target, player.id);
+  assert.equal(record.edit.action.action.strikes[0].outcome, "hit");
+  assert.equal(await page.locator("#dm-action-dialog").evaluate(node => node.open), false);
+  step("prompt letter");
+  // A reply card the dashboard shows the DM arrives as a letter on the wind.
+  await page.evaluate(() => {
+    const list = document.getElementById("dm-call-list");
+    list.innerHTML = '<div class="dm-area"><strong>Aster casts Shield</strong><p>The Ogre\'s attack misses.</p><button type="button" onclick="this.parentNode.remove();document.getElementById(\'dm-calls\').hidden=true">Noted</button></div>';
+    document.getElementById("dm-calls").hidden = false;
+  });
+  await until(scene, () => window.__archway.letters().some(letter => letter.title === "Aster casts Shield" && letter.state === "rest"), "letter landed");
+  const note = (await archwayApi(scene, "letters()")).find(letter => letter.title === "Aster casts Shield");
+  assert.equal(await archwayApi(scene, `open(${JSON.stringify(note.id)})`), true);
+  await page.screenshot({path:path.join(scratch, "archway-letter.png")});
+  await archwayApi(scene, `ink(${JSON.stringify(note.id)}, "Noted")`);
+  await until(scene, () => !window.__archway.letters().some(letter => letter.title === "Aster casts Shield"), "letter answered");
+  assert.equal(await page.locator("#dm-calls").evaluate(node => node.hidden), true);
 }
 async function archwayPlayer(page, errors) {
   const frame = page.frameLocator("#combat-scene iframe");
@@ -445,10 +487,33 @@ async function archwayPlayer(page, errors) {
   assert.equal(book.buttons.includes("Strike"), false);
   assert.doesNotMatch(book.text.join("|"), / of \d+/);
   await archwayApi(frame, "closeBook()");
+  // R125: the parchment lists the sheet's own abilities; a spell's cast form comes to hand as a letter.
   await archwayApi(frame, "paper()");
-  const folio = page.locator("#scene-folio");
-  await folio.locator("input[type=search]").waitFor();
-  await folio.locator("header button").click();
+  await until(frame, () => window.__archway.parchment().holding && window.__archway.parchment().list.some(([name]) => name === "Starfall"), "player parchment");
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  await archwayApi(frame, 'use("Mending Light")');
+  await until(frame, () => window.__archway.letters().some(letter => letter.kind === "form" && letter.state === "held"), "cast form in hand");
+  assert.ok(await page.locator("#cast-dialog").evaluate(node => node.open && node.classList.contains("scene-ghost")));
+  const cast = (await archwayApi(frame, "letters()")).find(letter => letter.kind === "form");
+  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-cast.png")});
+  await archwayApi(frame, `ink(${JSON.stringify(cast.id)}, "HP per selected target", 8)`);
+  await page.waitForFunction(() => document.querySelector("input[name=healing]").value === "8");
+  await until(frame, () => window.__archway.letters()[0]?.items.some(item => item[1] === "HP per selected target" && item[2] === "8"), "healing written");
+  await archwayApi(frame, `ink(${JSON.stringify((await archwayApi(frame, "letters()")).find(letter => letter.kind === "form").id)}, "Confirm cast")`);
+  await page.locator("#cast-dialog").waitFor({state:"hidden"});
+  await until(frame, () => !window.__archway.letters().some(letter => letter.kind === "form"), "cast sent");
+  const offers = await page.evaluate(() => Object.values(previewEncounter.delivery().outbox));
+  assert.equal(offers.length, 1);
+  step("save letter");
+  await page.locator("#party-saves").evaluate(node => {
+    node.innerHTML = '<form class="party-card"><strong>Dexterity save, DC 13</strong><button type="button" onclick="this.closest(\'#party-saves\').hidden=true">Save succeeded</button><button type="button">Save failed</button></form>';
+    node.hidden = false;
+  });
+  await until(frame, () => window.__archway.letters().some(letter => letter.title === "Dexterity save, DC 13" && letter.state === "rest"), "save letter landed");
+  const save = (await archwayApi(frame, "letters()")).find(letter => letter.title === "Dexterity save, DC 13");
+  await archwayApi(frame, `open(${JSON.stringify(save.id)})`);
+  await archwayApi(frame, `ink(${JSON.stringify(save.id)}, "Save succeeded")`);
+  await until(frame, () => !window.__archway.letters().some(letter => letter.title === "Dexterity save, DC 13"), "save answered");
   const projection = await frame.locator("body").evaluate(() => JSON.stringify(window.__archway.shelf()));
   assert.doesNotMatch(projection, /Private Ogre|private-member/);
   await archwayApi(frame, "bell()");

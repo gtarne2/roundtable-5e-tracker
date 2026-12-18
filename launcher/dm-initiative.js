@@ -984,6 +984,17 @@ function setupDmInitiative(request, refresh) {
   // R122: project only the initiative fields this private DM view needs. Re-evaluate
   // player consent on every snapshot, including changes without a combat revision.
   const responseNodes = ["dm-areas","dm-calls","dm-zones","dm-concentration"].map(el);
+  // What the parchment needs to show a monster rule, with the same readiness as Preview action.
+  function sceneRule(row, rule, board) {
+    const state = row.actions, policy = rule.policy, counter = rule.counter || {};
+    const current = board.running && board.current === row.id;
+    const ready = !counter.spent && counter.remaining !== 0 && (policy.cost === "manual"
+      || policy.cost === "legendary" && state.legendary_left >= policy.legendary
+      || policy.cost === "reaction" && state.reaction
+      || current && ["action", "bonus"].includes(policy.cost) && state[policy.cost]);
+    return {id:rule.id, name:rule.name, cost:policy.cost, ready:Boolean(ready),
+      uses:policy.uses == null ? null : [counter.remaining, policy.uses]};
+  }
   function recentEvents() {
     return (room.combat.log || []).slice(-40).map(entry => {
       const source = entry.by?.name;
@@ -1006,6 +1017,7 @@ function setupDmInitiative(request, refresh) {
         const enemy = row.enemy;
         if (enemy) return {...base, kind:"Enemy", hp:enemy.hp, max:enemy.max_hp, ac:enemy.ac,
           actions:Boolean(row.actions), budget:row.actions && [row.actions.action,row.actions.bonus,row.actions.reaction],
+          rules:row.actions?.rules.map(rule => sceneRule(row, rule, board)),
           conditions:enemy.conditions, revealed:Boolean(enemy.revealed), skipped:enemy.hp === 0};
         if (!row.damage_recipient) return {...base, kind:"Companion"};
         const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
@@ -1015,6 +1027,33 @@ function setupDmInitiative(request, refresh) {
       return {encounter:board.id, revision:board.revision, rows, phase:panel.dataset.phase, round:board.round,
         acting:board.running ? board.current : null, next:board.running ? board.next : null, busy,
         attention:responseNodes.some(node => !node.hidden)};
+    },
+    // R125: the scenes that read letters see the room's own reply cards as letters.
+    prompts:[{selector:"#dm-call-list > *", kind:"attack"}, {selector:"#dm-area-list > *", kind:"save"},
+      {selector:"#dm-zone-list > *", kind:"save"}, {selector:"#dm-concentration > li", kind:"conc"}],
+    news:() => el("dm-initiative-status")?.textContent.trim() || "",
+    // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
+    use(id, ruleId, {target}) {
+      const board = room?.combat;
+      const actor = board?.rows.find(row => row.id === id && row.enemy && row.actions);
+      if (room?.ended || !actor || busy) return false;
+      const reset = () => {
+        if (sceneActor !== id) return;
+        sceneActor = null;
+        renderActions.aim(null);
+        if (room?.combat) renderActions(room,selected(),busy);
+      };
+      sceneActor = id;
+      renderActions(room,actor,busy);
+      renderActions.aim(() => target()?.id);
+      const picker = el("dm-action-rule");
+      picker.value = ruleId;
+      picker.dispatchEvent(new Event("change"));
+      const dialog = el("dm-action-dialog");
+      if (picker.value === ruleId && !el("dm-preview-action").disabled) el("dm-preview-action").click();
+      if (!dialog.open) { reset(); return "That action is not ready."; }
+      dialog.addEventListener("close", reset, {once:true});
+      return true;
     },
     tools(action, id, folio, {target, rowFor}) {
       if (room?.ended || !room?.combat || busy) return false;
