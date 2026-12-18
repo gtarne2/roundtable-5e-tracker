@@ -32,11 +32,16 @@ function wishingPool() {
     + "</script>\n" + scripts.map(js => "<script>\n" + js + "\n</script>").join("\n") + "</body></html>";
 }
 
+function potionArchway() {
+  return require("../concepts/potion-archway/integrate.cjs")(sceneClientScripts(), read("src/scenes/potion-archway.js"));
+}
+
 const sceneContract = () => read("src/scenes/contract.js");
 const sceneClientScripts = () => [sceneContract(), read("src/scenes/controller.js")];
 
 function buildScenes(additionalScenes = []) {
-  const scenes = [{id:"wishing-pool", name:"Wishing Pool", html:wishingPool()}, ...additionalScenes]
+  const scenes = [{id:"wishing-pool", name:"Wishing Pool", html:wishingPool()},
+    {id:"potion-archway", name:"Potion Archway", html:potionArchway()}, ...additionalScenes]
     .map(({id,name,html}) => ({id,name,html:Buffer.from(html).toString("base64")}));
   return "<style>" + read("src/scenes/host.css") + "</style><script>\n"
     + sceneContract() + "\n" + read("src/scenes/folio.js") + "\n" + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/actions.js") + "\n" + read("src/scenes/player.js") + "\n</script>";
@@ -44,8 +49,10 @@ function buildScenes(additionalScenes = []) {
 
 module.exports = buildScenes;
 module.exports.sceneClientScripts = sceneClientScripts;
+module.exports.potionArchway = potionArchway;
 if (require.main === module) {
   const dir = path.join(root, "target/tmp");
   fs.mkdirSync(dir, {recursive:true});
   fs.writeFileSync(path.join(dir, "combat-scenes.html"), buildScenes());
+  fs.writeFileSync(path.join(dir, "potion-archway.html"), potionArchway());
 }

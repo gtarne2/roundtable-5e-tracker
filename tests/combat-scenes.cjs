@@ -55,14 +55,16 @@ const writes = [];
 let reject = false;
 
 async function run() {
-  const webgl = process.argv.includes("--webgl");
+  const archway = process.argv.includes("--archway");
+  const webgl = archway || process.argv.includes("--webgl");
   const scratch = path.resolve(__dirname, "../target/tmp/scenes-work");
   if (webgl) fs.mkdirSync(scratch, {recursive:true});
   const browser = await chromium.launch({
     executablePath:process.env.AURORA_TEST_CHROME || undefined,
     args:webgl ? ["--enable-unsafe-swiftshader"] : ["--disable-webgl"]
   });
-  const page = await browser.newPage({viewport:{width:1440, height:810}, reducedMotion:"reduce"});
+  // Software WebGL draws the archway slowly; a smaller window keeps the rehearsal practical.
+  const page = await browser.newPage({viewport:archway ? {width:1120, height:630} : {width:1440, height:810}, reducedMotion:"reduce"});
   page.setDefaultTimeout(webgl ? 90000 : 7000);
   const errors = [];
   page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,650)); });
@@ -118,6 +120,7 @@ async function run() {
     if (webgl) fill();
     await page.goto("https://roundtable.test/");
     assert.equal(await page.locator("#combat-scene iframe").count(), 0);
+    if (archway) return await archwayDm({page, scene, board, state, writes, errors, scratch, player});
     await page.locator("#dm-settings-open").click();
     await page.locator("#scene-settings select").selectOption("wishing-pool");
     await page.locator("#scene-settings button").click();
@@ -314,6 +317,138 @@ async function run() {
     await browser.close();
   }
 }
+// Potion Archway needs WebGL. Every request in these runs is routed, so a
+// CDN font or library fetch fails the run: the scene must load offline.
+const step = label => { if (process.env.ARCHWAY_TRACE) console.log(new Date().toISOString().slice(11, 19), label); };
+async function until(frame, test, label) {
+  step(label);
+  const limit = Date.now() + 120000;
+  while (!(await frame.locator("body").evaluate(test))) {
+    if (Date.now() > limit) throw new Error("Timed out: " + label);
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+}
+const archwayApi = (frame, call) => frame.locator("body").evaluate(new Function("return window.__archway." + call));
+async function archwayReady(frame) {
+  await frame.locator("#rtHud").waitFor({state:"attached"});
+  await until(frame, () => Boolean(window.__archway && !document.getElementById("load")), "archway ready");
+}
+async function archwayDm({page, scene, board, state, writes, errors, scratch, player}) {
+  const text = (selector, value) => scene.locator(selector).filter({hasText:value}).first().waitFor();
+  Object.assign(board, {rows:[player, {id:"001", name:"Ogre", score:14, enemy:{name:"Ogre", hp:0, max_hp:35, ac:13, conditions:"", notes:"secret-notes", revealed:false}},
+    {id:"1", name:"Ogre", score:14, enemy:{name:"Ogre", hp:35, max_hp:35, ac:13, conditions:"Prone", notes:"secret-notes", revealed:false},
+      actions:{action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder", text:"Test action", strikes:["test"],
+        policy:{cost:"action", uses:null}, counter:{remaining:null}}]}},
+    {id:"lair", name:"Hollow", score:10, lair:{owner:"001", actions:[]}}], revision:1, running:true, current:player.id, next:"1", round:3});
+  state.members = [{name:"Aster", member_id:"guest", online:true, inspection:{vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}}];
+  await page.evaluate(() => localStorage.setItem("roundtable-scene-dm-potion-archway", JSON.stringify({quality:"smooth"})));
+  await switchScene(page, "#dm-settings-open", "potion-archway");
+  await archwayReady(scene);
+  // A live roster keyed by row ID, with the host's duplicate numbering.
+  assert.deepEqual(await archwayApi(scene, "shelf()"), [player.id, "001", "1", "lair"]);
+  await text("#rtActing", "Aster");
+  assert.equal(await page.locator("#dm-round").textContent(), "Round 3");
+  // The DM sees shared vitals as potion fill.
+  assert.equal((await archwayApi(scene, 'fill("' + player.id + '")')).known, true);
+  step("target");
+  // Target with a bottle tap; Acting and Target stay separate.
+  await archwayApi(scene, 'tap("1")');
+  await text("#rtTarget", "Ogre · 2");
+  assert.equal(await archwayApi(scene, "target()"), "1");
+  assert.equal(await archwayApi(scene, "acting()"), player.id);
+  await page.screenshot({path:path.join(scratch, "archway-dm.png")});
+  step("actions");
+  // The parchment opens the shared monster Actions panel for the targeted monster.
+  await archwayApi(scene, "paper()");
+  const folio = page.locator("#scene-folio");
+  await folio.locator("#dm-preview-action").waitFor();
+  assert.equal(await folio.locator("h2").textContent(), "Ogre · 2");
+  await page.locator("#scene-folio > header button").click();
+  step("journal");
+  // The journal opens Turn order; inspecting a monster offers the DM's HP and reveal controls.
+  await archwayApi(scene, "journal()");
+  await text("#rtPanel h2", "Turn order");
+  await scene.locator('.rt-entry[data-id="1"]').click();
+  await text("#rtPanel", "Hidden from players");
+  await scene.locator("#rtAmount").fill("7");
+  await scene.locator('[data-edit="damage"]').click();
+  await text("#rtPanel", "28 / 35");
+  assert.equal(writes.at(-1).edit.enemy.hp, 28);
+  await scene.locator('[data-rt="reveal"]').click();
+  await text("#rtPanel", "Revealed");
+  await scene.locator('[data-rt="back"]').click();
+  await scene.locator('[data-rt="history"]').click();
+  await page.locator("#scene-folio[open]").waitFor();
+  await page.locator("#scene-folio > header button").click();
+  await scene.locator('[data-rt="close"]').click();
+  step("bell");
+  // The bell asks the room for the next turn, once.
+  await scene.locator("body").evaluate(() => { window.__archway.bell(); window.__archway.bell(); });
+  await text("#rtActing", "Ogre · 2");
+  await text("#round", "4");
+  assert.equal(writes.filter(c => c.edit.kind === "next").length, 1);
+  assert.equal(await archwayApi(scene, "acting()"), "1");
+  step("switch");
+  // Switching renderers keeps the encounter and the viewer's target.
+  await page.locator(".scene-exit").click();
+  await switchScene(page, "#dm-settings-open", "wishing-pool");
+  await scene.locator("#actor").filter({hasText:"Ogre · 2"}).waitFor();
+  await scene.locator("#round").filter({hasText:"04"}).waitFor();
+  await page.locator(".scene-exit").click();
+  assert.equal(await page.locator("#dm-round").textContent(), "Round 4");
+  await switchScene(page, "#dm-settings-open", "potion-archway");
+  await archwayReady(scene);
+  await text("#rtActing", "Ogre · 2");
+  assert.deepEqual(await archwayApi(scene, "shelf()"), [player.id, "001", "1", "lair"]);
+  step("28");
+  // A 28-entry roster with duplicate names still fills the sill and the turn order.
+  board.rows.push(...Array.from({length:24}, (_, i) => ({id:"extra" + i, name:"Ogre", score:2,
+    enemy:{name:"Ogre", hp:20, max_hp:35, ac:13, conditions:"", notes:"", revealed:false}})));
+  board.revision++;
+  await until(scene, () => window.__archway.shelf().length === 28, "28 bottles");
+  await archwayApi(scene, "journal()");
+  assert.equal(await scene.locator(".rt-entry").count(), 28);
+  assert.equal(new Set(await scene.locator(".rt-entry .rt-name").allTextContents()).size, 28);
+  await page.screenshot({path:path.join(scratch, "archway-28.png")});
+  await page.locator(".scene-exit").click();
+  state.ended = true;
+  await page.locator("#combat-scene").waitFor({state:"hidden"});
+  assert.deepEqual(errors, []);
+  console.log("Potion Archway DM scene passed offline. Roster, target, Actions, HP, reveal, history, bell, 28 rows and scene switching.");
+}
+async function archwayPlayer(page, errors) {
+  const frame = page.frameLocator("#combat-scene iframe");
+  const text = (selector, value) => frame.locator(selector).filter({hasText:value}).first().waitFor();
+  await page.evaluate(() => localStorage.setItem("roundtable-scene-player-potion-archway", JSON.stringify({quality:"smooth"})));
+  await switchScene(page, "#settings", "potion-archway");
+  await archwayReady(frame);
+  assert.deepEqual(await archwayApi(frame, "shelf()"), ["owner", "foe", "moth", "guest"]);
+  // Fill only where the player may see HP: their own potion and companion.
+  assert.equal((await archwayApi(frame, 'fill("owner")')).known, true);
+  assert.equal((await archwayApi(frame, 'fill("moth")')).known, true);
+  assert.equal((await archwayApi(frame, 'fill("guest")')).known, false);
+  assert.equal((await archwayApi(frame, 'fill("foe")')).known, false);
+  // A masked DM turn cannot be targeted.
+  await archwayApi(frame, 'tap("foe")');
+  assert.equal(await archwayApi(frame, "target()"), null);
+  await archwayApi(frame, 'tap("guest")');
+  await text("#rtTarget", "Brannoc");
+  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-player.png")});
+  await archwayApi(frame, "paper()");
+  const folio = page.locator("#scene-folio");
+  await folio.locator("input[type=search]").waitFor();
+  await folio.locator("header button").click();
+  const projection = await frame.locator("body").evaluate(() => JSON.stringify(window.__archway.shelf()));
+  assert.doesNotMatch(projection, /Private Ogre|private-member/);
+  await archwayApi(frame, "bell()");
+  await page.waitForFunction(() => writes === 1);
+  await text("#rtActing", "DM turn");
+  assert.equal(await frame.locator("#rtNext").isDisabled(), true);
+  await page.evaluate(() => {order.joined = false; adapter.sync();});
+  await page.locator("#combat-scene").waitFor({state:"hidden"});
+  assert.deepEqual(errors, []);
+  console.log("Potion Archway player scene passed offline. Own fill only, masked turn, target, Actions and End turn.");
+}
 async function switchScene(page, settings, id) {
   await page.locator(settings).click();
   await page.locator("#scene-settings select").selectOption(id);
@@ -326,11 +461,12 @@ async function expectProbeRevision(frame, role, revision, state = "visible") {
 
 async function runPlayer() {
   const browser = await chromium.launch({
-    executablePath:process.env.AURORA_TEST_CHROME || undefined, args:process.argv.includes("--webgl") ? ["--enable-unsafe-swiftshader"] : ["--disable-webgl"]
+    executablePath:process.env.AURORA_TEST_CHROME || undefined, args:/--webgl|--archway/.test(process.argv.join(" ")) ? ["--enable-unsafe-swiftshader"] : ["--disable-webgl"]
   });
   try {
     const page = await browser.newPage({viewport:{width:1280,height:720}, reducedMotion:"reduce"});
-    page.setDefaultTimeout(process.argv.includes("--webgl") ? 90000 : 12000);
+    page.setDefaultTimeout(/--webgl|--archway/.test(process.argv.join(" ")) ? 90000 : 12000);
+    fs.mkdirSync(path.resolve(__dirname, "../target/tmp/scenes-work"), {recursive:true});
     const errors = [];
     page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,700)); });
     const spells = [
@@ -407,6 +543,7 @@ async function runPlayer() {
       </script></body>`;
     await page.route("https://roundtable.test/", route => route.fulfill({contentType:"text/html",body:fixture}));
     await page.goto("https://roundtable.test/");
+    if (process.argv.includes("--archway")) return await archwayPlayer(page, errors);
     const pool = page.frameLocator("#combat-scene iframe");
     const action = name => pool.locator('[data-action="' + name + '"]');
     await page.locator("#settings").click();

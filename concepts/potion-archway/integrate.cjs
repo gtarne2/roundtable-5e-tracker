@@ -1,0 +1,163 @@
+"use strict";
+
+// Turns the exported Potion Archway artifact (artifact.html) into a combat scene
+// frame. Every edit must match exactly once, so a re-export that moves code fails
+// here instead of shipping a half-patched scene. The artifact's sample fight,
+// role selector and demo buttons stay in artifact.html only.
+const fs = require("node:fs");
+const path = require("node:path");
+const here = file => path.join(__dirname, file);
+
+function replaceOnce(source, from, to, label = from.slice(0, 60)) {
+  const count = source.split(from).length - 1;
+  if (count !== 1) throw new Error("Potion Archway patch matched " + count + " times: " + label);
+  return source.replace(from, () => to);
+}
+
+// Replace everything from `start` up to (not including) `end`.
+function replaceSpan(source, start, end, to) {
+  const i = source.indexOf(start);
+  if (i < 0 || source.indexOf(start, i + 1) >= 0) throw new Error("Potion Archway span start: " + start.slice(0, 60));
+  const j = source.indexOf(end, i);
+  if (j < 0) throw new Error("Potion Archway span end: " + end.slice(0, 60));
+  return source.slice(0, i) + to + source.slice(j);
+}
+
+const FONTS = [
+  ["IM Fell English SC", "normal", 400, "im-fell-english-sc"],
+  ["IM Fell English", "normal", 400, "im-fell-english"],
+  ["IM Fell English", "italic", 400, "im-fell-english-italic"],
+  ["Alegreya Sans", "normal", 400, "alegreya-sans-400"],
+  ["Alegreya Sans", "normal", 500, "alegreya-sans-500"],
+  ["Alegreya Sans", "normal", 700, "alegreya-sans-700"]
+];
+
+function fontFaces() {
+  return FONTS.map(([family, style, weight, file]) => {
+    const data = fs.readFileSync(here("fonts/" + file + ".woff2")).toString("base64");
+    return `@font-face{font-family:"${family}";font-style:${style};font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${data}) format("woff2")}`;
+  }).join("\n");
+}
+
+function head(html) {
+  const marker = '<script type="importmap">';
+  let top = html.slice(0, html.indexOf(marker));
+  top = replaceOnce(top, '<link rel="preconnect" href="https://fonts.googleapis.com">', "");
+  top = replaceOnce(top, '<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=IM+Fell+English:ital@0;1&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">',
+    "<style>\n" + fontFaces() + "\n</style>");
+  top = top.replace(/<title>[^<]*<\/title>/, "<title>Potion Archway</title>");
+  top = replaceOnce(top, "<p>Cinematic edition · a cozy first-person mode for Roundtable: 5e Tracker · concept mockup, sample fight</p>",
+    "<p>Roundtable: 5e Tracker</p>");
+  // Demo controls stay in the DOM (the artifact's code binds them) but never show.
+  for (const id of ["addBtn", "noteBtn", "finBtn", "photoBtn"]) {
+    top = replaceOnce(top, '<button id="' + id + '" class="small" type="button" style="background:var(--panel)">',
+      '<button id="' + id + '" class="small" type="button" hidden style="display:none!important">');
+  }
+  top = replaceOnce(top, '<div id="hint" class="hud">You\'re seated at the table. Drag up or down to look. Your parchment lies on the table below you: tap it to hold it up and read it. Tap a bottle to target it. Space passes the turn. Turn on Sound for the room.</div>',
+    '<div id="hint" class="hud">Tap a bottle to target it. Tap the parchment for Actions and the journal for Turn order and History. Ring the bell to pass the turn. Drag up or down to look.</div>');
+  top = replaceOnce(top, '<button id="lookBtn" class="hud" type="button">Look down at your parchment</button>',
+    '<button id="lookBtn" class="hud" type="button">Look down at the table</button>');
+  top = replaceOnce(top, '<div id="photoBar">', '<div id="photoBar" hidden style="display:none!important">');
+  top = replaceOnce(top, '<section id="card" class="hud" aria-live="polite">', '<section id="card" class="hud" hidden>');
+  return top;
+}
+
+function body(html) {
+  const start = html.indexOf('<script type="module">');
+  let js = html.slice(start + '<script type="module">'.length, html.lastIndexOf("</script>"));
+  const edit = (from, to) => { js = replaceOnce(js, from, to); };
+
+  // Libraries come from the bundled vendor script, not a CDN import map.
+  js = replaceSpan(js, "import * as THREE from 'three';", "window.__paOK=true;",
+    "const {THREE,EffectComposer,RenderPass,ShaderPass,UnrealBloomPass,OutputPass,FullScreenQuad,RoundedBoxGeometry,mergeGeometries}=PA3;\n");
+
+  // No sample roster: the shelf is filled from Roundtable's projection.
+  js = replaceSpan(js, "const F=[\n", "let N=F.length;", "const F=[];\n");
+  edit("let N=F.length;let active=1,round=1,sel=1,openCards=false;", "let N=0;let active=-1,round=1,sel=-1,openCards=false;");
+  edit("let PSL=Math.min(.4,rowW()/(N-1));", "let PSL=.4;");
+  edit("wTo=topOf(F[1]).add(new THREE.Vector3(.1,.35,.15))", "wTo=new THREE.Vector3(0,1.2,-1)");
+  edit("const CINE=localStorage.getItem('pa-quality')!=='smooth';", "const CINE=PREFS.quality!=='smooth';");
+
+  // Names keep the host's duplicate suffix (" · 2") on the tags and in banners.
+  edit("const short=o=>o.side=='ally'?o.n.split(' ')[0]:o.n;", "const short=o=>shortName(o);");
+  edit("const me=F.indexOf(o)===VIEW;", "const me=!!o.mine&&o.known;");
+  edit("let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?'Resting':'Corked';else if(me)s='You · '+o.hp+' / '+o.max;",
+    "let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?'Resting':'Corked';else if(me)s=o.hp+' / '+o.max+' HP';s=tagStatus(o,s);");
+  edit("let nm=short(o).replace('The ','');while(x.measureText(nm).width>w-70&&nm.length>3)nm=nm.slice(0,-1);",
+    "const nm=fitName(x,short(o).replace(/^The /,''),w-70);");
+  edit("if(s){x.font='italic 40px \"IM Fell English\", serif';x.fillStyle=me?'#8a3a10':'#5a4228';",
+    "if(s){x.font='italic 40px \"IM Fell English\", serif';x.fillStyle=tagInk(o,me);while(x.measureText(s).width>w-60&&parseInt(x.font)>24)x.font='italic '+(parseInt(x.font)-2)+'px \"IM Fell English\", serif';");
+
+  // Potion fill shows health only where the projection includes HP.
+  edit("const show=(VIEW<0||i===VIEW)&&!(o.side=='foe'&&o.hp<=0)", "const show=o.known&&!(o.side=='foe'&&o.hp<=0)");
+
+  // The frame keeps running without anyone acting (setup, after a fight, or an off-shelf turn).
+  js = replaceSpan(js, " const A=F[active];\n turnLight.position", " F.forEach((o,i)=>{\n  const isA=i==active",
+    ` const A=F[active];beam.visible=pool.visible=!!A;
+ if(!A){turnLight.intensity=0;bubbles.visible=false}else{
+ turnLight.position.copy(topOf(A)).add(new THREE.Vector3(0,.05,.25));turnLight.color.copy(A.u.c1.value);turnLight.intensity=.3;
+ beamTo.copy(A.g.position);aimBeam(beam,beamTo);beamMat.uniforms.t.value=T;
+ beam.children[0].rotation.z=T*.03;
+ pool.position.set(A.g.position.x,SY+.006,A.g.position.z+.12);pool.material.opacity=(.2+.05*Math.sin(T*1.3))*moonDim;
+ {const base=A.g.position,hh=Math.max(.02,Math.min(A.H*.5,A.lvC!=null?A.lvC*A.bs-.07:99));for(let i=0;i<BB;i++){const q=bbS[i];q[1]+=dt*q[3]*.5;if(q[1]>1){q[1]=0;if(Math.random()<.03)sfx('bubble')}bbP[i*3]=base.x+q[0];bbP[i*3+1]=SY+.04+q[1]*hh;bbP[i*3+2]=base.z+q[2]}bbG.attributes.position.needsUpdate=true;bubbles.visible=A.side!='lair'&&A.hp>0}}
+`);
+  edit("  wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.35,.15));wT=0}",
+    "  if(F[active]){wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.35,.15));wT=0}}");
+  edit("function frame(){\n", "function frame(){if(PAUSED){looping=false;return}\n");
+  edit("nTick(dt);paperFlush();", "nTick(dt);bridgeTick(dt);paperFlush();");
+
+  // Roundtable owns state: the sample card, view selector and HP buttons go.
+  edit("function hud(){", "function hudDemo(){");
+  edit("$('dmg').onclick=()=>setHP(F[sel],-amt());\n$('heal').onclick=()=>setHP(F[sel],amt());\n$('next').onclick=nextTurn;\n", "");
+  edit("VIEW=1;fillView();$('view').onchange=e=>{VIEW=+e.target.value;F.forEach(o=>label(o));hud()};\n", "");
+  edit("\nsel=1;hud();\nconst envRT", "\nconst envRT");
+  edit("function dsUI(){", "function dsUI(){return;");
+
+  // Bottles target or inspect, the parchment opens Actions, the journal opens Turn order.
+  edit("if(h){sel=h.object.userData.i;F[sel].wobT=0;sfx('clink',F[sel]);hud();note('Target: '+F[sel].n+'.')}else putDown();return}",
+    "if(h)bottleTap(F[h.object.userData.i]);else putDown();return}");
+  edit(" if(ph){pickUp();return}\n const h=ray.intersectObjects(pick)[0];if(h){sel=h.object.userData.i;F[sel].wobT=0;sfx('clink',F[sel]);hud();note('Target: '+F[sel].n+'.')}else if(teaG",
+    " if(ph){paperTap();return}\n const h=ray.intersectObjects(pick)[0];if(h){bottleTap(F[h.object.userData.i])}else if(teaG");
+  edit(" if(e.code=='Space'&&e.target.tagName!='BUTTON'){e.preventDefault();nextTurn()}", " if(e.code=='Space'&&e.target.tagName!='BUTTON'){e.preventDefault();ringBell()}");
+  edit("else if(e.code=='KeyP')holding?putDown():pickUp();else if(e.code=='KeyF'&&holding)flip();", "else if(e.code=='KeyP')paperTap();");
+  edit("function drawFront0(){", "function drawFrontDemo(){");
+  edit("function drawBack0(){", "function drawBackDemo(){");
+  edit("function sigF(){", "function sigFDemo(){");
+  edit("function sigB(){", "function sigBDemo(){");
+  edit("function ringBell(){if(restPh>=0)return;bellT=0;sfx('bell');bellNow=1;try{nextTurn()}finally{bellNow=0}}",
+    "function ringBell(){if(restPh>=0)return;if(!requestTurn())return;bellT=0;sfx('bell');bellRang=performance.now()}");
+  edit("if(hbook&&!ph){bookUp();down0=null;e.stopImmediatePropagation();return}", "if(hbook&&!ph){openLedger();down0=null;e.stopImmediatePropagation();return}");
+  edit("if(e.key=='b'||e.key=='B'){bookHold?bookDown():bookUp();return}", "if(e.key=='b'||e.key=='B'){openLedger();return}");
+
+  // Lifting a bottle is a look, never a target or an action; masked turns stay on the sill.
+  edit("function liftCard(o){", "function liftCardDemo(o){");
+  edit("function liftUp(o){if(holding||", "function liftUp(o){if(!o||o.masked)return;if(holding||");
+  edit("liftO=o;liftTo=1;liftRot=0;sel=F.indexOf(o);o.sl=1;hud();", "liftO=o;liftTo=1;liftRot=0;o.sl=1;");
+
+  // Rests, letters and the end-of-fight tale are presentation only until they can
+  // follow real Roundtable events, so nothing at the table triggers them here.
+  edit("function holdTick(){", "function holdTick(){holdC=null;return;");
+
+  // Presentation settings go through the controller (the frame has no storage).
+  edit("$('qBtn').onclick=e=>{e.stopPropagation();localStorage.setItem('pa-quality',CINE?'smooth':'cinematic');location.reload()};",
+    "$('qBtn').onclick=e=>{e.stopPropagation();toggleQuality()};");
+  edit("$('sndBtn').onclick=e=>{e.stopPropagation();", "$('sndBtn').onclick=e=>{e.stopPropagation();setTimeout(saveSound);");
+  edit("function setSaver(v){saver=v;", "function setSaver(v){if(saver!==v)scene.setWallpaper(v);saver=v;");
+  edit("try{if(window.claude&&window.claude.use)window.claude.use('downloads').then(n=>{dlNS=n}).catch(()=>{})}catch(e){}\n", "");
+  return js;
+}
+
+// Returns the frame document. `scripts` are the shared contract and controller.
+module.exports = function potionArchway(scripts, adapter) {
+  const html = fs.readFileSync(here("artifact.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "../../src/scenes/potion-archway.css"), "utf8");
+  const vendor = fs.readFileSync(here("vendor/three-r187-archway.js"), "utf8");
+  const notices = [here("vendor/three-LICENSE.txt"), here("fonts/OFL-IM-Fell-English.txt"), here("fonts/OFL-Alegreya-Sans.txt"),
+    path.join(__dirname, "../../LICENSE")].map(file => fs.readFileSync(file, "utf8"));
+  const [before, after] = adapter.split("/* archway */");
+  const boot = before + "\nfunction bootArchway(PREFS){\n" + body(html) + "\n" + after + "\n}\n";
+  return head(html).replace("</head>", () => "<style>" + css + "</style></head>")
+    + '<script type="application/json" id="notices">' + JSON.stringify(notices).replaceAll("<", "\\u003c") + "</script>\n"
+    + [vendor, ...scripts, boot].map(js => "<script>\n" + js.replaceAll("</script", "<\\/script") + "\n</script>").join("\n")
+    + "\n</body>\n</html>\n";
+};
