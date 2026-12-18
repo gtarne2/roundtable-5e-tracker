@@ -82,14 +82,16 @@ window.roundtableScenes = (() => {
       shortcut.disabled = group.querySelector("button").disabled = !enabled || !choice.value;
       if (!enabled && dialog.childElementCount) dispose();
       if (!port) return;
-      const view = project();
+      const view = {...project(), role};
       nameRows(view);
       if (selection && (selection.encounter !== view.encounter || !view.rows.some(row => row.id === selection.id && !row.masked))) selection = null;
       folio.update(view.encounter);
       const signature = JSON.stringify(view);
-      if (signature === previous) return;
-      previous = signature;
-      send({type:"view", serial:++serial, view, target:selection?.id});
+      if (signature !== previous) {
+        previous = signature;
+        send({type:"view", serial:++serial, view, target:selection?.id});
+      }
+      return view;
     }
     async function receive(event) {
       const data = event.data;
@@ -114,11 +116,13 @@ window.roundtableScenes = (() => {
       }
       if (data.type !== "request") return;
       if (pending) return send({type:"reply", error:"Waiting for the room to confirm the previous change."});
-      update();
+      const view = update();
       const reply = port;
       let error;
       if (data.serial !== serial) error = "The order changed. Check the new turn and try again.";
-      else {
+      else if (!view || !sceneCanRequest(view, data.action, data.id, data.amount)) {
+        error = "Change declined. Check the dashboard and try again.";
+      } else {
         pending = true;
         try {
           const result = ["actions","responses","history"].includes(data.action)

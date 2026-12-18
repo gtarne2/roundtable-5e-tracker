@@ -5,8 +5,8 @@
 const $ = selector => document.querySelector(selector);
 const table = null; // The private dashboard never opens a public copy.
 const tokens = new Map();
-let query = "", opener, paused = false;
-const canInspect = row => row && !row.masked && (view.role !== "player" || ["You","Your companion"].includes(row.kind));
+let query = "", opener;
+const canInspect = row => sceneCanInspect(view, row);
 const normalize = value => value.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
 const compact = matchMedia("(max-aspect-ratio: 5/4)");
 const escapeText = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -16,8 +16,8 @@ const scrollPanel = $("#scroll");
 const back = $('[data-action="back"]');
 const end = $('[data-action="end"]');
 const menu = $('[data-action="options"]');
-let port, serial, view, target, inspected, page = 0, rosterTop = 0;
-let pending, noticeTimer, lastTurn = -Infinity, lastLanterns, lastSheet;
+let view, inspected, page = 0, rosterTop = 0;
+let noticeTimer, lastLanterns, lastSheet;
 const rowFor = id => view.rows.find(row => row.id === id);
 const byToken = node => view.rows.find(row => row.token === Number(node.dataset.id));
 const size = () => compact.matches ? Math.max(3, Math.min(8, Math.floor((innerWidth - 64) / 78))) : innerWidth < 1050 ? 6 : 8;
@@ -54,9 +54,11 @@ function decorate(rows) {
 }
 
 function lantern(row, index, count) {
-  const acting = row.id === view.acting, aimed = row.id === target;
-  const title = escapeText(row.name) + (row.masked ? "" : !canInspect(row) ? aimed ? " · Clear target" : " · Select target"
-    : acting ? " · Acting · Inspect" : aimed ? " · Target · Inspect" : " · Set target");
+  const acting = row.id === view.acting, aimed = row.id === scene.target;
+  const intent = sceneRowAction(view, row, scene.target);
+  const hint = intent === "inspect" ? (acting ? "Acting · Inspect" : "Target · Inspect")
+    : intent === "clear" ? "Clear target" : intent === "target" ? "Set target" : "";
+  const title = escapeText(row.name) + (hint ? " · " + hint : "");
   const depth = count === 1 ? .5 : Math.sin(Math.PI * index / (count - 1));
   return `<button class="float ${acting ? "active" : ""} ${aimed ? "aimed" : ""} ${row.skipped ? "down" : ""} ${row.concentration ? "focused" : ""}"
     data-action="select" ${row.masked ? "disabled" : ""} data-id="${row.token}" data-crest="${row.mark}" aria-label="${title}"
@@ -77,7 +79,7 @@ function vitals(row, label, hint) {
   if (!row) return title + `<span class="name long">${hint}</span>`;
   const name = `<span class="name ${row.name.length > 17 ? "long" : ""}">${escapeText(row.name)}</span>`;
   if (row.masked) return title + name;
-  const action = canInspect(row) ? "Inspect" : row.id === target ? "Clear target" : "Select target";
+  const action = canInspect(row) ? "Inspect" : row.id === scene.target ? "Clear target" : "Select target";
   return `<button class="inspect" data-action="inspect" data-id="${row.token}" aria-label="${label} · ${escapeText(row.name)} · ${action}">${title}
     ${name}${hp(row)}</button>`;
 }
@@ -85,9 +87,9 @@ function vitals(row, label, hint) {
 function drawOrder() {
   const count = view.rows.length, capacity = size();
   page = count <= capacity ? 0 : (page + count) % count;
-  const {near, far} = poolOrder(view.rows, page, capacity, view.acting, target);
+  const {near, far} = poolOrder(view.rows, page, capacity, view.acting, scene.target);
   const lights = near.map((row, i) => lantern(row, i, near.length)).join("") + far.map(({row}) =>
-    `<button class="waiting ${row.id === view.acting ? "active" : ""} ${row.id === target ? "aimed" : ""}"
+    `<button class="waiting ${row.id === view.acting ? "active" : ""} ${row.id === scene.target ? "aimed" : ""}"
       data-id="${row.token}" data-action="find" tabindex="-1" aria-label="Show ${escapeText(row.name)}" style="--glow:${row.glow}"></button>`).join("");
   if (lastLanterns !== lights) {
     const focus = document.activeElement.closest("#lanterns button")?.dataset.id;
@@ -98,13 +100,13 @@ function drawOrder() {
   for (const button of document.querySelectorAll("#order > button")) button.hidden = count <= capacity;
   $("#range").textContent = count > capacity ? (page + capacity > count ? capacity + " of " + count : (page + 1) + " – " + (page + capacity) + " / " + count) : "";
   const active = vitals(rowFor(view.acting), "Acting", view.phase === "after" ? "Fight ended" : "Awaiting start");
-  const aimed = vitals(rowFor(target), "Target", count ? "Select a lantern" : "No combatants");
+  const aimed = vitals(rowFor(scene.target), "Target", count ? "Select a lantern" : "No combatants");
   if ($("#actor").innerHTML !== active) $("#actor").innerHTML = active;
   if ($("#target").innerHTML !== aimed) $("#target").innerHTML = aimed;
   $("#round strong").textContent = view.phase === "fight" ? String(view.round).padStart(2, "0") : "–";
   const next = rowFor(view.next);
   const player = view.role === "player";
-  const nextLabel = player ? view.canEnd ? "End turn" : "Waiting" : view.phase === "fight" ? "Next turn" : "Dashboard";
+  const nextLabel = player ? sceneCanEndTurn(view) ? "End turn" : "Waiting" : view.phase === "fight" ? "Next turn" : "Dashboard";
   const nextTurn = icon("arrow") + nextLabel
     + (next ? `<small class="up-next">Next · ${escapeText(next.short)}</small>` : "");
   if (end.innerHTML !== nextTurn) end.innerHTML = nextTurn;
@@ -120,8 +122,8 @@ function drawOrder() {
 function roster() {
   const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" ${row.masked ? "disabled" : ""} data-id="${row.token}">
     <span>${row.score ?? ""}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
-    <small>${turnMark(row.id === view.acting, row.id === target)}
-      ${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : row.id === target ? "Target" : ""}</small></button>`);
+    <small>${turnMark(row.id === view.acting, row.id === scene.target)}
+      ${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : row.id === scene.target ? "Target" : ""}</small></button>`);
   return `<div class="roster-head"><h1>Turn order</h1><button data-action="history">${view.role === "player" ? "My activity" : "History"}</button></div>
     ${view.rows.length > size() || query ? '<input id="find-order" type="search" placeholder="Find in order" aria-label="Find in order" autocomplete="off">' : ""}
     <div class="pages"><p id="empty-order" hidden>No matches</p>${entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"}</div>
@@ -162,7 +164,7 @@ function inspector(row) {
     ${row.budget ? '<p class="budget">'+row.budget.map((ready,i)=>'<span class="'+(ready?"ready":"used")+'">'+["Action","Bonus","Reaction"][i]+(ready?" ready":" used")+'</span>').join(" · ")+'</p>' : ""}
     <div class="choices">
       ${row.actions || row.kind === "You" ? '<button data-action="actions">'+icon("book")+'Actions</button>' : ""}
-      <button data-action="target">${icon("focus")}${target === row.id ? "Clear target" : "Set target"}</button>
+      <button data-action="target">${icon("focus")}${scene.target === row.id ? "Clear target" : "Set target"}</button>
       ${enemy ? `<button data-action="reveal" data-edit="reveal">${icon("eye")}${row.revealed ? "Hide from players" : "Reveal to players"}</button>` : ""}
     </div></div>
     ${view.role === "player" ? `<button class="full" data-action="sheet">Combat sheet ${icon("arrow")}</button>`
@@ -202,8 +204,8 @@ function render() {
     if (focused.matches(".entry")) $('.entry[data-id="'+focused.dataset.id+'"]')?.focus({preventScroll:true});
     else if (same && focused.dataset.action) sheet.querySelector('[data-action="'+focused.dataset.action+'"]')?.focus({preventScroll:true});
   }
-  end.disabled = Boolean(view.busy || pending || (view.role === "player" && !view.canEnd));
-  for (const node of document.querySelectorAll("[data-edit], #amount")) node.disabled = Boolean(view.busy || pending);
+  end.disabled = Boolean(view.busy || scene.pending || (view.role === "player" && !sceneCanEndTurn(view)));
+  for (const node of document.querySelectorAll("[data-edit], #amount")) node.disabled = Boolean(view.busy || scene.pending);
 }
 
 function inspect(row, fromList = false) {
@@ -234,22 +236,11 @@ function closeScroll() {
 }
 
 function chooseTarget(row) {
-  if (!row || row.masked) return;
-  target = target === row.id ? null : row.id;
-  if (target) chime("target");
-  port.postMessage({type:"target", encounter:view.encounter, id:target});
-  render();
+  if (row && !row.masked) scene.setTarget(scene.target === row.id ? null : row.id);
 }
 
 function request(action, id, amount) {
-  if (pending || view.busy) return;
-  if (action === "next") {
-    if (performance.now() - lastTurn < 550) return;
-    lastTurn = performance.now();
-  }
-  pending = {action, id};
-  port.postMessage({type:"request", serial, action, id, amount});
-  render();
+  if (scene.request(action, id, amount)) render();
 }
 
 function options(open) {
@@ -260,7 +251,7 @@ function options(open) {
 function wallpaper(enabled) {
   document.body.classList.toggle("wallpaper", enabled);
   $("main").inert = enabled;
-  port.postMessage({type:"wallpaper", enabled});
+  scene.setWallpaper(enabled);
 }
 
 function listen(preferences) {
@@ -273,7 +264,7 @@ function listen(preferences) {
       if (field.dataset.bus) mixChannel(field);
     }
     field.addEventListener("change", () => {
-      port.postMessage({type:"preferences", values:Object.fromEntries(fields.map(f => [f.id, f.value]))});
+      scene.savePreferences(Object.fromEntries(fields.map(f => [f.id, f.value])));
     });
   }
   $("#volume").oninput = adjustVolume;
@@ -320,19 +311,24 @@ function listen(preferences) {
         return;
       }
       case "close": return closeScroll();
-      case "inspect-actor": return view.role === "player" || rowFor(view.acting)?.actions ? request("actions",view.acting) : inspect(rowFor(view.acting));
-      case "actions": return request("actions", inspected);
+      case "inspect-actor":
+        if (view.role === "player") return request("actions");
+        return rowFor(view.acting)?.actions ? request("actions",view.acting) : inspect(rowFor(view.acting));
+      case "actions": return request("actions", view.role === "player" ? undefined : inspected);
       case "responses": return request("responses");
       case "history": return request("history");
       case "inspect": return inspect(row, button.classList.contains("entry"));
       case "adjust": return adjust(button.dataset.edit);
       case "reveal": return request("reveal", inspected);
       case "target": return chooseTarget(rowFor(inspected));
-      case "select":
-        if (row.id === view.acting || row.id === target) return inspect(row);
+      case "select": {
+        const intent = sceneRowAction(view, row, scene.target);
+        if (intent === "inspect") return inspect(row);
+        if (!intent) return;
         chooseTarget(row);
-        if (canInspect(row)) hintAfterTarget(event, button);
+        if (intent === "target" && canInspect(row)) hintAfterTarget(event, button);
         return;
+      }
       case "find": page = processionStart(view.rows, row.id, size()); break;
       case "previous": page--; break;
       case "next": page++; break;
@@ -374,79 +370,71 @@ function listen(preferences) {
   };
 }
 
-function receive(event) {
-  const data = event.data;
-  if (data.type === "pause") {
-    paused = data.paused;
+const scene = connectCombatScene({
+  onConnect(preferences) {
+    for (const node of document.querySelectorAll("[data-icon]")) node.innerHTML = icon(node.dataset.icon);
+    $(".round-flower").innerHTML = rosette(12, 30);
+    $("#tools").insertAdjacentHTML("beforebegin", '<button hidden id="attention" data-action="responses">Review in Classic ›</button>');
+    listen(preferences);
+  },
+  onView(next, {previous, fresh}) {
+    view = {...next, rows:next.rows.map(row => ({...row}))};
+    if (fresh) {
+      inspected = null;
+      tokens.clear();
+      query = "";
+      scrollPanel.hidden = true;
+    }
+    decorate(view.rows);
+    if (inspected && !canInspect(rowFor(inspected))) {
+      inspected = null;
+      back.hidden = true;
+    }
+    const turnChanged = fresh || previous.acting !== view.acting;
+    if (turnChanged) page = processionStart(view.rows, view.acting, size());
+    render();
+    if (!previous) {
+      startAtmosphere();
+      if (!document.body.classList.contains("moonlit")) $('[data-action="reset"]').hidden = true;
+    }
+    if (turnChanged || previous.round !== view.round) {
+      $("#result").textContent = view.acting ? "Round " + view.round + ". Acting " + rowFor(view.acting)?.name
+        + (view.next ? ". Next " + rowFor(view.next)?.name : "") : "Encounter inactive";
+    }
+  },
+  onPause(paused) {
     if (paused && !scrollPanel.hidden) closeScroll();
     if (paused) options(false);
-    document.body.toggleAttribute("data-paused",paused);
+    document.body.toggleAttribute("data-paused", paused);
     document.dispatchEvent(new Event("scene-pause"));
     if (audio && $('[data-action="audio"]').getAttribute("aria-pressed") === "true")
-      (paused ? audio.suspend() : audio.resume()).catch(()=>notify("Toggle sound to resume audio."));
-    return;
-  }
-  if (data.type === "reply") {
-    if (data.error) notify(data.error);
+      (paused ? audio.suspend() : audio.resume()).catch(() => notify("Toggle sound to resume audio."));
+    if (view) render();
+  },
+  onReply(error, submitted) {
+    if (error) notify(error);
     else $("#notice").hidden = true;
-    if (!data.error && pending?.id === inspected && ["damage","heal"].includes(pending.action) && $("#amount")) $("#amount").value = "";
-    pending = null;
+    if (!error && submitted && submitted.id === inspected && ["damage","heal"].includes(submitted.action) && $("#amount"))
+      $("#amount").value = "";
     render();
-    return;
+  },
+  onTarget(id) {
+    if (id != null) chime("target");
+    render();
+  },
+  onCue(cue) {
+    if (cue.kind === "round") signalPool("round");
+    else if (cue.kind === "turn") {
+      trace(rowFor(cue.from).token, rowFor(cue.id).token, "gold");
+      chime("turn");
+    } else {
+      signalPool(cue.kind, rowFor(cue.id).token);
+    }
   }
-  if (data.type !== "view") return;
-  const old = view;
-  view = data.view;
-  serial = data.serial;
-  const fresh = !old || old.encounter !== view.encounter;
-  if (fresh) {
-    target = data.target;
-    inspected = null;
-    tokens.clear();
-    query = "";
-    scrollPanel.hidden = true;
-  }
-  decorate(view.rows);
-  if (!rowFor(target) || rowFor(target).masked) target = null;
-  if (inspected && !canInspect(rowFor(inspected))) {
-    inspected = null;
-    back.hidden = true;
-  }
-  if (fresh || old.acting !== view.acting) page = processionStart(view.rows, view.acting, size());
-  render();
-  if (!old) {
-    startAtmosphere();
-    if (!document.body.classList.contains("moonlit")) $('[data-action="reset"]').hidden = true;
-  }
-  if (fresh || old.acting !== view.acting || old.round !== view.round) {
-    $("#result").textContent = view.acting ? "Round " + view.round + ". Acting " + rowFor(view.acting)?.name
-      + (view.next ? ". Next " + rowFor(view.next)?.name : "") : "Encounter inactive";
-  }
-  if (paused || fresh || old.phase !== "fight" || view.phase !== "fight" || view.revision !== old.revision + 1) return;
-  if (view.round !== old.round) signalPool("round");
-  if (old.acting !== view.acting && rowFor(old.acting) && rowFor(view.acting)) {
-    trace(rowFor(old.acting).token, rowFor(view.acting).token, "gold");
-    chime("turn");
-  }
-  for (const row of view.rows) {
-    const before = old.rows.find(item => item.id === row.id)?.hp;
-    if (row.kind === "Enemy" && before != null && row.hp != null && before !== row.hp) signalPool(hpCue(before, row.hp), row.token);
-  }
-}
-
-window.addEventListener("message", event => {
-  if (port || event.source !== parent || event.data?.type !== "connect" || !event.ports.length) return;
-  port = event.ports[0];
-  port.onmessage = receive;
-  for (const node of document.querySelectorAll("[data-icon]")) node.innerHTML = icon(node.dataset.icon);
-  $(".round-flower").innerHTML = rosette(12, 30);
-  $("#tools").insertAdjacentHTML("beforebegin", '<button hidden id="attention" data-action="responses">Review in Classic ›</button>');
-  listen(event.data.preferences);
-  port.postMessage({type:"ready"});
 });
 window.addEventListener("resize", () => {
   if (!view) return;
   page = processionStart(view.rows, view.acting, size());
   render();
 });
-window.addEventListener("pagehide", () => { audio?.close(); port?.close(); }, {once:true});
+window.addEventListener("pagehide", () => audio?.close(), {once:true});

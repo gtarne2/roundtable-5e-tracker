@@ -27,18 +27,23 @@ function wishingPool() {
     "behavior", "kitsune", "garden", "valley", "offerings", "shoal", "channel", "river", "shrine",
     "guardian", "pond", "wildlife", "atmosphere"
   ].map(name => source(name + ".js"));
-  scripts.push(read("src/scenes/wishing-pool.js"));
+  scripts.push(...sceneClientScripts(), read("src/scenes/wishing-pool.js"));
   return layout + '<script type="application/json" id="notices">' + JSON.stringify(notices).replaceAll("<", "\\u003c")
     + "</script>\n" + scripts.map(js => "<script>\n" + js + "\n</script>").join("\n") + "</body></html>";
 }
 
-function buildScenes() {
-  const scenes = [{id:"wishing-pool", name:"Wishing Pool", html:Buffer.from(wishingPool()).toString("base64")}];
+const sceneContract = () => read("src/scenes/contract.js");
+const sceneClientScripts = () => [sceneContract(), read("src/scenes/controller.js")];
+
+function buildScenes(additionalScenes = []) {
+  const scenes = [{id:"wishing-pool", name:"Wishing Pool", html:wishingPool()}, ...additionalScenes]
+    .map(({id,name,html}) => ({id,name,html:Buffer.from(html).toString("base64")}));
   return "<style>" + read("src/scenes/host.css") + "</style><script>\n"
-    + read("src/scenes/folio.js") + "\n" + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/actions.js") + "\n" + read("src/scenes/player.js") + "\n</script>";
+    + sceneContract() + "\n" + read("src/scenes/folio.js") + "\n" + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/actions.js") + "\n" + read("src/scenes/player.js") + "\n</script>";
 }
 
 module.exports = buildScenes;
+module.exports.sceneClientScripts = sceneClientScripts;
 if (require.main === module) {
   const dir = path.join(root, "target/tmp");
   fs.mkdirSync(dir, {recursive:true});

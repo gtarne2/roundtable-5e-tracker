@@ -1,0 +1,53 @@
+# Roundtable combat scenes
+
+Roundtable can show the same encounter through Classic, Wishing Pool or another built-in scene. The scene supplies the environment, controls and effects. The launcher dashboard owns DM commands, and the joined character sheet owns player actions and replies. Both use the existing encounter rules and room revision checks.
+
+## Add a renderer
+
+1. Add the scene's ID, display name and self-contained HTML to [the resource builder](../tools/build-combat-scenes.cjs). Keep the ID stable because it identifies the local presentation preferences. Include `sceneClientScripts()` before the renderer's own JavaScript. Bundle its rendering library, fonts and art for offline use. Scene frames can use separate library versions.
+2. Call `connectCombatScene` from [the controller](../src/scenes/controller.js). Build interaction controls after the first `onView`. Render arbitrary roster sizes with stable row IDs, visible role markers and a searchable way to access off-screen combatants. Pair 3D hit regions with accessible controls for keyboard and touch.
+3. Route controls through the operations below. A bell can request the next turn, a parchment can open Actions, and a journal can open History. Roundtable supplies the real panels and confirmations.
+4. Suspend rendering and audio in `onPause` and release resources on `pagehide`. The parent provides the Classic exit, including when a renderer fails to load. Presentation settings can be stored through the controller even in the script-only frame.
+
+## Snapshot
+
+`onView(view, {previous, fresh})` receives a new snapshot when the projected data changes. Treat the snapshot as read-only. A renderer can keep its own visual data keyed by opaque row ID. Avoid keying by array position or character name. `fresh` is true on initial load or encounter change. Initialize effects from the current state on a fresh load.
+
+| Field | Meaning |
+| --- | --- |
+| `role`, `encounter`, `revision` | Parent-assigned role, encounter identity and room revision |
+| `phase`, `round`, `acting`, `next` | Encounter phase, round number and IDs for the current and next turn when active |
+| `busy`, `canEnd`, `attention` | Room command in progress, permission for a player to end the current turn, and whether the role has table updates |
+| `rows` | Initiative order with `id`, `name`, `score` and `kind`. Fields such as `masked`, `skipped`, `revealed`, `hp`, `max`, `temp`, `ac`, `conditions`, `concentration`, `resources` and `actions` are optional and depend on the role. |
+
+The DM sees the private roster and currently shared player vitals. Players receive their own HP and tracked resources and those of their companions, with the permitted names and scores for the rest of the order. A masked turn can be displayed with its generic label. Skip its inspection and targeting controls. Render missing HP as unknown, including in potion fill, status badges, damage reactions and wallpaper. The host and adapters keep private forms, room credentials, unpublished enemy information and other players' sheets outside the frame.
+
+`sceneRowAction(view, row, target)` returns `"target"`, `"inspect"`, `"clear"` or `null` for the primary combatant control. `sceneCanInspect(view, row)` also supports a separate roster entry that opens an inspection without changing the target. `sceneCanEndTurn(view)` gives the renderer the button's availability. [The contract](../src/scenes/contract.js) defines the checks used by the frame and host.
+
+## Operations
+
+`scene.request(action, id?, amount?)` returns true when dispatched and false when unavailable. Read `scene.pending` for in-flight state. `onReply(error, submitted)` handles confirmation or rejection. Keep pending edits available on error. A request is valid only for the snapshot serial that was on screen. The host checks the latest view and the existing adapters validate the request against the actual encounter and sheet.
+
+| Operation | DM | Player |
+| --- | --- | --- |
+| `next` with acting row ID | Advance the current turn | End your turn or your eligible companion's turn |
+| `actions` | Open the configured monster's action panel using its row ID | Open the owner's searchable attacks, spells, tracked features, slots, health, checks and saves. Omit the row ID. |
+| `responses` | Review area spells, zones, concentration and reactions | Open your prompts, saves, concentration, reaction and offer forms |
+| `history` | View recent combat log | View your recent activity |
+| `damage` or `heal` with row ID and amount | Adjust enemy HP using a positive whole number after defenses | Use the owner's health controls in Actions |
+| `reveal` with enemy row ID | Toggle visibility | Unavailable |
+| `card` with row ID | Open the combatant's card in Classic | Unavailable |
+| `sheet` | Unavailable | Open your Combat sheet |
+| `classic` | Return to dashboard | Return to Combat sheet |
+
+Use `scene.setTarget(id)` to suggest a permitted recipient or pass `null` to clear it. Target selection is local to the viewer and persists across scene choices in the same encounter. Existing preview and spell forms still review eligible recipients. Inspecting, targeting and choosing actions can be independent. A scene cannot directly cast a spell, spend a reaction, submit a reply or rest through the port.
+
+`onConnect(preferences)` receives saved presentation values. `scene.savePreferences(values)` stores a small JSON object per role and scene. `scene.setWallpaper(enabled)` tells the host how to present the Classic exit. The renderer controls what its wallpaper view displays.
+
+## Effects and parity
+
+`onCue(cue)` runs after the new snapshot is displayed. It reports a new round, a change of actor, or a visible enemy's damage, healing, defeat or recovery across adjacent fight revisions. It skips paused updates, initial loads and gaps in the revision stream. Continue to draw the latest snapshot even when there is no cue. Keep sound and visual feedback separate from command execution. A renderer can apply a cue to its own object using the supplied opaque IDs.
+
+The first Potion Archway release should cover the operations above in both roles, including Classic for setup and full cards. Use name, score, identity and privacy from the projection for the bottle shelf and journal. Keep the artifact's sample combat and role selector outside the integrated renderer. The exported letter, rest and recap interactions can later present real prompts and events. They need their own bridge to existing flows before they can have mechanical effects.
+
+Run the [scene tests](../tests/combat-scenes.cjs) against DM and player views. The tests register a second renderer only in the fixture, switch between renderers inside a live projected encounter, and verify shared controls and privacy. Before shipping another scene, repeat on Windows with two joined clients using different scenes. Exercise a monster attack and a player's reply, a turn advance, a 28-entry roster, hidden enemy reveal, scene switching mid-fight, a reconnect, and operation with Internet access disabled.

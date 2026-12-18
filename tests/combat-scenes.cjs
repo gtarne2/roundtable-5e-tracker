@@ -10,7 +10,30 @@ const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const js = ["launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-monsters",
   "launcher/dm-monster-assist", "launcher/dm-monster-actions", "launcher/dm-table",
   "src/combat/rules-search", "launcher/dm-rules", "src/combat/party"].map(file => read(file + ".js")).join("\n");
-const bundle = buildScenes();
+// A second frame with no Wishing Pool markup, art or combat code. It runs
+// through the production registry, message port and DM/player adapters.
+const probe = {id:"scene-test", name:"Test scene", html:`<!doctype html>
+<output></output>
+<script>${buildScenes.sceneClientScripts().join("\n")}
+const cues = [];
+let preferences, reply, raw;
+window.addEventListener("message", event => {
+  if (event.source !== parent || event.data?.type !== "connect") return;
+  const port = event.ports[0];
+  port.addEventListener("message", ({data}) => {
+    if (data.type === "view") raw = (action, id, amount) =>
+      port.postMessage({type:"request", serial:data.serial, action, id, amount});
+  });
+});
+const scene = connectCombatScene({
+  onConnect(value) { preferences = value; },
+  onView(view) { document.querySelector("output").textContent = view.role + " · " + view.revision; },
+  onPause(paused) { document.body.toggleAttribute("data-paused", paused); },
+  onReply(error) { reply = error ?? "OK"; document.body.dataset.reply = reply; },
+  onCue(cue) { cues.push(cue); }
+});
+</script>`};
+const bundle = buildScenes([probe]);
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
 ${read("launcher/dm-dashboard.css")}${read("src/combat/rules-search.css")}</style>${bundle}</head>
 <body data-party-lobby="true" data-party-url="https://roundtable.test/api">${read("launcher/dm-dashboard.html")}
@@ -44,6 +67,18 @@ async function run() {
   const errors = [];
   page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,650)); });
   page.on("console", msg => { if (msg.type() === "error" && !msg.text().includes("409 (Conflict)")) errors.push(msg.text().slice(0,300)); });
+  await page.addInitScript(() => {
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.type !== "connect") return;
+      const port = event.ports[0];
+      port.addEventListener("message", ({data}) => {
+        if (data.type !== "view") return;
+        window.sendStaleTurn = () => port.postMessage({
+          type:"request", action:"next", serial:data.serial-1, id:data.view.acting
+        });
+      });
+    });
+  });
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== "https://roundtable.test") {
@@ -161,7 +196,7 @@ async function run() {
     await wait("#sheet","32 / 35");
     await action("close").click();
     const committed = writes.length;
-    await scene.locator("body").evaluate(() => port.postMessage({type:"request", action:"next", serial:serial-1, id:view.acting}));
+    await scene.locator("body").evaluate(() => window.sendStaleTurn());
     await wait("#notice", "order changed");
     assert.equal(writes.length, committed);
     await action("end").evaluate(button => { button.click(); button.click(); });
@@ -236,12 +271,42 @@ async function run() {
     await page.locator("#scene-open").click();
     await wait("#actor","Ogre · 2");
     assert.equal(await scene.locator("#mix-ambience").inputValue(), "39");
+    await page.locator(".scene-exit").click();
+    await switchScene(page, "#dm-settings-open", probe.id);
+    await scene.locator("output").filter({hasText:"dm"}).waitFor();
+    const testOutput = scene.locator("output");
+    assert.deepEqual(await testOutput.evaluate(() => [scene.target, cues.length, preferences]), ["1", 0, null]);
+    await testOutput.evaluate(() => {
+      scene.savePreferences({volume:"54"});
+      if (!scene.request("actions", scene.view.acting)) throw new Error("The second scene could not open monster actions.");
+    });
+    await dmFolio.locator("#dm-preview-action").waitFor();
+    await page.locator("#scene-folio > header button").click();
+    const expectedRevision = board.revision + 1;
+    assert.equal(await testOutput.evaluate(() => scene.request("damage", "1", 5)), true);
+    await expectProbeRevision(scene, "dm", expectedRevision);
+    await scene.locator('body[data-reply="OK"]').waitFor();
+    assert.equal(board.rows[2].enemy.hp, 27);
+    assert.deepEqual(await testOutput.evaluate(() => cues), [{kind:"damage",id:"1"}]);
+    await page.locator(".scene-exit").click();
+    await scene.locator("body[data-paused]").waitFor({state:"attached"});
+    board.rows[2].enemy.hp = 23;
+    board.revision++;
+    await expectProbeRevision(scene, "dm", board.revision, "attached");
+    await page.locator("#scene-open").click();
+    await scene.locator("body:not([data-paused])").waitFor();
+    assert.equal(await testOutput.evaluate(() => cues.length),1);
+    await page.locator(".scene-exit").click();
+    await switchScene(page, "#dm-settings-open", "wishing-pool");
+    await wait("#target","Ogre · 2");
+    assert.equal(await scene.locator("#mix-ambience").inputValue(), "39");
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("roundtable-scene-dm-scene-test")).volume), "54");
     state.ended = true;
     await page.locator("#combat-scene").waitFor({state:"hidden"});
     assert.equal(await page.locator("iframe").count(),0);
-    assert.equal(writes.length, before);
+    assert.equal(writes.length, before + 1);
     assert.deepEqual(errors, []);
-    console.log("DM scene passed. Empty room, live updates, consent, HP, reveal, rejection, next, 28 rows, return and shutdown.");
+    console.log("DM scene passed. Live updates, consent, HP, reveal, rejection, next, 28 rows, second renderer and shutdown.");
   } catch (error) {
     console.error(await page.locator(".party-feedback,.party-status,#dm-initiative-status").allTextContents());
     throw error;
@@ -249,6 +314,16 @@ async function run() {
     await browser.close();
   }
 }
+async function switchScene(page, settings, id) {
+  await page.locator(settings).click();
+  await page.locator("#scene-settings select").selectOption(id);
+  await page.locator("#scene-settings button").click();
+}
+
+async function expectProbeRevision(frame, role, revision, state = "visible") {
+  await frame.getByText(role + " · " + revision, {exact:true}).waitFor({state});
+}
+
 async function runPlayer() {
   const browser = await chromium.launch({
     executablePath:process.env.AURORA_TEST_CHROME || undefined, args:process.argv.includes("--webgl") ? ["--enable-unsafe-swiftshader"] : ["--disable-webgl"]
@@ -459,10 +534,28 @@ async function runPlayer() {
     });
     await pool.locator("#target").filter({hasText:"Select a lantern"}).waitFor();
     assert.equal(await pool.locator(".float:disabled").count(),2);
+    if (!process.argv.includes("--webgl")) {
+      await page.locator(".scene-exit").click();
+      await switchScene(page, "#settings", probe.id);
+      await pool.locator("output").filter({hasText:"player"}).waitFor();
+      const testOutput = pool.locator("output");
+      assert.equal(await testOutput.evaluate(() => scene.target), null);
+      assert.doesNotMatch(await testOutput.evaluate(() => JSON.stringify(scene.view)), /Private Ogre|private-member|"hp":51|"hp":59/);
+      assert.equal(await testOutput.evaluate(() => scene.setTarget("foe")),false);
+      await testOutput.evaluate(() => raw("damage","guest",7));
+      await pool.locator('body[data-reply^="Change declined"]').waitFor();
+      assert.match(await testOutput.evaluate(() => reply), /declined/);
+      await testOutput.evaluate(() => {
+        if (!scene.request("actions")) throw new Error("The second scene could not open player actions.");
+      });
+      await folio.locator(".folio-items").waitFor();
+      await close.click();
+    }
     await page.evaluate(() => {order.joined=false;adapter.sync();});
     await page.locator("#combat-scene").waitFor({state:"hidden"});
     assert.deepEqual(errors, []);
-    console.log("Joined-player scene passed. Own HP and slots, privacy, Combat handoff, prompts, End Turn and companion eligibility.");
+    const second = process.argv.includes("--webgl") ? "" : ", second renderer";
+    console.log("Joined-player scene passed. Own HP and slots, privacy, prompts, End Turn, companion eligibility" + second + ".");
   } finally {
     await browser.close();
   }
