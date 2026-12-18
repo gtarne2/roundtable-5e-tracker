@@ -62,7 +62,7 @@ function fitName(x, name, width) {
   return base.trimEnd() + "…" + tail;
 }
 function tagStatus(o, status) {
-  const marks = [o.id === rtView?.acting && "Acting", o.id === scene.target && "Target",
+  const marks = [o.id === rtView?.acting && "Acting", o.id === scene.target && "Target", o.id === rtView?.next && o.id !== rtView?.acting && "Next",
     o.row?.revealed === false && "Hidden", o.row?.skipped && o.side === "lair" && "Skipped"].filter(Boolean);
   return [...marks, status].filter(Boolean).join(" · ");
 }
@@ -82,7 +82,7 @@ function rtSync(o, row) {
   }
   o.hp = hp; o.max = max; o.sub = row.kind;
   const conditions = rtConditions(row);
-  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, conditions, row.revealed, row.skipped, o.id === rtView?.acting, o.id === scene.target]);
+  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, conditions, row.revealed, row.skipped, o.id === rtView?.acting, o.id === scene.target, o.id === rtView?.next]);
   if (o.lab && sign !== o.sign) { o.c = conditions; label(o); buildBugs(o); }
   o.c = conditions; o.sign = sign;
 }
@@ -143,22 +143,11 @@ function rtMoth(id) {
 
 /* ---------- interface ---------- */
 document.body.insertAdjacentHTML("beforeend", `
-<section id="rtHud" class="hud" aria-label="Encounter">
-  <div class="rt-who">
-    <button type="button" id="rtActing" class="rt-slot acting" data-rt="acting"></button>
-    <button type="button" id="rtTarget" class="rt-slot target" data-rt="target"></button>
-  </div>
-  <div class="rt-tools">
-    <button type="button" data-rt="actions">Actions</button>
-    <button type="button" data-rt="ledger" aria-expanded="false">Turn order</button>
-    <button type="button" data-rt="responses" id="rtAttention" hidden>Table updates</button>
-    <button type="button" data-rt="next" id="rtNext" class="rt-next"></button>
-  </div>
-</section>
+<button type="button" id="rtJournal" class="hud" data-rt="ledger" aria-expanded="false">Journal</button>
 <aside id="rtPanel" class="hud" hidden aria-live="polite"></aside>
 <div id="rtNotice" class="hud" role="status" hidden></div>
 <div id="rtResult" class="rt-sr" aria-live="polite"></div>`);
-const rtHud = $("rtHud"), rtBox = $("rtPanel");
+const rtBox = $("rtPanel");
 
 // Move focus only while this frame already has it (a paused or unfocused frame may not take it).
 function rtFocus(node) { if (node && document.hasFocus()) node.focus({preventScroll:true}); }
@@ -167,32 +156,13 @@ function rtNotify(message) {
   box.textContent = message; box.hidden = false;
   clearTimeout(rtTimer); rtTimer = setTimeout(() => { box.hidden = true; }, 4200);
 }
-function rtSlot(row, label, empty) {
-  if (!row) return `<small>${label}</small><b>${rtEsc(empty)}</b>`;
-  const hp = row.hp != null ? `<span class="rt-hp">${row.hp}${row.max != null ? " / " + row.max : ""} HP${row.temp ? " +" + row.temp : ""}</span>` : "";
-  return `<small>${label}</small><b>${rtEsc(row.name)}</b>${hp}`;
-}
+// No floating panels: Acting, Target and Next live on the tags, the moonbeam and the
+// ring; the round on the wax seal; everything else on the parchment and in the book.
 function hud() {
   if (!rtView) return;
-  const acting = rtRow(rtView.acting), target = rtRow(scene.target), player = rtView.role === "player";
-  const actingHtml = rtSlot(acting, "Acting", rtView.phase === "fight" ? "Waiting" : rtView.phase === "after" ? "Fight ended" : "Awaiting start");
-  const targetHtml = rtSlot(target, "Target", rtView.rows.length ? "Tap a bottle" : "No combatants");
-  if ($("rtActing").innerHTML !== actingHtml) $("rtActing").innerHTML = actingHtml;
-  if ($("rtTarget").innerHTML !== targetHtml) $("rtTarget").innerHTML = targetHtml;
-  $("rtActing").disabled = !acting || acting.masked;
-  $("rtTarget").disabled = !target;
-  $("rtActing").setAttribute("aria-label", "Acting: " + (acting?.name || "nobody") + (acting && !acting.masked ? ". Inspect" : ""));
-  $("rtTarget").setAttribute("aria-label", "Target: " + (target?.name || "none") + (target ? ". Inspect or clear" : ""));
-  const next = rtRow(rtView.next);
-  const label = player ? (sceneCanEndTurn(rtView) ? "End turn" : "Waiting") : rtView.phase === "fight" ? "Next turn" : "Dashboard";
-  const nextHtml = rtEsc(label) + (next ? `<small>Next · ${rtEsc(next.name)}</small>` : "");
-  if ($("rtNext").innerHTML !== nextHtml) $("rtNext").innerHTML = nextHtml;
-  $("rtNext").disabled = Boolean(rtView.busy || scene.pending || (player && !sceneCanEndTurn(rtView)));
-  rtHud.querySelector('[data-rt="actions"]').disabled = !rtActionsId(false).ok;
-  $("rtAttention").hidden = !rtView.attention;
-  $("rtAttention").textContent = player ? "Table updates" : "Review table";
   $("rnd").textContent = rtView.phase === "fight" ? String(rtView.round) : "–";
   for (const node of rtBox.querySelectorAll("[data-edit],#rtAmount")) node.disabled = Boolean(rtView.busy || scene.pending);
+  bookDirty = true;
   drawParch();
 }
 
@@ -209,7 +179,9 @@ function rtRequest(action, id, amount) {
   if (rtView?.busy || scene.pending) rtNotify("Waiting for the room to confirm the previous change.");
   return false;
 }
-function paperTap() {
+function paperTap(hit) {
+  // The inked "table is waiting" line on the parchment opens replies instead.
+  if (hit && !hit.back && rtView?.attention && hit.cy > PH - (PORT ? 230 : 190) && hit.cy < PH - (PORT ? 160 : 128)) { sfx("paper"); rtRequest("responses"); return; }
   const pickActions = rtActionsId();
   if (!pickActions.ok) {
     rtNotify(rtView?.role === "dm" ? "Actions open for a monster with actions. Target one or wait for its turn." : "Actions are unavailable right now.");
@@ -228,11 +200,141 @@ function bottleTap(o) {
   if (!o || !rtView || o.masked) return;
   const row = o.row, intent = sceneRowAction(rtView, row, scene.target);
   o.wobT = 0; sfx("clink", o);
-  if (intent === "inspect") rtOpen("inspect", row.id);
+  if (intent === "inspect") { if (narrow()) rtOpen("inspect", row.id); else { bookSel = F.indexOf(o); openBook(); } }
   else if (intent === "target") scene.setTarget(row.id);
   else if (intent === "clear") scene.setTarget(null);
 }
 function openLedger() { rtPanel === "ledger" ? rtClose() : rtOpen("ledger"); }
+
+/* ---------- the grimoire: Turn order and each combatant's page ---------- */
+var bookSel = -1, bookText = [];
+const rtPageable = o => Boolean(o && !o.masked);
+function openBook() {
+  if (!rtView) return;
+  if (narrow()) { openLedger(); return; }
+  if (bookHold) return;
+  if (!rtPageable(F[bookSel])) {
+    const start = [scene.target, rtView.acting].map(id => F.findIndex(o => o.id === id)).find(i => rtPageable(F[i]));
+    bookSel = start ?? F.findIndex(rtPageable);
+  }
+  bookDirty = true; bookUp();
+}
+function bookPage(o) { if (rtPageable(o)) { bookSel = F.indexOf(o); sfx("clink", o); } }
+function bookStep(dir) {
+  for (let k = 1; k <= F.length; k++) {
+    const i = (bookSel + dir * k + F.length * 2) % F.length;
+    if (rtPageable(F[i])) { bookSel = i; return; }
+  }
+}
+function bookHP(kind) {
+  const o = F[bookSel];
+  if (!o || rtView.role !== "dm" || o.row.kind !== "Enemy" || o.row.hp == null) return;
+  if (rtRequest(kind, o.id, bookAmt)) sfx("scratch");
+}
+function bookInk(x, txt, px, py, font, col, align = "left") { inkT(x, txt, px, py, font, col, align); bookText.push(txt); }
+function bookButton(x, side, label, cx, cy, w, col, act, on = true) {
+  x.globalAlpha = on ? 1 : .35; x.strokeStyle = col; x.lineWidth = 3; x.beginPath();
+  x.roundRect ? x.roundRect(cx - w / 2, cy - 42, w, 62, 12) : x.rect(cx - w / 2, cy - 42, w, 62); x.stroke();
+  bookInk(x, label, cx, cy, '34px "IM Fell English SC", serif', col, "center"); x.globalAlpha = 1;
+  if (on) { hitBox(side, cx - w / 2, cy - 42, cx + w / 2, cy + 20, act); bookHits.at(-1).label = label; }
+}
+// Left page: the combatant the book is open at.
+function drawLeft(c, o) {
+  const x = c.getContext("2d"); x.drawImage(baseL, 0, 0); bookText = [];
+  const L = 86;
+  if (!o || !rtView) { bookInk(x, "No one at the table yet", L, 140, 'italic 34px "IM Fell English", serif', "#5a3414"); corner(x, true, "back"); return; }
+  const row = o.row;
+  let nf = 58; x.font = nf + 'px "IM Fell English SC", serif';
+  while (x.measureText(o.n).width > BPX - 170 && nf > 34) { nf -= 2; x.font = nf + 'px "IM Fell English SC", serif'; }
+  bookInk(x, o.n, L, 122, nf + 'px "IM Fell English SC", serif', "#2a1708");
+  const marks = [row.kind, row.ac != null && "AC " + row.ac, o.id === rtView.acting && "acting", o.id === scene.target && "target",
+    o.id === rtView.next && o.id !== rtView.acting && "next", row.revealed === false && "hidden from players", row.skipped && o.side === "lair" && "skipped"].filter(Boolean);
+  bookInk(x, marks.join(" · "), L + 2, 164, 'italic 27px "IM Fell English", serif', "#6a4a28");
+  x.strokeStyle = o.side === "foe" ? "rgba(150,40,30,.6)" : o.side === "lair" ? "rgba(40,90,140,.6)" : "rgba(40,110,60,.6)";
+  x.lineWidth = 3; x.beginPath(); x.moveTo(L, 188); x.quadraticCurveTo(BPX / 2, 200, BPX - 90, 186); x.stroke();
+  let y = 262;
+  if (o.side === "lair") bookInk(x, "Acts on initiative 20 and loses ties.", L, y, '26px "Alegreya Sans", sans-serif', "#3e2a14");
+  else if (o.known) {
+    const f = Math.max(0, o.hp) / o.max;
+    bookInk(x, o.hp + " of " + o.max, L, y + 6, '52px "IM Fell English", serif', "#2a1708");
+    bookInk(x, "hit points" + (row.temp ? " · +" + row.temp + " temporary" : "") + (o.hp > 0 && f <= .5 ? " · bloodied" : o.hp <= 0 ? (o.side === "foe" ? " · corked" : " · resting") : ""), L + 200, y + 4,
+      'italic 27px "IM Fell English", serif', f <= .5 ? "#8a3a1a" : "#6a4a28");
+    const bw = BPX - L - 100; x.strokeStyle = "#5a3a1a"; x.lineWidth = 2; x.strokeRect(L, y + 32, bw, 20);
+    const g = x.createLinearGradient(L, 0, L + bw, 0); g.addColorStop(0, o.fl[1]); g.addColorStop(1, o.fl[0]);
+    x.globalAlpha = .75; x.fillStyle = g; x.fillRect(L + 3, y + 35, (bw - 6) * f, 14); x.globalAlpha = 1;
+  } else bookInk(x, o.side === "foe" ? "How hurt it is stays with the DM." : "Their health is theirs to share.", L, y, 'italic 29px "IM Fell English", serif', "#5a3414");
+  y = 400;
+  if (row.resources?.length) {
+    for (const item of row.resources.slice(0, 4)) {
+      bookInk(x, item.name, L, y, '28px "Alegreya Sans", sans-serif', "#3e2a14");
+      bookInk(x, item.remaining + " / " + item.capacity, BPX - 100, y, '28px "Alegreya Sans", sans-serif', "#3e2a14", "right"); y += 40;
+    }
+    y += 20;
+  }
+  if (row.budget) { bookInk(x, row.budget.map((ready, i) => ["Action", "Bonus", "Reaction"][i] + (ready ? " ready" : " used")).join(" · "), L, y, 'italic 26px "IM Fell English", serif', "#5a3414"); y += 60; }
+  if (o.side !== "lair") {
+    bookInk(x, "What ails them", L, y, '36px "IM Fell English SC", serif', "#3a220e"); y += 54;
+    if (!o.c.length) bookInk(x, o.known || o.mine || rtView.role === "dm" ? "Nothing at the moment." : "Nothing you can see.", L, y, 'italic 26px "IM Fell English", serif', "#5a3414");
+    for (const k of o.c.slice(0, 7)) {
+      x.fillStyle = COND[k]; x.strokeStyle = "#4a3018"; x.lineWidth = 1.5; x.beginPath(); x.arc(L + 12, y - 9, 10, 0, 7); x.fill(); x.stroke();
+      bookInk(x, k === "Concentrating" && row.concentration ? "Concentrating · " + row.concentration : k, L + 34, y, '600 27px "Alegreya Sans", sans-serif', "#2a1708"); y += 46;
+    }
+  }
+  corner(x, true, "back");
+}
+// Right page: what can be done from here, then the turn order.
+function drawRight(c, o) {
+  const x = c.getContext("2d"); x.drawImage(baseR, 0, 0);
+  const M = BPX / 2 + 6, dm = rtView?.role === "dm", row = o?.row;
+  let y = 110;
+  if (row && dm && row.kind === "Enemy" && row.hp != null) {
+    bookInk(x, "Strike or mend", M, y, '44px "IM Fell English SC", serif', "#3a220e", "center");
+    bookInk(x, "after resistances", M, y + 34, 'italic 24px "IM Fell English", serif', "#6a4a28", "center");
+    const ay = y + 150;
+    bookInk(x, String(bookAmt), M, ay, '104px "IM Fell English", serif', "#2a1708", "center");
+    for (const [d, cx] of [[-5, M - 240], [-1, M - 150], [1, M + 150], [5, M + 240]]) {
+      x.strokeStyle = "#6a4512"; x.lineWidth = 2; x.beginPath(); x.arc(cx, ay - 36, d * d > 1 ? 28 : 34, 0, 7); x.stroke();
+      inkT(x, (d > 0 ? "+" : "−") + Math.abs(d), cx, ay - 26, (d * d > 1 ? "22" : "28") + 'px "Alegreya Sans", sans-serif', "#4a2a10", "center");
+      hitBox("R", cx - 38, ay - 74, cx + 38, ay + 2, () => { bookAmt = Math.max(1, Math.min(999, bookAmt + d)); amtBuf = ""; sfx("paper"); bookDirty = true; });
+    }
+    const busy = !rtView.busy && !scene.pending;
+    bookButton(x, "R", "Strike", M - 130, ay + 96, 210, "#8a2a1a", () => bookHP("damage"), busy);
+    bookButton(x, "R", "Mend", M + 130, ay + 96, 210, "#2a6a3a", () => bookHP("heal"), busy);
+    y = ay + 150;
+    bookButton(x, "R", row.revealed ? "Hide from players" : "Reveal to players", M, y + 40, 420, "#4a3a6a", () => rtRequest("reveal", o.id), busy);
+    y += 90;
+  }
+  if (row) {
+    const actions = dm ? row.kind === "Enemy" && row.actions === true : row.kind === "You";
+    bookButton(x, "R", scene.target === o.id ? "Clear target" : "Set target", actions ? M - 130 : M, y + 40, actions ? 230 : 300, "#8a4a00",
+      () => { scene.setTarget(scene.target === o.id ? null : o.id); bookDirty = true; });
+    if (actions) bookButton(x, "R", "Actions", M + 130, y + 40, 230, "#2c4c86", () => { bookDown(); rtRequest("actions", dm ? o.id : undefined); });
+    y += 110;
+  }
+  // The order, top to bottom; the open page is underlined.
+  x.strokeStyle = "rgba(90,50,20,.3)"; x.lineWidth = 1.5; x.beginPath(); x.moveTo(70, y - 20); x.lineTo(BPX - 90, y - 20); x.stroke();
+  bookInk(x, "Turn order", 70, y + 22, '32px "IM Fell English SC", serif', "#3a220e");
+  bookButton(x, "R", "History", BPX - 170, y + 22, 170, "#5a3414", () => { bookDown(); rtRequest("history"); });
+  y += 70;
+  const rows = rtView?.rows || [], room = Math.max(1, Math.floor((BPY - 150 - y) / 46));
+  const at = Math.max(0, Math.min(rows.length - room, rows.findIndex(r => r.id === o?.id) - Math.floor(room / 2)));
+  for (const r of rows.slice(at, at + room)) {
+    const fo = rtById.get(r.id), open = r.id === o?.id;
+    const mark = r.id === rtView.acting ? "☾ " : r.id === scene.target ? "◎ " : "";
+    x.globalAlpha = r.masked ? .5 : 1;
+    inkT(x, String(r.score ?? ""), 78, y, '24px "Alegreya Sans", sans-serif', "#6a4a28");
+    bookInk(x, mark + r.name, 122, y, (open ? "600 " : "") + '32px "Alegreya Sans", sans-serif', r.id === rtView.acting ? "#2c4c86" : r.id === scene.target ? "#8a4a00" : "#2a1708");
+    if (open) { x.strokeStyle = "rgba(40,20,8,.5)"; x.lineWidth = 2; x.beginPath(); x.moveTo(122, y + 7); x.lineTo(122 + x.measureText(mark + r.name).width, y + 8); x.stroke(); }
+    x.globalAlpha = 1;
+    if (fo && !r.masked) { hitBox("R", 70, y - 32, BPX - 90, y + 12, () => bookPage(fo)); bookHits.at(-1).label = "page " + r.name; }
+    y += 46;
+  }
+  if (rows.length > room) inkT(x, at + room < rows.length ? "…" : "", 122, y, '26px "Alegreya Sans", sans-serif', "#6a4a28");
+  bookInk(x, dm ? "Full card in Classic ›" : "Combat sheet ›", 70, BPY - 56, '26px "Alegreya Sans", sans-serif', "#4a2a10");
+  hitBox("R", 60, BPY - 96, 380, BPY - 30, () => { bookDown(); if (dm && o) rtRequest("card", o.id); else rtRequest(dm ? "classic" : "sheet"); });
+  bookHits.at(-1).label = dm ? "Full card" : "Combat sheet";
+  corner(x, false, "next");
+}
 
 function rtEntry(row) {
   const marks = [row.id === rtView.acting && "Acting", row.id === rtView.next && "Next", row.id === scene.target && "Target",
@@ -276,7 +378,7 @@ function rtRender() {
   if (!rtView) return;
   const row = rtPanel === "inspect" ? rtRow(rtInspect) : null;
   if (rtPanel === "inspect" && (!row || !sceneCanInspect(rtView, row))) { rtPanel = rtPanelBack ? "ledger" : null; rtInspect = null; }
-  rtHud.querySelector('[data-rt="ledger"]').setAttribute("aria-expanded", String(rtPanel === "ledger"));
+  $("rtJournal").setAttribute("aria-expanded", String(rtPanel === "ledger"));
   rtBox.hidden = !rtPanel;
   document.body.classList.toggle("rt-reading", Boolean(rtPanel));
   const html = rtPanel === "ledger" ? rtLedger() : rtPanel === "inspect" ? rtInspector(rtRow(rtInspect)) : "";
@@ -303,7 +405,7 @@ function rtOpen(kind, id) {
 function rtClose() {
   rtPanel = null; rtInspect = null; rtLastPanel = "";
   rtRender();
-  rtFocus(rtOpener?.isConnected && rtOpener !== document.body ? rtOpener : rtHud.querySelector('[data-rt="ledger"]'));
+  rtFocus(rtOpener?.isConnected && rtOpener !== document.body ? rtOpener : $("rtJournal"));
   rtOpener = null;
 }
 document.addEventListener("click", event => {
@@ -312,14 +414,9 @@ document.addEventListener("click", event => {
   event.stopPropagation();
   const id = button.dataset.id;
   switch (button.dataset.rt) {
-    case "acting": return rtView.acting != null && bottleTapRow(rtRow(rtView.acting), true);
-    case "target": return scene.target != null && bottleTapRow(rtRow(scene.target), true);
-    case "actions": return paperTap();
     case "actions-row": return rtRequest("actions", rtView.role === "player" ? undefined : rtInspect);
     case "ledger": return openLedger();
-    case "responses": return rtRequest("responses");
     case "history": return rtRequest("history");
-    case "next": return ringBell();
     case "close": return rtClose();
     case "back": rtPanel = "ledger"; rtInspect = null; rtLastPanel = ""; return rtRender();
     case "classic": return rtRequest("classic");
@@ -340,11 +437,6 @@ document.addEventListener("click", event => {
     }
   }
 }, true);
-function bottleTapRow(row, fromHud) {
-  if (!row || row.masked) return;
-  if (sceneCanInspect(rtView, row)) rtOpen("inspect", row.id);
-  else if (fromHud && row.id === scene.target) scene.setTarget(null);
-}
 addEventListener("keydown", event => {
   if (!rtView || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   const key = event.key.toLowerCase();
@@ -358,7 +450,7 @@ addEventListener("keydown", event => {
   if (event.target.closest("input,select,textarea")) return;
   if (key === "h") rtRequest("history");
   else if (key === "a") paperTap();
-  else if (key === "o" || key === "t") openLedger();
+  else if (key === "o" || key === "t") openBook();
   else if (key === "r" && rtView.attention) rtRequest("responses");
 }, true);
 
@@ -369,7 +461,7 @@ function rtPaperState() {
   const pickActions = rtActionsId(), who = player ? own : rtRow(pickActions.id);
   return {player, title:player ? (own ? own.name : "Your sheet") : who ? who.name : "Actions",
     acting:rtRow(rtView.acting)?.name || "", target:rtRow(scene.target)?.name || "", ok:pickActions.ok,
-    resources:(own?.resources || []).slice(0, 6), budget:who?.budget || null, PORT, fontsDone};
+    resources:(own?.resources || []).slice(0, 6), budget:who?.budget || null, attention:Boolean(rtView.attention), PORT, fontsDone};
 }
 function sigF() { return JSON.stringify(rtPaperState()); }
 function sigB() { return [PORT, fontsDone].join("|"); }
@@ -399,6 +491,10 @@ function drawFront0() {
       }
       if (total > 8) { x.font = 'italic 24px "IM Fell English", serif'; x.textAlign = "right"; x.fillText(left + " / " + total, PW - 84 - 8 * 30, y); x.textAlign = "left"; }
       y += PORT ? 62 : 56;
+    }
+    if (st.attention) {
+      x.textAlign = "center"; x.fillStyle = "#8a2a1a"; x.font = 'italic ' + (PORT ? 32 : 34) + 'px "IM Fell English", serif';
+      x.fillText(st.player ? "The table is waiting on you · tap here" : "The table has news for you · tap here", PW / 2, PH - (PORT ? 180 : 146));
     }
     x.textAlign = "center"; x.fillStyle = st.ok ? "#7a3a10" : "#7a5a38"; x.font = 'italic ' + (PORT ? 36 : 40) + 'px "IM Fell English", serif';
     const call = st.ok ? "Tap the parchment to open Actions" : st.player ? "Actions open from your sheet" : "Target a monster to open its actions";
@@ -459,7 +555,11 @@ addEventListener("pagehide", () => { try { AC?.close(); } catch {} R.dispose(); 
 window.__archway = {
   shelf:() => F.map(o => o.id), acting:() => F[active]?.id ?? null, target:() => F[sel]?.id ?? null,
   fill:id => { const o = rtById.get(id); return o ? {known:o.known, level:o.u.lv.value, top:o.fillTop} : null; },
-  tap:id => bottleTap(rtById.get(id)), paper:() => paperTap(), bell:() => ringBell(), journal:() => openLedger(),
+  tap:id => bottleTap(rtById.get(id)), paper:() => paperTap(), bell:() => ringBell(), journal:() => openBook(), closeBook:() => { if (bookHold) bookDown(); },
+  book:() => ({open:bookHold, page:F[bookSel]?.id ?? null, text:bookText.slice(), buttons:bookHits.map(h => h.label).filter(Boolean)}),
+  press:label => { const hit = bookHits.find(h => h.label === label); if (!hit) return false; hit.act(); bookDirty = true; return true; },
+  hud:() => ({acting:rtRow(rtView?.acting)?.name ?? null, target:rtRow(scene.target)?.name ?? null, round:$("rnd").textContent,
+    tags:F.map(o => [o.n, tagStatus(o, "")])}),
   paused:() => PAUSED, loop:() => looping,
   looks:() => F.map(o => [o.id, o.shape, o.fl[0], o.u.c1.value.getHexString()])
 };
@@ -467,7 +567,7 @@ window.__archway = {
 return {
   view(next, {previous, fresh}) {
     rtView = {...next, rows:next.rows.map(row => ({...row}))};
-    if (fresh) { rtPanel = null; rtInspect = null; rtLastPanel = ""; }
+    if (fresh) { rtPanel = null; rtInspect = null; rtLastPanel = ""; bookSel = -1; if (bookHold) bookDown(); }
     const turn = fresh || previous?.acting !== rtView.acting;
     rtRoster(fresh, previous);
     for (const o of F) rtSync(o, o.row);
@@ -480,7 +580,7 @@ return {
   },
   pause(paused) {
     PAUSED = paused;
-    if (paused) { if (rtPanel) rtClose(); if (holding) putDown(); }
+    if (paused) { if (rtPanel) rtClose(); if (holding) putDown(); if (bookHold) bookDown(); }
     if (AC && sndOn) (paused ? AC.suspend() : AC.resume()).catch(() => {});
     if (!paused && !looping) { looping = true; lastNow = performance.now(); requestAnimationFrame(frame); }
     if (rtView) hud();

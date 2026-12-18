@@ -117,7 +117,7 @@ function body(html) {
   edit("if(h){sel=h.object.userData.i;F[sel].wobT=0;sfx('clink',F[sel]);hud();note('Target: '+F[sel].n+'.')}else putDown();return}",
     "if(h)bottleTap(F[h.object.userData.i]);else putDown();return}");
   edit(" if(ph){pickUp();return}\n const h=ray.intersectObjects(pick)[0];if(h){sel=h.object.userData.i;F[sel].wobT=0;sfx('clink',F[sel]);hud();note('Target: '+F[sel].n+'.')}else if(teaG",
-    " if(ph){paperTap();return}\n const h=ray.intersectObjects(pick)[0];if(h){bottleTap(F[h.object.userData.i])}else if(teaG");
+    " if(ph){paperTap(ph);return}\n const h=ray.intersectObjects(pick)[0];if(h){bottleTap(F[h.object.userData.i])}else if(teaG");
   edit(" if(e.code=='Space'&&e.target.tagName!='BUTTON'){e.preventDefault();nextTurn()}", " if(e.code=='Space'&&e.target.tagName!='BUTTON'){e.preventDefault();ringBell()}");
   edit("else if(e.code=='KeyP')holding?putDown():pickUp();else if(e.code=='KeyF'&&holding)flip();", "else if(e.code=='KeyP')paperTap();");
   edit("function drawFront0(){", "function drawFrontDemo(){");
@@ -126,8 +126,23 @@ function body(html) {
   edit("function sigB(){", "function sigBDemo(){");
   edit("function ringBell(){if(restPh>=0)return;bellT=0;sfx('bell');bellNow=1;try{nextTurn()}finally{bellNow=0}}",
     "function ringBell(){if(restPh>=0)return;if(!requestTurn())return;bellT=0;sfx('bell');bellRang=performance.now()}");
-  edit("if(hbook&&!ph){bookUp();down0=null;e.stopImmediatePropagation();return}", "if(hbook&&!ph){openLedger();down0=null;e.stopImmediatePropagation();return}");
-  edit("if(e.key=='b'||e.key=='B'){bookHold?bookDown():bookUp();return}", "if(e.key=='b'||e.key=='B'){openLedger();return}");
+  edit("if(hbook&&!ph){bookUp();down0=null;e.stopImmediatePropagation();return}", "if(hbook&&!ph){openBook();down0=null;e.stopImmediatePropagation();return}");
+  edit("if(e.key=='b'||e.key=='B'){bookHold?bookDown():bookUp();return}", "if(e.key=='b'||e.key=='B'){bookHold?bookDown():openBook();return}");
+
+  // The grimoire is the journal: Turn order, each combatant's page and the DM's HP
+  // controls, inked on its pages. Its open page is separate from the target.
+  edit("function drawLeft(c,o,i){", "function drawLeftDemo(c,o,i){");
+  edit("function drawRight(c,o,i){", "function drawRightDemo(c,o,i){");
+  edit(" if(!bOpen){if(sel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(sel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[sel],sel);bookPrev=sel;bookDirty=false}else turnTo(sel,sel>bookPrev?1:-1)}",
+    " if(!bOpen){if(bookSel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(bookSel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[bookSel],bookSel);bookPrev=bookSel;bookDirty=false}else turnTo(bookSel,bookSel>bookPrev?1:-1)}");
+  edit(" else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[sel],sel)}}", " else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[bookSel],bookSel)}}");
+  edit("function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o)return;", "function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o){bookPrev=i;bookDirty=true;return}");
+  edit("if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){const n=F.length,j=(sel+(side=='L'?n-1:1))%n;sel=j;hud();return true}",
+    "if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){bookStep(side=='L'?-1:1);return true}");
+  edit("if(hb){sel=hb.object.userData.i;sfx('clink',F[sel]);hud()}else bookDown()}", "if(hb){bookPage(F[hb.object.userData.i]);}else bookDown()}");
+  edit("else if(e.key=='Enter'){setHP(F[sel],-bookAmt);sfx('scratch')}", "else if(e.key=='Enter'){bookHP('damage')}");
+  edit("else if(e.key=='ArrowLeft'||e.key=='ArrowRight'){e.preventDefault();const n=F.length;sel=(sel+(e.key=='ArrowLeft'?n-1:1))%n;hud()}});",
+    "else if(e.key=='ArrowLeft'||e.key=='ArrowRight'){e.preventDefault();bookStep(e.key=='ArrowLeft'?-1:1)}});");
 
   // Lifting a bottle is a look, never a target or an action; masked turns stay on the sill.
   edit("function liftCard(o){", "function liftCardDemo(o){");
