@@ -365,7 +365,9 @@ function bookStep(dir) {
   }
 }
 // The DM changes HP straight from a page: an enemy's own HP, or a player's (it reaches their sheet, as from Classic).
-const rtHpPage = o => Boolean(o && rtView?.role === "dm" && ((o.row.kind === "Enemy" && o.row.hp != null) || o.row.kind === "Player"));
+// A player changes their own HP from their own page, as with the sheet's HP box.
+const rtHpPage = o => Boolean(o && (rtView?.role === "dm" ? (o.row.kind === "Enemy" && o.row.hp != null) || o.row.kind === "Player"
+  : o.row.kind === "You" && o.row.hp != null));
 function bookHP(kind) {
   const o = F[bookSel];
   if (!rtHpPage(o)) return;
@@ -436,7 +438,7 @@ function drawRight(c, o) {
     // Whose HP this changes is said plainly, so a monster's own page never reads like an attack.
     bookInk(x, "Hit points", M, y, '42px "IM Fell English SC", serif', "#3a220e", "center");
     x.font = 'italic 24px "IM Fell English", serif';
-    bookInk(x, fitName(x, "of " + o.n + (row.kind === "Player" ? " · goes to their sheet" : " · after resistances"), BPX - 150), M, y + 34, 'italic 24px "IM Fell English", serif', "#6a4a28", "center");
+    bookInk(x, fitName(x, "of " + o.n + (row.kind === "Player" ? " · goes to their sheet" : row.kind === "You" ? " · goes to your sheet" : " · after resistances"), BPX - 150), M, y + 34, 'italic 24px "IM Fell English", serif', "#6a4a28", "center");
     const ay = y + 130;
     bookInk(x, String(bookAmt), M, ay, '104px "IM Fell English", serif', "#2a1708", "center");
     for (const [d, cx] of [[-5, M - 240], [-1, M - 150], [1, M + 150], [5, M + 240]]) {

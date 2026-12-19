@@ -542,6 +542,18 @@ async function archwayPlayer(page, errors) {
   const book = await archwayApi(frame, "book()");
   assert.equal(book.buttons.includes("Strike"), false);
   assert.doesNotMatch(book.text.join("|"), / of \d+/);
+  // A player changes their own HP from their own page; it goes through the sheet's HP box.
+  await press(frame, "page Aster");
+  await bookHas(frame, "goes to your sheet", "own HP tools");
+  assert.equal((await archwayApi(frame, "book()")).buttons.includes("Reveal to players"), false);
+  await press(frame, "Damage");
+  await page.waitForFunction(() => window.hpOps?.length === 1);
+  await press(frame, "Heal");
+  await page.waitForFunction(() => window.hpOps?.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.hpOps), [["damage", "7"], ["heal", "7"]]);
+  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-own-hp.png")});
+  await press(frame, "page Brannoc");
+  assert.equal((await archwayApi(frame, "book()")).buttons.includes("Damage"), false);
   await archwayApi(frame, "closeBook()");
   // R125: the parchment lists the sheet's own abilities; a spell's cast form comes to hand as a letter.
   await archwayApi(frame, "paper()");
@@ -639,6 +651,7 @@ async function runPlayer() {
         </article>`).join("")}</div>
       <ul class="ability-score-list">${["Strength","Dexterity"].map((name, i) => `<li><button type="button"><span>${name}</span><span><b>12</b><small>+${i}</small></span></button>
         <button type="button" class="ability-save"><span>Save</span><strong data-glance-save="${name.slice(0,3).toLowerCase()}">+${i + 2}</strong></button></li>`).join("")}</ul>
+      <div data-hp-quick><input type="number" data-hp-amount>${["damage","heal"].map(op => `<button type="button" data-hp-op="${op}" onclick="(window.hpOps||=[]).push(['${op}',this.parentNode.querySelector('input').value])">${op}</button>`).join("")}</div>
       <section id="roll-skills"><details data-roll-name="Stealth"><summary><span>Stealth</span><strong>+5</strong></summary></details></section>
       <div class="death-saves" data-death-saves hidden><div class="death-save-head"><strong>Death saves</strong><button type="button" data-death-save="stable">Stabilized</button></div>
         <div class="death-save-marks"><span class="death-save-tally"><span class="death-save-label">Successes</span><span data-death-marks="success" role="img" aria-label="1 of 3 successes"></span></span></div>

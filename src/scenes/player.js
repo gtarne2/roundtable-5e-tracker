@@ -158,6 +158,15 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
         (called || own).click();
         return true;
       }
+      // Own HP from the grimoire: the sheet's HP box does the work (concentration, death saves, log).
+      if (action === "damage" || action === "heal") {
+        const box = document.querySelector("[data-hp-quick]"), field = box?.querySelector("[data-hp-amount]");
+        const button = box?.querySelector('[data-hp-op="' + action + '"]');
+        if (!field || !button || id !== board()?.rows.find(row => row.key === "owner")?.id) return false;
+        field.value = String(amount);
+        button.click();
+        return true;
+      }
       if (action === "sheet" || action === "classic") {
         requestAnimationFrame(() => document.dispatchEvent(new Event("roundtable-combat")));
         return "classic";
