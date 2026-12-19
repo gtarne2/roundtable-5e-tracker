@@ -1,0 +1,55 @@
+/* Leave the independent Classic escape above the inspector, including on touch screens. */
+#scroll, .moonlit #scroll { top: max(58px, 6%); max-height: calc(81% - 58px); }
+.moonlit #scroll { max-height: calc(62% - 58px); }
+#sheet h1 { font-size: 3.8rem; font-weight: 500; letter-spacing: -.02em; overflow-wrap: anywhere; margin: 1.2rem 0; }
+#sheet .pages { flex: 1; }
+#sheet .entry, #sheet .full, #sheet .choices button, #adjust button {
+  display: flex;
+  gap: .9rem;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem .65rem;
+  border-top: 1px solid var(--line);
+  font-size: max(14px, 2.25rem);
+}
+#sheet .entry { display: grid; grid-template-columns: 3rem 3rem 1fr auto; width: 100%; text-align: left; overflow-wrap: anywhere; }
+#sheet .entry small, #sheet .entry svg, #sheet .full, #sheet .choices svg, #sheet .subtitle { color: var(--gold); }
+#sheet .entry[aria-current="step"] { background: #f6d9af16; box-shadow: inset 2px 0 var(--gold); }
+#sheet button:hover { background: #f6d9af12; }
+.dossier { text-align: center; overflow-wrap: anywhere; }
+.dossier .emblem { margin: 1.4rem auto 0; }
+.dossier p { font-size: max(14px, 2.2rem); margin-bottom: 1rem; }
+#sheet .choices, #adjust { display: flex; flex-wrap: wrap; align-items: center; margin-top: 1.5rem; }
+#sheet .choices button { flex: 1 auto; }
+#adjust { gap: .7rem; justify-content: center; }
+#adjust label { flex-basis: 100%; font-size: max(13px, 1.9rem); color: var(--gold); }
+#adjust input, #adjust button { background: #0003; border: 1px solid var(--line); border-radius: .6rem; }
+#adjust input { min-width: 0; width: 13rem; padding: .9rem; font-size: max(15px, 2.2rem); }
+#adjust button { padding: .9rem 1.25rem; }
+#adjust [data-edit=damage] { color: #ffb697; }
+#adjust [data-edit=heal] { color: #a9eccb; }
+#attention { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); top: 12px; background: #1b142dec; border: 1px solid var(--line); padding: .4em .9em; font-size: max(14px,2rem); border-radius: 2em; color: var(--gold); }
+.vitals .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#notice { z-index: 6; }
+@media (max-aspect-ratio: 5/4) {
+  #scroll, .moonlit #scroll { max-height: calc(98% - 58px); }
+  .reading #attention { visibility: hidden; }
+  #attention { top: 60px; }
+}
+
+.dossier .resources { display: grid; grid-template-columns: 1fr auto; gap: .6em 1em; font-size: max(14px, 2.2rem); text-align: left; }
+.dossier .resources dd { margin: 0; color: var(--gold); font-variant-numeric: tabular-nums; }
+#sheet .roster-head { display:flex; align-items:center; justify-content:space-between; }
+#sheet .roster-head button { color:var(--gold); min-height:34px; font-size:max(14px,2.1rem); }
+#find-order { width:100%; min-height:34px; font-size:max(15px,2.22rem); border:1px solid var(--line); border-radius:.55rem; padding:.6rem 1.15rem; background:#0003; margin-bottom:.8rem; }
+#find-order::placeholder { color:#fff1d4a6; }
+#empty-order { text-align:center; padding:1em; }
+#sheet .budget { font-size:max(13px,1.9rem); color:var(--gold); }
+#sheet .budget .used { color:#dabfc0; }
+#sheet .dossier .emblem { margin-top:.7rem; }
+#sheet .dossier .flower { width:6rem; height:6rem; }
+#sheet .dossier h1 { margin:.5rem 0; }
+#sheet .dossier .choices { margin-top:.8rem; }
+#sheet .dossier + .full { flex-shrink:0; }
+#sheet .entry[hidden] { display:none; }
+.float:disabled { opacity:1; }

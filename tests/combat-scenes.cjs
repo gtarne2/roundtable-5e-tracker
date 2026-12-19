@@ -1,0 +1,870 @@
+"use strict";
+
+// Exercise the launcher dashboard and its ordinary poller without a Windows helper.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {chromium} = require("playwright");
+const buildScenes = require("../tools/build-combat-scenes.cjs");
+const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+const js = ["launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-monsters",
+  "launcher/dm-monster-assist", "launcher/dm-monster-actions", "launcher/dm-table",
+  "src/combat/rules-search", "launcher/dm-rules", "src/combat/party"].map(file => read(file + ".js")).join("\n");
+// A second frame with no Wishing Pool markup, art or combat code. It runs
+// through the production registry, message port and DM/player adapters.
+const probe = {id:"scene-test", name:"Test scene", html:`<!doctype html>
+<output></output>
+<script>${buildScenes.sceneClientScripts().join("\n")}
+const cues = [];
+let preferences, reply, raw;
+window.addEventListener("message", event => {
+  if (event.source !== parent || event.data?.type !== "connect") return;
+  const port = event.ports[0];
+  port.addEventListener("message", ({data}) => {
+    if (data.type === "view") raw = (action, id, amount) =>
+      port.postMessage({type:"request", serial:data.serial, action, id, amount});
+  });
+});
+const scene = connectCombatScene({
+  onConnect(value) { preferences = value; },
+  onView(view) { document.querySelector("output").textContent = view.role + " · " + view.revision; },
+  onPause(paused) { document.body.toggleAttribute("data-paused", paused); },
+  onReply(error) { reply = error ?? "OK"; document.body.dataset.reply = reply; },
+  onCue(cue) { cues.push(cue); }
+});
+</script>`};
+const bundle = buildScenes([probe]);
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+${read("launcher/dm-dashboard.css")}${read("src/combat/rules-search.css")}</style>${bundle}</head>
+<body data-party-lobby="true" data-party-url="https://roundtable.test/api">${read("launcher/dm-dashboard.html")}
+<script>${js}</script></body></html>`;
+const sceneHtml = Buffer.from(bundle.match(/"html":"([^"]+)"/)[1], "base64").toString();
+assert.doesNotMatch(sceneHtml, /function sample\(\)|Ysolde Vane|undoStack|srd-5.1-monsters|data-action="table"/);
+assert.match(sceneHtml, /SIL OPEN FONT LICENSE/i);
+assert.match(sceneHtml, /Permission is hereby granted/);
+
+const board = {id:"fight-A", revision:0, rows:[], save_details:[], running:false, log:[], round:0};
+const state = {role:"dm", room_id:"private-lease", self_id:"dm", dm_id:"dm", state:"Connected",
+  open:false, members:[], offers:[], combat:board};
+const enemy = (id, hp) => ({id, name:"Ogre", score:14, enemy:{name:"Ogre", hp, max_hp:35, ac:13,
+  conditions:"", notes:"secret-notes", revealed:false}});
+const player = {id:"owner:one", name:"Aster", score:19, damage_recipient:"guest"};
+const member = {name:"Aster", member_id:"guest", online:true, inspection:{
+  vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}};
+const writes = [], hpWrites = [], offerWrites = [];
+let reject = false;
+
+async function run() {
+  const archway = process.argv.includes("--archway");
+  const webgl = archway || process.argv.includes("--webgl");
+  const scratch = path.resolve(__dirname, "../target/tmp/scenes-work");
+  if (webgl) fs.mkdirSync(scratch, {recursive:true});
+  const browser = await chromium.launch({
+    executablePath:process.env.AURORA_TEST_CHROME || undefined,
+    args:webgl ? ["--enable-unsafe-swiftshader"] : ["--disable-webgl"]
+  });
+  // Software WebGL draws the archway slowly; a smaller window keeps the rehearsal practical.
+  const page = await browser.newPage({viewport:archway ? {width:1120, height:630} : {width:1440, height:810}, reducedMotion:"reduce"});
+  page.setDefaultTimeout(webgl ? 90000 : 7000);
+  const errors = [];
+  page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,650)); });
+  page.on("console", msg => { if (msg.type() === "error" && !msg.text().includes("409 (Conflict)")) errors.push(msg.text().slice(0,300)); });
+  await page.addInitScript(() => {
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.type !== "connect") return;
+      const port = event.ports[0];
+      port.addEventListener("message", ({data}) => {
+        if (data.type !== "view") return;
+        window.sendStaleTurn = () => port.postMessage({
+          type:"request", action:"next", serial:data.serial-1, id:data.view.acting
+        });
+      });
+    });
+  });
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== "https://roundtable.test") {
+      errors.push("External request " + url.origin);
+      return route.abort();
+    }
+    if (url.pathname === "/") return route.fulfill({contentType:"text/html", body:html});
+    if (url.pathname === "/api/state") return route.fulfill({json:state});
+    if (url.pathname === "/api/row_hp") hpWrites.push(route.request().postDataJSON());
+    if (url.pathname === "/api/offer") offerWrites.push(route.request().postDataJSON());
+    if (url.pathname === "/api/initiative") {
+      const {command} = route.request().postDataJSON();
+      const edit = command.edit;
+      writes.push(command);
+      if (reject || command.expected_revision !== board.revision)
+        return route.fulfill({status:409, body:"Revision changed"});
+      const row = board.rows.find(row => row.id === edit.id);
+      if (edit.kind === "enemy") row.enemy = edit.enemy;
+      else if (edit.kind === "reveal") row.enemy.revealed = edit.revealed;
+      else if (edit.kind === "monster_action") row.actions.action = false;
+      else if (edit.kind === "next") {
+        board.current = board.next;
+        board.next = player.id;
+        board.round++;
+      } else errors.push(edit.kind);
+      board.revision++;
+    }
+    await route.fulfill({json:[]});
+  });
+  const scene = page.frameLocator("#combat-scene iframe");
+  const action = name => scene.locator('[data-action="' + name + '"]');
+  const wait = (selector, text) => scene.locator(selector).filter({hasText:text}).first().waitFor();
+  function fill() {
+    state.members = [member];
+    Object.assign(board, {rows:[player, enemy("001", 0), enemy("1", 35),
+      {id:"lair", name:"Hollow", score:10, lair:{owner:"001", actions:[]}}],
+      revision:1, running:true, current:player.id, next:"1", round:3});
+  }
+  try {
+    if (webgl) fill();
+    await page.goto("https://roundtable.test/");
+    assert.equal(await page.locator("#combat-scene iframe").count(), 0);
+    if (archway) return await archwayDm({page, scene, board, state, writes, hpWrites, errors, scratch, player});
+    await page.locator("#dm-settings-open").click();
+    await page.locator("#scene-settings select").selectOption("wishing-pool");
+    await page.locator("#scene-settings button").click();
+    if (!webgl) {
+      await wait("#actor", "Awaiting start");
+      fill();
+    }
+    await wait("#actor", "Aster");
+    await wait(".up-next", "Ogre 2");
+    assert.equal(await scene.locator(".float").count(), 4);
+    assert.equal(await page.locator(".party-feedback").innerText(), "");
+    await wait("#round", "03");
+    assert.equal(await page.locator("#dm-round").textContent(), "Round 3");
+    if (webgl) {
+      await scene.locator("#shrine").waitFor();
+      await scene.locator(".float").nth(2).click();
+      await wait("#target", "Ogre · 2");
+      await page.screenshot({path:path.join(scratch, "scene.png")});
+      await scene.locator("#target button").click();
+      await wait("#sheet", "Hidden from players");
+      await page.screenshot({path:path.join(scratch, "inspector.png")});
+      await action("options").click();
+      await scene.locator("#graphics summary").click();
+      await scene.locator("#weather").selectOption("rain");
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem("roundtable-scene-dm-wishing-pool"))?.weather === "rain");
+      assert.deepEqual(errors, []);
+      console.log("WebGL stage and live dashboard rendered.");
+      return;
+    }
+    assert.equal(await scene.locator("#shrine").count(), 0);
+    const projected = await scene.locator("body").evaluate(() => JSON.stringify(view));
+    assert.doesNotMatch(projected, /private-lease|secret-notes|member_id|damage_recipient|template/);
+    await scene.locator("#actor button").click();
+    await wait("#sheet", "Blessed");
+    delete member.inspection;
+    await wait("#sheet", "No shared vitals");
+    assert.doesNotMatch(await scene.locator("main").innerText(), /Blessed|23 \/ 32|AC 17/);
+    await action("close").click();
+    // A name and its lantern share a hit region. The hint follows the
+    // current action, including the second tap after selecting a target.
+    const ogreLantern = scene.locator(".float").nth(2);
+    await scene.locator(".float.active").hover();
+    await wait("#tip","Acting · Inspect");
+    await ogreLantern.hover();
+    await wait("#tip","Set target");
+    await ogreLantern.locator(".caption").click();
+    await wait("#target", "Ogre · 2");
+    await ogreLantern.hover();
+    await wait("#tip","Target · Inspect");
+    await ogreLantern.click();
+    await wait("#sheet","Hidden from players");
+    await action("close").click();
+    await action("order").click();
+    await wait("#sheet h1","Turn order");
+    await scene.locator(".entry").nth(1).click();
+    await wait("#sheet", "Skipped");
+    await wait("#target", "Ogre · 2");
+    await action("back").click();
+    await scene.locator(".entry").nth(2).click();
+    await scene.locator("#amount").fill("7");
+    await scene.locator('[data-edit="damage"]').click();
+    await wait("#sheet", "28 / 35");
+    assert.equal(writes[0].edit.id, "1");
+    assert.equal(writes[0].edit.source, player.id);
+    assert.equal(writes[0].edit.enemy.notes, "secret-notes");
+    await action("reveal").click();
+    await wait("#sheet","Revealed");
+    reject = true;
+    await scene.locator("#amount").fill("4");
+    await scene.locator('[data-edit="heal"]').click();
+    await wait("#notice","declined");
+    await wait("#sheet", "28 / 35");
+    assert.equal(await scene.locator("#amount").inputValue(), "4");
+    reject = false;
+    await scene.locator('[data-edit="heal"]').click();
+    await wait("#sheet","32 / 35");
+    await action("close").click();
+    const committed = writes.length;
+    await scene.locator("body").evaluate(() => window.sendStaleTurn());
+    await wait("#notice", "order changed");
+    assert.equal(writes.length, committed);
+    await action("end").evaluate(button => { button.click(); button.click(); });
+    await wait("#actor","Ogre · 2");
+    await wait("#round","04");
+    assert.equal(writes.filter(c => c.edit.kind === "next").length, 1);
+    assert.equal(await page.locator("#dm-round").textContent(), "Round 4");
+    const ogre = board.rows[2];
+    ogre.actions = {action:true,bonus:true,reaction:true,history:[],rules:[
+      {id:"test",name:"Thunder",text:"Test action",strikes:["test"],policy:{cost:"action",uses:null},counter:{remaining:null}}
+    ]};
+    board.log = [{round:4,kind:"heal",amount:4,to:{name:"Ogre"},what:"A private entry"}];
+    board.revision++;
+    await wait('[data-action="inspect-actor"]',"Actions");
+    await scene.locator(".float").first().click();
+    await wait("#target","Aster");
+    await action("inspect-actor").click();
+    const dmFolio = page.locator("#scene-folio");
+    await dmFolio.locator("#dm-preview-action").waitFor();
+    assert.equal(await dmFolio.locator("h2").textContent(),"Ogre · 2");
+    assert.match(await dmFolio.locator(".folio-state").innerText(),/Target · Aster/);
+    await dmFolio.locator("#dm-preview-action").click();
+    const aim = page.locator('#dm-action-dialog select[aria-label="Target"]').first();
+    assert.equal(await aim.inputValue(),player.id);
+    await page.locator("#dm-action-cancel").click();
+    assert.equal(writes.length,committed + 1);
+    await page.setViewportSize({width:390,height:844});
+    assert.ok(await dmFolio.locator(".folio-body").evaluate(node=>node.scrollWidth<=node.clientWidth+1),"DM actions fit a phone");
+    await page.setViewportSize({width:1440,height:810});
+    await page.locator("#scene-folio > header button").click();
+    assert.equal(await page.locator("#dm-initiative #dm-monster-actions").count(),1);
+    await scene.locator("#actor button").click();
+    await action("target").click();
+    await action("card").click();
+    await page.locator("#combat-scene").waitFor({state:"hidden"});
+    assert.equal(await page.locator("#dm-order").inputValue(), "1");
+    assert.equal(await page.locator("iframe").count(), 1);
+    await scene.locator("body[data-paused]").waitFor({state:"attached"});
+    const before = writes.length;
+    board.rows.push(...Array.from({length:24}, (_, i) => enemy("extra" + i, 20)));
+    board.revision++;
+    await page.locator("#scene-open").click();
+    await scene.locator("body:not([data-paused])").waitFor();
+    await wait("#range", "/ 28");
+    await wait("#target", "Ogre · 2");
+    await action("order").click();
+    assert.equal(await scene.locator(".entry").count(), 28);
+    const find = scene.locator("#find-order");
+    await find.fill("ogre 21");
+    assert.equal(await scene.locator(".entry:visible").count(), 1);
+    await find.press("Enter");
+    await wait("#sheet","Ogre · 21");
+    await action("back").click();
+    assert.equal(await find.inputValue(),"ogre 21");
+    await find.fill("zzmissing");
+    await wait("#empty-order","No matches");
+    await find.press("Escape");
+    assert.equal(await find.inputValue(),"");
+    await action("history").click();
+    await page.locator("#scene-folio[open]").filter({hasText:"A private entry"}).waitFor();
+    assert.doesNotMatch(await scene.locator("body").evaluate(()=>JSON.stringify(view)),/private entry/);
+    await page.locator("#scene-folio > header button").click();
+    await action("close").click();
+    await action("options").click();
+    await scene.locator("#mixer summary").click();
+    await scene.locator("#mix-ambience").fill("39");
+    await action("wallpaper").click();
+    await page.locator("#combat-scene[data-wallpaper]").waitFor();
+    await page.keyboard.press("w");
+    await page.locator("#combat-scene:not([data-wallpaper])").waitFor();
+    await page.locator(".scene-exit").click();
+    await page.locator("#scene-open").click();
+    await wait("#actor","Ogre · 2");
+    assert.equal(await scene.locator("#mix-ambience").inputValue(), "39");
+    await page.locator(".scene-exit").click();
+    await switchScene(page, "#dm-settings-open", probe.id);
+    await scene.locator("output").filter({hasText:"dm"}).waitFor();
+    const testOutput = scene.locator("output");
+    assert.deepEqual(await testOutput.evaluate(() => [scene.target, cues.length, preferences]), ["1", 0, null]);
+    await testOutput.evaluate(() => {
+      scene.savePreferences({volume:"54"});
+      if (!scene.request("actions", scene.view.acting)) throw new Error("The second scene could not open monster actions.");
+    });
+    await dmFolio.locator("#dm-preview-action").waitFor();
+    await page.locator("#scene-folio > header button").click();
+    const expectedRevision = board.revision + 1;
+    assert.equal(await testOutput.evaluate(() => scene.request("damage", "1", 5)), true);
+    await expectProbeRevision(scene, "dm", expectedRevision);
+    await scene.locator('body[data-reply="OK"]').waitFor();
+    assert.equal(board.rows[2].enemy.hp, 27);
+    assert.deepEqual(await testOutput.evaluate(() => cues), [{kind:"damage",id:"1"}]);
+    await page.locator(".scene-exit").click();
+    await scene.locator("body[data-paused]").waitFor({state:"attached"});
+    board.rows[2].enemy.hp = 23;
+    board.revision++;
+    await expectProbeRevision(scene, "dm", board.revision, "attached");
+    await page.locator("#scene-open").click();
+    await scene.locator("body:not([data-paused])").waitFor();
+    assert.equal(await testOutput.evaluate(() => cues.length),1);
+    await page.locator(".scene-exit").click();
+    await switchScene(page, "#dm-settings-open", "wishing-pool");
+    await wait("#target","Ogre · 2");
+    assert.equal(await scene.locator("#mix-ambience").inputValue(), "39");
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("roundtable-scene-dm-scene-test")).volume), "54");
+    state.ended = true;
+    await page.locator("#combat-scene").waitFor({state:"hidden"});
+    assert.equal(await page.locator("iframe").count(),0);
+    assert.equal(writes.length, before + 1);
+    assert.deepEqual(errors, []);
+    console.log("DM scene passed. Live updates, consent, HP, reveal, rejection, next, 28 rows, second renderer and shutdown.");
+  } catch (error) {
+    console.error(await page.locator(".party-feedback,.party-status,#dm-initiative-status").allTextContents());
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
+// Potion Archway needs WebGL. Every request in these runs is routed, so a
+// CDN font or library fetch fails the run: the scene must load offline.
+const step = label => { if (process.env.ARCHWAY_TRACE) console.log(new Date().toISOString().slice(11, 19), label); };
+async function until(frame, test, label) {
+  step(label);
+  const limit = Date.now() + 120000;
+  while (!(await frame.locator("body").evaluate(test))) {
+    if (Date.now() > limit) throw new Error("Timed out: " + label + " · " + await frame.locator("body").evaluate(() =>
+      JSON.stringify({notice:document.getElementById("rtNotice")?.textContent, letters:window.__archway?.letters?.()})).catch(() => ""));
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+}
+const archwayApi = (frame, call) => frame.locator("body").evaluate(new Function("return window.__archway." + call));
+// The room has no HTML cards on desktop: read Acting, Target and tags from the
+// scene's own state, and drive the grimoire by the labels inked on its pages.
+const hudIs = (frame, key, value, label) => until(frame, new Function("return String(window.__archway.hud()." + key + ").includes(" + JSON.stringify(value) + ")"), label);
+const bookHas = (frame, value, label) => until(frame, new Function("return window.__archway.book().text.join('|').includes(" + JSON.stringify(value) + ")"), label);
+async function press(frame, label) {
+  step("press " + label);
+  assert.equal(await archwayApi(frame, "press(" + JSON.stringify(label) + ")"), true, "grimoire button " + label);
+}
+async function archwayReady(frame) {
+  await frame.locator("#rtPanel").waitFor({state:"attached"});
+  await until(frame, () => Boolean(window.__archway && !document.getElementById("load")), "archway ready");
+}
+async function archwayDm({page, scene, board, state, writes, hpWrites, errors, scratch, player}) {
+  Object.assign(board, {rows:[player, {id:"001", name:"Ogre", score:14, enemy:{name:"Ogre", hp:0, max_hp:35, ac:13, conditions:"", notes:"secret-notes", revealed:false}},
+    {id:"1", name:"Ogre", score:14, enemy:{name:"Ogre", hp:35, max_hp:35, ac:13, conditions:"Prone", notes:"secret-notes", revealed:false},
+      actions:{action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder", text:"Test action", strikes:["test"],
+        policy:{cost:"action", uses:null}, counter:{remaining:null}}]}},
+    {id:"lair", name:"Hollow", score:10, lair:{owner:"001", actions:[]}}], revision:1, running:true, current:player.id, next:"1", round:3});
+  state.members = [{name:"Aster", member_id:"guest", online:true, inspection:{vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}}];
+  await page.evaluate(() => localStorage.setItem("roundtable-scene-dm-potion-archway", JSON.stringify({quality:"smooth"})));
+  await switchScene(page, "#dm-settings-open", "potion-archway");
+  await archwayReady(scene);
+  // No menus over the room: no visible HTML panel, only the 3D scene's own UI.
+  assert.equal(await scene.locator("#rtPanel").isVisible(), false);
+  assert.equal(await scene.locator("#rtJournal").isVisible(), false);
+  // A live roster keyed by row ID, with the host's duplicate numbering.
+  assert.deepEqual(await archwayApi(scene, "shelf()"), [player.id, "001", "1", "lair"]);
+  await hudIs(scene, "acting", "Aster", "acting Aster");
+  assert.equal(await page.locator("#dm-round").textContent(), "Round 3");
+  // The bottle tags say who is next.
+  assert.match((await archwayApi(scene, "hud()")).tags[2][1], /Next/);
+  // The DM sees shared vitals as potion fill.
+  assert.equal((await archwayApi(scene, 'fill("' + player.id + '")')).known, true);
+  step("target");
+  // Target with a bottle tap; Acting and Target stay separate.
+  await archwayApi(scene, 'tap("1")');
+  await hudIs(scene, "target", "Ogre · 2", "target Ogre 2");
+  assert.equal(await archwayApi(scene, "target()"), "1");
+  assert.equal(await archwayApi(scene, "acting()"), player.id);
+  await page.screenshot({path:path.join(scratch, "archway-dm.png")});
+  step("actions");
+  // The parchment lists the targeted monster's rules (not ready off its turn), with no panel.
+  await archwayApi(scene, "paper()");
+  await until(scene, () => window.__archway.parchment().list.some(([name, ok]) => name === "Thunder" && !ok), "Thunder listed");
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  await archwayApi(scene, "paper()");
+  step("grimoire");
+  // The grimoire holds Turn order and a page per combatant, with the DM's HP and reveal tools.
+  await archwayApi(scene, "journal()");
+  await bookHas(scene, "Turn order", "book open");
+  assert.equal((await archwayApi(scene, "book()")).page, "1");
+  await bookHas(scene, "hidden from players", "hidden ogre");
+  // A monster's page says whose HP it changes, so its own page never reads like an attack.
+  await bookHas(scene, "of Ogre · 2 · after resistances", "own HP heading");
+  await press(scene, "Damage");
+  await bookHas(scene, "28 of 35", "ogre hit");
+  assert.equal(writes.at(-1).edit.enemy.hp, 28);
+  await press(scene, "Reveal to players");
+  await until(scene, () => window.__archway.book().buttons.includes("Hide from players"), "revealed");
+  // Tapping another line of Turn order turns to that combatant's page.
+  await press(scene, (await archwayApi(scene, "book()")).buttons.find(label => label.startsWith("page ") && !label.includes("Ogre · 2")));
+  assert.notEqual((await archwayApi(scene, "book()")).page, "1");
+  // A player's page: the DM types damage straight onto their sheet, as from Classic.
+  await press(scene, "page Aster");
+  await bookHas(scene, "goes to their sheet", "player HP tools");
+  assert.equal((await archwayApi(scene, "book()")).buttons.includes("Reveal to players"), false);
+  await press(scene, "Damage");
+  for (const limit = Date.now() + 60000; !hpWrites.length;) {
+    if (Date.now() > limit) throw new Error("Timed out: player damage");
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  assert.deepEqual([hpWrites[0].row, hpWrites[0].healing, hpWrites[0].amount], [player.id, false, 7]);
+  await page.screenshot({path:path.join(scratch, "archway-book.png")});
+  await press(scene, "History");
+  await page.locator("#scene-folio[open]").waitFor();
+  assert.equal((await archwayApi(scene, "book()")).open, false);
+  await page.locator("#scene-folio > header button").click();
+  step("bell");
+  // On a player's turn the DM's bell stays still: that turn is the player's to end.
+  await scene.locator("body").evaluate(() => window.__archway.bell());
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  assert.equal(writes.filter(c => c.edit.kind === "next").length, 0);
+  // The player ends their turn; the monster acts.
+  Object.assign(board, {current:"1", next:player.id, round:4, revision:board.revision + 1});
+  await hudIs(scene, "acting", "Ogre · 2", "acting Ogre 2");
+  await hudIs(scene, "round", "4", "round 4");
+  assert.equal(await archwayApi(scene, "acting()"), "1");
+  await archwayLettersDm({page, scene, writes, scratch, player});
+  // On the monster's turn the bell asks the room for the next turn, once.
+  await scene.locator("body").evaluate(() => { window.__archway.bell(); window.__archway.bell(); });
+  await hudIs(scene, "acting", "Aster", "acting Aster");
+  await hudIs(scene, "round", "5", "round 5");
+  assert.equal(writes.filter(c => c.edit.kind === "next").length, 1);
+  step("switch");
+  // Switching renderers keeps the encounter and the viewer's target.
+  await page.locator(".scene-exit").click();
+  await switchScene(page, "#dm-settings-open", "wishing-pool");
+  await scene.locator("#actor").filter({hasText:"Aster"}).waitFor();
+  await scene.locator("#round").filter({hasText:"05"}).waitFor();
+  await page.locator(".scene-exit").click();
+  assert.equal(await page.locator("#dm-round").textContent(), "Round 5");
+  await switchScene(page, "#dm-settings-open", "potion-archway");
+  await archwayReady(scene);
+  await hudIs(scene, "acting", "Aster", "acting after switch");
+  assert.deepEqual(await archwayApi(scene, "shelf()"), [player.id, "001", "1", "lair"]);
+  // R127: the fight ends. The parchment tells the tale from the room's own log (Classic's recap
+  // pop-up stays closed under the scene), and a held candle calls the party's long rest.
+  step("tale");
+  Object.assign(board, {running:false, revision:board.revision + 1, log:[
+    {kind:"damage", round:5, by:{name:"Aster", member_id:"guest"}, to:{name:"Ogre", id:"1", enemy:true}, amount:12, what:"Longsword"},
+    {kind:"heal", round:5, temp:true, by:{name:"Aster", member_id:"guest"}, to:{name:"Aster", member_id:"guest"}, amount:5},
+    {kind:"down", round:5, who:{name:"Ogre"}, by:{name:"Aster", member_id:"guest"}}]});
+  await until(scene, () => window.__archway.tale().on && !window.__archway.tale().rolling, "tale on the parchment");
+  const tale = await archwayApi(scene, "tale(true)");
+  assert.equal(tale.lines[0], "Defeated: Ogre");
+  assert.match(tale.lines[1], /^Heaviest blows: Aster, 12 damage all told · best 12 \(Longsword\)/);
+  assert.equal(await page.locator("#recap-popup[open]").count(), 0);
+  await page.screenshot({path:path.join(scratch, "archway-tale.png")});
+  assert.equal(await archwayApi(scene, 'hold("candle")'), -1);
+  await until(scene, () => window.__archway.rest().phase >= 0, "long rest under way");
+  assert.equal((await archwayApi(scene, "rest()")).kind, "long");
+  assert.deepEqual(offerWrites.map(write => [write.command.recipient, write.command.effect]), [["guest", {kind:"rest", amount:"long"}]]);
+  await page.locator(".scene-exit").click();
+  state.ended = true;
+  await page.locator("#combat-scene").waitFor({state:"hidden"});
+  assert.deepEqual(errors, []);
+  console.log("Potion Archway DM scene passed offline. No menus, roster, target, Actions, grimoire HP, reveal, history, bell, scene switching, the tale and a party rest.");
+}
+// R125: the parchment uses a monster rule; its Preview form comes to hand as a letter.
+async function archwayLettersDm({page, scene, writes, scratch, player}) {
+  step("parchment");
+  await archwayApi(scene, "paper()");
+  await until(scene, () => window.__archway.parchment().holding && window.__archway.parchment().list.some(([name, ok]) => name === "Thunder" && ok), "Thunder ready");
+  await page.screenshot({path:path.join(scratch, "archway-parchment.png")});
+  assert.equal(await archwayApi(scene, 'use("Thunder")'), true);
+  await until(scene, () => window.__archway.letters().some(letter => letter.kind === "form" && letter.state === "held"), "form in hand");
+  assert.ok(await page.locator("#dm-action-dialog").evaluate(node => node.open && node.classList.contains("scene-ghost")));
+  const form = (await archwayApi(scene, "letters()")).find(letter => letter.kind === "form");
+  assert.match(form.title, /Thunder/);
+  const labels = form.items.map(item => item[1]);
+  assert.ok(labels.includes("Target") && labels.includes("Table outcome") && labels.includes("Record action"), labels.join("|"));
+  // The letter asks only what the turn needs: no mode, roll totals, rules text or private notes.
+  assert.ok(!labels.some(label => /Resolution mode|Physical roll total|More options|Private note|Test action/.test(label || "")), labels.join("|"));
+  await page.screenshot({path:path.join(scratch, "archway-form.png")});
+  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Target", ${JSON.stringify(player.id)})`);
+  await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Target" && item[2] === "owner:one"), "target written");
+  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Table outcome", "hit")`);
+  await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Table outcome" && item[2] === "hit"), "outcome written");
+  const before = writes.length;
+  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Record action")`);
+  await until(scene, () => !window.__archway.letters().some(letter => letter.kind === "form"), "form sent");
+  const record = writes.slice(before).find(command => command.edit.kind === "monster_action");
+  assert.equal(record?.edit.action.kind, "record");
+  assert.equal(record.edit.action.action.strikes[0].target, player.id);
+  assert.equal(record.edit.action.action.strikes[0].outcome, "hit");
+  assert.equal(await page.locator("#dm-action-dialog").evaluate(node => node.open), false);
+  step("prompt letter");
+  // A reply card the dashboard shows the DM arrives as a letter on the wind.
+  await page.evaluate(() => {
+    const list = document.getElementById("dm-call-list");
+    list.innerHTML = '<div class="dm-area"><strong>Aster casts Shield</strong><p>The Ogre\'s attack misses.</p><button type="button" onclick="this.parentNode.remove();document.getElementById(\'dm-calls\').hidden=true">Noted</button></div>';
+    document.getElementById("dm-calls").hidden = false;
+  });
+  await until(scene, () => window.__archway.letters().some(letter => letter.title === "Aster casts Shield" && letter.state === "rest"), "letter landed");
+  const note = (await archwayApi(scene, "letters()")).find(letter => letter.title === "Aster casts Shield");
+  assert.equal(await archwayApi(scene, `open(${JSON.stringify(note.id)})`), true);
+  await page.screenshot({path:path.join(scratch, "archway-letter.png")});
+  await archwayApi(scene, `ink(${JSON.stringify(note.id)}, "Noted")`);
+  await until(scene, () => !window.__archway.letters().some(letter => letter.title === "Aster casts Shield"), "letter answered");
+  assert.equal(await page.locator("#dm-calls").evaluate(node => node.hidden), true);
+}
+async function archwayPlayer(page, errors) {
+  const frame = page.frameLocator("#combat-scene iframe");
+  await page.evaluate(() => localStorage.setItem("roundtable-scene-player-potion-archway", JSON.stringify({quality:"smooth"})));
+  await switchScene(page, "#settings", "potion-archway");
+  await archwayReady(frame);
+  assert.equal(await frame.locator("#rtPanel").isVisible(), false);
+  // Two hidden creatures in a row are one blank DM turn: a player cannot count them.
+  // R127: companions are vials beside their owners: one that shares the owner's turn follows the
+  // owner on the sill; one with its own turn keeps its place in the order but stands by its owner.
+  assert.deepEqual(await archwayApi(frame, "shelf()"), ["owner", "pet", "foe", "moth", "guest", "guest/companion/0"]);
+  // The hidden turn's tag says so rather than standing blank.
+  assert.equal((await archwayApi(frame, "hud()")).tags[2][0], "DM turn");
+  const vials = await archwayApi(frame, "vials()");
+  assert.deepEqual(vials.map(([id, owner, , tag]) => [id, owner, tag]), [["pet", "owner", false], ["moth", "owner", false], ["guest/companion/0", "guest", false]]);
+  assert.ok(vials.every(([, , dx]) => dx > 0), "vials stand to the right of their owners");
+  // Temporary HP floats on the potion, for the player and their companion.
+  await until(frame, () => window.__archway.temp("owner").tA > .5, "temp HP layer");
+  assert.equal((await archwayApi(frame, 'temp("pet")')).tmp, 2);
+  // No rest in the middle of a fight.
+  assert.equal(await archwayApi(frame, 'hold("tea")'), -1);
+  assert.equal((await archwayApi(frame, "rest()")).phase, -1);
+  // Fill only where the player may see HP: their own potion and companion.
+  assert.equal((await archwayApi(frame, 'fill("owner")')).known, true);
+  assert.equal((await archwayApi(frame, 'fill("moth")')).known, true);
+  assert.equal((await archwayApi(frame, 'fill("guest")')).known, false);
+  assert.equal((await archwayApi(frame, 'fill("foe")')).known, false);
+  // A masked DM turn cannot be targeted.
+  await archwayApi(frame, 'tap("foe")');
+  assert.equal(await archwayApi(frame, "target()"), null);
+  await archwayApi(frame, 'tap("guest")');
+  await hudIs(frame, "target", "Brannoc", "target Brannoc");
+  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-player.png")});
+  // The grimoire shows another player's page without their HP, and no DM tools.
+  await archwayApi(frame, "journal()");
+  await bookHas(frame, "Turn order", "player book");
+  const book = await archwayApi(frame, "book()");
+  assert.equal(book.buttons.includes("Strike"), false);
+  assert.doesNotMatch(book.text.join("|"), / of \d+/);
+  // A player changes their own HP from their own page; it goes through the sheet's HP box.
+  await press(frame, "page Aster");
+  await bookHas(frame, "goes to your sheet", "own HP tools");
+  assert.equal((await archwayApi(frame, "book()")).buttons.includes("Reveal to players"), false);
+  await press(frame, "Damage");
+  await page.waitForFunction(() => window.hpOps?.length === 1);
+  await press(frame, "Heal");
+  await page.waitForFunction(() => window.hpOps?.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.hpOps), [["damage", "7"], ["heal", "7"]]);
+  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-own-hp.png")});
+  await press(frame, "page Brannoc");
+  assert.equal((await archwayApi(frame, "book()")).buttons.includes("Damage"), false);
+  await archwayApi(frame, "closeBook()");
+  // R125: the parchment lists the sheet's own abilities; a spell's cast form comes to hand as a letter.
+  await archwayApi(frame, "paper()");
+  await until(frame, () => window.__archway.parchment().holding && window.__archway.parchment().list.some(([name]) => name === "Starfall"), "player parchment");
+  // Unprepared spells stay off the parchment.
+  assert.equal((await archwayApi(frame, "parchment()")).list.some(([name]) => name === "Water Walk"), false);
+  // The back holds saves, checks and skills; a tap inks what to roll.
+  assert.equal(await archwayApi(frame, "flip()"), true);
+  await until(frame, () => window.__archway.parchment().checks.includes("Dexterity saving throw"), "checks on the back");
+  assert.ok((await archwayApi(frame, "parchment()")).checks.includes("Stealth check"));
+  assert.equal(await archwayApi(frame, 'check("Dexterity saving throw")'), true);
+  assert.equal((await archwayApi(frame, "parchment()")).say, "Dexterity saving throw");
+  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-checks.png")});
+  assert.equal(await archwayApi(frame, "flip()"), false);
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  await archwayApi(frame, 'use("Mending Light")');
+  await until(frame, () => window.__archway.letters().some(letter => letter.kind === "form" && letter.state === "held"), "cast form in hand");
+  assert.ok(await page.locator("#cast-dialog").evaluate(node => node.open && node.classList.contains("scene-ghost")));
+  const cast = (await archwayApi(frame, "letters()")).find(letter => letter.kind === "form");
+  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-cast.png")});
+  await archwayApi(frame, `ink(${JSON.stringify(cast.id)}, "HP per selected target", 8)`);
+  await page.waitForFunction(() => document.querySelector("input[name=healing]").value === "8");
+  await until(frame, () => window.__archway.letters()[0]?.items.some(item => item[1] === "HP per selected target" && item[2] === "8"), "healing written");
+  await archwayApi(frame, `ink(${JSON.stringify((await archwayApi(frame, "letters()")).find(letter => letter.kind === "form").id)}, "Confirm cast")`);
+  await page.locator("#cast-dialog").waitFor({state:"hidden"});
+  await until(frame, () => !window.__archway.letters().some(letter => letter.kind === "form"), "cast sent");
+  const offers = await page.evaluate(() => Object.values(previewEncounter.delivery().outbox));
+  assert.equal(offers.length, 1);
+  step("save letter");
+  await page.locator("#party-saves").evaluate(node => {
+    node.innerHTML = '<form class="party-card"><strong>Dexterity save, DC 13</strong><button type="button" onclick="this.closest(\'#party-saves\').hidden=true">Save succeeded</button><button type="button">Save failed</button></form>';
+    node.hidden = false;
+  });
+  await until(frame, () => window.__archway.letters().some(letter => letter.title === "Dexterity save, DC 13" && letter.state === "rest"), "save letter landed");
+  const save = (await archwayApi(frame, "letters()")).find(letter => letter.title === "Dexterity save, DC 13");
+  await archwayApi(frame, `open(${JSON.stringify(save.id)})`);
+  await archwayApi(frame, `ink(${JSON.stringify(save.id)}, "Save succeeded")`);
+  await until(frame, () => !window.__archway.letters().some(letter => letter.title === "Dexterity save, DC 13"), "save answered");
+  step("death saves");
+  // At 0 HP the sheet's death-save box comes as a letter.
+  await page.locator("[data-death-saves]").evaluate(node => { node.hidden = false; });
+  await until(frame, () => window.__archway.letters().some(letter => letter.title === "Death saves" && letter.state === "rest"), "death save letter");
+  const dying = (await archwayApi(frame, "letters()")).find(letter => letter.title === "Death saves");
+  assert.ok(dying.items.some(item => item[1] === "1 of 3 successes"), JSON.stringify(dying.items));
+  await archwayApi(frame, `open(${JSON.stringify(dying.id)})`);
+  await archwayApi(frame, `ink(${JSON.stringify(dying.id)}, "Success")`);
+  await until(frame, () => !window.__archway.letters().some(letter => letter.title === "Death saves"), "death save answered");
+  const projection = await frame.locator("body").evaluate(() => JSON.stringify(window.__archway.shelf()));
+  assert.doesNotMatch(projection, /Private Ogre|private-member/);
+  await archwayApi(frame, "bell()");
+  await page.waitForFunction(() => writes === 1);
+  await hudIs(frame, "acting", "DM turn", "DM turn");
+  await page.evaluate(() => {order.joined = false; adapter.sync();});
+  await page.locator("#combat-scene").waitFor({state:"hidden"});
+  assert.deepEqual(errors, []);
+  console.log("Potion Archway player scene passed offline. Own fill only, companion vials, temp HP, masked turn, target, grimoire privacy, Actions and End turn.");
+}
+async function switchScene(page, settings, id) {
+  await page.locator(settings).click();
+  await page.locator("#scene-settings select").selectOption(id);
+  await page.locator("#scene-settings button").click();
+}
+
+async function expectProbeRevision(frame, role, revision, state = "visible") {
+  await frame.getByText(role + " · " + revision, {exact:true}).waitFor({state});
+}
+
+async function runPlayer() {
+  const browser = await chromium.launch({
+    executablePath:process.env.AURORA_TEST_CHROME || undefined, args:/--webgl|--archway/.test(process.argv.join(" ")) ? ["--enable-unsafe-swiftshader"] : ["--disable-webgl"]
+  });
+  try {
+    const page = await browser.newPage({viewport:{width:1280,height:720}, reducedMotion:"reduce"});
+    page.setDefaultTimeout(/--webgl|--archway/.test(process.argv.join(" ")) ? 90000 : 12000);
+    fs.mkdirSync(path.resolve(__dirname, "../target/tmp/scenes-work"), {recursive:true});
+    const errors = [];
+    page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,700)); });
+    const spells = [
+      ["Mending Light","data-healing-cast"],
+      ["Starfall",'data-spell-save="dexterity half" data-save-dc="14" data-base-damage="2d6" data-spell-area="cone 15"'],
+      ["Shield",'data-incoming-events="attack" data-spell-effect="shield"'],["Water Walk",""],["Misty Step",""]
+    ];
+    const fixture = `<!doctype html><head><meta charset="utf-8"><style>${read("src/combat/sheet.css")}</style>${bundle}</head><body data-profile="scene-test">
+      <button id="settings" data-dialog="sheet-settings" onclick="document.querySelector('dialog').showModal()">Settings</button>
+      ${read("src/combat/settings.html")}
+      ${read("src/combat/turns.html")}
+      <div id="inbox"></div><div id="encounter-status"></div><input type="checkbox" id="guidance-without-concentration">
+      <p id="effect-concentration"><span id="effect-concentration-name"></span><span id="effect-concentration-duration"></span></p>
+      <button id="effect-end-concentration"></button>
+      <div id="combat"><h2 id="options-heading"></h2><div id="economy-chips"></div></div>
+      <div id="action-groups">${spells.map(([name,attrs]) => `<article class="option-row" data-pin="${name}">
+        <span class="option-title">${name}</span><span class="spell-level">Level 1</span>
+        <div class="option-execute" data-turn-cost="${name === "Shield" ? "reaction" : "action"}" ${attrs}><button data-cast-spell data-cast-level="1" aria-label="Cast ${name}">Cast</button></div>
+        <div class="option-body"><p data-kind="Spell">Spell</p><div class="description">A private spell description.</div></div>
+        </article>`).join("")}</div>
+      <ul class="ability-score-list">${["Strength","Dexterity"].map((name, i) => `<li><button type="button"><span>${name}</span><span><b>12</b><small>+${i}</small></span></button>
+        <button type="button" class="ability-save"><span>Save</span><strong data-glance-save="${name.slice(0,3).toLowerCase()}">+${i + 2}</strong></button></li>`).join("")}</ul>
+      <div data-hp-quick><input type="number" data-hp-amount>${["damage","heal"].map(op => `<button type="button" data-hp-op="${op}" onclick="(window.hpOps||=[]).push(['${op}',this.parentNode.querySelector('input').value])">${op}</button>`).join("")}</div>
+      <section id="roll-skills"><details data-roll-name="Stealth"><summary><span>Stealth</span><strong>+5</strong></summary></details></section>
+      <div class="death-saves" data-death-saves hidden><div class="death-save-head"><strong>Death saves</strong><button type="button" data-death-save="stable">Stabilized</button></div>
+        <div class="death-save-marks"><span class="death-save-tally"><span class="death-save-label">Successes</span><span data-death-marks="success" role="img" aria-label="1 of 3 successes"></span></span></div>
+        <div class="death-save-actions"><button type="button" data-death-save="success" onclick="this.closest('[data-death-saves]').hidden=true">Success</button><button type="button" data-death-save="failure">Failure</button></div></div>
+      <dialog id="roll-dialog"><section data-roll-section="saves">
+        <details data-roll-name="Wisdom"><summary><span>Wisdom</span><strong>+4 +1d4</strong></summary></details>
+      </section></dialog>
+      ${read("src/combat/concentration.html")}
+      ${read("src/combat/combat-tools.html")}
+      <script>
+      ${read("src/combat/encounter.js")}
+      ${read("src/combat/party-actions.js")}
+      ${read("src/combat/action-economy.js")}
+      const order = {id:"fight",revision:2,joined:true,running:true,round:2,current:"owner",next:"foe",
+        rows:[{id:"owner",key:"owner",name:"Aster",score:17,member_id:"me",shared:["Pip"],companions:[{name:"Pip",local_id:8,initiative:null}],companion_rows:{"8":"pet"}},
+          {id:"foe",key:"party:foe",name:"DM turn",score:null,enemy:{hp:59,name:"Private Ogre"}},
+          {id:"foe2",key:"party:foe2",name:"DM turn",score:null},
+          {id:"moth",key:"companion:7",name:"Opal moth",score:6,member_id:"me"},
+          {id:"guest",key:"party:guest",name:"Brannoc",score:2,member_id:"private-member",shared:["Nib"],hp:51}]};
+      const snapshot = previewEncounter.current();
+      snapshot.progress = {...previewEncounter.emptyProgress(),used:{"Spell slot:1":1},current:"owner",partyClock:{separate:[7]}};
+      snapshot.companions = {sequence:8,seen:[],cards:[{id:7,currentHp:3,maxHp:3,notes:"private-notes"},{id:8,name:"Pip",currentHp:4,maxHp:6,temporary:2}]};
+      localStorage.setItem("aurora-combat-encounter-v1:scene-test", JSON.stringify(snapshot));
+      const encounterTracker = {ownerName:"Aster",hp:state=>({current:state.progress.hp?.current ?? 21,max:26,temporary:3}),
+        damageOwner:(state,amount)=>state.progress.hp={current:21-amount,changed:true},resources:()=>[{key:"Spell slot:1",name:"Level 1 slots",capacity:4}],
+        spendResource:(state,key)=>++state.progress.used[key]<=4};
+      const deathSaves = {damaged:()=>""};
+      const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
+      const sheetSettings = {get:key=>key==="trackActions"};
+      const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),logCast:async()=>{},logHp:()=>{}}};
+      const playbook = {isPrepared:key=>key!=="Water Walk"}, companionControls={available:()=>true};
+      const effectControls = {entries:()=>[],recordShield:state=>state.progress.shield=true};
+      ${read("src/combat/concentration.js")}
+      ${read("src/combat/party-windows.js")}
+      const replies = [];
+      const questions = {room_id:"test",self_id:"me",questions:[]};
+      const windows = setupPartyWindows(document.querySelector("#inbox"),async (kind,data)=>{
+        if (kind === "clock") return [];
+        replies.push(data.command);
+      },()=>windows.sync(questions),previewEncounter.restoreEpoch());
+      partyActions.setRoom({room_id:"test",self_id:"me",members:[{member_id:"private-member",name:"Brannoc"}]});
+      actionEconomy.render();
+      roundtableScenes.registerOptions((card,state) => {
+        card.querySelector("button").disabled=Boolean(actionEconomy.reason(state,"owner",card.querySelector(".option-execute").dataset.turnCost));
+      });
+      const turnReady = id => id === order.current && ["owner","moth"].includes(id);
+      let writes = 0, opened = 0;
+      document.addEventListener("roundtable-combat", () => opened++);
+      const adapter = window.connectPlayerScene({board:()=>order, turnReady, aligned:()=>!order.stale, busy:()=>false,
+        async endTurnFor(id) {
+          if(!turnReady(id))return false;
+          writes++;
+          order.current=order.next;
+          order.revision++;
+          adapter.sync();
+          return true;
+        }});
+      adapter.sync();
+      </script></body>`;
+    await page.route("https://roundtable.test/", route => route.fulfill({contentType:"text/html",body:fixture}));
+    await page.goto("https://roundtable.test/");
+    if (process.argv.includes("--archway")) return await archwayPlayer(page, errors);
+    const pool = page.frameLocator("#combat-scene iframe");
+    const action = name => pool.locator('[data-action="' + name + '"]');
+    await page.locator("#settings").click();
+    await page.locator("#scene-settings select").selectOption("wishing-pool");
+    await page.locator("#scene-settings button").click();
+    await pool.locator(".float").nth(3).click();
+    await pool.locator("#target").filter({hasText:"Brannoc"}).waitFor();
+    await action("inspect-actor").click();
+    const folio = page.locator("#scene-folio");
+    const close = folio.locator("header button");
+    const spell = name => folio.locator(".folio-items details").filter({hasText:name});
+    await folio.locator('input[type=search]').waitFor();
+    assert.equal(await folio.locator(".folio-items details[open]").count(),0);
+    if (process.argv.includes("--webgl")) {
+      const scratch = path.resolve(__dirname,"../target/tmp/scenes-work");
+      fs.mkdirSync(scratch,{recursive:true});
+      await pool.locator("#shrine").waitFor();
+      await page.screenshot({path:path.join(scratch,"actions.png")});
+    }
+    await page.setViewportSize({width:390,height:844});
+    await folio.locator("input[type=search]").fill("starfall");
+    assert.equal(await folio.locator("summary:visible").count(),1);
+    assert.ok(await folio.locator(".folio-body").evaluate(node=>node.scrollWidth<=node.clientWidth+1),"Player actions fit a phone");
+    await folio.locator("input[type=search]").clear();
+    await page.setViewportSize({width:1280,height:720});
+    await folio.locator('.folio-slots [aria-label*="3 of 4"]').waitFor();
+    await folio.getByText("Damage",{exact:true}).click();
+    await page.locator("#concentration-damage input").fill("5");
+    await page.getByRole("button",{name:"Apply damage"}).click();
+    await folio.locator(".folio-health").filter({hasText:"16 / 26 HP"}).waitFor();
+    await spell("Starfall").locator("summary").click();
+    await spell("Starfall").getByRole("button",{name:"Cast Starfall"}).click();
+    assert.equal(await page.locator("#cast-save-targets input:checked").inputValue(),"guest");
+    assert.equal(await page.locator('select[name=mapAim]').inputValue(),"guest");
+    await page.locator("#cancel-cast").click();
+    await spell("Starfall").getByRole("button",{name:"Cast Starfall"}).click();
+    await page.evaluate(()=>{order.stale=true;adapter.sync()});
+    await page.locator("#cast-dialog").waitFor({state:"hidden"});
+    assert.ok(await spell("Starfall").locator("button").isDisabled());
+    await page.evaluate(()=>{order.stale=false;adapter.sync()});
+    await spell("Starfall").locator("summary").click();
+    await folio.getByText("Checks & saves").click();
+    await folio.locator("summary:visible").click();
+    await folio.getByText("Advantage",{exact:true}).click();
+    await folio.locator("output").filter({hasText:"(d4)"}).waitFor();
+    await folio.getByText("Abilities",{exact:true}).click();
+    await spell("Mending Light").locator("summary").click();
+    await spell("Mending Light").getByRole("button",{name:"Cast Mending Light"}).click();
+    assert.equal(await page.locator("#cast-healing-targets input:checked").inputValue(),"party:test:private-member");
+    await page.locator("input[name=healing]").fill("8");
+    await page.getByRole("button",{name:"Confirm cast"}).click();
+    await folio.locator(".folio-state").filter({hasText:"Action spent"}).waitFor();
+    await folio.locator('.folio-slots [aria-label*="2 of 4"]').waitFor();
+    assert.ok(await spell("Mending Light").locator("button").isDisabled());
+    const offers = await page.evaluate(()=>Object.values(previewEncounter.delivery().outbox));
+    assert.equal(offers.length,1);
+    assert.ok(JSON.stringify(offers).includes("private-member"));
+    await close.click();
+    await action("order").click();
+    await action("history").click();
+    await folio.filter({hasText:"Cast Mending Light"}).waitFor();
+    await close.click();
+    await action("close").click();
+    await pool.locator("#actor button").click();
+    await pool.locator("#sheet").filter({hasText:"16 / 26 HP"}).waitFor();
+    await pool.locator(".resources").filter({hasText:"2 / 4"}).waitFor();
+    const projection = await pool.locator("body").evaluate(() => JSON.stringify(view));
+    assert.doesNotMatch(projection, /Mending Light|private spell|Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+    await pool.locator("body").evaluate(()=>window.resumeMarker = "same frame");
+    await action("sheet").click();
+    await page.waitForFunction(() => opened === 1);
+    await page.locator("#scene-open").click();
+    assert.equal(await pool.locator("body").evaluate(()=>window.resumeMarker),"same frame");
+    await pool.locator("#scroll").waitFor({state:"hidden"});
+    await action("end").evaluate(button => {button.click();button.click();});
+    await pool.locator("#actor").filter({hasText:"DM turn"}).waitFor();
+    assert.equal(await action("end").isDisabled(), true);
+    assert.equal(await page.evaluate(() => writes), 1);
+    await page.locator("#party-saves").evaluate(node => {node.innerHTML='<input value="17"><button onclick="this.parentNode.hidden=true">Save succeeded</button>';node.hidden=false;});
+    await pool.locator("#attention").waitFor();
+    await pool.locator("#attention").click();
+    assert.equal(await page.locator("#scene-folio #party-saves input").inputValue(),"17");
+    await page.locator("#scene-folio #party-saves button").click();
+    await page.locator("#scene-folio > header button").click();
+    assert.equal(await page.locator("#encounter > #party-saves").count(),1);
+    assert.equal(await page.evaluate(()=>opened),1);
+    assert.equal(await pool.locator(".float").nth(1).isDisabled(),true);
+    await page.evaluate(()=>{
+      questions.questions.push({window:{id:"test-hit",version:1},question:"attack"});
+      windows.render(questions);
+    });
+    await pool.locator("#attention").click();
+    await folio.getByLabel("Table answer").selectOption("miss");
+    await folio.getByLabel("Use reaction").selectOption({index:1});
+    await close.click();
+    await pool.locator("#attention").click();
+    assert.equal(await folio.getByLabel("Table answer").inputValue(),"miss");
+    await folio.getByRole("button",{name:"Send reply"}).click();
+    await page.waitForFunction(()=>replies.length===2);
+    assert.deepEqual(await page.evaluate(()=>replies.map(r=>r.kind)),["check","reply"]);
+    assert.deepEqual(await page.evaluate(()=>replies[1].reply),{answer:"miss",reacted:true});
+    assert.deepEqual(await page.evaluate(()=>{
+      const p = previewEncounter.current().progress;
+      return [p.shield,p.economyUsed.owner.reaction,p.used["Spell slot:1"]];
+    }),[true,true,3]);
+    await close.click();
+    assert.equal(await page.locator("#inbox > .party-questions").count(),1);
+    await page.evaluate(() => {order.current="moth";adapter.sync();});
+    await pool.locator("#actor").filter({hasText:"Opal moth"}).waitFor();
+    assert.equal(await action("end").isEnabled(), true);
+    await page.evaluate(() => {
+      order.rows.push({id:"e2",name:"Elder Treant Guard 2",score:1},{id:"e1",name:"Elder Treant Guard 1",score:1});
+      order.revision++;
+      adapter.sync();
+    });
+    const guard = pool.locator('.float[aria-label^="Elder Treant Guard 2"]');
+    assert.match(await guard.locator(".caption").innerText(),/… 2$/);
+    await guard.click();
+    await pool.locator("#target").filter({hasText:"Elder Treant Guard 2"}).waitFor();
+    await page.evaluate(()=>{
+      order.rows.reverse();
+      Object.assign(order.rows.find(r=>r.id==="e2"),{name:"DM turn",score:null});
+      order.revision++;
+      adapter.sync();
+    });
+    await pool.locator("#target").filter({hasText:"Select a lantern"}).waitFor();
+    assert.equal(await pool.locator(".float:disabled").count(),2);
+    if (!process.argv.includes("--webgl")) {
+      await page.locator(".scene-exit").click();
+      await switchScene(page, "#settings", probe.id);
+      await pool.locator("output").filter({hasText:"player"}).waitFor();
+      const testOutput = pool.locator("output");
+      assert.equal(await testOutput.evaluate(() => scene.target), null);
+      assert.doesNotMatch(await testOutput.evaluate(() => JSON.stringify(scene.view)), /Private Ogre|private-member|"hp":51|"hp":59/);
+      assert.equal(await testOutput.evaluate(() => scene.setTarget("foe")),false);
+      await testOutput.evaluate(() => raw("damage","guest",7));
+      await pool.locator('body[data-reply^="Change declined"]').waitFor();
+      assert.match(await testOutput.evaluate(() => reply), /declined/);
+      await testOutput.evaluate(() => {
+        if (!scene.request("actions")) throw new Error("The second scene could not open player actions.");
+      });
+      await folio.locator(".folio-items").waitFor();
+      await close.click();
+    }
+    await page.evaluate(() => {order.joined=false;adapter.sync();});
+    await page.locator("#combat-scene").waitFor({state:"hidden"});
+    assert.deepEqual(errors, []);
+    const second = process.argv.includes("--webgl") ? "" : ", second renderer";
+    console.log("Joined-player scene passed. Own HP and slots, privacy, prompts, End Turn, companion eligibility" + second + ".");
+  } finally {
+    await browser.close();
+  }
+}
+(process.argv.includes("--player") ? runPlayer() : run()).catch(error => { console.error(error.message.slice(0,900), error.stack.split("\n").at(-1)); process.exitCode = 1; });
