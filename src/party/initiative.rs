@@ -1114,7 +1114,11 @@ impl Row {
                         .collect::<Vec<_>>()
                 );
             }
-            Participant::Companion { name, .. } => row["name"] = json!(name),
+            // Whose companion it is, so a scene can stand it beside its owner (R127).
+            Participant::Companion { name, member, .. } => {
+                row["name"] = json!(name);
+                row["member_id"] = json!(member);
+            }
             Participant::Lair(lair) => {
                 row["name"] = json!(if dm { lair.name.as_str() } else { "Lair" });
                 if dm {

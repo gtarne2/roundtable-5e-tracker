@@ -191,6 +191,8 @@ function sceneLetters({sources, plain = "", active, changed}) {
   HTMLDialogElement.prototype.showModal = function showModal() {
     const scene = document.getElementById("combat-scene"), folio = document.getElementById("scene-folio");
     if (this === scene || this === folio || !active() || folio?.open) return native.call(this);
+    // The fight recap is the scene's own end-of-fight tale; Classic's Show recap still opens it.
+    if (this.id === "recap-popup") return;
     ghosts.add(this);
     this.classList.add("scene-ghost");
     if (!watched.has(this)) {

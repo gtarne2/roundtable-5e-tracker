@@ -554,7 +554,8 @@ const partyInitiative = (() => {
         byRow.set(row.id, "owner");
         for (const [local, id] of Object.entries(row.companion_rows || {})) byRow.set(id, String(local));
       } else if (row.key?.startsWith("companion:")) byRow.set(row.id, row.key.slice(10));
-      else if (row.member_id) byRow.set(row.id, "party:" + view.room_id + ":" + row.member_id);
+      // Another player's own row (companion rows name their owner too, but are not that player).
+      else if (row.member_id && Array.isArray(row.shared)) byRow.set(row.id, "party:" + view.room_id + ":" + row.member_id);
     }
     const result = new Set([String(cardId)]);
     for (const id of aura.inside) if (byRow.has(id)) result.add(byRow.get(id));

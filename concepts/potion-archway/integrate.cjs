@@ -82,7 +82,7 @@ function body(html) {
   edit("const short=o=>o.side=='ally'?o.n.split(' ')[0]:o.n;", "const short=o=>shortName(o);");
   edit("const me=F.indexOf(o)===VIEW;", "const me=!!o.mine&&o.known;");
   edit("let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?'Resting':'Corked';else if(me)s='You · '+o.hp+' / '+o.max;",
-    "let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?downWord(o):'Defeated';else if(me)s=o.hp+' / '+o.max+' HP';s=tagStatus(o,s);");
+    "let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?downWord(o):'Defeated';else if(me)s=o.hp+' / '+o.max+' HP'+(o.tmp?' +'+o.tmp:'');s=tagStatus(o,s);");
   // A creature at 0 HP stays standing in its place (dim and frosted), so it never falls across its neighbours.
   edit("const tp=down&&o.side=='ally'?1:0;", "const tp=0;");
   // The quill stands in the ink: its shaft passes through the middle of the inkwell's neck (the old
@@ -95,6 +95,26 @@ function body(html) {
     "const nm=fitName(x,short(o).replace(/^The /,''),w-70);");
   edit("if(s){x.font='italic 40px \"IM Fell English\", serif';x.fillStyle=me?'#8a3a10':'#5a4228';",
     "if(s){x.font='italic 40px \"IM Fell English\", serif';x.fillStyle=tagInk(o,me);while(x.measureText(s).width>w-60&&parseInt(x.font)>24)x.font='italic '+(parseInt(x.font)-2)+'px \"IM Fell English\", serif';");
+
+  // Temporary HP: a layer of warm gold floats on top of the potion, over a bright seam where
+  // the potion's own HP ends. With temp HP the bottle holds HP + temp, so a full potion has room.
+  edit("dk:{value:0},hl:{value:0}};o.u=u;", "dk:{value:0},hl:{value:0},tw:{value:99},tA:{value:0}};o.u=u;");
+  edit("uniform float t,glow,down,seed,star,fill,conc,ftop,lv,dk,hl,sl;", "uniform float t,glow,down,seed,star,fill,conc,ftop,lv,dk,hl,sl,tw,tA;");
+  edit(" // a wound: a dark cloud billows", ` float tz=smoothstep(tw-.003,tw+.003,vP.y)*tA,tg=fbmP(9.,vec2(t*.15+seed,vP.y*14.-t*.35));
+ col=mix(col,vec3(.62,.44,.16)*(.34+.22*tg)*(.6+.6*core),tz*.88)+vec3(1.,.82,.45)*smoothstep(.006,.0,abs(vP.y-tw))*tA*.22;
+ // a wound: a dark cloud billows`);
+  edit("uniform float t,glow,down,seed,star,conc,dk,hl,rS;", "uniform float t,glow,down,seed,star,conc,dk,hl,rS,tA;");
+  edit(" col=mix(col,col*vec3(.28,.24,.34),dk*.6);col+=vec3(1.,.78,.4)*hl*.08;", " col=mix(col,vec3(.62,.44,.16)*(.3+.2*sw),tA*.85);\n col=mix(col,col*vec3(.28,.24,.34),dk*.6);col+=vec3(1.,.78,.4)*hl*.08;");
+  edit("dk:u.dk,hl:u.hl,rS:o.su.rS}", "dk:u.dk,hl:u.hl,tA:u.tA,rS:o.su.rS}");
+  edit("const v0=volAt(o,o.lvF),f=o.hp>0?Math.max(.03,hf):-.04;tl=lvAt(o,Math.max(0,v0+f*(1-v0)))}",
+    "const tp=o.hp>0?o.tmp||0:0,D=Math.max(o.max,Math.max(0,o.hp)+tp),v0=volAt(o,o.lvF),f=o.hp>0?Math.max(.03,o.hp/D):-.04;tl=lvAt(o,Math.max(0,v0+(tp?Math.min(1,(o.hp+tp)/D):f)*(1-v0)));tw=tp?lvAt(o,Math.max(0,v0+f*(1-v0))):tl+.05}");
+  edit("o.dk=Math.max(0,(o.dk||0)-dt*.3);", "if(o.twC==null)o.twC=tw;o.twC+=(tw-o.twC)*Math.min(1,dt*1.6);o.u.tw.value=o.twC;o.tA=(o.tA||0)+(((show&&o.tmp>0&&o.hp>0)?1:0)-(o.tA||0))*Math.min(1,dt*1.2);o.u.tA.value=o.tA;o.dk=Math.max(0,(o.dk||0)-dt*.3);");
+  edit("let tl=o.fillTop+.03;", "let tl=o.fillTop+.03,tw=99;");
+
+  // R127: a companion is a small vial leaning on its owner's bottle, in the owner's place on the sill.
+  edit("const slotX=i=>(i-(N-1)/2)*PSL,slotZ=i=>WZ-.36+(i%2?.06:-.06);", "const slotX=i=>rtSlot(i).x,slotZ=i=>rtSlot(i).z;");
+  edit("const bs=BS*(o.side=='foe'&&o.max>40?1.15:1);", "const bs=BS*(o.rider?.55:o.side=='foe'&&o.max>40?1.15:1);");
+  edit("o.g.rotation.set(0,0,0);liftO=null", "o.g.rotation.set(0,0,o.lean||0);liftO=null");
 
   // Potion fill shows health only where the projection includes HP.
   edit("const show=(VIEW<0||i===VIEW)&&!(o.side=='foe'&&o.hp<=0)", "const show=o.known&&!(o.side=='foe'&&o.hp<=0)");
@@ -163,9 +183,13 @@ function body(html) {
   edit("function liftUp(o){if(holding||", "function liftUp(o){if(!o||o.masked)return;if(holding||");
   edit("liftO=o;liftTo=1;liftRot=0;sel=F.indexOf(o);o.sl=1;hud();", "liftO=o;liftTo=1;liftRot=0;o.sl=1;");
 
-  // Rests, letters and the end-of-fight tale are presentation only until they can
-  // follow real Roundtable events, so nothing at the table triggers them here.
-  edit("function holdTick(){", "function holdTick(){holdC=null;return;");
+  // Rests follow Roundtable: holding a candle or the cup asks for a real rest (rtRestAsk), and the
+  // time-lapse plays once it is called or taken. HP, slots and powers come back from the sheets.
+  edit("const k=holdC.k;holdC=null;eatUp=true;drag=null;k=='candle'?longRest():shortRest()}}", "const k=holdC.k;holdC=null;eatUp=true;drag=null;rtRestAsk(k=='candle'?'long':'short')}}");
+  edit("function wakeRested(){", "function wakeRestedDemo(){");
+  edit("function shortRested(){", "function shortRestedDemo(){");
+  // The tale's corner turns to the back of the parchment, not the demo's brewing notes.
+  edit("watch.',c,PORT?PH-108:PH-56)}\n inkify(x);dogEar(x,'Brewing notes');", "watch.',c,PORT?PH-108:PH-56)}\n inkify(x);dogEar(x,'Turn over');");
 
   // Presentation settings go through the controller (the frame has no storage).
   edit("$('qBtn').onclick=e=>{e.stopPropagation();localStorage.setItem('pa-quality',CINE?'smooth':'cinematic');location.reload()};",

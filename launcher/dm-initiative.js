@@ -1026,8 +1026,17 @@ function setupDmInitiative(request, refresh) {
           ac:vitals?.effective_ac, conditions:vitals?.conditions?.join(", "), concentration:vitals?.concentration,
           ...(saves ? {deathSaves:{successes:saves.successes || 0, failures:saves.failures || 0, stable:Boolean(saves.stable), dead:Boolean(saves.dead)}} : {})};
       });
-      return {encounter:board.id, revision:board.revision, rows, phase:panel.dataset.phase, round:board.round,
-        acting:board.running ? board.current : null, next:board.running ? board.next : null, busy,
+      // R127: companions stand beside their owners. One with its own initiative keeps its row and
+      // names its owner; one that acts on its owner's turn has no row, so it is listed as a rider.
+      const ownerOf = new Map(board.rows.filter(row => row.damage_recipient).map(row => [row.member_id, row.id]));
+      const riders = [];
+      rows.forEach((item, k) => {
+        const row = board.rows[k];
+        if (item.kind === "Companion" && ownerOf.has(row.member_id)) item.owner = ownerOf.get(row.member_id);
+        if (item.kind === "Player") (row.shared || []).forEach((name, n) => riders.push({id:row.id + "/companion/" + n, name, kind:"Companion", owner:row.id}));
+      });
+      return {encounter:board.id, revision:board.revision, rows, riders, phase:panel.dataset.phase, round:board.round,
+        acting:board.running ? board.current : null, next:board.running ? board.next : null, busy, canRest:!el("dm-rest").hidden,
         attention:responseNodes.some(node => !node.hidden)};
     },
     // R125: the scenes that read letters see the room's own reply cards as letters.
@@ -1039,6 +1048,7 @@ function setupDmInitiative(request, refresh) {
       "#dm-action-dialog fieldset > p", "#dm-action-dialog fieldset > div", "#dm-action-dialog details.dm-more",
       '#dm-action-dialog label:has(> input[aria-label="Physical roll total"])', "#dm-area-list tr:has(> th)"].join(", "),
     news:() => el("dm-initiative-status")?.textContent.trim() || "",
+    recap:() => room?.combat && !room.combat.running && typeof fightRecap === "function" ? fightRecap(room.combat.log) : null,
     // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
     use(id, ruleId, {target}) {
       const board = room?.combat;
@@ -1093,10 +1103,17 @@ function setupDmInitiative(request, refresh) {
       } else return false;
       return true;
     },
-    async dispatch(action, id, amount) {
+    async dispatch(action, id, amount, detail) {
       const board = room?.combat;
       if (!board || room.ended || busy) return false;
       if (action === "classic") return "classic";
+      // The same party rest call as Classic's Long rest / Short rest buttons (R90).
+      if (action === "rest") {
+        const call = el("dm-rest").querySelector("[data-party-rest=" + (detail.kind === "long" ? "long" : "short") + "]");
+        if (board.running || el("dm-rest").hidden || !call || call.disabled) return "No players at the table to rest.";
+        call.click();
+        return true;
+      }
       if (action === "next") return board.running && board.current === id && change({kind:"next"});
       const row = board.rows.find(item => item.id === id);
       if (!row) return false;

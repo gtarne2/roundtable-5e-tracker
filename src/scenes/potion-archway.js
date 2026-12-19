@@ -29,7 +29,7 @@ var rtPaperFor = null, rtView = null, rtPanel = null, rtInspect = null, rtOpener
 var rtSound = PREFS.sound === "on";
 const rtById = new Map();
 const rtEsc = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const rtRow = id => rtView?.rows.find(row => row.id === id);
+const rtRow = id => (rtView?.shelf || rtView?.rows)?.find(row => row.id === id);
 const rtMine = row => row.kind === "You" || row.kind === "Your companion";
 const rtSide = row => row.kind === "Lair" ? "lair" : row.kind === "Enemy" || row.masked || row.kind === "DM turn" ? "foe" : "ally";
 const rtLooks = [["flask", .62], ["jug", .6], ["square", .6], ["cone", .55], ["vial", .72], ["tiny", .6], ["tear", .6]];
@@ -65,6 +65,13 @@ function fitName(x, name, width) {
 function tagStatus(o, status) {
   const marks = [o.id === rtView?.acting && "Acting", o.id === scene.target && "Target", o.id === rtView?.next && o.id !== rtView?.acting && "Next",
     o.row?.revealed === false && "Hidden", o.row?.skipped && o.side === "lair" && "Skipped"].filter(Boolean);
+  // The owner's tag speaks for a companion's vial.
+  for (const r of rtRiderRows(o)) {
+    const full = r.name.replace(/^The /, ""), name = full.length <= 14 ? full : shortName({n:r.name, side:"ally"});
+    if (r.id === rtView.acting) marks.unshift(name + " acting");
+    else if (r.id === rtView.next) marks.push(name + " next");
+    if (r.id === scene.target) marks.push(name + " targeted");
+  }
   return [...marks, status].filter(Boolean).join(" · ");
 }
 // A friend at 0 HP: unconscious while the death saves run, then stable or dead.
@@ -89,16 +96,25 @@ function rtSync(o, row) {
     o.sl = Math.max(o.sl || 0, .9);
   }
   o.hp = hp; o.max = max; o.sub = row.kind;
+  // Temporary HP floats on the potion as a gold layer (lvTick); a gain glints and chimes.
+  const tmp = o.known ? Math.max(0, Number(row.temp) || 0) : 0;
+  if (o.lab && o.tmp != null && tmp < o.tmp && o.mine) { o.flick = 1; o.sl = Math.max(o.sl || 0, .6); sfx("hit"); }
+  else if (o.lab && o.tmp != null && tmp > o.tmp && o.hp > 0) { o.hl = 1; o.sl = Math.max(o.sl || 0, .7); sfx("warm"); burst(topOf(o), 0xffd890, 40, true, 1.6); }
+  o.tmp = tmp;
   const conditions = rtConditions(row);
-  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, conditions, row.revealed, row.skipped, row.deathSaves, o.id === rtView?.acting, o.id === scene.target, o.id === rtView?.next]);
+  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, o.tmp, rtRiderRows(o).map(r => [r.name, r.id === rtView.acting, r.id === rtView.next, r.id === scene.target]), conditions, row.revealed, row.skipped, row.deathSaves, o.id === rtView?.acting, o.id === scene.target, o.id === rtView?.next]);
   if (o.lab && sign !== o.sign) { o.c = conditions; label(o); buildBugs(o); }
   o.c = conditions; o.sign = sign;
   // A hidden DM turn shows only its blank tag on the sill.
   for (const node of [o.g, o.cs, o.caus]) if (node) node.visible = !o.masked;
+  if (o.rider != null) for (const node of [o.lab, o.str]) if (node) node.visible = false;
 }
 function rtBottle(row) {
   const seed = rtHash(row.id), [shape, frac] = rtLooks[seed % rtLooks.length];
-  const o = {id:row.id, side:rtSide(row), fl:rtInks[(seed >>> 8) % rtInks.length], shape, frac, c:[], ds:[0, 0], ab:[], ap:1};
+  // A companion: a stoppered vial in its owner's colours.
+  const rider = row.owner != null && rtView.rows.some(item => item.id === row.owner) ? row.owner : null;
+  const o = rider != null ? {id:row.id, rider, side:"ally", fl:rtInks[(rtHash(rider) >>> 8) % rtInks.length], shape:"vial", frac:.72, c:[], ds:[0, 0], ab:[], ap:1}
+    : {id:row.id, side:rtSide(row), fl:rtInks[(seed >>> 8) % rtInks.length], shape, frac, c:[], ds:[0, 0], ab:[], ap:1};
   rtSync(o, row);
   return o;
 }
@@ -118,9 +134,36 @@ function rtDrop(o) {
   [o.g, o.caus, o.cs, o.lab, ...(o.seals || [])].forEach(kill);
 }
 
+// R127: places on the sill. A companion vial stands just right of its owner's bottle, in half a
+// place of its own, leaning toward the owner; everyone else has a whole place.
+var rtSeats = [], rtSeatN = 0;
+function rtSlot(i) {
+  const at = rtSeats[i], s = at ? at.s : i, top = at ? rtSeatN : N - 1;
+  return {s:Math.floor(s), x:(s - top / 2) * PSL, z:WZ - .36 + (Math.floor(s) % 2 ? .06 : -.06) + (at?.dz || 0)};
+}
+function rtLayout() {
+  rtSeats = [];
+  const here = new Map(F.map(o => [o.id, o]));
+  const rides = o => o.rider != null && here.has(o.rider) && here.get(o.rider).rider == null;
+  let at = 0;
+  F.forEach((o, i) => {
+    if (rides(o)) return;
+    rtSeats[i] = {s:at, dz:0}; o.lean = 0;
+    let rode = false;
+    F.forEach((r, k) => {
+      if (r.rider !== o.id || !rides(r)) return;
+      at += rode ? .45 : .58; rode = true; rtSeats[k] = {s:at, dz:.05}; r.lean = .11;
+      if (r.g && r !== liftO) r.g.rotation.z = r.lean;
+    });
+    at += rode ? .95 : 1;
+  });
+  rtSeatN = Math.max(0, at - 1);
+}
+const rtRiderRows = o => (rtView?.shelf || []).filter(row => row.owner === o.id && row.id !== o.id);
+
 // Every row stands on the sill in initiative order (no paging yet).
 function rtRoster(fresh, previous) {
-  const shown = rtView.rows, keep = new Set(shown.map(row => row.id));
+  const shown = rtView.shelf, keep = new Set(shown.map(row => row.id));
   for (const [id, o] of rtById) if (!keep.has(id)) { rtDrop(o); rtById.delete(id); }
   const known = new Set(previous?.rows.map(row => row.id));
   F.length = 0;
@@ -130,9 +173,13 @@ function rtRoster(fresh, previous) {
     if (o) rtSync(o, row); else { o = rtBottle(row); rtById.set(row.id, o); added.push(o); }
     F.push(o);
   }
-  N = F.length; PSL = N > 1 ? Math.min(.4, rowW() / (N - 1)) : .4;
+  N = F.length;
+  rtLayout();
+  PSL = rtSeatN > 0 ? Math.min(.4, rowW() / rtSeatN) : .4;
   for (const o of added) {
     makeBottle(o, F.indexOf(o)); makeSeals(o); rtSync(o, o.row);
+    // A vial is small and leans on its owner; its own tag and string stay hidden (the owner's tag speaks for it).
+    if (o.rider != null) { o.hit.scale.set(.5, .55, .5); o.hit.position.y = .2; o.g.rotation.z = o.lean || 0; }
     if (ENVT) { o.glassM.envMap = ENVT; o.glassM.envMapIntensity = .4; }
     // A creature that joins a running fight brews itself on the sill.
     if (!fresh && previous && !known.has(o.id) && rtView.phase === "fight" && o.side === "foe" && !brewing && !RM) {
@@ -150,6 +197,87 @@ function rtMoth(id) {
   if (!o) return;
   wFrom.copy(wisp.position); wTo = topOf(o).add(new THREE.Vector3(.1, .35, .15)); wT = 0;
 }
+
+/* ---------- the tale of the fight ---------- */
+// When Roundtable ends a fight, the parchment rolls up and unrolls with the room's own
+// recap, written line by line. It stays until the next fight starts or the log is cleared.
+var rtTaleKey = null;
+function rtTaleLines(t) {
+  const first = name => String(name || "").split(" ")[0];
+  const people = t.people || [];
+  const top = value => people.reduce((best, who) => value(who) > 0 && (!best || value(who) > value(best)) ? who : best, null);
+  const tally = list => list.map(({name, n}) => n > 1 ? name + " ×" + n : name).join(" · ");
+  const lines = [];
+  lines.push(["cork", "Defeated", t.defeated?.length ? tally(t.defeated) : "Nobody fell tonight"]);
+  const blows = top(who => who.dealt);
+  lines.push(["blade", "Heaviest blows", blows ? first(blows.name) + ", " + blows.dealt + " damage all told" +
+    (blows.best ? " · best " + blows.best.amount + (blows.best.what ? " (" + blows.best.what + ")" : "") : "") : "Shared fairly round the table"]);
+  const kind = top(who => who.healed + who.temp);
+  lines.push(["drop", "Kindest hands", !kind ? "Nobody needed mending" : first(kind.name) +
+    (kind.healed ? " mended " + kind.healed + " hit points" + (kind.temp ? " and gave " + kind.temp + " temporary" : "") : " gave " + kind.temp + " temporary hit points")]);
+  const down = (rtView?.rows || []).filter(row => ["Player", "You"].includes(row.kind) && row.hp != null && row.hp <= 0);
+  const hurt = top(who => who.taken);
+  lines.push(["seal", "Closest call", down.length ? down.map(row => first(row.name) + (row.deathSaves?.dead ? " fell" : row.deathSaves?.stable ? " is stable" : " is still unconscious")).join(" · ")
+    : hurt ? first(hurt.name) + " took " + hurt.taken + " damage and kept standing" : "Nobody took a scratch. Splendid."]);
+  const spells = people.reduce((n, who) => n + who.spells.reduce((m, s) => m + s.n, 0), 0), caster = top(who => who.spells.reduce((m, s) => m + s.n, 0));
+  lines.push(["spark", "Magic spent", spells ? spells + " spell" + (spells > 1 ? "s" : "") + " cast · " + first(caster.name) + ": " + tally(caster.spells) : "Not a drop. Saving it for later?"]);
+  const r = Math.max(1, t.rounds || 1);
+  lines.push(["moon", "The night", r + " round" + (r > 1 ? "s" : "") + " under a full moon · " + (teaW < .7 ? "the tea went cold" : "the tea is still warm")]);
+  return lines;
+}
+// loud: the fight just ended here (banner, gust, the friends glow, the quill writes). Otherwise
+// the scene opened after a fight, and the tale is simply on the parchment.
+function rtTaleShow(tale, loud) {
+  const key = rtTaleKey = tale.key;
+  taleL = rtTaleLines(tale); fightOver = true;
+  if (loud) { sfx("end"); banner("The fight is over", "The parchment tells the tale."); }
+  // Opened after the fight, or with reduced motion: the tale is simply there, already written.
+  if (!loud || RM) { taleOn = true; taleW = taleL.length; taleD = -1; drawParch(); return; }
+  endG = 1.15; gust = 1.3;
+  F.forEach((o, i) => { if (o.side === "ally" && !o.masked && o.hp > 0) setTimeout(() => { o.hl = 1; burst(topOf(o), 0xffe2a0, 40, true, 1.6); }, 700 + i * 240); });
+  setTimeout(() => {
+    if (rtTaleKey !== key) return;
+    if (holding) putDown();
+    rollSwap(() => { if (rtTaleKey === key) { taleOn = true; taleW = 0; taleD = -1; drawFront(); } });
+    if (!saver && !photo && !bookHold && !ltHeld && restPh < 0) pitchT = LD();
+  }, 2300);
+}
+function rtTaleOff() {
+  if (rtTaleKey == null && !taleOn) return;
+  rtTaleKey = null; fightOver = false; taleL = [];
+  if (taleOn && RM) { taleOn = false; drawParch(); }
+  else if (taleOn) rollSwap(() => { if (rtTaleKey == null) { taleOn = false; drawParch(); } });
+}
+function rtTale(fresh, previous) {
+  const tale = rtView.phase !== "fight" ? rtView.tale : null;
+  if (!tale) { rtTaleOff(); return; }
+  if (tale.key === rtTaleKey) return;
+  // The log grew after the end (a late heal, say): the tale rewrites quietly.
+  if (rtTaleKey != null && taleOn) { rtTaleKey = tale.key; taleL = rtTaleLines(tale); taleW = taleL.length; drawParch(); return; }
+  rtTaleShow(tale, !fresh && previous?.phase === "fight");
+}
+
+/* ---------- rests ---------- */
+// Hold a candle (long rest) or the teacup (short rest) once the fight is over. The DM calls
+// the party's rest; a player opens their sheet's rest, whose form comes as a letter.
+function rtRestAsk(kind) {
+  if (!rtView || restPh >= 0) return;
+  if (rtView.phase === "fight") { rtNotify("Rest once the fight is over."); return; }
+  if (!rtView.canRest) { rtNotify(rtView.role === "dm" ? "No players at the table to rest." : "Join the table to rest."); return; }
+  sfx(kind === "long" ? "snuff" : "cup");
+  rtRequest("rest", undefined, undefined, {kind});
+}
+function rtRestPlay(kind) {
+  if (restPh >= 0) return;
+  kind === "long" ? longRest() : shortRest();
+}
+// The time-lapse is the room's: real HP, slots and powers arrive from the sheets.
+function wakeRested() {
+  F.forEach(o => { if (o.side === "ally" && !o.masked) { o.hl = 1; o.sl = .8; } });
+  for (const c of cands) { for (const d of c.dr) d.ms.forEach(m => { S.remove(m); }); c.dr = []; spawnDrip(c, undefined, rnd(.2, .4)); }
+  burnT0 = T; burnTick(0); teaW = 1; sfx("heal"); setTimeout(() => sfx("birds"), 300); hud();
+}
+function shortRested() { drawParch(); }
 
 /* ---------- interface ---------- */
 document.body.insertAdjacentHTML("beforeend", `
@@ -206,6 +334,8 @@ function requestTurn() {
 }
 function bottleTap(o) {
   if (!o || !rtView || o.masked) return;
+  // A companion that acts on its owner's turn has no turn of its own to target: its page opens.
+  if (o.row.rides) { o.wobT = 0; sfx("clink", o); if (!narrow()) { bookSel = F.indexOf(o); openBook(); } return; }
   const row = o.row, intent = sceneRowAction(rtView, row, scene.target);
   o.wobT = 0; sfx("clink", o);
   if (intent === "inspect") { if (narrow()) rtOpen("inspect", row.id); else { bookSel = F.indexOf(o); openBook(); } }
@@ -320,7 +450,7 @@ function drawRight(c, o) {
     y = ay + 128;
     if (row.kind === "Enemy") { bookButton(x, "R", row.revealed ? "Hide from players" : "Reveal to players", M, y + 36, 420, "#4a3a6a", () => rtRequest("reveal", o.id), busy); y += 76; }
   }
-  if (row) {
+  if (row && !row.rides) {
     const actions = dm ? row.kind === "Enemy" && row.actions === true : row.kind === "You";
     bookButton(x, "R", scene.target === o.id ? "Clear target" : "Set target", actions ? M - 130 : M, y + 40, actions ? 230 : 300, "#8a4a00",
       () => { scene.setTarget(scene.target === o.id ? null : o.id); bookDirty = true; });
@@ -332,15 +462,17 @@ function drawRight(c, o) {
   bookInk(x, "Turn order", 70, y + 22, '32px "IM Fell English SC", serif', "#3a220e");
   bookButton(x, "R", "History", BPX - 170, y + 22, 170, "#5a3414", () => { bookDown(); rtRequest("history"); });
   y += 64;
-  const rows = rtView?.rows || [], room = Math.max(1, Math.floor((BPY - 126 - y) / 42));
+  const rows = rtView?.shelf || [], room = Math.max(1, Math.floor((BPY - 126 - y) / 42));
   const at = Math.max(0, Math.min(rows.length - room, rows.findIndex(r => r.id === o?.id) - Math.floor(room / 2)));
   for (const r of rows.slice(at, at + room)) {
     const fo = rtById.get(r.id), open = r.id === o?.id;
     const mark = r.id === rtView.acting ? "☾ " : r.id === scene.target ? "◎ " : "";
     x.globalAlpha = r.masked ? .5 : 1;
     inkT(x, String(r.score ?? ""), 78, y, '24px "Alegreya Sans", sans-serif', "#6a4a28");
-    bookInk(x, mark + r.name, 122, y, (open ? "600 " : "") + '30px "Alegreya Sans", sans-serif', r.id === rtView.acting ? "#2c4c86" : r.id === scene.target ? "#8a4a00" : "#2a1708");
-    if (open) { x.strokeStyle = "rgba(40,20,8,.5)"; x.lineWidth = 2; x.beginPath(); x.moveTo(122, y + 7); x.lineTo(122 + x.measureText(mark + r.name).width, y + 8); x.stroke(); }
+    if (r.rides) { bookInk(x, "and " + mark + r.name, 150, y, 'italic 26px "IM Fell English", serif', "#5a3a1a"); }
+    else bookInk(x, mark + r.name, 122, y, (open ? "600 " : "") + '30px "Alegreya Sans", sans-serif', r.id === rtView.acting ? "#2c4c86" : r.id === scene.target ? "#8a4a00" : "#2a1708");
+    const nx = r.rides ? 150 : 122;
+    if (open) { x.strokeStyle = "rgba(40,20,8,.5)"; x.lineWidth = 2; x.beginPath(); x.moveTo(nx, y + 7); x.lineTo(nx + x.measureText((r.rides ? "and " : "") + mark + r.name).width, y + 8); x.stroke(); }
     x.globalAlpha = 1;
     if (fo && !r.masked) { hitBox("R", 70, y - 30, BPX - 90, y + 11, () => bookPage(fo)); bookHits.at(-1).label = "page " + r.name; }
     y += 42;
@@ -629,6 +761,7 @@ function rtChecksSide(x, st) {
   return hits;
 }
 function drawFront0() {
+  if (taleOn) { drawTale(); return; }
   const st = rtPaperState(), hits = rtPaperSide(px, st, "front");
   rows = hits.map(h => ({y0:h.y0, y1:h.y1, hit:h}));
   inkify(px);
@@ -1054,18 +1187,30 @@ window.__archway = {
     else rtAnswer(L, item.k, item.t === "press" || item.t === "fold" ? null : value, item.t === "press");
     return true;
   },
-  looks:() => F.map(o => [o.id, o.shape, o.fl[0], o.u.c1.value.getHexString()])
+  looks:() => F.map(o => [o.id, o.shape, o.fl[0], o.u.c1.value.getHexString()]),
+  // The tale on the parchment (written out at once with done), rests, companions and temp HP.
+  tale:done => { if (done && taleOn) { taleW = taleL.length; taleD = -1; drawFront(); } return {on:taleOn, rolling:rollK > 0, lines:taleL.map(line => line[1] + ": " + line[2])}; },
+  rest:() => ({phase:restPh, kind:restKind}),
+  hold:what => { rtRestAsk(what === "candle" ? "long" : "short"); return restPh; },
+  vials:() => F.filter(o => o.rider != null).map(o => [o.id, o.rider, +(o.g.position.x - rtById.get(o.rider)?.g.position.x).toFixed(3), o.lab.visible]),
+  temp:id => { const o = rtById.get(id); return o ? {tmp:o.tmp, tA:+(o.tA || 0).toFixed(2), tag:tagStatus(o, "")} : null; }
 };
 
 return {
   view(next, {previous, fresh}) {
     rtView = {...next, rows:next.rows.map(row => ({...row}))};
+    // The sill: each row in turn order, with any companion that acts on its owner's turn just after.
+    rtView.shelf = rtView.rows.flatMap(row => [row, ...(next.riders || []).filter(r => r.owner === row.id).map(r => ({...r, rides:true}))]);
     if (fresh) { rtPanel = null; rtInspect = null; rtLastPanel = ""; bookSel = -1; if (bookHold) bookDown(); }
     const turn = fresh || previous?.acting !== rtView.acting;
     if (turn) { rtPaperFor = null; rtPage = 0; rtSay = null; }
     rtRoster(fresh, previous);
     for (const o of F) rtSync(o, o.row);
     if (fresh && rtView.acting != null) rtMoth(rtView.acting);
+    rtTale(fresh, previous);
+    // This sheet just finished a rest (seconds ago, not a rest from before the scene opened).
+    const rest = rtView.rested;
+    if (!fresh && rest && rest.n !== previous?.rested?.n && Date.now() - rest.at < 20000) rtRestPlay(rest.kind);
     hud(); rtRender(); rtLetters();
     if (turn || previous?.round !== rtView.round) {
       const acting = rtRow(rtView.acting), next2 = rtRow(rtView.next);
@@ -1081,6 +1226,8 @@ return {
   },
   reply(error, submitted) {
     if (submitted?.action === "answer") rtLtReply(error, submitted);
+    // The DM's call went out to the party: the night passes here.
+    else if (submitted?.action === "rest" && !error && rtView?.role === "dm") rtRestPlay(submitted.detail.kind);
     else if (error) rtNotify(error);
     else if (submitted && ["damage", "heal"].includes(submitted.action) && $("rtAmount")) $("rtAmount").value = "";
     hud(); rtRender();

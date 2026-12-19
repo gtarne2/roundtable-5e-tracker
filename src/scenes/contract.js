@@ -42,6 +42,10 @@ function sceneCanRequest(view, action, id, amount, detail) {
     case "answer":
       return Boolean(view.letters?.some(letter => letter.id === detail?.letter && letter.sig === detail.sig)) &&
         (detail.cancel === true || typeof detail.key === "string");
+    // Holding a candle (long) or the teacup (short) outside a fight: the DM calls a party
+    // rest as from Classic; a player opens their own sheet's rest.
+    case "rest":
+      return view.phase !== "fight" && view.canRest === true && (detail?.kind === "long" || detail?.kind === "short");
     case "damage":
     case "heal":
       // Players' HP goes to their sheet through the room, as from the DM's card in Classic.

@@ -51,7 +51,7 @@ const enemy = (id, hp) => ({id, name:"Ogre", score:14, enemy:{name:"Ogre", hp, m
 const player = {id:"owner:one", name:"Aster", score:19, damage_recipient:"guest"};
 const member = {name:"Aster", member_id:"guest", online:true, inspection:{
   vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}};
-const writes = [], hpWrites = [];
+const writes = [], hpWrites = [], offerWrites = [];
 let reject = false;
 
 async function run() {
@@ -90,6 +90,7 @@ async function run() {
     if (url.pathname === "/") return route.fulfill({contentType:"text/html", body:html});
     if (url.pathname === "/api/state") return route.fulfill({json:state});
     if (url.pathname === "/api/row_hp") hpWrites.push(route.request().postDataJSON());
+    if (url.pathname === "/api/offer") offerWrites.push(route.request().postDataJSON());
     if (url.pathname === "/api/initiative") {
       const {command} = route.request().postDataJSON();
       const edit = command.edit;
@@ -326,7 +327,8 @@ async function until(frame, test, label) {
   step(label);
   const limit = Date.now() + 120000;
   while (!(await frame.locator("body").evaluate(test))) {
-    if (Date.now() > limit) throw new Error("Timed out: " + label);
+    if (Date.now() > limit) throw new Error("Timed out: " + label + " · " + await frame.locator("body").evaluate(() =>
+      JSON.stringify({notice:document.getElementById("rtNotice")?.textContent, letters:window.__archway?.letters?.()})).catch(() => ""));
     await new Promise(resolve => setTimeout(resolve, 300));
   }
 }
@@ -436,11 +438,28 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   await archwayReady(scene);
   await hudIs(scene, "acting", "Aster", "acting after switch");
   assert.deepEqual(await archwayApi(scene, "shelf()"), [player.id, "001", "1", "lair"]);
+  // R127: the fight ends. The parchment tells the tale from the room's own log (Classic's recap
+  // pop-up stays closed under the scene), and a held candle calls the party's long rest.
+  step("tale");
+  Object.assign(board, {running:false, revision:board.revision + 1, log:[
+    {kind:"damage", round:5, by:{name:"Aster", member_id:"guest"}, to:{name:"Ogre", id:"1", enemy:true}, amount:12, what:"Longsword"},
+    {kind:"heal", round:5, temp:true, by:{name:"Aster", member_id:"guest"}, to:{name:"Aster", member_id:"guest"}, amount:5},
+    {kind:"down", round:5, who:{name:"Ogre"}, by:{name:"Aster", member_id:"guest"}}]});
+  await until(scene, () => window.__archway.tale().on && !window.__archway.tale().rolling, "tale on the parchment");
+  const tale = await archwayApi(scene, "tale(true)");
+  assert.equal(tale.lines[0], "Defeated: Ogre");
+  assert.match(tale.lines[1], /^Heaviest blows: Aster, 12 damage all told · best 12 \(Longsword\)/);
+  assert.equal(await page.locator("#recap-popup[open]").count(), 0);
+  await page.screenshot({path:path.join(scratch, "archway-tale.png")});
+  assert.equal(await archwayApi(scene, 'hold("candle")'), -1);
+  await until(scene, () => window.__archway.rest().phase >= 0, "long rest under way");
+  assert.equal((await archwayApi(scene, "rest()")).kind, "long");
+  assert.deepEqual(offerWrites.map(write => [write.command.recipient, write.command.effect]), [["guest", {kind:"rest", amount:"long"}]]);
   await page.locator(".scene-exit").click();
   state.ended = true;
   await page.locator("#combat-scene").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
-  console.log("Potion Archway DM scene passed offline. No menus, roster, target, Actions, grimoire HP, reveal, history, bell and scene switching.");
+  console.log("Potion Archway DM scene passed offline. No menus, roster, target, Actions, grimoire HP, reveal, history, bell, scene switching, the tale and a party rest.");
 }
 // R125: the parchment uses a monster rule; its Preview form comes to hand as a letter.
 async function archwayLettersDm({page, scene, writes, scratch, player}) {
@@ -492,7 +511,18 @@ async function archwayPlayer(page, errors) {
   await archwayReady(frame);
   assert.equal(await frame.locator("#rtPanel").isVisible(), false);
   // Two hidden creatures in a row are one blank DM turn: a player cannot count them.
-  assert.deepEqual(await archwayApi(frame, "shelf()"), ["owner", "foe", "moth", "guest"]);
+  // R127: companions are vials beside their owners: one that shares the owner's turn follows the
+  // owner on the sill; one with its own turn keeps its place in the order but stands by its owner.
+  assert.deepEqual(await archwayApi(frame, "shelf()"), ["owner", "pet", "foe", "moth", "guest", "guest/companion/0"]);
+  const vials = await archwayApi(frame, "vials()");
+  assert.deepEqual(vials.map(([id, owner, , tag]) => [id, owner, tag]), [["pet", "owner", false], ["moth", "owner", false], ["guest/companion/0", "guest", false]]);
+  assert.ok(vials.every(([, , dx]) => dx > 0), "vials stand to the right of their owners");
+  // Temporary HP floats on the potion, for the player and their companion.
+  await until(frame, () => window.__archway.temp("owner").tA > .5, "temp HP layer");
+  assert.equal((await archwayApi(frame, 'temp("pet")')).tmp, 2);
+  // No rest in the middle of a fight.
+  assert.equal(await archwayApi(frame, 'hold("tea")'), -1);
+  assert.equal((await archwayApi(frame, "rest()")).phase, -1);
   // Fill only where the player may see HP: their own potion and companion.
   assert.equal((await archwayApi(frame, 'fill("owner")')).known, true);
   assert.equal((await archwayApi(frame, 'fill("moth")')).known, true);
@@ -565,7 +595,7 @@ async function archwayPlayer(page, errors) {
   await page.evaluate(() => {order.joined = false; adapter.sync();});
   await page.locator("#combat-scene").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
-  console.log("Potion Archway player scene passed offline. Own fill only, masked turn, target, grimoire privacy, Actions and End turn.");
+  console.log("Potion Archway player scene passed offline. Own fill only, companion vials, temp HP, masked turn, target, grimoire privacy, Actions and End turn.");
 }
 async function switchScene(page, settings, id) {
   await page.locator(settings).click();
@@ -621,16 +651,16 @@ async function runPlayer() {
       ${read("src/combat/party-actions.js")}
       ${read("src/combat/action-economy.js")}
       const order = {id:"fight",revision:2,joined:true,running:true,round:2,current:"owner",next:"foe",
-        rows:[{id:"owner",key:"owner",name:"Aster",score:17},
+        rows:[{id:"owner",key:"owner",name:"Aster",score:17,member_id:"me",shared:["Pip"],companions:[{name:"Pip",local_id:8,initiative:null}],companion_rows:{"8":"pet"}},
           {id:"foe",key:"party:foe",name:"DM turn",score:null,enemy:{hp:59,name:"Private Ogre"}},
           {id:"foe2",key:"party:foe2",name:"DM turn",score:null},
-          {id:"moth",key:"companion:7",name:"Opal moth",score:6},
-          {id:"guest",key:"party:guest",name:"Brannoc",score:2,member_id:"private-member",hp:51}]};
+          {id:"moth",key:"companion:7",name:"Opal moth",score:6,member_id:"me"},
+          {id:"guest",key:"party:guest",name:"Brannoc",score:2,member_id:"private-member",shared:["Nib"],hp:51}]};
       const snapshot = previewEncounter.current();
       snapshot.progress = {...previewEncounter.emptyProgress(),used:{"Spell slot:1":1},current:"owner",partyClock:{separate:[7]}};
-      snapshot.companions = {sequence:7,seen:[],cards:[{id:7,currentHp:3,maxHp:3,notes:"private-notes"}]};
+      snapshot.companions = {sequence:8,seen:[],cards:[{id:7,currentHp:3,maxHp:3,notes:"private-notes"},{id:8,name:"Pip",currentHp:4,maxHp:6,temporary:2}]};
       localStorage.setItem("aurora-combat-encounter-v1:scene-test", JSON.stringify(snapshot));
-      const encounterTracker = {ownerName:"Aster",hp:state=>({current:state.progress.hp?.current ?? 21,max:26}),
+      const encounterTracker = {ownerName:"Aster",hp:state=>({current:state.progress.hp?.current ?? 21,max:26,temporary:3}),
         damageOwner:(state,amount)=>state.progress.hp={current:21-amount,changed:true},resources:()=>[{key:"Spell slot:1",name:"Level 1 slots",capacity:4}],
         spendResource:(state,key)=>++state.progress.used[key]<=4};
       const deathSaves = {damaged:()=>""};

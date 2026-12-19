@@ -13,7 +13,21 @@ window.roundtableScenes = (() => {
     try { control.click(); }
     finally { aims.delete(control); }
   }
-  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], plain = "", abilities, checks, use, news}) {
+  // The end-of-fight recap (fightRecap in src/combat/party.js), cut to what a tale needs.
+  function sceneTale(recap) {
+    if (!recap) return null;
+    const count = list => {
+      const tally = new Map();
+      for (const item of list) tally.set(item, (tally.get(item) || 0) + 1);
+      return [...tally].map(([name, n]) => ({name, n}));
+    };
+    return {rounds:recap.rounds, defeated:count(recap.defeated || []), people:(recap.people || []).map(who => ({
+      name:who.name, dealt:who.dealt, taken:who.taken, healed:who.healed, temp:who.temp, regained:who.regained,
+      best:who.best ? {amount:who.best.amount, what:who.best.what || "", to:who.best.to || ""} : null,
+      downs:who.downs.length, spells:count(who.spells || [])
+    })), key:recap.text};
+  }
+  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], plain = "", abilities, checks, use, news, recap}) {
     const folio = sceneFolio();
     const current = () => registry.find(item => item.id === choice.value);
     // Only a scene that draws letters receives prompts, forms, abilities and monster rules.
@@ -95,6 +109,8 @@ window.roundtableScenes = (() => {
         view.abilities = abilities?.(refreshOption) || [];
         view.news = news?.() || "";
         if (checks) view.checks = checks();
+        // The end-of-fight tale, once the fight is over and while its log stands.
+        if (recap && view.phase !== "fight") view.tale = sceneTale(recap());
       } else for (const row of view.rows) delete row.rules;
       nameRows(view);
       if (selection && (selection.encounter !== view.encounter || !view.rows.some(row => row.id === selection.id && !row.masked))) selection = null;
@@ -143,7 +159,7 @@ window.roundtableScenes = (() => {
             : data.action === "use" ? await use?.(data.id, data.detail.ability, {target, rowFor, refreshOption})
             : ["actions","responses","history"].includes(data.action)
             ? tools?.(data.action, data.id, folio, {target, rowFor, refreshOption})
-            : await dispatch(data.action, data.id, data.amount);
+            : await dispatch(data.action, data.id, data.amount, data.detail);
           if (result === "classic" && reply === port) pause();
           else if (typeof result === "string" && result !== "classic") error = result;
           else if (!result) error = "Change declined. Check the dashboard and try again.";

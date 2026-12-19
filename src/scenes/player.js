@@ -19,11 +19,28 @@ function projectPlayerScene(board, ready, busy, attention, ownStats, companions)
     if (row.masked && last?.masked) { runOf.set(row.id, last.id); continue; }
     shown.push(row);
   }
+  // R127: companions stand beside their owners. One with its own initiative keeps its row and
+  // names its owner; one that acts on its owner's turn has no row, so it is listed as a rider.
+  const source = new Map(board.rows.map(row => [row.id, row]));
+  const people = row => row.key === "owner" || Array.isArray(row.shared);
+  const owners = new Map(board.rows.filter(people).map(row => [row.member_id, row.id]));
+  const riders = [];
+  for (const row of shown) {
+    const src = source.get(row.id);
+    if (!src || row.masked) continue;
+    if (!people(src) && src.member_id != null && owners.has(src.member_id)) row.owner = owners.get(src.member_id);
+    if (src.key === "owner") for (const [local, id] of Object.entries(src.companion_rows || {})) {
+      const card = companions.find(item => item.id === Number(local));
+      const name = card?.name || src.companions?.find(item => String(item.local_id) === local)?.name || "Companion";
+      riders.push({id, name, kind:"Your companion", hp:card?.currentHp, max:card?.maxHp, temp:card?.temporary, owner:src.id,
+        resources:card?.resources?.map(({name,remaining,capacity}) => ({name,remaining,capacity}))});
+    } else if (people(src)) src.shared.forEach((name, n) => riders.push({id:src.id + "/companion/" + n, name, kind:"Combatant", owner:src.id}));
+  }
   const at = id => runOf.get(id) ?? id;
   const acting = board.running ? at(board.current) : null, next = board.running ? at(board.next) : null;
   return {role:"player", encounter:board.id, revision:board.revision, rows:shown, phase:board.running ? "fight" : "setup",
     round:board.round, acting,
-    next:next !== acting || !shown.length ? next : shown[(shown.findIndex(row => row.id === acting) + 1) % shown.length].id, canEnd:ready, busy, attention};
+    next:next !== acting || !shown.length ? next : shown[(shown.findIndex(row => row.id === acting) + 1) % shown.length].id, canEnd:ready, busy, attention, riders};
 }
 
 function sceneAbilityCards() {
@@ -34,6 +51,12 @@ function sceneAbilityCards() {
 }
 
 window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
+  // The scene plays its rest when this sheet finishes one (the rest form's Complete rest).
+  let rested = null;
+  document.addEventListener("sheet-rest-taken", event => {
+    rested = {kind:event.detail?.kind === "long" ? "long" : "short", n:(rested?.n || 0) + 1, at:Date.now()};
+    queueMicrotask(() => scene.update(Boolean(board()?.joined)));
+  });
   const prompts = [...document.querySelectorAll("#party-offer-rail,#party-saves,#party-calls,.party-questions,#concentration-save,#party-templates")];
   function project() {
     const order = board();
@@ -45,8 +68,9 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
     const dying = deathSaves.current?.(state) || null;
     const resources = (pins ? pool.filter(item => pins.includes(item.key)) : pool.slice(0,3))
       .map(({key,name,capacity}) => ({name, capacity, remaining:Math.max(0, capacity - (state.progress?.used?.[key] || 0))}));
-    return projectPlayerScene(order, turnReady(order.current), busy(), prompts.some(node => !node.hidden),
-      {hp:hp?.current, max:hp?.max, temp:hp?.temporary, resources, ...(dying ? {deathSaves:dying} : {})}, state.companions?.cards || []);
+    return {...projectPlayerScene(order, turnReady(order.current), busy(), prompts.some(node => !node.hidden),
+      {hp:hp?.current, max:hp?.max, temp:hp?.temporary, resources, ...(dying ? {deathSaves:dying} : {})}, state.companions?.cards || []),
+      canRest:Boolean(order.joined), ...(rested ? {rested} : {})};
   }
   const scene = window.roundtableScenes.connect({
     role:"player",
@@ -65,6 +89,11 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
     // A cast letter keeps the slot, targets, healing and damage; map shape settings and hints stay on the sheet.
     plain:["#cast-map-field details", "#cast-map-field .hint", "#cast-save-field > p.hint:not(#cast-save-rule)", "#cast-roll-preview",
       "#cast-summon-preview", "[data-death-saves] .death-save-head > strong", "[data-death-saves] .death-save-label"].join(", "),
+    // The end-of-fight tale on the parchment, from the same log as the sheet's recap.
+    recap() {
+      const order = board();
+      return order && !order.running && typeof fightRecap === "function" ? fightRecap(order.log) : null;
+    },
     // The back of the parchment: saves, checks and skills with their bonuses, as the sheet shows them.
     checks() {
       const text = node => node?.textContent.trim() || "";
@@ -117,8 +146,18 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
       } else return false;
       return true;
     },
-    dispatch(action, id) {
+    dispatch(action, id, amount, detail) {
       if (action === "next") return endTurnFor(id);
+      // A rest the DM called is taken through its card (so the DM sees it done); otherwise the
+      // sheet's own rest. Either way the rest form comes up as a letter.
+      if (action === "rest") {
+        const kind = detail.kind === "long" ? "long" : "short";
+        const called = [...document.querySelectorAll("#party-offer-rail button")].find(button => !button.disabled && button.textContent.trim() === "Take " + kind + " rest");
+        const own = document.querySelector('#rest-picker [data-rest="' + kind + '"]');
+        if (!called && !own) return false;
+        (called || own).click();
+        return true;
+      }
       if (action === "sheet" || action === "classic") {
         requestAnimationFrame(() => document.dispatchEvent(new Event("roundtable-combat")));
         return "classic";
