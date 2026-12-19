@@ -51,7 +51,7 @@ function rtConditions(row) {
 
 // Tag text: the host's " · 2" suffix survives truncation so duplicates stay apart.
 function shortName(o) {
-  if (o.masked) return "";
+  if (o.masked) return "DM turn";
   const match = / · (\d+)$/.exec(o.n), base = match ? o.n.slice(0, match.index) : o.n;
   return (o.side === "ally" && !o.masked ? base.split(" ")[0] : base) + (match ? " " + match[1] : "");
 }
@@ -105,7 +105,7 @@ function rtSync(o, row) {
   const sign = JSON.stringify([o.n, o.known, o.hp, o.max, o.tmp, rtRiderRows(o).map(r => [r.name, r.id === rtView.acting, r.id === rtView.next, r.id === scene.target]), conditions, row.revealed, row.skipped, row.deathSaves, o.id === rtView?.acting, o.id === scene.target, o.id === rtView?.next]);
   if (o.lab && sign !== o.sign) { o.c = conditions; label(o); buildBugs(o); }
   o.c = conditions; o.sign = sign;
-  // A hidden DM turn shows only its blank tag on the sill.
+  // A hidden DM turn shows only its tag ("DM turn") on the sill.
   for (const node of [o.g, o.cs, o.caus]) if (node) node.visible = !o.masked;
   if (o.rider != null) for (const node of [o.lab, o.str]) if (node) node.visible = false;
 }
@@ -1167,7 +1167,7 @@ window.__archway = {
   book:() => ({open:bookHold, page:F[bookSel]?.id ?? null, text:bookText.slice(), buttons:bookHits.map(h => h.label).filter(Boolean)}),
   press:label => { const hit = bookHits.find(h => h.label === label); if (!hit) return false; hit.act(); bookDirty = true; return true; },
   hud:() => ({acting:rtRow(rtView?.acting)?.name ?? null, target:rtRow(scene.target)?.name ?? null, round:$("rnd").textContent,
-    tags:F.map(o => [o.n, tagStatus(o, "")])}),
+    tags:F.map(o => [o.masked ? shortName(o) : o.n, tagStatus(o, "")])}),
   paused:() => PAUSED, loop:() => looping,
   // R125 hooks: the parchment's lines, the letters on the table, and writing on them as a tap would.
   parchment:() => ({holding, flipped, page:rtPage, list:rtPaperState()?.list.map(a => [a.name, a.ok]) || [], say:rtSay?.what || null,

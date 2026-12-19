@@ -514,6 +514,8 @@ async function archwayPlayer(page, errors) {
   // R127: companions are vials beside their owners: one that shares the owner's turn follows the
   // owner on the sill; one with its own turn keeps its place in the order but stands by its owner.
   assert.deepEqual(await archwayApi(frame, "shelf()"), ["owner", "pet", "foe", "moth", "guest", "guest/companion/0"]);
+  // The hidden turn's tag says so rather than standing blank.
+  assert.equal((await archwayApi(frame, "hud()")).tags[2][0], "DM turn");
   const vials = await archwayApi(frame, "vials()");
   assert.deepEqual(vials.map(([id, owner, , tag]) => [id, owner, tag]), [["pet", "owner", false], ["moth", "owner", false], ["guest/companion/0", "guest", false]]);
   assert.ok(vials.every(([, , dx]) => dx > 0), "vials stand to the right of their owners");
