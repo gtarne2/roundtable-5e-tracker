@@ -574,7 +574,17 @@ function rtChecksSide(x, st) {
   const half = Math.ceil(skills.length / 2), W = PW - 2 * L;
   const aw = PORT ? W : Math.round(W * .38), sw = PORT ? W / 2 : (W - aw) / 2;
   const lines = PORT ? c.abilities.length + 1.4 + half + 1.4 : Math.max(c.abilities.length, half) + 1.4;
-  const rh = Math.min(50, (bottom - top - 16) / lines), fs = Math.round(Math.min(28, rh * .64));
+  const rh = Math.min(50, (bottom - top - 16) / lines);
+  // Names are never cut short: the ink gets a little smaller until the longest skill fits,
+  // and abilities are written Str, Dex, Con… when their full names would not.
+  const nameW = aw - 150, skillW = (PORT ? sw : sw - 12) - 18 - 50;
+  let fs = Math.round(Math.min(28, rh * .64));
+  for (; fs > 18; fs--) {
+    x.font = fs + 'px "IM Fell English", serif';
+    if (skills.every(s => x.measureText(s.name).width <= skillW)) break;
+  }
+  x.font = fs + 'px "IM Fell English", serif';
+  const shortAbility = !c.abilities.every(a => x.measureText(a.name).width <= nameW);
   const head = (text, hx, hy, align = "left") => { x.font = '600 ' + Math.round(fs * .72) + 'px "Alegreya Sans", sans-serif'; x.fillStyle = "#6a3a14"; x.textAlign = align; x.fillText(text, hx, hy); x.textAlign = "left"; };
   const line = (item, x0, x1, y, rightX) => {
     if (st.say?.what === item.what) { x.fillStyle = "rgba(255,190,80,.35)"; x.fillRect(x0 - 6, y + 3, x1 - x0, rh - 4); }
@@ -588,7 +598,7 @@ function rtChecksSide(x, st) {
     const check = {name:a.name, bonus:a.check, what:a.name + " check"}, save = {name:a.name, bonus:a.save, what:a.name + " saving throw"};
     line(check, L, L + aw - 74, y); line(save, L + aw - 74, L + aw - 4, y);
     const ny = y + rh * .72;
-    x.fillStyle = "#2a1708"; x.font = fs + 'px "IM Fell English", serif'; x.fillText(fitName(x, a.name, aw - 150), L, ny);
+    x.fillStyle = "#2a1708"; x.font = fs + 'px "IM Fell English", serif'; x.fillText(shortAbility ? a.name.slice(0, 3) : a.name, L, ny, nameW);
     x.font = '600 ' + fs + 'px "Alegreya Sans", sans-serif'; x.fillStyle = "#5a2a0a"; x.textAlign = "right";
     x.fillText(a.check || "—", L + aw - 86, ny); x.fillText(a.save || "—", L + aw - 16, ny); x.textAlign = "left";
     y += rh;
@@ -602,7 +612,7 @@ function rtChecksSide(x, st) {
     for (const item of list) {
       line(item, x0, x1, ly);
       const ny = ly + rh * .72;
-      x.fillStyle = "#2a1708"; x.font = fs + 'px "IM Fell English", serif'; x.fillText(fitName(x, item.name, x1 - x0 - 50), x0, ny);
+      x.fillStyle = "#2a1708"; x.font = fs + 'px "IM Fell English", serif'; x.fillText(item.name, x0, ny, x1 - x0 - 50);
       x.font = '600 ' + fs + 'px "Alegreya Sans", sans-serif'; x.fillStyle = "#5a2a0a"; x.textAlign = "right"; x.fillText(item.bonus || "—", x1 - 6, ny); x.textAlign = "left";
       ly += rh;
     }
