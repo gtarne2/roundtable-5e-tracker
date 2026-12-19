@@ -7,7 +7,9 @@
 // sheet or dashboard code that owns the control. A dialog the sheet opens while
 // such a scene is up is kept open but hidden ("ghosted"), so the modal scene
 // stays on top and the letter stands in for it.
-function sceneLetters({sources, active, changed}) {
+// `plain` names parts of a form a letter leaves out (settings, rules text, rarely used
+// fields): the letter keeps only what a turn needs, and the form keeps its defaults.
+function sceneLetters({sources, plain = "", active, changed}) {
   const ghosts = new Set();
   const read = new Map();
   let driving = 0, timer = 0;
@@ -37,10 +39,10 @@ function sceneLetters({sources, active, changed}) {
     return clean(control.getAttribute("aria-label") || control.placeholder || control.title || control.name || "");
   }
   // One letter: its title and items in reading order, with each control under a key.
-  function describe(root, kind, id) {
+  function describe(root, kind, id, named = "") {
     const items = [], nodes = new Map();
-    let title = "", line = null, count = 0;
-    const heading = root.matches("dialog") ? root.querySelector("h1,h2,h3") : root.querySelector(":scope > strong, :scope > h2, :scope > h3, :scope > h4, :scope > p > strong");
+    let title = named, line = null, count = 0;
+    const heading = named ? null : root.matches("dialog") ? root.querySelector("h1,h2,h3") : root.querySelector(":scope > strong, :scope > h2, :scope > h3, :scope > h4, :scope > p > strong, :scope > .dm-area-head");
     if (heading && shown(heading, root)) title = clean(heading.textContent);
     const put = (item, node) => { const key = item.t[0] + count++; item.k = key; nodes.set(key, node); items.push(item); line = null; };
     const text = (value, block) => {
@@ -56,6 +58,7 @@ function sceneLetters({sources, active, changed}) {
       for (const child of node.childNodes) {
         if (child.nodeType === 3) { if (!named) text(child.textContent, false); continue; }
         if (child.nodeType !== 1 || child === heading || !shown(child, root) || child.matches("script,template,style,svg,datalist,option")) continue;
+        if (plain && child.matches(plain)) continue;
         const tag = child.tagName;
         if (tag === "BUTTON") {
           put({t:"press", x:clean(child.textContent) || label(child), off:child.disabled, main:child.type === "submit" || /primary|accept/.test(child.className)}, child);
@@ -75,7 +78,9 @@ function sceneLetters({sources, active, changed}) {
           continue;
         } else if (tag === "LABEL" && child.querySelector("input,select,textarea")) {
           walk(child, true);
-        } else if (!child.querySelector(CONTROL)) {
+        } else if (child.matches("[role=img][aria-label]")) {
+          text(child.getAttribute("aria-label"), true);
+        } else if (!child.querySelector(CONTROL + ",[role=img][aria-label]")) {
           if (named || heading && child.contains(heading) && clean(child.textContent) === title) continue;
           const inline = /^(SPAN|STRONG|B|I|EM|SMALL|A|ABBR|CODE|OUTPUT|DATA|TIME)$/.test(tag);
           if (tag === "LABEL") continue;
@@ -91,14 +96,15 @@ function sceneLetters({sources, active, changed}) {
   // card carries one, otherwise the host and its heading.
   function prompts() {
     const found = [], used = new Map();
-    for (const {selector, kind} of sources()) {
+    for (const {selector, kind, title} of sources()) {
       for (const card of document.querySelectorAll(selector)) {
-        if (!shown(card, card) || card.closest("[hidden]") || !card.querySelector("button")) continue;
+        // A card with nothing left to press (a settled death save, say) is not a letter.
+        if (!shown(card, card) || card.closest("[hidden]") || ![...card.querySelectorAll("button")].some(button => shown(button, card))) continue;
         const own = card.dataset.offerId || card.dataset.id || card.dataset.call;
         const base = own || (card.parentElement?.id || selector) + ":" + hash(clean(card.querySelector("strong,h2,h3,h4,p")?.textContent || card.textContent).slice(0, 80));
         const n = (used.get(base) || 0) + 1;
         used.set(base, n);
-        found.push(describe(card, kind, "p:" + base + (n > 1 ? ":" + n : "")));
+        found.push(describe(card, kind, "p:" + base + (n > 1 ? ":" + n : ""), title));
       }
     }
     return found;

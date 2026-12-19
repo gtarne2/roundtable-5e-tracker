@@ -1021,8 +1021,10 @@ function setupDmInitiative(request, refresh) {
           conditions:enemy.conditions, revealed:Boolean(enemy.revealed), skipped:enemy.hp === 0};
         if (!row.damage_recipient) return {...base, kind:"Companion"};
         const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
+        const saves = vitals?.death_saves;
         return {...base, kind:"Player", hp:vitals?.current_hp, max:vitals?.max_hp, temp:vitals?.temporary_hp,
-          ac:vitals?.effective_ac, conditions:vitals?.conditions?.join(", "), concentration:vitals?.concentration};
+          ac:vitals?.effective_ac, conditions:vitals?.conditions?.join(", "), concentration:vitals?.concentration,
+          ...(saves ? {deathSaves:{successes:saves.successes || 0, failures:saves.failures || 0, stable:Boolean(saves.stable), dead:Boolean(saves.dead)}} : {})};
       });
       return {encounter:board.id, revision:board.revision, rows, phase:panel.dataset.phase, round:board.round,
         acting:board.running ? board.current : null, next:board.running ? board.next : null, busy,
@@ -1031,6 +1033,11 @@ function setupDmInitiative(request, refresh) {
     // R125: the scenes that read letters see the room's own reply cards as letters.
     prompts:[{selector:"#dm-call-list > *", kind:"attack"}, {selector:"#dm-area-list > *", kind:"save"},
       {selector:"#dm-zone-list > *", kind:"save"}, {selector:"#dm-concentration > li", kind:"conc"}],
+    // A monster's action letter asks only for the target, the table's outcome and the damage:
+    // the mode, the rules text, roll totals, Assist checks and private notes stay on the dashboard.
+    plain:['#dm-action-dialog label:has(> select[aria-label="Resolution mode"])', "#dm-action-dialog .dm-rule-text:not([role=status])",
+      "#dm-action-dialog fieldset > p", "#dm-action-dialog fieldset > div", "#dm-action-dialog details.dm-more",
+      '#dm-action-dialog label:has(> input[aria-label="Physical roll total"])', "#dm-area-list tr:has(> th)"].join(", "),
     news:() => el("dm-initiative-status")?.textContent.trim() || "",
     // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
     use(id, ruleId, {target}) {
@@ -1098,7 +1105,19 @@ function setupDmInitiative(request, refresh) {
         requestAnimationFrame(() => el("dm-enemy-detail").scrollIntoView({block:"nearest"}));
         return "classic";
       }
-      if (!row.enemy) return false;
+      if (!row.enemy) {
+        // A player's HP: the same room write as Damage and Heal on their card here.
+        if (!row.damage_recipient || !["damage","heal"].includes(action) || !Number.isInteger(amount) || amount < 1 || amount > 100000) return false;
+        busy = true; controls();
+        try {
+          await request("row_hp", {room_id:room.room_id, row:row.id, healing:action === "heal", amount});
+          status.textContent = (action === "heal" ? "Healed " + shownName(row) + " by " : "Sent " + shownName(row) + " ") + amount + (action === "heal" ? "." : " damage.") + " It's on their sheet.";
+          return true;
+        } catch (error) {
+          status.textContent = error.message;
+          return false;
+        } finally { await refresh(); busy = false; controls(); }
+      }
       if (action === "reveal") return change({kind:"reveal", id, revealed:!row.enemy.revealed});
       if (!["damage","heal"].includes(action) || !Number.isInteger(amount) || amount < 1 || amount > 100000 || row.enemy.hp == null) return false;
       return (await applyEnemyHp(row, action === "damage" ? -amount : amount)) != null;

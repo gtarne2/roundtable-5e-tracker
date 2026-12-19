@@ -44,7 +44,8 @@ function sceneCanRequest(view, action, id, amount, detail) {
         (detail.cancel === true || typeof detail.key === "string");
     case "damage":
     case "heal":
-      return dm && row?.kind === "Enemy" && row.hp != null &&
+      // Players' HP goes to their sheet through the room, as from the DM's card in Classic.
+      return dm && (row?.kind === "Enemy" && row.hp != null || row?.kind === "Player") &&
         Number.isInteger(amount) && amount >= 1 && amount <= 100000;
     default:
       return false;

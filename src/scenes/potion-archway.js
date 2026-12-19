@@ -51,6 +51,7 @@ function rtConditions(row) {
 
 // Tag text: the host's " · 2" suffix survives truncation so duplicates stay apart.
 function shortName(o) {
+  if (o.masked) return "";
   const match = / · (\d+)$/.exec(o.n), base = match ? o.n.slice(0, match.index) : o.n;
   return (o.side === "ally" && !o.masked ? base.split(" ")[0] : base) + (match ? " " + match[1] : "");
 }
@@ -66,6 +67,11 @@ function tagStatus(o, status) {
     o.row?.revealed === false && "Hidden", o.row?.skipped && o.side === "lair" && "Skipped"].filter(Boolean);
   return [...marks, status].filter(Boolean).join(" · ");
 }
+// A friend at 0 HP: unconscious while the death saves run, then stable or dead.
+function downWord(o) {
+  const saves = o.row?.deathSaves;
+  return saves?.dead ? "Dead" : saves?.stable ? "Stable" : "Unconscious";
+}
 function tagInk(o, mine) {
   if (o.id === scene.target) return "#8a4a00";
   if (o.id === rtView?.acting) return "#2c4c86";
@@ -75,6 +81,8 @@ function tagInk(o, mine) {
 function rtSync(o, row) {
   o.row = row; o.n = row.name; o.masked = Boolean(row.masked); o.mine = rtMine(row);
   o.known = row.hp != null && row.max > 0;
+  // Death saves reach only the DM and the player whose saves they are; the seals show what they share.
+  o.ds = row.deathSaves ? [Math.min(3, row.deathSaves.successes || 0), Math.min(3, row.deathSaves.failures || 0)] : [0, 0];
   const hp = o.known ? row.hp : 1, max = o.known ? row.max : 1;
   if (o.known && o.hp != null && o.mine && o.lab && hp !== o.hp) {
     if (hp < o.hp) { o.dk = 1; o.flick = 1; sfx("hit"); } else { o.hl = 1; sfx("heal"); }
@@ -82,9 +90,11 @@ function rtSync(o, row) {
   }
   o.hp = hp; o.max = max; o.sub = row.kind;
   const conditions = rtConditions(row);
-  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, conditions, row.revealed, row.skipped, o.id === rtView?.acting, o.id === scene.target, o.id === rtView?.next]);
+  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, conditions, row.revealed, row.skipped, row.deathSaves, o.id === rtView?.acting, o.id === scene.target, o.id === rtView?.next]);
   if (o.lab && sign !== o.sign) { o.c = conditions; label(o); buildBugs(o); }
   o.c = conditions; o.sign = sign;
+  // A hidden DM turn shows only its blank tag on the sill.
+  for (const node of [o.g, o.cs, o.caus]) if (node) node.visible = !o.masked;
 }
 function rtBottle(row) {
   const seed = rtHash(row.id), [shape, frac] = rtLooks[seed % rtLooks.length];
@@ -122,7 +132,7 @@ function rtRoster(fresh, previous) {
   }
   N = F.length; PSL = N > 1 ? Math.min(.4, rowW() / (N - 1)) : .4;
   for (const o of added) {
-    makeBottle(o, F.indexOf(o)); makeSeals(o);
+    makeBottle(o, F.indexOf(o)); makeSeals(o); rtSync(o, o.row);
     if (ENVT) { o.glassM.envMap = ENVT; o.glassM.envMapIntensity = .4; }
     // A creature that joins a running fight brews itself on the sill.
     if (!fresh && previous && !known.has(o.id) && rtView.phase === "fight" && o.side === "foe" && !brewing && !RM) {
@@ -189,6 +199,9 @@ function requestTurn() {
   if (!rtView) return false;
   if (rtView.role === "dm" && rtView.phase !== "fight") { rtRequest("classic"); return false; }
   if (!sceneCanEndTurn(rtView)) { rtNotify(rtView.role === "player" ? "The bell rings for your turn only." : "Start the fight in Classic first."); return false; }
+  // A player's turn is theirs to end: the DM's bell stays still (Classic can still move a stuck turn on).
+  const acting = rtRow(rtView.acting);
+  if (rtView.role === "dm" && acting?.kind === "Player") { rtNotify(shortName({n:acting.name, side:"ally"}) + " rings the bell to end their own turn."); return false; }
   return rtRequest("next", rtView.acting);
 }
 function bottleTap(o) {
@@ -221,9 +234,11 @@ function bookStep(dir) {
     if (rtPageable(F[i])) { bookSel = i; return; }
   }
 }
+// The DM changes HP straight from a page: an enemy's own HP, or a player's (it reaches their sheet, as from Classic).
+const rtHpPage = o => Boolean(o && rtView?.role === "dm" && ((o.row.kind === "Enemy" && o.row.hp != null) || o.row.kind === "Player"));
 function bookHP(kind) {
   const o = F[bookSel];
-  if (!o || rtView.role !== "dm" || o.row.kind !== "Enemy" || o.row.hp == null) return;
+  if (!rtHpPage(o)) return;
   if (rtRequest(kind, o.id, bookAmt)) sfx("scratch");
 }
 function bookInk(x, txt, px, py, font, col, align = "left") { inkT(x, txt, px, py, font, col, align); bookText.push(txt); }
@@ -251,8 +266,13 @@ function drawLeft(c, o) {
   if (o.side === "lair") bookInk(x, "Acts on initiative 20 and loses ties.", L, y, '26px "Alegreya Sans", sans-serif', "#3e2a14");
   else if (o.known) {
     const f = Math.max(0, o.hp) / o.max;
-    bookInk(x, o.hp + " of " + o.max, L, y + 6, '52px "IM Fell English", serif', "#2a1708");
-    bookInk(x, "hit points" + (row.temp ? " · +" + row.temp + " temporary" : "") + (o.hp > 0 && f <= .5 ? " · bloodied" : o.hp <= 0 ? (o.side === "foe" ? " · corked" : " · resting") : ""), L + 200, y + 4,
+    const big = o.hp + " of " + o.max;
+    bookInk(x, big, L, y + 6, '52px "IM Fell English", serif', "#2a1708");
+    x.font = '52px "IM Fell English", serif';
+    const after = L + x.measureText(big).width + 18;
+    const saves = row.deathSaves && o.hp <= 0 && !row.deathSaves.dead && !row.deathSaves.stable
+      ? " · saves " + (row.deathSaves.successes || 0) + "✓ " + (row.deathSaves.failures || 0) + "✗" : "";
+    bookInk(x, "hit points" + (row.temp ? " · +" + row.temp + " temporary" : "") + (o.hp > 0 && f <= .5 ? " · bloodied" : o.hp <= 0 ? (o.side === "foe" ? " · defeated" : " · " + downWord(o).toLowerCase() + saves) : ""), after, y + 4,
       'italic 27px "IM Fell English", serif', f <= .5 ? "#8a3a1a" : "#6a4a28");
     const bw = BPX - L - 100; x.strokeStyle = "#5a3a1a"; x.lineWidth = 2; x.strokeRect(L, y + 32, bw, 20);
     const g = x.createLinearGradient(L, 0, L + bw, 0); g.addColorStop(0, o.fl[1]); g.addColorStop(1, o.fl[0]);
@@ -282,10 +302,12 @@ function drawRight(c, o) {
   const x = c.getContext("2d"); x.drawImage(baseR, 0, 0);
   const M = BPX / 2 + 6, dm = rtView?.role === "dm", row = o?.row;
   let y = 110;
-  if (row && dm && row.kind === "Enemy" && row.hp != null) {
-    bookInk(x, "Strike or mend", M, y, '44px "IM Fell English SC", serif', "#3a220e", "center");
-    bookInk(x, "after resistances", M, y + 34, 'italic 24px "IM Fell English", serif', "#6a4a28", "center");
-    const ay = y + 150;
+  if (rtHpPage(o)) {
+    // Whose HP this changes is said plainly, so a monster's own page never reads like an attack.
+    bookInk(x, "Hit points", M, y, '42px "IM Fell English SC", serif', "#3a220e", "center");
+    x.font = 'italic 24px "IM Fell English", serif';
+    bookInk(x, fitName(x, "of " + o.n + (row.kind === "Player" ? " · goes to their sheet" : " · after resistances"), BPX - 150), M, y + 34, 'italic 24px "IM Fell English", serif', "#6a4a28", "center");
+    const ay = y + 130;
     bookInk(x, String(bookAmt), M, ay, '104px "IM Fell English", serif', "#2a1708", "center");
     for (const [d, cx] of [[-5, M - 240], [-1, M - 150], [1, M + 150], [5, M + 240]]) {
       x.strokeStyle = "#6a4512"; x.lineWidth = 2; x.beginPath(); x.arc(cx, ay - 36, d * d > 1 ? 28 : 34, 0, 7); x.stroke();
@@ -293,36 +315,35 @@ function drawRight(c, o) {
       hitBox("R", cx - 38, ay - 74, cx + 38, ay + 2, () => { bookAmt = Math.max(1, Math.min(999, bookAmt + d)); amtBuf = ""; sfx("paper"); bookDirty = true; });
     }
     const busy = !rtView.busy && !scene.pending;
-    bookButton(x, "R", "Strike", M - 130, ay + 96, 210, "#8a2a1a", () => bookHP("damage"), busy);
-    bookButton(x, "R", "Mend", M + 130, ay + 96, 210, "#2a6a3a", () => bookHP("heal"), busy);
-    y = ay + 150;
-    bookButton(x, "R", row.revealed ? "Hide from players" : "Reveal to players", M, y + 40, 420, "#4a3a6a", () => rtRequest("reveal", o.id), busy);
-    y += 90;
+    bookButton(x, "R", "Damage", M - 130, ay + 86, 210, "#8a2a1a", () => bookHP("damage"), busy);
+    bookButton(x, "R", "Heal", M + 130, ay + 86, 210, "#2a6a3a", () => bookHP("heal"), busy);
+    y = ay + 128;
+    if (row.kind === "Enemy") { bookButton(x, "R", row.revealed ? "Hide from players" : "Reveal to players", M, y + 36, 420, "#4a3a6a", () => rtRequest("reveal", o.id), busy); y += 76; }
   }
   if (row) {
     const actions = dm ? row.kind === "Enemy" && row.actions === true : row.kind === "You";
     bookButton(x, "R", scene.target === o.id ? "Clear target" : "Set target", actions ? M - 130 : M, y + 40, actions ? 230 : 300, "#8a4a00",
       () => { scene.setTarget(scene.target === o.id ? null : o.id); bookDirty = true; });
     if (actions) bookButton(x, "R", "Actions", M + 130, y + 40, 230, "#2c4c86", () => { bookDown(); rtPaperFor = dm ? o.id : null; rtPage = 0; pickUp(); });
-    y += 110;
+    y += 96;
   }
   // The order, top to bottom; the open page is underlined.
   x.strokeStyle = "rgba(90,50,20,.3)"; x.lineWidth = 1.5; x.beginPath(); x.moveTo(70, y - 20); x.lineTo(BPX - 90, y - 20); x.stroke();
   bookInk(x, "Turn order", 70, y + 22, '32px "IM Fell English SC", serif', "#3a220e");
   bookButton(x, "R", "History", BPX - 170, y + 22, 170, "#5a3414", () => { bookDown(); rtRequest("history"); });
-  y += 70;
-  const rows = rtView?.rows || [], room = Math.max(1, Math.floor((BPY - 150 - y) / 46));
+  y += 64;
+  const rows = rtView?.rows || [], room = Math.max(1, Math.floor((BPY - 126 - y) / 42));
   const at = Math.max(0, Math.min(rows.length - room, rows.findIndex(r => r.id === o?.id) - Math.floor(room / 2)));
   for (const r of rows.slice(at, at + room)) {
     const fo = rtById.get(r.id), open = r.id === o?.id;
     const mark = r.id === rtView.acting ? "☾ " : r.id === scene.target ? "◎ " : "";
     x.globalAlpha = r.masked ? .5 : 1;
     inkT(x, String(r.score ?? ""), 78, y, '24px "Alegreya Sans", sans-serif', "#6a4a28");
-    bookInk(x, mark + r.name, 122, y, (open ? "600 " : "") + '32px "Alegreya Sans", sans-serif', r.id === rtView.acting ? "#2c4c86" : r.id === scene.target ? "#8a4a00" : "#2a1708");
+    bookInk(x, mark + r.name, 122, y, (open ? "600 " : "") + '30px "Alegreya Sans", sans-serif', r.id === rtView.acting ? "#2c4c86" : r.id === scene.target ? "#8a4a00" : "#2a1708");
     if (open) { x.strokeStyle = "rgba(40,20,8,.5)"; x.lineWidth = 2; x.beginPath(); x.moveTo(122, y + 7); x.lineTo(122 + x.measureText(mark + r.name).width, y + 8); x.stroke(); }
     x.globalAlpha = 1;
-    if (fo && !r.masked) { hitBox("R", 70, y - 32, BPX - 90, y + 12, () => bookPage(fo)); bookHits.at(-1).label = "page " + r.name; }
-    y += 46;
+    if (fo && !r.masked) { hitBox("R", 70, y - 30, BPX - 90, y + 11, () => bookPage(fo)); bookHits.at(-1).label = "page " + r.name; }
+    y += 42;
   }
   if (rows.length > room) inkT(x, at + room < rows.length ? "…" : "", 122, y, '26px "Alegreya Sans", sans-serif', "#6a4a28");
   bookInk(x, dm ? "Full card in Classic ›" : "Combat sheet ›", 70, BPY - 56, '26px "Alegreya Sans", sans-serif', "#4a2a10");
@@ -451,7 +472,8 @@ addEventListener("keydown", event => {
 /* ---------- the parchment: this turn's abilities, in ink (R125) ---------- */
 // Pick it up to read it; tap a line to use that ability through Roundtable. The DM's
 // parchment lists the acting or targeted monster's rules. The back holds the next page.
-var rtPage = 0;
+// A player's abilities page on the front; the back holds their saves, checks and skills.
+var rtPage = 0, rtSay = null;
 function rtPaperState() {
   if (!rtView) return null;
   const player = rtView.role === "player", own = player ? rtView.rows.find(row => row.kind === "You") : null;
@@ -462,6 +484,7 @@ function rtPaperState() {
   return {player, who:who?.id ?? null, title:player ? (own ? own.name : "Your sheet") : who ? who.name : "Monster actions",
     acting:rtRow(rtView.acting)?.name || "", target:rtRow(scene.target)?.name || "", list, holding, flipped, page:rtPage,
     resources:(own?.resources || []).slice(0, 4), budget:who?.budget || null, news:rtView.news || "", PORT, fontsDone,
+    checks:player ? rtView.checks || null : null, say:rtSay,
     flash:flashRow, f:flashT > 0 ? Math.round(flashT * 30) : 0};
 }
 const rtPer = () => Math.max(3, Math.floor((PH - (PORT ? 330 : 270)) / (PORT ? 66 : 56)));
@@ -472,8 +495,9 @@ function rtPaperSide(x, st, side) {
   x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, x.canvas.width, x.canvas.height); x.drawImage(pBase, 0, 0); x.setTransform(PSC, 0, 0, PSC, 0, 0);
   const hits = [];
   if (!st) return hits;
+  if (side === "back" && st.player) return rtChecksSide(x, st);
   const L = PORT ? 60 : 70, per = rtPer(), pages = Math.max(1, Math.ceil(st.list.length / per));
-  const page = Math.min(pages - 1, st.page + (side === "back" ? 1 : 0));
+  const page = Math.min(pages - 1, st.page + (side === "back" && !st.player ? 1 : 0));
   x.textAlign = "left"; x.fillStyle = "#3a220e"; x.font = (PORT ? 50 : 56) + 'px "IM Fell English SC", serif';
   x.fillText(fitName(x, st.player ? st.title.split(" ")[0] + "’s abilities" : st.title, PW - 2 * L - (PORT ? 0 : 330)), L, PORT ? 96 : 100);
   x.font = 'italic 28px "IM Fell English", serif'; x.fillStyle = "#6a4a28";
@@ -509,7 +533,16 @@ function rtPaperSide(x, st, side) {
   // Footer: what happened last, and the way to more pages.
   x.textAlign = "left"; x.font = 'italic 25px "IM Fell English", serif'; x.fillStyle = "#7a5a38";
   const foot = st.news ? "“" + st.news + "”" : st.holding ? "Tap a line to use it · tap a bottle to aim" : "Tap the parchment to pick it up";
-  x.fillText(fitName(x, foot, PW - 2 * L - 300), L, PH - (PORT ? 118 : 56));
+  x.fillText(fitName(x, foot, PW - 2 * L - (st.player ? 420 : 300)), L, PH - (PORT ? 118 : 56));
+  if (st.player) {
+    // A player's pages turn on the front; the back is kept for checks and saves.
+    const fy = PH - (PORT ? 118 : 56), hy0 = PH - (PORT ? 160 : 96), hy1 = PH - (PORT ? 96 : 30);
+    x.font = 'italic 28px "IM Fell English SC", serif'; x.fillStyle = "#7a3a10"; x.textAlign = "right";
+    if (page + 1 < pages) { x.fillText("More ›", PW - L, fy); hits.push({x0:PW - 210, x1:PW - 30, y0:hy0, y1:hy1, more:1}); }
+    if (page > 0) { x.fillText("‹ Back", PW - L - 190, fy); hits.push({x0:PW - 400, x1:PW - 220, y0:hy0, y1:hy1, more:-1}); }
+    x.textAlign = "left";
+    return hits;
+  }
   if (side === "back" && page + 1 < pages) {
     x.textAlign = "right"; x.font = 'italic 28px "IM Fell English SC", serif'; x.fillStyle = "#7a3a10";
     x.fillText("More ›", PW - L, PH - (PORT ? 118 : 56));
@@ -522,11 +555,75 @@ function rtPaperSide(x, st, side) {
   }
   return hits;
 }
+// The back of a player's parchment: saving throws and ability checks, then skills. A tap
+// inks what to roll (players roll their own dice); a save the DM asks for arrives as a letter.
+function rtChecksSide(x, st) {
+  const hits = [], c = st.checks, L = PORT ? 56 : 64;
+  x.textAlign = "left"; x.fillStyle = "#3a220e"; x.font = (PORT ? 48 : 52) + 'px "IM Fell English SC", serif';
+  x.fillText("Checks and saves", L, PORT ? 92 : 96);
+  if (c?.passive) { x.font = 'italic 26px "IM Fell English", serif'; x.fillStyle = "#6a4a28"; x.textAlign = "right"; x.fillText("Passive Perception " + c.passive, PW - L, PORT ? 92 : 94); x.textAlign = "left"; }
+  const top = PORT ? 124 : 122, bottom = PH - (PORT ? 170 : 112);
+  x.strokeStyle = "rgba(90,50,20,.45)"; x.lineWidth = 2; x.beginPath(); x.moveTo(60, top); x.lineTo(PW - 60, top); x.stroke();
+  if (!c || !c.abilities.length) {
+    x.textAlign = "center"; x.font = 'italic 32px "IM Fell English", serif'; x.fillStyle = "#6a4a28";
+    x.fillText("Your sheet has no bonuses to show yet.", PW / 2, top + 120);
+    return hits;
+  }
+  // Abilities as a small table (check and save side by side), then the skills in two columns.
+  const skills = c.skills.map(s => ({name:s.name, bonus:s.bonus, what:s.name + " check"}));
+  const half = Math.ceil(skills.length / 2), W = PW - 2 * L;
+  const aw = PORT ? W : Math.round(W * .38), sw = PORT ? W / 2 : (W - aw) / 2;
+  const lines = PORT ? c.abilities.length + 1.4 + half + 1.4 : Math.max(c.abilities.length, half) + 1.4;
+  const rh = Math.min(50, (bottom - top - 16) / lines), fs = Math.round(Math.min(28, rh * .64));
+  const head = (text, hx, hy, align = "left") => { x.font = '600 ' + Math.round(fs * .72) + 'px "Alegreya Sans", sans-serif'; x.fillStyle = "#6a3a14"; x.textAlign = align; x.fillText(text, hx, hy); x.textAlign = "left"; };
+  const line = (item, x0, x1, y, rightX) => {
+    if (st.say?.what === item.what) { x.fillStyle = "rgba(255,190,80,.35)"; x.fillRect(x0 - 6, y + 3, x1 - x0, rh - 4); }
+    hits.push({x0:x0 - 6, x1, y0:y, y1:y + rh, check:item});
+  };
+  let y = top + 8;
+  // The ability table.
+  head("ABILITY", L, y + rh * .9); head("CHECK", L + aw - 86, y + rh * .9, "right"); head("SAVE", L + aw - 16, y + rh * .9, "right");
+  y += rh * 1.4;
+  for (const a of c.abilities) {
+    const check = {name:a.name, bonus:a.check, what:a.name + " check"}, save = {name:a.name, bonus:a.save, what:a.name + " saving throw"};
+    line(check, L, L + aw - 74, y); line(save, L + aw - 74, L + aw - 4, y);
+    const ny = y + rh * .72;
+    x.fillStyle = "#2a1708"; x.font = fs + 'px "IM Fell English", serif'; x.fillText(fitName(x, a.name, aw - 150), L, ny);
+    x.font = '600 ' + fs + 'px "Alegreya Sans", sans-serif'; x.fillStyle = "#5a2a0a"; x.textAlign = "right";
+    x.fillText(a.check || "—", L + aw - 86, ny); x.fillText(a.save || "—", L + aw - 16, ny); x.textAlign = "left";
+    y += rh;
+  }
+  // The skills.
+  const sy = PORT ? y + rh * .4 : top + 8, sx = PORT ? L : L + aw + 24;
+  head("SKILLS", sx, sy + rh * .9);
+  [skills.slice(0, half), skills.slice(half)].forEach((list, ci) => {
+    const x0 = sx + ci * (PORT ? sw : sw - 12), x1 = x0 + (PORT ? sw : sw - 12) - 18;
+    let ly = sy + rh * 1.4;
+    for (const item of list) {
+      line(item, x0, x1, ly);
+      const ny = ly + rh * .72;
+      x.fillStyle = "#2a1708"; x.font = fs + 'px "IM Fell English", serif'; x.fillText(fitName(x, item.name, x1 - x0 - 50), x0, ny);
+      x.font = '600 ' + fs + 'px "Alegreya Sans", sans-serif'; x.fillStyle = "#5a2a0a"; x.textAlign = "right"; x.fillText(item.bonus || "—", x1 - 6, ny); x.textAlign = "left";
+      ly += rh;
+    }
+  });
+  if (!PORT) { x.strokeStyle = "rgba(90,50,20,.22)"; x.lineWidth = 1.5; x.beginPath(); x.moveTo(L + aw + 8, top + 18); x.lineTo(L + aw + 8, bottom - 6); x.stroke(); }
+  // What to roll, inked large at the foot after a tap.
+  const fy = PH - (PORT ? 118 : 56);
+  x.font = 'italic 25px "IM Fell English", serif'; x.fillStyle = "#7a5a38"; x.textAlign = "left";
+  if (st.say) {
+    const n = parseInt(st.say.bonus, 10);
+    x.font = '34px "IM Fell English", serif'; x.fillStyle = "#3a1a08";
+    x.fillText(fitName(x, st.say.what + ": roll a d20" + (Number.isFinite(n) && n ? (n > 0 ? " + " + n : " − " + -n) : ""), PW - 2 * L), L, fy);
+  } else x.fillText(fitName(x, st.holding ? "Tap a line for what to roll. Saves the DM calls for come as letters." : "Tap the parchment to pick it up", PW - 2 * L), L, fy);
+  return hits;
+}
 function drawFront0() {
   const st = rtPaperState(), hits = rtPaperSide(px, st, "front");
   rows = hits.map(h => ({y0:h.y0, y1:h.y1, hit:h}));
   inkify(px);
-  if (st && st.list.length > rtPer() * (st.page + 1)) dogEar(px, "Turn over");
+  if (st?.player) { if (st.checks?.abilities?.length) dogEar(px, "Checks & saves"); }
+  else if (st && st.list.length > rtPer() * (st.page + 1)) dogEar(px, "Turn over");
   parchTex.needsUpdate = true;
 }
 function drawBack0() {
@@ -539,8 +636,14 @@ function useAbility(j, point) { rtUseHit(rows[j]?.hit, point); }
 function useSkill(s, point) { rtUseHit(s?.hit, point); }
 function rtUseHit(hit, point) {
   if (!hit || !rtView) return;
-  if (hit.more) { rtPage = Math.max(0, rtPage + hit.more * 2); if (hit.more > 0) flip(); drawParch(); return; }
-  const a = hit.ab, st = rtPaperState();
+  const st = rtPaperState();
+  if (hit.check) { rtSay = {what:hit.check.what, bonus:hit.check.bonus}; sfx("scratch"); drawParch(); return; }
+  if (hit.more) {
+    if (st.player) { rtPage = Math.max(0, rtPage + hit.more); sfx("paper"); }
+    else { rtPage = Math.max(0, rtPage + hit.more * 2); if (hit.more > 0) flip(); }
+    drawParch(); return;
+  }
+  const a = hit.ab;
   if (!a.ok) { note(a.name + " is not available right now."); sfx("paper"); return; }
   const sent = st.player ? rtRequest("use", undefined, undefined, {ability:a.id}) : rtRequest("use", st.who, undefined, {ability:a.id});
   if (!sent) return;
@@ -577,7 +680,8 @@ function rtLtShape(L, d) {
   for (const item of data.items) if (L.local?.has(item.k)) {
     if (String(L.local.get(item.k)) === String(item.v)) L.local.delete(item.k); else item.v = L.local.get(item.k);
   }
-  data.from = d.kind === "form" ? "" : rtView.role === "dm" ? "From the table" : "From the table";
+  data.title = String(d.title || "").replace(/^(Manual|Assist) · /, "");
+  data.from = d.kind === "form" ? "" : "From the table";
   data.to = rtView.role === "dm" ? "the Dungeon Master" : (rtView.rows.find(row => row.kind === "You")?.name || "you").split(" ")[0];
   return data;
 }
@@ -644,7 +748,7 @@ function rtOpPump() {
 }
 function rtLtReply(error, submitted) {
   const L = rtLt.get(submitted?.detail?.letter);
-  if (L && error) { L.err = error; L.pressed = null; L.choice = -1; if (L.local) L.local.clear(); ltDraw(L); }
+  if (L && error) { L.err = error; L.scroll = 0; L.pressed = null; L.choice = -1; if (L.local) L.local.clear(); ltDraw(L); }
   rtOpPump();
 }
 // Numbers and words: edit locally, then send once the hand pauses.
@@ -668,9 +772,14 @@ addEventListener("keydown", event => {
 
 // Drawing: the letter is laid out like a short handwritten note. Long forms scroll.
 const RT_INK = "#2a1a10", RT_DIM = "rgba(42,26,16,.62)", RT_OFF = "rgba(42,26,16,.32)";
-function rtInkBox(x, x0, y0, w, h, strong) {
+// Hand-drawn boxes wobble the same way every time they are redrawn: the wobble is seeded by the control.
+function rtSeed(text) { let h = 2166136261; for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; }
+function rtInkBox(x, x0, y0, w, h, strong, seed) {
+  const r = rtSeed(seed || "" + w + "x" + h);
   x.strokeStyle = strong ? "rgba(42,26,16,.75)" : "rgba(42,26,16,.5)"; x.lineWidth = strong ? 2.8 : 2.2; x.beginPath();
-  for (let k = 0; k <= 4; k++) { const px = [x0, x0 + w, x0 + w, x0, x0][k] + rnd(-1.5, 1.5), py = [y0, y0, y0 + h, y0 + h, y0][k] + rnd(-1.5, 1.5); k ? x.lineTo(px, py) : x.moveTo(px, py); }
+  const j = [];
+  for (let k = 0; k < 4; k++) j.push([r() * 3 - 1.5, r() * 3 - 1.5]);
+  for (let k = 0; k <= 4; k++) { const px = [x0, x0 + w, x0 + w, x0, x0][k] + j[k % 4][0], py = [y0, y0, y0 + h, y0 + h, y0][k] + j[k % 4][1]; k ? x.lineTo(px, py) : x.moveTo(px, py); }
   x.stroke();
 }
 function rtCircle(x, cx, cy, w, h) { x.strokeStyle = "rgba(120,20,20,.85)"; x.lineWidth = 3.4; x.beginPath(); x.ellipse(cx, cy, w, h, -.04, 0, Math.PI * 2); x.stroke(); }
@@ -678,11 +787,14 @@ function ltDraw(L) {
   if (!L.hi) { const c = mkC(LCW * 2, LCH * 2); L.mt.dispose(); L.mt.image = c; L.mc = c; L.hi = true; }
   const d = L.data, x = L.mc.getContext("2d"), hits = [], M = 48, W = LCW - 2 * M;
   x.setTransform(2, 0, 0, 2, 0, 0); ltPaper(x, LCW, LCH); ltCrease(x, LCW, LPH); ltCrease(x, LCW, LPH * 2);
-  const foot = L.long ? 70 : 14;
-  x.save(); x.beginPath(); x.rect(0, 14, LCW, LCH - 14 - foot); x.clip();
+  // A long form keeps a band at the foot (and, once scrolled, at the head) for turning onward or back.
+  // Nothing is drawn or tapped under those bands, so a tap on "earlier" can never land on a box hidden under it.
+  const foot = L.long ? RT_BAND : 14, head = L.scroll > 0 ? RT_BAND : 14, marks = [];
+  x.save(); x.beginPath(); x.rect(0, head, LCW, LCH - head - foot); x.clip();
   x.shadowColor = "rgba(42,26,16,.5)"; x.shadowBlur = 1;
   let y = 58 - (L.scroll || 0);
   const hit = (x0, y0, x1, y1, act) => hits.push({box:[x0, y0, x1, y1], act});
+  const mark = () => { if (marks.length) marks[marks.length - 1].b = y + (L.scroll || 0); marks.push({a: y + (L.scroll || 0), b: Infinity}); };
   x.textAlign = "center";
   if (d.from) { x.font = '24px "IM Fell English SC", serif'; x.fillStyle = RT_DIM; x.fillText(d.from, LCW / 2, y); y += 40; }
   x.font = '42px "IM Fell English SC", serif'; x.fillStyle = RT_INK;
@@ -692,6 +804,7 @@ function ltDraw(L) {
   const items = d.items;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    mark();
     if (item.t === "text") {
       x.textAlign = "left"; x.font = '27px "IM Fell English", serif'; x.fillStyle = RT_INK;
       for (const line of wrap(x, item.x, W)) { y += 33; x.fillText(line, M, y); }
@@ -712,8 +825,8 @@ function ltDraw(L) {
         let bx = (LCW - Math.min(W, width)) / 2;
         for (let m = 0; m < n; m++) {
           const p = run[k + m], w = sizes[k + m], h = 58;
-          x.globalAlpha = p.off ? .4 : 1; rtInkBox(x, bx, y, w, h, p.main);
-          if (p.main) rtInkBox(x, bx + 4, y + 4, w - 8, h - 8, false);
+          x.globalAlpha = p.off ? .4 : 1; rtInkBox(x, bx, y, w, h, p.main, p.k);
+          if (p.main) rtInkBox(x, bx + 4, y + 4, w - 8, h - 8, false, p.k + "/in");
           x.textAlign = "center"; x.fillStyle = RT_INK; x.fillText(fitName(x, rtWord(p.x), w - 20), bx + w / 2, y + 38);
           x.globalAlpha = 1;
           if (L.pressed === p.k) rtCircle(x, bx + w / 2, y + h / 2, w * .58, h * .7);
@@ -750,7 +863,7 @@ function ltDraw(L) {
       }
     } else if (item.t === "tick") {
       y += 40; x.globalAlpha = item.off ? .4 : 1;
-      rtInkBox(x, M, y - 24, 28, 28, false);
+      rtInkBox(x, M, y - 24, 28, 28, false, item.k);
       if (item.v) { x.strokeStyle = "rgba(42,26,16,.9)"; x.lineWidth = 3.4; x.beginPath(); x.moveTo(M + 4, y - 10); x.lineTo(M + 12, y); x.lineTo(M + 34, y - 32); x.stroke(); }
       x.textAlign = "left"; x.font = '26px "IM Fell English", serif'; x.fillStyle = RT_INK;
       const lines = wrap(x, item.x || "", W - 50);
@@ -791,19 +904,36 @@ function ltDraw(L) {
       hit(M - 6, y - 30, LCW - M, y + 10, () => rtAnswer(L, item.k, null));
     }
   }
-  const end = y + (L.scroll || 0) + 40;
+  mark(); marks.pop();
+  const end = y + (L.scroll || 0) + 40, s0 = L.scroll || 0;
   x.restore();
-  // Scrolling for long forms: inked arrows at the top and foot of the sheet.
-  const room = LCH - foot;
-  for (let k = hits.length - 1; k >= 0; k--) if (hits[k].box[1] > room || hits[k].box[3] < 14) hits.splice(k, 1);
   if (!L.long && end > LCH - 14) { L.long = true; ltDraw(L); return; }
-  if (end > room) {
-    x.font = '30px "IM Fell English", serif'; x.textAlign = "center"; x.fillStyle = RT_DIM;
-    if ((L.scroll || 0) > 0) { x.fillText("⌃ earlier", LCW - 90, 40); hit(LCW - 170, 8, LCW - 10, 52, () => { L.scroll = Math.max(0, L.scroll - 420); ltDraw(L); }); }
-    if ((L.scroll || 0) + room < end) { x.fillText("more ⌄", LCW - 90, LCH - 18); hit(LCW - 170, LCH - 56, LCW - 10, LCH - 2, () => { L.scroll = (L.scroll || 0) + 420; ltDraw(L); }); }
+  if (s0 > 0 && end - s0 < (LCH - foot) * .45) { L.scroll = 0; ltDraw(L); return; }
+  // Only what can be seen can be tapped: a box half under a band shrinks to its visible part,
+  // and one that is mostly hidden is not tappable at all.
+  const room = LCH - foot, shown = [];
+  for (const h2 of hits) {
+    const [x0, y0, x1, y1] = h2.box, c = (y0 + y1) / 2;
+    if (c < head || c > room) continue;
+    shown.push({box: [x0, Math.max(y0, head), x1, Math.min(y1, room)], act: h2.act});
   }
+  // Turning: whole parts of the form move to the top, so nothing is ever cut in half at the head of the sheet.
+  const bands = [];
+  x.textAlign = "center"; x.fillStyle = RT_DIM; x.strokeStyle = "rgba(42,26,16,.28)"; x.lineWidth = 1.4;
+  if (s0 > 0) {
+    x.font = '30px "IM Fell English", serif'; x.fillText("⌃  earlier  ⌃", LCW / 2, head - 22);
+    x.beginPath(); x.moveTo(M, head - 2); x.lineTo(LCW - M, head - 2); x.stroke();
+    bands.push({box: [0, 0, LCW, head], act: () => { L.scroll = rtTurnBack(marks, s0, room - RT_BAND); ltDraw(L); }});
+  }
+  if (L.long && s0 + room < end) {
+    x.font = '30px "IM Fell English", serif'; x.fillText("⌄  more  ⌄", LCW / 2, room + 44);
+    x.beginPath(); x.moveTo(M, room + 2); x.lineTo(LCW - M, room + 2); x.stroke();
+    bands.push({box: [0, room, LCW, LCH], act: () => { L.scroll = rtTurnOn(marks, s0, room); ltDraw(L); }});
+  }
+  const all = bands.concat(shown);
+  L.turnBack = s0 > 0 ? bands[0].act : null; L.turnOn = L.long && s0 + room < end ? bands.at(-1).act : null;
   x.shadowBlur = 0; L.mt.needsUpdate = true;
-  L.boxes = hits.map(h => h.box); L.acts = hits.map(h => h.act);
+  L.boxes = all.map(h => h.box); L.acts = all.map(h => h.act);
   // The outside, and the seal.
   const a = L.ac.getContext("2d"); ltPaper(a, LCW, LPH); a.fillStyle = RT_INK; a.textAlign = "center";
   a.font = 'italic 54px "IM Fell English", serif'; a.fillText("To " + d.to, LCW / 2, 110);
@@ -819,6 +949,23 @@ function ltDraw(L) {
   L.st.needsUpdate = true;
 }
 const rtWord = text => text === "×" ? "Set aside" : text;
+// The head band is RT_BAND tall; a part that starts at sheet y `a` sits just under it when the scroll is a - RT_TOP.
+const RT_BAND = 72, RT_TOP = RT_BAND - 22;
+function rtTurnOn(marks, s0, room) {
+  // The first part that does not fit whole goes to the top.
+  // A part taller than the sheet, already at the top, turns by most of a sheet instead.
+  if (marks.some(m => m.a - RT_TOP <= s0 + 1 && m.b - s0 > room - 6)) return s0 + room - RT_BAND * 2;
+  const cut = marks.find(m => m.b - s0 > room - 6 && m.a - RT_TOP > s0);
+  return cut ? cut.a - RT_TOP : s0 + room - RT_BAND * 2;
+}
+function rtTurnBack(marks, s0, page) {
+  // The earliest part from which everything up to the current top still fits on one sheet.
+  const top = s0 + RT_TOP;
+  const m = marks.find(k => k.a >= top - page);
+  if (!m || m === marks[0]) return 0;
+  const s = m.a - RT_TOP;
+  return s >= s0 ? Math.max(0, s0 - page) : s;
+}
 // Each frame: answered letters that are still landing leave once they touch down; free sheets take the next letter.
 function rtLtTick() {
   for (const L of letters) if (L.gone && L.st8 === "rest") ltOut(L);
@@ -880,7 +1027,12 @@ window.__archway = {
     tags:F.map(o => [o.n, tagStatus(o, "")])}),
   paused:() => PAUSED, loop:() => looping,
   // R125 hooks: the parchment's lines, the letters on the table, and writing on them as a tap would.
-  parchment:() => ({holding, list:rtPaperState()?.list.map(a => [a.name, a.ok]) || []}),
+  parchment:() => ({holding, flipped, page:rtPage, list:rtPaperState()?.list.map(a => [a.name, a.ok]) || [], say:rtSay?.what || null,
+    checks:skillHits.map(h => h.hit?.check?.what).filter(Boolean)}),
+  flip:() => { if (holding) flip(); return flipped; },
+  scroll:(id, dir) => { const L = rtLt.get(id), turn = dir > 0 ? L?.turnOn : L?.turnBack; if (!turn) return false; turn(); return L.scroll; },
+  boxes:id => rtLt.get(id)?.boxes || null,
+  check:what => { const h = skillHits.find(s => s.hit?.check?.what === what); if (!h) return false; rtUseHit(h.hit); return true; },
   use:name => { const st = rtPaperState(), j = st?.list.findIndex(a => a.name === name); if (!(j >= 0)) return false; rtUseHit({ab:st.list[j], j}); return true; },
   letters:() => [...rtLt.values()].map(L => ({id:L.rid, state:L.st8, kind:L.kind, title:L.data.title, err:L.err,
     items:L.data.items.map(item => [item.t, item.x, item.v ?? null, Boolean(item.off)])})),
@@ -900,7 +1052,7 @@ return {
     rtView = {...next, rows:next.rows.map(row => ({...row}))};
     if (fresh) { rtPanel = null; rtInspect = null; rtLastPanel = ""; bookSel = -1; if (bookHold) bookDown(); }
     const turn = fresh || previous?.acting !== rtView.acting;
-    if (turn) { rtPaperFor = null; rtPage = 0; }
+    if (turn) { rtPaperFor = null; rtPage = 0; rtSay = null; }
     rtRoster(fresh, previous);
     for (const o of F) rtSync(o, o.row);
     if (fresh && rtView.acting != null) rtMoth(rtView.acting);

@@ -13,12 +13,12 @@ window.roundtableScenes = (() => {
     try { control.click(); }
     finally { aims.delete(control); }
   }
-  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], abilities, use, news}) {
+  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], plain = "", abilities, checks, use, news}) {
     const folio = sceneFolio();
     const current = () => registry.find(item => item.id === choice.value);
     // Only a scene that draws letters receives prompts, forms, abilities and monster rules.
     const reads = () => Boolean(port && dialog.open && current()?.letters);
-    const letters = sceneLetters({sources:() => prompts, active:reads, changed:() => update()});
+    const letters = sceneLetters({sources:() => prompts, plain, active:reads, changed:() => update()});
     // Share the same disambiguated names across lanterns, private panels and
     // attack notes. Keep assigned numbers through sorting or a creature leaving.
     const labels = new Map();
@@ -94,6 +94,7 @@ window.roundtableScenes = (() => {
         view.letters = letters.project();
         view.abilities = abilities?.(refreshOption) || [];
         view.news = news?.() || "";
+        if (checks) view.checks = checks();
       } else for (const row of view.rows) delete row.rules;
       nameRows(view);
       if (selection && (selection.encounter !== view.encounter || !view.rows.some(row => row.id === selection.id && !row.masked))) selection = null;

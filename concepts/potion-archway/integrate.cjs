@@ -82,7 +82,15 @@ function body(html) {
   edit("const short=o=>o.side=='ally'?o.n.split(' ')[0]:o.n;", "const short=o=>shortName(o);");
   edit("const me=F.indexOf(o)===VIEW;", "const me=!!o.mine&&o.known;");
   edit("let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?'Resting':'Corked';else if(me)s='You · '+o.hp+' / '+o.max;",
-    "let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?'Resting':'Corked';else if(me)s=o.hp+' / '+o.max+' HP';s=tagStatus(o,s);");
+    "let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?downWord(o):'Defeated';else if(me)s=o.hp+' / '+o.max+' HP';s=tagStatus(o,s);");
+  // A creature at 0 HP stays standing in its place (dim and frosted), so it never falls across its neighbours.
+  edit("const tp=down&&o.side=='ally'?1:0;", "const tp=0;");
+  // The quill stands in the ink: its shaft passes through the middle of the inkwell's neck (the old
+  // lean went through the glass shoulder, which shows plainly on large screens).
+  edit("const nib=new THREE.Vector3(IWP.x-.01,TY+.02,IWP.z+.005),dir=new THREE.Vector3(.56,.8,-.16).normalize()",
+    "const dir=new THREE.Vector3(.48,.85,-.14).normalize(),nib=new THREE.Vector3(IWP.x,TY+.15,IWP.z).addScaledVector(dir,-.115/dir.y)");
+  // A hidden DM turn is a bare name tag: no bottle, so no bubbles rise from its place.
+  edit("bubbles.visible=A.side!='lair'&&A.hp>0}", "bubbles.visible=A.side!='lair'&&A.hp>0&&!A.masked}");
   edit("let nm=short(o).replace('The ','');while(x.measureText(nm).width>w-70&&nm.length>3)nm=nm.slice(0,-1);",
     "const nm=fitName(x,short(o).replace(/^The /,''),w-70);");
   edit("if(s){x.font='italic 40px \"IM Fell English\", serif';x.fillStyle=me?'#8a3a10':'#5a4228';",
