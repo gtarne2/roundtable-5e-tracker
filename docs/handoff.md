@@ -1,14 +1,12 @@
 # Current development handoff
 
-**2026-12-18 · Cloud Linux · Combat scenes phase 1 · based on local dev 11a4845, cumulative from f4486a8**
+**Cloud Linux · Skywell 3 standalone concept · based on dev at 84f8126**
 
-**Current result** — Wishing Pool uses the shared frame controller in `src/scenes/controller.js`. It handles the scene connection, targeting, command requests, pause and resume, presentation preferences and cues from confirmed snapshots. `src/scenes/contract.js` checks scene actions in both the frame and the trusted host. Character sheets and the room writer still execute combat. The launcher embeds Wishing Pool. The test registry also embeds a second renderer that uses the same controller without Wishing Pool code. See the [combat scene contract](combat-scene-contract.md) for the available operations, role projections and integration steps.
+**Current result** — The [Skywell 3 study](../concepts/skywell/README.md) is checked in as a reproducible offline concept. Its procedural terrain, curved waterfall and cliffside lanterns are in `concepts/skywell/`. Roundtable still embeds Wishing Pool through the shared scene controller documented in the [combat scene contract](combat-scene-contract.md). The previous integration handoff is available with `git show 84f8126:docs/handoff.md`.
 
-**Verification** — `node tools/build-combat-scenes.cjs`, `node concepts/wishing-pool/build.cjs`, `node concepts/wishing-pool/check-motion.cjs`, `node tests/damage-defenses.cjs`, syntax checks and `git diff --check` passed. The two simulated-room tests in `node tests/combat-scenes.cjs` and its `--player` mode exercised renderer switching, privacy, paused updates, shared panels and validated HP changes. Both roles also passed with `--webgl` using `AURORA_TEST_CHROME=/usr/bin/chromium` and software WebGL. The production registry includes only Wishing Pool, and the built sample matches the 2.1 download byte for byte.
+**Verification** — `node concepts/skywell/build.cjs` reproduced the approved standalone HTML with only two blank lines normalized. `node concepts/skywell/check-motion.cjs` checked motion and sample encounters. This change adds standalone sources and does not require a Windows executable rebuild.
 
-**Next** — Prepare the Potion Archway export as offline scene HTML with local assets. Replace its sample state and simulated combat with the shared controller, and keep the bottle, bell, parchment and journal presentation. See the [architecture](architecture.md#combat-scenes) and R122–R123. To test a Windows release, run `cargo build --release --locked --bins`, then `.\launcher\build.cmd`. Run `node tests/party-launcher.cjs --initiative --scenes` and `node tests/party-launcher.cjs --dashboard` with the new binaries. Cargo and cmd.exe were unavailable in Cloud Linux. No Windows binaries were rebuilt.
-
-**Outputs** — The launcher resource is `target/tmp/combat-scenes.html`. The unchanged Wishing Pool sample is `target/wishing-pool/index.html`. The Phase 1 patch and cumulative patch are under `/workspace/shared`. Wishing Pool 2.1 art verification is in the handoff at `11a4845`.
+**Next** — Run `node concepts/skywell/build.cjs` and open `concepts/skywell/dist/index.html` in Chrome or Edge to play the study. For app integration, use live scene snapshots and commands in place of the sample encounter logic.
 
 ## Windows release baseline
 
