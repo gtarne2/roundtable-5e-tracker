@@ -1,6 +1,6 @@
 # Current development handoff
 
-**2026-12-19 · Cloud Linux · Combat scenes phases 2 and 3 (Potion Archway), playtest fixes, tale, rests, temp HP and companions · based on 84f8126**
+**2026-12-19 · Cloud Linux · Combat scenes phases 2 and 3 (Potion Archway), playtest fixes, tale, rests, temp HP and companions · own HP from the grimoire (R128) · dev ed7398b merged in**
 
 **Current result** — Settings → Combat scene now offers Potion Archway beside Classic and Wishing Pool for the DM and joined players (R124). `concepts/potion-archway/artifact.html` is the exported artifact (v31) unchanged. `concepts/potion-archway/integrate.cjs` turns it into the scene frame at build time: bundled Three.js 0.187 and add-ons (`vendor/three-r187-archway.js`, rebuilt from `vendor/three-entry.js` with esbuild 0.24 `--bundle --format=iife --global-name=PA3 --minify`), inlined fonts, no sample fight, role selector, demo buttons, storage or Claude runtime. `src/scenes/potion-archway.js` connects it to `connectCombatScene`: bottles keyed by row ID, Acting (moonbeam, moth) and Target (amber ring, amber tag line), "Next" on the next tag, bell → `next`, parchment → `actions`, and the 3D grimoire for Turn order, History and a page per combatant (DM: HP dial with Strike/Mend, reveal; everyone: Set target, Actions, Classic card). Grant dislikes HTML menus over the room, so the desktop scene has none; portrait screens get one Journal button and a drawer. Potion fill follows HP only where the projection includes it. Grant dropped the paged shelf, roster search and the 28-combatant case.
 
@@ -15,6 +15,8 @@
 **Before release** — See the PR for the list. Short version: the Windows two-client rehearsal from the contract (now also real prompts as letters and long forms such as Multiattack with several strikes), real-GPU performance on Grant's PC, a credits view for the bundled notices, and touch tuning on phones. Still outside the scene's ink: grimoire History (HTML folio) and strike riders after an attack. Grant (2026-12-19): testing up to about 8 enemies is enough.
 
 **Outputs** — The launcher resource is `target/tmp/combat-scenes.html`; the standalone frame is `target/tmp/potion-archway.html`. Screenshots from the rehearsals are under `target/tmp/scenes-work`. Cargo and cmd.exe were unavailable in Cloud Linux. No Windows binaries were rebuilt.
+
+**Skywell 3 (standalone, ed7398b)** — The [Skywell 3 study](../concepts/skywell/README.md) is checked in as an offline concept in `concepts/skywell/` (Grant's patch). It runs its own sample encounter and is not in the scene registry. `node concepts/skywell/build.cjs` builds `concepts/skywell/dist/index.html`; `node concepts/skywell/check-motion.cjs` checks motion. Integrating it would mean porting it onto the shared controller like Wishing Pool and Potion Archway.
 
 ## Windows release baseline
 
