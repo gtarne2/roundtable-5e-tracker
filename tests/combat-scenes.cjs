@@ -6,6 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {chromium} = require("playwright");
 const buildScenes = require("../tools/build-combat-scenes.cjs");
+const sceneId = process.argv.includes("--skywell") ? "skywell" : "wishing-pool";
+const skywellWebgl = sceneId === "skywell" && process.argv.includes("--webgl");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const js = ["launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-monsters",
   "launcher/dm-monster-assist", "launcher/dm-monster-actions", "launcher/dm-table",
@@ -38,7 +40,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
 ${read("launcher/dm-dashboard.css")}${read("src/combat/rules-search.css")}</style>${bundle}</head>
 <body data-party-lobby="true" data-party-url="https://roundtable.test/api">${read("launcher/dm-dashboard.html")}
 <script>${js}</script></body></html>`;
-const sceneHtml = Buffer.from(bundle.match(/"html":"([^"]+)"/)[1], "base64").toString();
+const sceneHtml = Buffer.from(bundle.match(new RegExp('"id":"' + sceneId + '","name":"[^"]+","html":"([^"]+)"'))[1], "base64").toString();
 assert.doesNotMatch(sceneHtml, /function sample\(\)|Ysolde Vane|undoStack|srd-5.1-monsters|data-action="table"/);
 assert.match(sceneHtml, /SIL OPEN FONT LICENSE/i);
 assert.match(sceneHtml, /Permission is hereby granted/);
@@ -112,7 +114,8 @@ async function run() {
   });
   const scene = page.frameLocator("#combat-scene iframe");
   const action = name => scene.locator('[data-action="' + name + '"]');
-  const wait = (selector, text) => scene.locator(selector).filter({hasText:text}).first().waitFor();
+  const wait = (selector, text) => scene.locator(selector).filter({hasText:text}).first()
+    .waitFor({state:skywellWebgl && /^(#actor|#target|#round|\.up-next)$/.test(selector) ? "attached" : "visible"});
   function fill() {
     state.members = [member];
     Object.assign(board, {rows:[player, enemy("001", 0), enemy("1", 35),
@@ -125,7 +128,7 @@ async function run() {
     assert.equal(await page.locator("#combat-scene iframe").count(), 0);
     if (archway) return await archwayDm({page, scene, board, state, writes, hpWrites, errors, scratch, player});
     await page.locator("#dm-settings-open").click();
-    await page.locator("#scene-settings select").selectOption("wishing-pool");
+    await page.locator("#scene-settings select").selectOption(sceneId);
     await page.locator("#scene-settings button").click();
     if (!webgl) {
       await wait("#actor", "Awaiting start");
@@ -142,13 +145,21 @@ async function run() {
       await scene.locator(".float").nth(2).click();
       await wait("#target", "Ogre · 2");
       await page.screenshot({path:path.join(scratch, "scene.png")});
-      await scene.locator("#target button").click();
+      await (skywellWebgl ? scene.locator(".float.aimed") : scene.locator("#target button")).click();
       await wait("#sheet", "Hidden from players");
       await page.screenshot({path:path.join(scratch, "inspector.png")});
       await action("options").click();
       await scene.locator("#graphics summary").click();
       await scene.locator("#weather").selectOption("rain");
-      await page.waitForFunction(() => JSON.parse(localStorage.getItem("roundtable-scene-dm-wishing-pool"))?.weather === "rain");
+      await page.waitForFunction(id => JSON.parse(localStorage.getItem("roundtable-scene-dm-" + id))?.weather === "rain", sceneId);
+      if (skywellWebgl) {
+        await scene.locator("#round").click();
+        await wait("#sheet h1", "Turn order");
+        await action("close").click();
+        await action("end").click();
+        await wait("#actor", "Ogre · 2");
+        assert.equal(writes.length, 1);
+      }
       assert.deepEqual(errors, []);
       console.log("WebGL stage and live dashboard rendered.");
       return;
@@ -303,7 +314,11 @@ async function run() {
     await scene.locator("body:not([data-paused])").waitFor();
     assert.equal(await testOutput.evaluate(() => cues.length),1);
     await page.locator(".scene-exit").click();
-    await switchScene(page, "#dm-settings-open", "wishing-pool");
+    await switchScene(page, "#dm-settings-open", sceneId === "skywell" ? "wishing-pool" : "skywell");
+    await wait("#target","Ogre · 2");
+    assert.equal(await scene.locator("body.skywell").count(), sceneId === "skywell" ? 0 : 1);
+    await page.locator(".scene-exit").click();
+    await switchScene(page, "#dm-settings-open", sceneId);
     await wait("#target","Ogre · 2");
     assert.equal(await scene.locator("#mix-ambience").inputValue(), "39");
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("roundtable-scene-dm-scene-test")).volume), "54");
@@ -716,11 +731,13 @@ async function runPlayer() {
     if (process.argv.includes("--archway")) return await archwayPlayer(page, errors);
     const pool = page.frameLocator("#combat-scene iframe");
     const action = name => pool.locator('[data-action="' + name + '"]');
+    const waitVitals = (selector, text) => pool.locator(selector).filter({hasText:text})
+      .waitFor({state:skywellWebgl ? "attached" : "visible"});
     await page.locator("#settings").click();
-    await page.locator("#scene-settings select").selectOption("wishing-pool");
+    await page.locator("#scene-settings select").selectOption(sceneId);
     await page.locator("#scene-settings button").click();
     await pool.locator(".float").nth(3).click();
-    await pool.locator("#target").filter({hasText:"Brannoc"}).waitFor();
+    await waitVitals("#target", "Brannoc");
     await action("inspect-actor").click();
     const folio = page.locator("#scene-folio");
     const close = folio.locator("header button");
@@ -777,7 +794,7 @@ async function runPlayer() {
     await folio.filter({hasText:"Cast Mending Light"}).waitFor();
     await close.click();
     await action("close").click();
-    await pool.locator("#actor button").click();
+    await pool.locator(skywellWebgl ? ".float.active" : "#actor button").click();
     await pool.locator("#sheet").filter({hasText:"16 / 26 HP"}).waitFor();
     await pool.locator(".resources").filter({hasText:"2 / 4"}).waitFor();
     const projection = await pool.locator("body").evaluate(() => JSON.stringify(view));
@@ -789,7 +806,7 @@ async function runPlayer() {
     assert.equal(await pool.locator("body").evaluate(()=>window.resumeMarker),"same frame");
     await pool.locator("#scroll").waitFor({state:"hidden"});
     await action("end").evaluate(button => {button.click();button.click();});
-    await pool.locator("#actor").filter({hasText:"DM turn"}).waitFor();
+    await waitVitals("#actor", "DM turn");
     assert.equal(await action("end").isDisabled(), true);
     assert.equal(await page.evaluate(() => writes), 1);
     await page.locator("#party-saves").evaluate(node => {node.innerHTML='<input value="17"><button onclick="this.parentNode.hidden=true">Save succeeded</button>';node.hidden=false;});
@@ -822,7 +839,7 @@ async function runPlayer() {
     await close.click();
     assert.equal(await page.locator("#inbox > .party-questions").count(),1);
     await page.evaluate(() => {order.current="moth";adapter.sync();});
-    await pool.locator("#actor").filter({hasText:"Opal moth"}).waitFor();
+    await waitVitals("#actor", "Opal moth");
     assert.equal(await action("end").isEnabled(), true);
     await page.evaluate(() => {
       order.rows.push({id:"e2",name:"Elder Treant Guard 2",score:1},{id:"e1",name:"Elder Treant Guard 1",score:1});
@@ -832,14 +849,14 @@ async function runPlayer() {
     const guard = pool.locator('.float[aria-label^="Elder Treant Guard 2"]');
     assert.match(await guard.locator(".caption").innerText(),/… 2$/);
     await guard.click();
-    await pool.locator("#target").filter({hasText:"Elder Treant Guard 2"}).waitFor();
+    await waitVitals("#target", "Elder Treant Guard 2");
     await page.evaluate(()=>{
       order.rows.reverse();
       Object.assign(order.rows.find(r=>r.id==="e2"),{name:"DM turn",score:null});
       order.revision++;
       adapter.sync();
     });
-    await pool.locator("#target").filter({hasText:"Select a lantern"}).waitFor();
+    await waitVitals("#target", "Select a lantern");
     assert.equal(await pool.locator(".float:disabled").count(),2);
     if (!process.argv.includes("--webgl")) {
       await page.locator(".scene-exit").click();

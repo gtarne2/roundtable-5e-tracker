@@ -6,8 +6,9 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const read = file => fs.readFileSync(path.join(root, file), "utf8");
 
-function wishingPool() {
-  const base = "concepts/wishing-pool/";
+function poolScene(id) {
+  const base = "concepts/" + id + "/";
+  const skywell = id === "skywell";
   const source = file => read(base + file);
   const data = file => {
     const type = file.endsWith(".woff2") ? "font/woff2" : "image/webp";
@@ -20,11 +21,13 @@ function wishingPool() {
     .replace(/^\s*<button data-action="(?:table|victory|credits|undo|fullscreen)".*$/gm, "")
     .replace('<link rel="stylesheet" href="pool.css">', () => "<style>" + css + read("src/scenes/wishing-pool.css") + "</style>")
     .replace('src="art/pool.webp"', () => 'src="' + data("art/pool.webp") + '"')
+    .replace('<body class="approach">', '<body class="approach skywell">')
     .replace('<section id="scroll"', '<section hidden id="scroll"')
     .replace('data-action="abilities"', 'data-action="inspect-actor"').replace(">Abilities<", ">Inspect<");
   const scripts = [
     "ornaments", "procession", "vendor/three.min", "weather", "stage", "groom", "sculpt", "body", "ruff",
-    "behavior", "kitsune", "garden", "valley", "offerings", "shoal", "channel", "river", "shrine",
+    "behavior", "kitsune", "garden", ...(skywell ? ["alpine", "cliff"] : []),
+    "valley", "offerings", "shoal", "channel", "river", "shrine",
     "guardian", "pond", "wildlife", "atmosphere"
   ].map(name => source(name + ".js"));
   scripts.push(...sceneClientScripts(), read("src/scenes/wishing-pool.js"));
@@ -40,9 +43,12 @@ const sceneContract = () => read("src/scenes/contract.js");
 const sceneClientScripts = () => [sceneContract(), read("src/scenes/controller.js")];
 
 function buildScenes(additionalScenes = []) {
-  const scenes = [{id:"wishing-pool", name:"Wishing Pool", html:wishingPool()},
-    {id:"potion-archway", name:"Potion Archway", html:potionArchway(), letters:true}, ...additionalScenes]
-    .map(({id,name,html,letters}) => ({id,name,html:Buffer.from(html).toString("base64"), ...(letters ? {letters:true} : {})}));
+  const scenes = [
+    {id:"wishing-pool", name:"Wishing Pool", html:poolScene("wishing-pool")},
+    {id:"potion-archway", name:"Potion Archway", html:potionArchway(), letters:true},
+    {id:"skywell", name:"Skywell", html:poolScene("skywell")},
+    ...additionalScenes
+  ].map(({id,name,html,letters}) => ({id,name,html:Buffer.from(html).toString("base64"), ...(letters ? {letters:true} : {})}));
   return "<style>" + read("src/scenes/host.css") + "</style><script>\n"
     + sceneContract() + "\n" + read("src/scenes/folio.js") + "\n" + read("src/scenes/letters.js") + "\n" + read("src/scenes/host.js").replace("/* built-in scenes */[]", () => JSON.stringify(scenes)) + "\n" + read("src/scenes/actions.js") + "\n" + read("src/scenes/player.js") + "\n</script>";
 }
