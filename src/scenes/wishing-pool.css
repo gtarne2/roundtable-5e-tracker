@@ -53,3 +53,20 @@
 #sheet .dossier + .full { flex-shrink:0; }
 #sheet .entry[hidden] { display:none; }
 .float:disabled { opacity:1; }
+
+/* Skywell projects the bell and tablet into the world. Keep one visible
+   entry point for the acting character's full Roundtable actions. */
+body.skywell.moonlit footer > [data-action=inspect-actor] {
+  position: absolute;
+  inset: auto auto max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  z-index: 2;
+  width: auto;
+  min-height: 44px;
+  padding: .45em .8em;
+  font-size: max(15px, 2rem);
+}
+.skywell.moonlit:not(.table) .float:is(.active,.aimed) .caption {
+  display: block;
+  font-size: max(14px, 2.14rem);
+  padding-block: .15em;
+}

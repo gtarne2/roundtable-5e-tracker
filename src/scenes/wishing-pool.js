@@ -16,6 +16,7 @@ const scrollPanel = $("#scroll");
 const back = $('[data-action="back"]');
 const end = $('[data-action="end"]');
 const menu = $('[data-action="options"]');
+const skywell = document.body.classList.contains("skywell");
 let view, inspected, page = 0, rosterTop = 0;
 let noticeTimer, lastLanterns, lastSheet;
 const rowFor = id => view.rows.find(row => row.id === id);
@@ -110,8 +111,8 @@ function drawOrder() {
   const nextTurn = icon("arrow") + nextLabel
     + (next ? `<small class="up-next">Next · ${escapeText(next.short)}</small>` : "");
   if (end.innerHTML !== nextTurn) end.innerHTML = nextTurn;
-  if (next) end.setAttribute("aria-label", nextLabel + ", next " + next.name);
-  else end.removeAttribute("aria-label");
+  end.setAttribute("aria-label", next ? nextLabel + ", next " + next.name : nextLabel);
+  if (skywell) $("#round").setAttribute("aria-label", view.phase === "fight" ? "Round " + view.round + " · Turn order" : "Turn order");
   const first = $('[data-action="inspect-actor"]');
   first.disabled = !player && !rowFor(view.acting);
   first.lastElementChild.textContent = player || rowFor(view.acting)?.actions ? "Actions" : "Inspect";
@@ -395,6 +396,7 @@ const scene = connectCombatScene({
     render();
     if (!previous) {
       startAtmosphere();
+      document.body.classList.remove("approach");
       if (!document.body.classList.contains("moonlit")) $('[data-action="reset"]').hidden = true;
     }
     if (turnChanged || previous.round !== view.round) {
@@ -423,6 +425,7 @@ const scene = connectCombatScene({
     render();
   },
   onCue(cue) {
+    if (skywell && (cue.kind === "round" || cue.kind === "turn")) document.dispatchEvent(new Event("strike"));
     if (cue.kind === "round") signalPool("round");
     else if (cue.kind === "turn") {
       trace(rowFor(cue.from).token, rowFor(cue.id).token, "gold");
