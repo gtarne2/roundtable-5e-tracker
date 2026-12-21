@@ -24,6 +24,11 @@ const rows = [["a", "Aster Vale", "Player", 31, 38, "Blessed"], ["b", "Ogre", "E
   .map(([id, name, kind, hp, max, conditions]) => ({id, name, kind, hp, max, conditions}));
 const before = () => `<script>window.__t0=performance.now();
 let __s=12345;Math.random=()=>{__s=(__s+0x6D2B79F5)|0;let t=Math.imul(__s^__s>>>15,1|__s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const G=WebGL2RenderingContext.prototype,L=[],ss=G.shaderSource,at=G.attachShader,ln=G.linkProgram,src=new WeakMap,ps=new WeakMap;
+G.shaderSource=function(s,t){src.set(s,t);return ss.call(this,s,t)};G.attachShader=function(p,s){ps.set(p,(ps.get(p)||[]).concat(src.get(s)));return at.call(this,p,s)};
+G.linkProgram=function(p){const r=ln.call(this,p),t=ps.get(p)||[],f=t.sort((a,b)=>b.length-a.length)[0]||"",w=/#define SHADER_TYPE (\\w+)/.exec(f)?.[1]+" "+(/#define SHADER_NAME (.*)/.exec(f)?.[1]||"")+" "+f.length+" "+f.replace(/^[^]*?void main/,"").replace(/\\s+/g," ").slice(3,60);L.push({p,w,t0:performance.now()});return r};
+window.__links=L;const X=0x91B1,iv=setInterval(()=>{const g=window.__gl;if(g)for(const l of L)if(!l.t1&&g.getProgramParameter(l.p,X))l.t1=performance.now()},15);
+const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(k,...a){const c=gc.call(this,k,...a);if(c&&/webgl/.test(k)){window.__gl=c;c.getExtension("KHR_parallel_shader_compile")}return c};
 for(const [k,v] of [["innerWidth",()=>window.__W||1920],["innerHeight",()=>window.__H||1080],["devicePixelRatio",()=>1]])Object.defineProperty(window,k,{get:v});
 </script>`;
 function runInPage(label, rows, shots) {
@@ -38,12 +43,17 @@ function runInPage(label, rows, shots) {
     // The loading curtain is lifted 250 ms after the first frame and leaves the page 1200 ms later.
     while (document.getElementById("load")) await wait(50);
     say("open ms", Math.round(performance.now() - window.__t0 - 1450));
+    // Frame by frame, from the moment the curtain lifts: a browser may still be tuning shaders in the background.
+    say("stages", performance.getEntriesByType("mark").filter(m => m.name.startsWith("archway")).map(m => [m.name.slice(8), Math.round(m.startTime - window.__t0)]));
+    say("slowest shaders", window.__links.map(l => [Math.round((l.t1 || 0) - l.t0), Math.round(l.t0 - window.__t0), l.w]).sort((a, b) => b[0] - a[0]).slice(0, 26));
     $ev("PAUSED=true"); await wait(500);
     const gl = $ev("R").getContext(), px = new Uint8Array(4), ext = gl.getExtension("WEBGL_debug_renderer_info");
     const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
     say("gpu", ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "?"); say("shaders", $ev("R.info.programs.length"));
     const step = n => $ev(`(()=>{const q=window.requestAnimationFrame;window.requestAnimationFrame=()=>0;PAUSED=false;for(let i=0;i<${n};i++){moveT=1e12;lastNow=performance.now()-16;frame()}PAUSED=true;looping=false;window.requestAnimationFrame=q})()`);
     $ev("typeof moveT=='undefined'&&(window.moveT=0)");
+    { const first = []; for (let i = 0; i < 90; i++) { const t = performance.now(); step(1); sync(); first.push(performance.now() - t); if (i % 10 === 9) await wait(1); }
+      say("first frames ms", Array.from({length:9}, (_, i) => +(first.slice(i * 10, i * 10 + 10).reduce((a, b) => a + b) / 10).toFixed(1))); }
     const run = async (n = 40) => { step(5); sync(); const t = performance.now(); for (let i = 0; i < n; i++) step(1); sync();
       const ms = +((performance.now() - t) / n).toFixed(2); await wait(40); return ms; };
     const size = (w, h) => { window.__W = w; window.__H = h; window.dispatchEvent(new Event("resize")); };

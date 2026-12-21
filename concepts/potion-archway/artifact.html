@@ -613,7 +613,7 @@ vec4 skyBase(vec3 q){vec3 d=normalize(q);float y=d.y;
   vec3 day=mix(vec3(.3,.37,.5),vec3(.07,.15,.36),smoothstep(0.,.55,yy))+vec3(.45,.4,.3)*pow(sc,6.)*.3;
   sk=mix(sk,day,dawn);
   // high ribs of cirrus catch the low sun
-  float ci=fbm(vec2(q.x*2.2/(yy+.25)+t*.004,1.6/(yy+.18))+fbm(vec2(q.x*5.,yy*9.))*.8);ci=smoothstep(.50,.80,ci)*smoothstep(.04,.2,yy);sk+=(vec3(1.,.46,.34)*tw*.38+vec3(.34,.33,.31)*dawn*.5+vec3(1.,.6,.35)*pow(sc,10.)*.5)*ci;
+  vec2 cq=vec2(q.x*.8/(yy+.42)+t*.006+aT*.002,2.6/(yy+.30));cq.y+=cq.x*.35;float ci=fbm(cq*vec2(1.1,1.5)+(vec2(fbm(cq*2.3+4.),fbm(cq*2.3+11.))-.5)*1.5)*.75+fbm(cq*vec2(3.2,8.))*.3;ci=smoothstep(.50,.86,ci)*smoothstep(.02,.16,yy);sk+=(vec3(1.,.46,.34)*tw*.38+vec3(.34,.33,.31)*dawn*.5+vec3(1.,.6,.35)*pow(sc,10.)*.5)*ci;
   float k=smoothstep(0.,.5,max(dawn,tw*.9));c=mix(c,sk,k);T*=1.-k*.86;
   float sa=acos(clamp(dot(d,sunD),-1.,1.));vec3 sCol=mix(vec3(1.,.45,.16),vec3(1.,.9,.76),smoothstep(.02,.3,sunD.y));c+=sCol*exp(-sa/.045)*.45*sunK;}
  return vec4(min(c,vec3(8.)),T);}`;
@@ -624,12 +624,6 @@ const aurQ=new FullScreenQuad(aurMapM),skyM=new THREE.ShaderMaterial({defines:{A
 let skyN=0,skyEvery=2;
 function skySize(){const h=Math.round(Math.max(360,Math.min(1080,rtH()*(CINE&&!degraded?.72:.55)))),w=Math.round(h*2*VU/(SKV1-SKV0));if(skyRT.width!=w||skyRT.height!=h)skyRT.setSize(w,h)}
 function skyTick(force){if(!force&&skyN++%skyEvery)return;skySize();const rt=R.getRenderTarget();R.setRenderTarget(aurRT);aurQ.render(R);R.setRenderTarget(skyRT);skyQ.render(R);R.setRenderTarget(rt)}
-// a simple dome of the same sky, only for the soft light and the gleam it lends the glass and brass
-const sky=new THREE.Mesh(new THREE.SphereGeometry(950,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,uniforms:skyU,
- vertexShader:'varying vec3 v;void main(){v=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`varying vec3 v;uniform float aur;uniform vec3 mDir;void main(){vec3 d=normalize(v);float y=d.y,az=atan(d.x,-d.z);vec3 c=mix(vec3(.016,.02,.05),vec3(.0015,.002,.009),smoothstep(-.02,.55,y))+vec3(.03,.022,.05)*exp(-abs(y-.01)*9.);
-  float e=y-.27-.05*sin(az*3.)-.03*sin(az*7.+1.);vec3 a=mix(vec3(.12,1.,.55),vec3(.6,.3,1.),smoothstep(0.,.25,e));c+=a*smoothstep(-.03,.02,e)*exp(-max(e,0.)*5.)*(.5+.5*sin(az*5.+2.))*aur*.32;
-  float g=acos(clamp(dot(d,mDir),-1.,1.));c+=vec3(1.2,1.18,1.1)*(1.-smoothstep(.030,.036,g))+vec3(1.,.93,.82)*exp(-g/.02)*.22+vec3(.45,.5,.85)*exp(-g/.11)*.06;gl_FragColor=vec4(c,1.);}`}));
 const moon=new THREE.Object3D();moon.position.copy(MOOND).multiplyScalar(925);S.add(moon);
 
 // ---------- the window: one sheet across the arch that shows the sky, the land and the lake ----------
@@ -645,11 +639,11 @@ const winM=new THREE.ShaderMaterial({uniforms:winU,vertexShader:'varying vec3 vW
  // haze thickens with distance and pools low in the valley, and glows toward the moon; mist lies on the lake in slow banks
  vec3 air(vec3 c,vec3 q,float D){float L=length(q)*D,y=q.y*D+E.y-WL,m=pow(max(dot(normalize(q),mDir),0.),5.);
   float lo=(1.-exp(-max(y,1.)/46.))/max(y,1.)*46.;float f=1.-exp(-max(L-30.,0.)*${NIGHT=='fog'?'.00235':NIGHT=='clear'?'.00125':'.00165'}*(.13+1.05*lo));
-  vec3 fc=fogC*(1.+m*2.2)+vec3(.012,.014,.03)*m+vec3(.004,.020,.013)*aur*(1.-day);c=mix(c,fc,f);
+  f*=1.-day*.35;vec3 fc=fogC*(1.+m*2.2)+vec3(.012,.014,.03)*m+vec3(.004,.020,.013)*aur*(1.-day);c=mix(c,fc,f);
   if(q.y<-.008){float t0=(MT-E.y)/q.y,t1=min(D,(WL-E.y)/q.y);if(t1>t0){float dl=(t1-t0)*.25,s=0.;
    for(int i=0;i<4;i++){vec3 p=E+q*(t0+dl*(float(i)+.5));float hh=(p.y-WL)/(MT-WL);vec2 w=p.xz*.0085+vec2(mistT*.006,mistT*.0022);float n=n2(w)*.58+n2(w*2.7+vec2(7.3,-mistT*.005))*.28+n2(w*7.3+3.1)*.14;
-    s+=smoothstep(${NIGHT=='fog'?'.20,.62':'.40,.74'},n)*exp(-hh*2.6)*(1.-hh)*smoothstep(70.,150.,-p.z);}
-   float a=1.-exp(-s*dl*${NIGHT=='fog'?'.060':NIGHT=='clear'?'.018':'.026'});c=mix(c,(${NIGHT=='fog'?'vec3(.070,.084,.135)':'vec3(.050,.062,.105)'}+kC*.012)*(1.+m*2.1)+fogC*day*1.4+vec3(.002,.016,.010)*aur*(1.-day),a);}}
+    s+=smoothstep(${NIGHT=='fog'?'.20,.62':'.40,.74'},n)*exp(-hh*2.6)*(1.-hh)*smoothstep(70.,150.,-p.z)*(1.-.72*smoothstep(400.,640.,-p.z));}
+   float a=1.-exp(-s*dl*${NIGHT=='fog'?'.060':NIGHT=='clear'?'.018':'.026'});c=mix(c,(${NIGHT=='fog'?'vec3(.056,.069,.115)':'vec3(.050,.062,.105)'}+kC*.012)*(1.+m*2.1)+fogC*day*1.4+vec3(.002,.016,.010)*aur*(1.-day),a);}}
   return c;}
  vec3 land(vec2 uv,vec2 q,float D,float lod){vec4 a=textureLod(g0,uv,lod),b=textureLod(g1,uv,lod);float M=textureLod(g2,uv,lod).r/max(a.a,.02);vec3 al=a.rgb*a.rgb/max(a.a,.02),n=normalize(b.xyz*2.-1.+1e-4);
   M=mix(M,max(dot(n,kD),0.)*.85*smoothstep(.2,.6,b.a),day);
@@ -702,7 +696,7 @@ const winM=new THREE.ShaderMaterial({uniforms:winU,vertexShader:'varying vec3 vW
 const win=(()=>{const k=1.03,r=1.95*k+.02,cy=.42+(1.75-.42)*k,s=new THREE.Shape();s.moveTo(-r,-.5);s.lineTo(r,-.5);s.lineTo(r,cy);s.absarc(0,cy,r,0,Math.PI,false);s.lineTo(-r,-.5);const m=new THREE.Mesh(new THREE.ShapeGeometry(s,48),winM);m.position.z=-1.97;m.renderOrder=50;m.name='window';return m})();S.add(win);
 // the land takes its light from the same lamps as the room: the moon (or the sun, on a long rest) and the open sky
 function vistaTick(){const d=Math.max(dawnK,twK*.55)*restK;winU.day.value=d;winU.kC.value.copy(moonLight.color).lerp(_kw,.38*(1-d)).multiplyScalar(moonLight.intensity*.36);winU.aC.value.copy(hemi.color).multiplyScalar(hemi.intensity*.40);winU.bC.value.copy(hemi.color).multiplyScalar(hemi.intensity*.19);
- winU.kD.value.copy(KEYD).lerp(_wd.copy(moonLight.position).sub(moonLight.target.position).normalize(),d).normalize();winU.mistT.value=T;winU.cab.value.w=cabU.w.value.x*(.86+.07*Math.sin(T*.7)+.04*Math.sin(T*1.9+1));if(vistaDirty)bakeVista();skyTick()}
+ winU.kD.value.copy(KEYD).lerp(_wd.copy(moonLight.position).sub(moonLight.target.position).normalize(),d).normalize();winU.mistT.value=T;winU.cab.value.w=cabU.w.value.x*(.86+.07*Math.sin(T*.7)+.04*Math.sin(T*1.9+1));if(vistaDirty){envDraw();bakeVista()}skyTick()}
 const _wd=new THREE.Vector3(),_kw=new THREE.Color(.62,.72,.92);
 
 // stars: real points with their own colour temperature and a slow twinkle
@@ -719,11 +713,11 @@ const _wd=new THREE.Vector3(),_kw=new THREE.Color(.62,.72,.92);
 const flyU={t:skyU.t,pr:{value:R.getPixelRatio()}};
 function fireflies(n,place,size){const p=[],ph=[];for(let i=0;i<n;i++){const v=place();p.push(v.x,v.y,v.z);ph.push(Math.random())}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('aP',new THREE.Float32BufferAttribute(ph,1));
- const m=new THREE.Points(g,new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{...flyU,sz:{value:size}},
-  vertexShader:'attribute float aP;uniform float t,pr,sz;varying float vA;void main(){vec3 p=position+vec3(sin(t*.31+aP*40.)*1.2,sin(t*.47+aP*17.)*.6,cos(t*.27+aP*29.)*1.2)*sz*6.;vec4 m=modelViewMatrix*vec4(p,1.);float bl=pow(max(0.,sin(t*(.6+aP*.8)+aP*60.)),6.);vA=bl;gl_PointSize=sz*pr*900./-m.z*(.5+bl);gl_Position=projectionMatrix*m;}',
+ const m=new THREE.Points(g,new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{...flyU,dn:skyU.dawn,sz:{value:size}},
+  vertexShader:'attribute float aP;uniform float t,pr,sz,dn;varying float vA;void main(){vec3 p=position+vec3(sin(t*.31+aP*40.)*1.2,sin(t*.47+aP*17.)*.6,cos(t*.27+aP*29.)*1.2)*sz*6.;vec4 m=modelViewMatrix*vec4(p,1.);float bl=pow(max(0.,sin(t*(.6+aP*.8)+aP*60.)),6.)*(1.-dn);vA=bl;gl_PointSize=sz*pr*900./-m.z*(.5+bl);gl_Position=projectionMatrix*m;}',
   fragmentShader:'varying float vA;void main(){vec2 q=gl_PointCoord-.5;float r=dot(q,q);float a=exp(-r*22.)*vA;gl_FragColor=vec4(vec3(1.,.92,.45)*a*4.,1.);}'}));S.add(m);return m}
 fireflies(420,()=>{for(let k=0;k<40;k++){const d=rnd(80,330),x=rnd(-.8,.8)*d,s=shoreD(x,d);if(s>1&&s<42)return new THREE.Vector3(x,GY+vista.at(x,d)+rnd(1,6),-d)}return new THREE.Vector3(60,GY+4,-90)},.25);
-fireflies(26,()=>new THREE.Vector3(rnd(-2.6,2.6),rnd(-.4,2.2),-rnd(2.2,7)),.012);
+fireflies(26,()=>new THREE.Vector3(rnd(-2.6,2.6),rnd(-.4,2.2),-rnd(2.6,7)),.0085);
 // a far-off cabin: one warm window flickering with a hearth inside, and a thread of chimney smoke drifting in the moonlight
 const cabU={t:skyU.t,pr:flyU.pr,w:{value:new THREE.Vector2(1,0)}};
 // the cabin keeps its own hours: a lamp is lit in the other room for a while, the hearth window goes dark now and then
@@ -866,7 +860,7 @@ const WOOD=(()=>{const W=1024,A=mkC(W,W),a=A.getContext('2d'),im=a.createImageDa
  a.putImageData(im,0,0);rx.putImageData(rim,0,0);return{map:toTex(A),nrm:normalMap(hgt,W,W,3),rgh:toTex(rg,false)}})();
 [WOOD.map,WOOD.nrm,WOOD.rgh].forEach(t=>t.repeat.set(4.7,2.5));
 const TY=SY-.012;
-const table=new THREE.Mesh(new RoundedBoxGeometry(7.5,.18,7.6,3,.03),new THREE.MeshPhysicalMaterial({map:WOOD.map,normalMap:WOOD.nrm,roughnessMap:WOOD.rgh,roughness:1,clearcoat:.35,clearcoatRoughness:.35,normalScale:new THREE.Vector2(.8,.8)}));
+const table=new THREE.Mesh(new RoundedBoxGeometry(7.5,.18,7.6,3,.03),new THREE.MeshPhysicalMaterial({map:WOOD.map,normalMap:WOOD.nrm,roughnessMap:WOOD.rgh,roughness:1,clearcoat:.35,clearcoatRoughness:.35,normalScale:new THREE.Vector2(.5,.5)}));
 table.position.set(0,TY-.09,WZ+3.8);table.receiveShadow=true;S.add(table);
 
 /* ---------- light: cool moonlight through the arch, warm candlelight inside, a soft sky fill ---------- */
@@ -1866,10 +1860,24 @@ function frame(){
  snapTick();requestAnimationFrame(frame);
 }
 sel=1;hud();
-const envRT=(()=>{const pm=new THREE.PMREMGenerator(R),es=new THREE.Scene();const sk=new THREE.Mesh(new THREE.SphereGeometry(50,64,32),sky.material);es.add(sk);
- [[-1.7,.3,-1.45],[1.76,.42,-1.5]].forEach(p=>{const s=new THREE.Mesh(new THREE.SphereGeometry(.12,16,8),new THREE.MeshBasicMaterial({color:new THREE.Color(7,3.5,1.2)}));s.position.set(...p);es.add(s)});
- const fl=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.MeshBasicMaterial({color:new THREE.Color(.05,.03,.02)}));fl.rotation.x=-Math.PI/2;fl.position.y=-.3;es.add(fl);
- skyU.t.value=60;const rt=pm.fromScene(es,0,.05,100);pm.dispose();return rt})();
+// what the glass and the brass mirror: the night sky, the moon, the two candle flames and the warm table, written straight into the
+// layered mirror map three.js reads (sharp at the first layer, softer at each one after it). Small lights are spread, not sampled, so nothing
+// speckles, and there is no blur pass to build: it is one tiny shader and thirty-six quick strokes
+const envRT=(()=>{const rt=new THREE.WebGLCubeRenderTarget(256,{type:THREE.HalfFloatType,generateMipmaps:false,minFilter:THREE.LinearMipmapLinearFilter,colorSpace:THREE.LinearSRGBColorSpace,depthBuffer:false});
+ for(let i=0;i<6;i++)rt.texture.mipmaps.push({width:256>>i,height:256>>i});rt.texture.isPMREMTexture=true;rt.texture.name='room mirror';return rt})();
+const envQ=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:{al:{value:0},fc:{value:new THREE.Matrix3()},mDir:{value:MOOND.clone()}},depthTest:false,depthWrite:false,vertexShader:QVS,
+ fragmentShader:`varying vec2 vUv;uniform float al;uniform mat3 fc;uniform vec3 mDir;
+ vec3 far(vec3 d){float y=d.y,az=atan(d.x,-d.z+1e-5);if(y<-.012)return vec3(.05,.03,.02);
+  vec3 c=mix(vec3(.016,.02,.05),vec3(.0015,.002,.009),smoothstep(-.02,.55,y))+vec3(.03,.022,.05)*exp(-abs(y-.01)*9.);
+  float e=y-.27-.05*sin(az*3.)-.03*sin(az*7.+1.);return c+mix(vec3(.12,1.,.55),vec3(.6,.3,1.),smoothstep(0.,.25,e))*smoothstep(-.03,.02,e)*exp(-max(e,0.)*5.)*(.5+.5*sin(az*5.+2.))*.13*step(d.z,.4);}
+ vec3 lamp(vec3 d,vec3 l,float r,vec3 c){float s=r*r*.5+al*al*.8,a=acos(clamp(dot(d,l),-1.,1.));return c*(r*r*.5/s)*exp(-a*a*.5/s);}
+ void main(){vec2 q=vUv*2.-1.;vec3 d=normalize(fc*vec3(q,1.)),t=normalize(cross(abs(d.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.),d)),b=cross(d,t);vec3 s=vec3(0.);float w=0.;
+  for(int i=0;i<40;i++){float f=(float(i)+.5)/40.,a=float(i)*2.39996,th=min(al*1.1*sqrt(f/(1.0001-f)),1.5);vec3 l=normalize(d+(t*cos(a)+b*sin(a))*tan(min(th,1.45)));float k=max(dot(d,l),0.);s+=far(l)*k;w+=k;}
+  vec3 c=s/w;c+=lamp(d,normalize(vec3(-1.7,.3,-1.45)),.053,vec3(7.,3.5,1.2))+lamp(d,normalize(vec3(1.76,.42,-1.5)),.051,vec3(7.,3.5,1.2))+lamp(d,mDir,.034,vec3(1.25,1.23,1.15))+lamp(d,mDir,.12,vec3(.05,.055,.08));
+  gl_FragColor=vec4(c,1.);}`}));
+function envDraw(){const F6=[[0,0,-1, 0,-1,0, 1,0,0],[0,0,1, 0,-1,0, -1,0,0],[1,0,0, 0,0,1, 0,1,0],[1,0,0, 0,0,-1, 0,-1,0],[1,0,0, 0,-1,0, 0,0,1],[-1,0,0, 0,-1,0, 0,0,-1]],u=envQ.material.uniforms,was=R.getRenderTarget();
+ for(let m=0;m<6;m++){const r=1-Math.sqrt(1-m/5);u.al.value=r*r;const n=256>>m;envRT.viewport.set(0,0,n,n);for(let f=0;f<6;f++){u.fc.value.fromArray(F6[f]);R.setRenderTarget(envRT,f,m);envQ.render(R)}}
+ envRT.viewport.set(0,0,256,256);R.setRenderTarget(was)}
 S.environment=envRT.texture;S.environmentIntensity=.55;ENVT=envRT.texture;F.forEach(o=>{o.glassM.envMap=ENVT;o.glassM.envMapIntensity=.4});
 if(SKIP)window.__pa={lt:()=>({letters,ltSend,ltOpen,ltChoose,ltPut,ltHeld,LSPOT}),owlG:()=>owlG,cupG:()=>cupG,perf:(f)=>{const t0=performance.now();eval(f);return performance.now()-t0},drawParch:()=>drawParch(),drawFront:()=>drawFront(),drawBack:()=>drawBack(),hud:()=>hud(),Tget:()=>[T,skyU.aT.value,gust],active:()=>active,focus:v=>{focusD=v},bookG:()=>bookG,book:()=>bookUp(),unbook:()=>bookDown(),bookK:v=>{bookK=v},rest:()=>longRest(),srest:()=>shortRest(),restPh:v=>{restPh=v},bell:()=>ringBell(),dawnK:()=>dawnK,liftDbg:()=>({c:liftC&&liftC.n,o:liftO&&liftO.n,T,eat:liftEat,dt0:performance.now()-liftT0}),NIGHT,lift:i=>liftUp(F[i]),unlift:()=>liftDown(),liftK:v=>{liftK=v},endFight,finish:()=>finishDemo(),newFight,FL:()=>FL,rollK:()=>rollK,roll:(k,to)=>{rollK=k;if(to!=null)rollTo=to},tale:()=>({taleOn,taleW,taleL,fightOver}),taleW:v=>{taleW=v;taleD=-1;drawFront()},endG:v=>{endG=v},ds:p=>deathSave(p),sel:i=>{sel=i;hud()},pick:()=>pickUp(),teaCold:v=>{teaW=v},burn:t=>burnTick(t),warmTea,hp:(i,d)=>setHP(F[i],d),lvSnap:()=>F.forEach(o=>o.lvC=null),drip:()=>{cands.forEach(c=>spawnDrip(c))},dripAge:s=>{cands.forEach(c=>c.dr.forEach(d=>d.t=s));dripTick(0)},frost:v=>{frostU.frA.value=v},cab:(a,b)=>{cabA=a;cabB=b},storm:v=>{stPh=v},tapTea:()=>{teaRip.value=0;steamU.pf.value=1},owlFly:()=>{owlFly();},owlAt:k=>{owlFly();owlF.t=owlF.D*k},snow:v=>{snowU.fl.value=v},useAb:j=>useAbility(j,new THREE.Vector3(0,0,-.5)),setBreeze:v=>{brPh=v},S,R,comp,dof,bloom,grade,F,THREE,cam,setPitch:v=>{pitch=pitchT=v},setT:v=>{T=v},sky,beam,pool,flames};
 // everything is made ready behind the loading screen so the opening glide never hitches:
@@ -1883,21 +1891,22 @@ async function warm(){
  await Promise.race([fr,new Promise(r=>setTimeout(r,3500))]);
  F.forEach(o=>label(o));drawParch();paperFlush();paperFlush();
  const far=new THREE.Vector3(0,-80,0);shootingStar();burst(far,0xffffff,4);floatText(far,'.','#fff');comet(far,far.clone().add(new THREE.Vector3(1,0,0)),0xffffff);
- const texs=new Set(),grab=m=>{if(!m)return;for(const k in m){const v=m[k];if(v&&v.isTexture)texs.add(v)}if(m.uniforms)for(const k in m.uniforms){const v=m.uniforms[k]&&m.uniforms[k].value;if(v&&v.isTexture)texs.add(v)}};
+ const texs=new Set(),grab=m=>{if(!m)return;for(const k in m){const v=m[k];if(v&&v.isTexture&&!v.isRenderTargetTexture)texs.add(v)}if(m.uniforms)for(const k in m.uniforms){const v=m.uniforms[k]&&m.uniforms[k].value;if(v&&v.isTexture&&!v.isRenderTargetTexture)texs.add(v)}};
  [S,paperScene].forEach(sc=>sc.traverse(o=>(Array.isArray(o.material)?o.material:[o.material]).forEach(grab)));
  texs.forEach(t=>{try{R.initTexture(t)}catch(e){}});
  // hidden things (the owl, the turning page, effects waiting their turn) get their shaders built now too, so nothing compiles mid-scene
- const spare=await bottlesIn();const hid=[];[S,paperScene].forEach(sc=>sc.traverse(o=>{if(!o.visible){hid.push(o);o.visible=true}}));
+ performance.mark('archway textures');const spare=await bottlesIn();performance.mark('archway bottles');const hid=[];[S,paperScene].forEach(sc=>sc.traverse(o=>{if(!o.visible){hid.push(o);o.visible=true}}));
  // every shader is handed to the browser at once, so it can build them side by side while the page stays awake: the room, the land's
  // one-time picture and the lens effects for the offscreen buffers they are drawn into, then the last pass for the screen itself
  const lens=new THREE.Scene(),last=new THREE.Scene(),box=new THREE.PlaneGeometry(1,1),put=(sc,m)=>{const q=new THREE.Mesh(box,m);q.frustumCulled=false;sc.add(q)};
- [dCopyQ,dofPre,dofGather,dof._fsQuad,rayQ,rays._fsQuad,aurQ,skyQ].forEach(q=>put(lens,q.material));[bloom.materialHighPassFilter,bloom.compositeMaterial,bloom.blendMaterial,...bloom.separableBlurMaterials].forEach(m=>m&&put(lens,m));[grade._fsQuad,pbQ].forEach(q=>put(last,q.material));
+ [dCopyQ,dofPre,dofGather,dof._fsQuad,rayQ,rays._fsQuad,aurQ,skyQ,envQ].forEach(q=>put(lens,q.material));[bloom.materialHighPassFilter,bloom.compositeMaterial,bloom.blendMaterial,...bloom.separableBlurMaterials].forEach(m=>m&&put(lens,m));[grade._fsQuad,pbQ].forEach(q=>put(last,q.material));
  const build=(sc,rt)=>{R.setRenderTarget(rt);let p;try{p=R.compileAsync(sc,cam)}catch(e){}R.setRenderTarget(null);return Promise.resolve(p).catch(()=>{})};
- await Promise.all([build(S,comp.readBuffer),build(vistaS,comp.readBuffer),build(lens,comp.readBuffer),build(last,null),build(paperScene,null)]);
+ performance.mark('archway asked');await Promise.all([build(S,comp.readBuffer),build(vistaS,comp.readBuffer),build(lens,comp.readBuffer),build(last,null),build(paperScene,null)]);
+ performance.mark('archway shaders');
  // kept for good, so the first potion on an empty shelf (or a bottle that comes back) never waits for a shader
  R.info.programs.forEach(p=>{p.usedTimes++});spare?.();
  box.dispose();hid.forEach(o=>{o.visible=false});
- const breathe=()=>new Promise(r=>setTimeout(r));await breathe();
+ const breathe=()=>new Promise(r=>setTimeout(r));await breathe();vistaTick();performance.mark('archway valley');await breathe();
  const p0=pitch;for(const [pp,pr] of [[.5,6],[.15,6],[-.1,0],[-.6,0]]){cam.rotation.set(pp,0,0,'YXZ');cam.updateMatrixWorld();present(pr);await breathe()}
  cam.rotation.set(p0,0,0,'YXZ');cam.updateMatrixWorld();
  return fontsDone}

@@ -140,7 +140,7 @@ function body(html) {
   edit("function hud(){", "function hudDemo(){");
   edit("$('dmg').onclick=()=>setHP(F[sel],-amt());\n$('heal').onclick=()=>setHP(F[sel],amt());\n$('next').onclick=nextTurn;\n", "");
   edit("VIEW=1;fillView();$('view').onchange=e=>{VIEW=+e.target.value;F.forEach(o=>label(o));hud()};\n", "");
-  edit("\nsel=1;hud();\nconst envRT", "\nconst envRT");
+  edit("\nsel=1;hud();\n// what the glass", "\n// what the glass");
   edit("function dsUI(){", "function dsUI(){return;");
 
   // Bottles target or inspect, the parchment opens Actions, the journal opens Turn order.
