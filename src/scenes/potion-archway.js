@@ -193,6 +193,20 @@ function rtRoster(fresh, previous) {
   if (rtHistOn) bookSel = F.length;
 }
 
+// The first shelf usually arrives while the room is still getting ready. Waiting a moment for it lets the bottles'
+// shaders be built with everything else; an empty shelf is stood in for by samples that are gone before anyone looks.
+var rtViewIn = null;
+async function rtBottlesIn() {
+  if (!rtView) await new Promise(done => { rtViewIn = done; setTimeout(done, 1500); });
+  if (F.length) return null;
+  const samples = ["Player", "Enemy", "Lair"].map((kind, i) => {
+    const o = rtBottle({id:"sample-" + i, name:"", kind, hp:1, max:2, conditions:""});
+    makeBottle(o, i); makeSeals(o);
+    return o;
+  });
+  return () => samples.forEach(rtDrop);
+}
+
 function rtMoth(id) {
   const o = rtById.get(id);
   if (!o) return;
@@ -1197,19 +1211,25 @@ function bridgeTick(dt) {
     rtRing.material.opacity = (.55 + .25 * Math.sin(T * 3)) * (o === liftO ? 1 - ease(liftK) : 1);
   }
 }
+// `step` is how far the picture had to shrink to hold a steady pace here (0 is the full picture), so the next visit starts there.
+let rtQuality = CINE ? "cinematic" : "smooth";
+function savePrefs(quality = rtQuality, step = tier) {
+  rtQuality = quality;
+  scene.savePreferences({quality, sound:rtSound ? "on" : "off", step});
+}
 function toggleQuality() {
   if (CINE && !degraded) {
-    degraded = true; dof.enabled = false; R.setPixelRatio(1); comp.setPixelRatio(1); comp.setSize(innerWidth, innerHeight);
+    setTier(TIERS.length - 1);
     $("qBtn").textContent = "Quality: smooth";
-    scene.savePreferences({quality:"smooth", sound:rtSound ? "on" : "off"});
+    savePrefs("smooth", 0);
   } else {
-    scene.savePreferences({quality:"cinematic", sound:rtSound ? "on" : "off"});
+    savePrefs("cinematic", 0);
     rtNotify("Cinematic quality returns the next time Potion Archway opens.");
   }
 }
 function saveSound() {
   rtSound = sndOn;
-  scene.savePreferences({quality:CINE && !degraded ? "cinematic" : "smooth", sound:rtSound ? "on" : "off"});
+  savePrefs();
 }
 // Browsers start audio only after a gesture in this frame.
 addEventListener("pointerdown", () => { if (PREFS.sound === "on" && !sndOn) $("sndBtn").click(); }, {once:true, capture:true});
@@ -1260,7 +1280,7 @@ return {
     if (fresh) { rtPanel = null; rtInspect = null; rtLastPanel = ""; bookSel = -1; if (bookHold) bookDown(); }
     const turn = fresh || previous?.acting !== rtView.acting;
     if (turn) { rtPaperFor = null; rtPage = 0; rtSay = null; }
-    rtRoster(fresh, previous);
+    rtRoster(fresh, previous); rtViewIn?.();
     for (const o of F) rtSync(o, o.row);
     if (fresh && rtView.acting != null) rtMoth(rtView.acting);
     rtTale(fresh, previous);

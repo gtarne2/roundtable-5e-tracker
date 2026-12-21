@@ -77,6 +77,8 @@ function body(html) {
   edit("let PSL=Math.min(.4,rowW()/(N-1));", "let PSL=.4;");
   edit("wTo=topOf(F[1]).add(new THREE.Vector3(.1,.35,.15))", "wTo=new THREE.Vector3(0,1.2,-1)");
   edit("const CINE=localStorage.getItem('pa-quality')!=='smooth';", "const CINE=PREFS.quality!=='smooth';");
+  edit("+localStorage.getItem('pa-step')|0", "PREFS.step|0");
+  edit("function saveTier(){localStorage.setItem('pa-step',tier)}", "function saveTier(){savePrefs()}");
 
   // Names keep the host's duplicate suffix (" · 2") on the tags and in banners.
   edit("const short=o=>o.side=='ally'?o.n.split(' ')[0]:o.n;", "const short=o=>shortName(o);");
@@ -192,6 +194,7 @@ function body(html) {
   edit("watch.',c,PORT?PH-108:PH-56)}\n inkify(x);dogEar(x,'Brewing notes');", "watch.',c,PORT?PH-108:PH-56)}\n inkify(x);dogEar(x,'Turn over');");
 
   // Presentation settings go through the controller (the frame has no storage).
+  edit("const bottlesIn=async()=>null;", "const bottlesIn=()=>rtBottlesIn();");
   edit("$('qBtn').onclick=e=>{e.stopPropagation();localStorage.setItem('pa-quality',CINE?'smooth':'cinematic');location.reload()};",
     "$('qBtn').onclick=e=>{e.stopPropagation();toggleQuality()};");
   edit("$('sndBtn').onclick=e=>{e.stopPropagation();", "$('sndBtn').onclick=e=>{e.stopPropagation();setTimeout(saveSound);");
