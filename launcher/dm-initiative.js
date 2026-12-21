@@ -1048,6 +1048,7 @@ function setupDmInitiative(request, refresh) {
       "#dm-action-dialog fieldset > p", "#dm-action-dialog fieldset > div", "#dm-action-dialog details.dm-more",
       '#dm-action-dialog label:has(> input[aria-label="Physical roll total"])', "#dm-area-list tr:has(> th)"].join(", "),
     news:() => el("dm-initiative-status")?.textContent.trim() || "",
+    history:recentEvents,
     recap:() => room?.combat && !room.combat.running && typeof fightRecap === "function" ? fightRecap(room.combat.log) : null,
     // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
     use(id, ruleId, {target}) {

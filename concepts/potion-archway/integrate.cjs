@@ -164,7 +164,7 @@ function body(html) {
   edit(" if(!bOpen){if(sel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(sel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[sel],sel);bookPrev=sel;bookDirty=false}else turnTo(sel,sel>bookPrev?1:-1)}",
     " if(!bOpen){if(bookSel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(bookSel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[bookSel],bookSel);bookPrev=bookSel;bookDirty=false}else turnTo(bookSel,bookSel>bookPrev?1:-1)}");
   edit(" else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[sel],sel)}}", " else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[bookSel],bookSel)}}");
-  edit("function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o)return;", "function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o){bookPrev=i;bookDirty=true;return}");
+  edit("function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o)return;", "function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o&&!(rtHistOn&&i===F.length)){bookPrev=i;bookDirty=true;return}");
   edit("if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){const n=F.length,j=(sel+(side=='L'?n-1:1))%n;sel=j;hud();return true}",
     "if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){bookStep(side=='L'?-1:1);return true}");
   edit("if(hb){sel=hb.object.userData.i;sfx('clink',F[sel]);hud()}else bookDown()}", "if(hb){bookPage(F[hb.object.userData.i]);}else bookDown()}");

@@ -340,7 +340,8 @@ async function run() {
 const step = label => { if (process.env.ARCHWAY_TRACE) console.log(new Date().toISOString().slice(11, 19), label); };
 async function until(frame, test, label) {
   step(label);
-  const limit = Date.now() + 120000;
+  // Software WebGL runs near 1 fps, so a letter can take minutes to fly in and settle.
+  const limit = Date.now() + 240000;
   while (!(await frame.locator("body").evaluate(test))) {
     if (Date.now() > limit) throw new Error("Timed out: " + label + " · " + await frame.locator("body").evaluate(() =>
       JSON.stringify({notice:document.getElementById("rtNotice")?.textContent, letters:window.__archway?.letters?.()})).catch(() => ""));
@@ -421,10 +422,18 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   }
   assert.deepEqual([hpWrites[0].row, hpWrites[0].healing, hpWrites[0].amount], [player.id, false, 7]);
   await page.screenshot({path:path.join(scratch, "archway-book.png")});
+  // R130: History is inked on the spread after the last page, newest first; Back returns to the page it left.
+  Object.assign(board, {revision:board.revision + 1, log:[
+    {kind:"damage", round:2, by:{name:"Ogre"}, to:{name:"Aster", member_id:"guest"}, amount:7, what:"Greataxe"}]});
+  await new Promise(resolve => setTimeout(resolve, 3000));
   await press(scene, "History");
-  await page.locator("#scene-folio[open]").waitFor();
-  assert.equal((await archwayApi(scene, "book()")).open, false);
-  await page.locator("#scene-folio > header button").click();
+  await bookHas(scene, "Ogre · Aster · 7 damage · Greataxe", "history spread");
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  assert.ok((await archwayApi(scene, "book()")).text.includes("R2"), "history round");
+  await page.screenshot({path:path.join(scratch, "archway-history.png")});
+  await press(scene, "Back to Aster");
+  await bookHas(scene, "goes to their sheet", "back from history");
+  await archwayApi(scene, "closeBook()");
   step("bell");
   // On a player's turn the DM's bell stays still: that turn is the player's to end.
   await scene.locator("body").evaluate(() => window.__archway.bell());
@@ -488,14 +497,14 @@ async function archwayLettersDm({page, scene, writes, scratch, player}) {
   const form = (await archwayApi(scene, "letters()")).find(letter => letter.kind === "form");
   assert.match(form.title, /Thunder/);
   const labels = form.items.map(item => item[1]);
-  assert.ok(labels.includes("Target") && labels.includes("Table outcome") && labels.includes("Record action"), labels.join("|"));
+  assert.ok(labels.includes("Target") && labels.includes("Result") && labels.includes("Record action"), labels.join("|"));
   // The letter asks only what the turn needs: no mode, roll totals, rules text or private notes.
   assert.ok(!labels.some(label => /Resolution mode|Physical roll total|More options|Private note|Test action/.test(label || "")), labels.join("|"));
   await page.screenshot({path:path.join(scratch, "archway-form.png")});
   await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Target", ${JSON.stringify(player.id)})`);
   await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Target" && item[2] === "owner:one"), "target written");
-  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Table outcome", "hit")`);
-  await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Table outcome" && item[2] === "hit"), "outcome written");
+  await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Result", "hit")`);
+  await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Result" && item[2] === "hit"), "outcome written");
   const before = writes.length;
   await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Record action")`);
   await until(scene, () => !window.__archway.letters().some(letter => letter.kind === "form"), "form sent");
@@ -616,6 +625,20 @@ async function archwayPlayer(page, errors) {
   await archwayApi(frame, `open(${JSON.stringify(dying.id)})`);
   await archwayApi(frame, `ink(${JSON.stringify(dying.id)}, "Success")`);
   await until(frame, () => !window.__archway.letters().some(letter => letter.title === "Death saves"), "death save answered");
+  step("rider letter");
+  // R130: after an attack, hit riders (Sneak Attack, maneuvers) come as one short letter. It goes once
+  // nothing in it can still be used.
+  await page.locator("#attack-riders").evaluate(node => {
+    node.dataset.id = "strike-4";
+    node.innerHTML = '<button type="button" onclick="this.disabled=true;this.textContent=\'Sneak Attack used\'">Add Sneak Attack · 3d6</button><button type="button" disabled>Trip Attack</button>';
+    node.hidden = false;
+  });
+  await until(frame, () => window.__archway.letters().some(letter => letter.title === "If it hit" && letter.state === "rest"), "rider letter");
+  const rider = (await archwayApi(frame, "letters()")).find(letter => letter.title === "If it hit");
+  await archwayApi(frame, `open(${JSON.stringify(rider.id)})`);
+  await archwayApi(frame, `ink(${JSON.stringify(rider.id)}, "Add Sneak Attack · 3d6")`);
+  await until(frame, () => !window.__archway.letters().some(letter => letter.title === "If it hit"), "rider used");
+  assert.equal(await page.locator("#attack-riders button").first().textContent(), "Sneak Attack used");
   const projection = await frame.locator("body").evaluate(() => JSON.stringify(window.__archway.shelf()));
   assert.doesNotMatch(projection, /Private Ogre|private-member/);
   await archwayApi(frame, "bell()");

@@ -92,7 +92,7 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
       await strike.getByRole("button",{name:"Roll d20",exact:true}).click();
     }
     await strike.getByLabel("Physical roll total").fill("69333");
-    await strike.getByLabel("Table outcome").selectOption("hit");
+    await strike.getByLabel("Result",{exact:true}).selectOption("hit");
   }
   await dialog.getByLabel("Private note or ruling override").fill("Private adjudication marker");
   await button("Record action").click();

@@ -72,7 +72,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await button("Preview action").click();
   await modal.getByLabel("Target",{exact:true}).selectOption(targets[0]);
   await modal.getByLabel("Physical roll total").fill("16");
-  await modal.getByLabel("Table outcome").selectOption("miss");
+  await modal.getByLabel("Result",{exact:true}).selectOption("miss");
   await modal.getByLabel("Private target detail").fill("Private target detail check");
   await modal.getByLabel("Private note or ruling override").fill("Does a 16 hit? The answer was no.");
   await button("Cancel").click();
@@ -82,7 +82,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await button("Preview action").click();
   await modal.getByLabel("Target",{exact:true}).selectOption(targets[0]);
   await modal.getByLabel("Physical roll total").fill("16");
-  await modal.getByLabel("Table outcome").selectOption("miss");
+  await modal.getByLabel("Result",{exact:true}).selectOption("miss");
   await modal.getByLabel("Private target detail").fill("Private target detail check");
   await modal.getByLabel("Private note or ruling override").fill("Does a 16 hit? The answer was no.");
   await button("Record action").click();
@@ -144,7 +144,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
     const strike = modal.locator("fieldset").nth(i);
     await strike.getByLabel("Target",{exact:true}).selectOption(target);
     await strike.getByLabel("Physical roll total").fill(String(18-i));
-    await strike.getByLabel("Table outcome").selectOption(i===0?"hit":"save_success");
+    await strike.getByLabel("Result",{exact:true}).selectOption(i===0?"hit":"save_success");
   }
   let dropped, attempts = 0;
   await page.route("**/initiative",async route => {
@@ -296,7 +296,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
     const strike = modal.locator("fieldset").nth(i);
     await strike.getByLabel("Target",{exact:true}).selectOption(targets[i]);
     await strike.getByLabel("Physical roll total").fill(String(15-i*6));
-    await strike.getByLabel("Table outcome").selectOption(outcome);
+    await strike.getByLabel("Result",{exact:true}).selectOption(outcome);
   }
   await button("Record action").click();
   await modal.waitFor({state:"hidden"});
@@ -352,7 +352,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await lionStrikes.nth(1).getByLabel("Attack",{exact:true}).selectOption("pack:actions.rend");
   await modal.locator(".dm-rule-text[role=status]").waitFor({state:"hidden"});
   await lionStrikes.nth(1).getByLabel("Target",{exact:true}).selectOption(targets[1]);
-  await lionStrikes.nth(1).getByLabel("Table outcome").selectOption("hit");
+  await lionStrikes.nth(1).getByLabel("Result",{exact:true}).selectOption("hit");
   await button("Record action").click();
   await modal.waitFor({state:"hidden"});
   const roared = (await row(lion)).actions;

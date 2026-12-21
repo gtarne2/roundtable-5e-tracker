@@ -190,6 +190,7 @@ function rtRoster(fresh, previous) {
   F.forEach((o, i) => { o.hit.userData.i = i; });
   active = F.findIndex(o => o.id === rtView.acting);
   sel = F.findIndex(o => o.id === scene.target);
+  if (rtHistOn) bookSel = F.length;
 }
 
 function rtMoth(id) {
@@ -352,13 +353,15 @@ function openBook() {
   if (narrow()) { openLedger(); return; }
   if (bookHold) return;
   if (!rtPageable(F[bookSel])) {
+    rtHistOn = false;
     const start = [scene.target, rtView.acting].map(id => F.findIndex(o => o.id === id)).find(i => rtPageable(F[i]));
     bookSel = start ?? F.findIndex(rtPageable);
   }
   bookDirty = true; bookUp();
 }
-function bookPage(o) { if (rtPageable(o)) { bookSel = F.indexOf(o); sfx("clink", o); } }
+function bookPage(o) { if (rtPageable(o)) { rtHistOn = false; bookSel = F.indexOf(o); sfx("clink", o); } }
 function bookStep(dir) {
+  rtHistOn = false;
   for (let k = 1; k <= F.length; k++) {
     const i = (bookSel + dir * k + F.length * 2) % F.length;
     if (rtPageable(F[i])) { bookSel = i; return; }
@@ -381,7 +384,55 @@ function bookButton(x, side, label, cx, cy, w, col, act, on = true) {
   if (on) { hitBox(side, cx - w / 2, cy - 42, cx + w / 2, cy + 20, act); bookHits.at(-1).label = label; }
 }
 // Left page: the combatant the book is open at.
-function drawLeft(c, o) {
+/* History: the room's log (DM) or the player's own activity, newest first, inked across the
+   spread after the last combatant's page. "older" and "newer" turn through it. */
+var rtHistOn = false, rtHistSpread = 0, rtHistBack = -1;
+function rtHistory() {
+  if (!rtView) return;
+  if (narrow()) { rtRequest("history"); return; }
+  rtHistBack = rtHistOn ? rtHistBack : bookSel; rtHistOn = true; rtHistSpread = 0;
+  bookSel = F.length; bookDirty = true;
+  if (!bookHold) bookUp();
+}
+function rtHistPages(x) {
+  // Left pages start under the title and its rule; right pages start near the top edge.
+  const topL = 250, topR = 120, bottom = BPY - 150, w = BPX - 86 - 150, pages = [[]];
+  let y = topL;
+  x.font = '26px "Alegreya Sans", sans-serif';
+  for (const entry of (rtView?.history || []).slice().reverse()) {
+    const lines = wrap(x, String(entry.label || ""), w).slice(0, 3), h = lines.length * 32 + 16;
+    if (y + h > bottom && pages.at(-1).length) { pages.push([]); y = pages.length % 2 ? topL : topR; }
+    pages.at(-1).push({round:entry.round, lines, y}); y += h;
+  }
+  return pages;
+}
+function rtHistPage(c, side) {
+  const x = c.getContext("2d"); x.drawImage(side === "L" ? baseL : baseR, 0, 0);
+  const L = 86, pages = rtHistPages(x), last = Math.max(0, Math.ceil(pages.length / 2) - 1);
+  rtHistSpread = Math.min(rtHistSpread, last);
+  const page = pages[rtHistSpread * 2 + (side === "L" ? 0 : 1)] || [];
+  if (side === "L") {
+    bookText = [];
+    bookInk(x, rtView?.role === "player" ? "Your activity" : "History", L, 122, '58px "IM Fell English SC", serif', "#2a1708");
+    bookInk(x, rtHistSpread ? "earlier still" : "newest first", L + 2, 164, 'italic 27px "IM Fell English", serif', "#6a4a28");
+    x.strokeStyle = "rgba(90,50,20,.45)"; x.lineWidth = 3; x.beginPath(); x.moveTo(L, 188); x.quadraticCurveTo(BPX / 2, 200, BPX - 90, 186); x.stroke();
+    if (!pages[0].length) bookInk(x, "Nothing has happened yet.", L, 240, 'italic 30px "IM Fell English", serif', "#5a3414");
+  }
+  for (const entry of page) {
+    bookInk(x, entry.round ? "R" + entry.round : "·", L, entry.y, 'italic 24px "IM Fell English", serif', "#7a5a38");
+    entry.lines.forEach((line, k) => bookInk(x, line, L + 64, entry.y + k * 32, '26px "Alegreya Sans", sans-serif', "#2a1708"));
+  }
+  if (side === "L" && rtHistSpread > 0) bookButton(x, "L", "‹ Newer", L + 90, BPY - 96, 170, "#5a3414", () => { rtHistSpread--; sfx("paper"); bookDirty = true; });
+  if (side === "R") {
+    if (rtHistSpread < last) bookButton(x, "R", "Older ›", BPX - 180, BPY - 96, 170, "#5a3414", () => { rtHistSpread++; sfx("paper"); bookDirty = true; });
+    const back = F[rtHistBack] && rtPageable(F[rtHistBack]) ? F[rtHistBack] : null;
+    bookButton(x, "R", back ? "Back to " + shortName(back) : "Back to the turn order", 260, BPY - 96, 360, "#2c4c86",
+      () => { rtHistOn = false; bookSel = back ? F.indexOf(back) : Math.max(0, F.findIndex(rtPageable)); sfx("paper"); bookDirty = true; });
+  }
+  corner(x, side === "L", side === "L" ? "back" : "next");
+}
+function drawLeft(c, o, i) {
+  if (rtHistOn && i === F.length) return rtHistPage(c, "L");
   const x = c.getContext("2d"); x.drawImage(baseL, 0, 0); bookText = [];
   const L = 86;
   if (!o || !rtView) { bookInk(x, "No one at the table yet", L, 140, 'italic 34px "IM Fell English", serif', "#5a3414"); corner(x, true, "back"); return; }
@@ -430,7 +481,8 @@ function drawLeft(c, o) {
   corner(x, true, "back");
 }
 // Right page: what can be done from here, then the turn order.
-function drawRight(c, o) {
+function drawRight(c, o, i) {
+  if (rtHistOn && i === F.length) return rtHistPage(c, "R");
   const x = c.getContext("2d"); x.drawImage(baseR, 0, 0);
   const M = BPX / 2 + 6, dm = rtView?.role === "dm", row = o?.row;
   let y = 110;
@@ -462,7 +514,7 @@ function drawRight(c, o) {
   // The order, top to bottom; the open page is underlined.
   x.strokeStyle = "rgba(90,50,20,.3)"; x.lineWidth = 1.5; x.beginPath(); x.moveTo(70, y - 20); x.lineTo(BPX - 90, y - 20); x.stroke();
   bookInk(x, "Turn order", 70, y + 22, '32px "IM Fell English SC", serif', "#3a220e");
-  bookButton(x, "R", "History", BPX - 170, y + 22, 170, "#5a3414", () => { bookDown(); rtRequest("history"); });
+  bookButton(x, "R", "History", BPX - 170, y + 22, 170, "#5a3414", () => rtHistory());
   y += 64;
   const rows = rtView?.shelf || [], room = Math.max(1, Math.floor((BPY - 126 - y) / 42));
   const at = Math.max(0, Math.min(rows.length - room, rows.findIndex(r => r.id === o?.id) - Math.floor(room / 2)));
@@ -598,7 +650,7 @@ addEventListener("keydown", event => {
   }
   if (key === "enter" && event.target.id === "rtAmount") { event.preventDefault(); rtBox.querySelector('[data-edit="damage"]')?.click(); return; }
   if (event.target.closest("input,select,textarea") || rtTyping) return;
-  if (key === "h") rtRequest("history");
+  if (key === "h") rtHistory();
   else if (key === "a") paperTap();
   else if (key === "o" || key === "t") openBook();
 }, true);
@@ -847,8 +899,10 @@ function rtLtPump() {
     L.restP.copy(R0);
     L.restQ.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
     L.t0 = performance.now(); L.t = 0; L.fold = 1; L.root.visible = true;
-    if (d.kind === "form" && performance.now() - rtUsing < 6000 && !ltHeld && !holding) {
-      // A form you just asked for: it comes straight up off the table into your hand.
+    if (d.kind === "form" && performance.now() - rtUsing < 20000 && !ltHeld && !holding) {
+      // A form you just asked for: it comes straight up off the table into your hand. The window
+      // is generous for a slow machine or a busy room, and closes once the form has come.
+      rtUsing = 0;
       L.root.position.copy(R0); L.root.quaternion.copy(L.restQ); L.st8 = "rest"; L.path = {sl:new THREE.Vector3()};
       if (bookHold) bookDown();
       ltOpen(L);

@@ -159,6 +159,8 @@ const combatTools = (() => {
         Boolean(use.reason || attack.maneuver || actionEconomy.reason(state, "owner", rider.timing)), () => recordRider(rider));
     }
     riders = nodes;
+    // One attack, one identity: a scene letter for these riders keeps it while they are spent.
+    panel.dataset.id = attackRiders.dataset.id = active ? "strike-" + attack.sequence : "";
     place();
   }
 

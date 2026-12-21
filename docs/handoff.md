@@ -1,6 +1,10 @@
 # Current development handoff
 
-**Cloud Linux · live Skywell · merged with Potion Archway at 1f86ec1**
+**Cloud Linux · Potion Archway R130 on `claude/project-thread-8dy2ig`, based on `dev` at 41ed926**
+
+**Potion Archway (R130)** — The last menu-free pieces Grant listed: History is an inked grimoire spread on wide screens (H or the History line), hit riders after a player's attack come as an "If it hit" letter, and a monster attack's outcome reads "Result" with "DM's call" instead of "Table ruling". Divine Smite is not a sheet rider in Roundtable yet, so it has no letter. Verified with the fast DM and player scene suites and both `--archway` runs. Still open: the Windows two-PC rehearsal, a real GPU and phone taps; Wishing Pool is left for Grant's model comparison.
+
+**Skywell (previous result, 1f86ec1)**
 
 **Current result** — [Skywell](../concepts/skywell/README.md) is selectable alongside Wishing Pool and Potion Archway from the DM dashboard and joined player sheet. The launcher bundles the approved cliffside landscape with the shared live scene adapter. The bell requests an eligible turn advance, the round tablet opens the searchable turn order, and the shared host owns combat actions and permissions. See the [combat scene contract](combat-scene-contract.md).
 
