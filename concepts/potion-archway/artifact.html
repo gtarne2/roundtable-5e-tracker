@@ -411,17 +411,19 @@ const GY=-32,SEAT=new THREE.Vector3(0,.42,.45),VU=.92,VV0=-.34,VV1=.66,SOFTGL=((
 const sst=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
 // the shore: how far a point lies outside the water (negative is in the lake)
 const lakeX=d=>30+.085*d+13*Math.sin(d*.0105+.4);
-const shoreD=(x,d)=>{const q=(d-352)/292,lx=lakeX(d),side=x<lx?0:40;return Math.abs(x-lx)-98*(1-q*q)-(vn(d*.021+side,3.3)-.5)*46-(vn(d*.07+side,x*.02)-.5)*12};
+// (the two banks differ, and where the valley closes at the lake's head one eases into the other)
+const bank=(x,d)=>sst(-70,70,lakeX(d)-x),jag=(x,d,o)=>(vn(d*.021+o,3.3)-.5)*46+(vn(d*.07+o,x*.02)-.5)*12;
+const shoreD=(x,d)=>{const q=(d-352)/292,b=bank(x,d);return Math.hypot(x-lakeX(d),q>.8?(q-.8)*90:0)-98*(1-q*q)-(b>0?jag(x,d,0)*b:0)-(b<1?jag(x,d,40)*(1-b):0)};
 // the peaks at the head of the valley: where each stands, how high and how broad
 const PEAKS=[[128,812,252,335],[30,884,196,240],[262,876,178,225],[-150,893,158,250],[-335,866,186,265],[-560,846,214,290],[425,858,172,255],[640,842,206,300]];
-function landH(x,d){const s=shoreD(x,d),left=x<lakeX(d);if(s<-14)return -3;
+function landH(x,d){const s=shoreD(x,d),left=bank(x,d);if(s<-14)return -3;
  const k=sst(2,95,s),low=vn(x*.0042+11,d*.0042+4);
- const nr=sst(60,300,d),fr=.10+.90*nr;let h=s<0?s*.14:.9*(1-Math.exp(-s*.35))+(s*.045+(left?172:128)*(.62+.72*low)*(1-Math.exp(-Math.pow(s/(left?205:240),2))))*fr;
+ const nr=sst(60,300,d),fr=.10+.90*nr;let h=s<0?s*.14:.9*(1-Math.exp(-s*.35))+(s*.045+(128+44*left)*(.62+.72*low)*(1-Math.exp(-Math.pow(s/(240-35*left),2))))*fr;
  if(k>0){const g=ridged(x*.0085+2.7,d*.0085+1.3,5);h+=k*((g-.42)*58*fr*(.35+.65*k)+(fbm2(x*.035,d*.035,3)-.5)*9*(.35+.65*fr))}
  // the far range: broad pyramids carved by ridged noise, so spurs and gullies run down from each summit
  if(d>470){const wx=x+(vn(x*.009,d*.009+7)-.5)*46,wd=d+(vn(x*.009+31,d*.009)-.5)*46;let m=0;
   for(const[px,pd,H,W]of PEAKS){const q=1-Math.hypot(wx-px,(wd-pd)*1.12)/W;if(q>0){const v=H*Math.pow(q,1.22);m=m>v?m+v*.12:v+m*.12}}
-  if(m>0){const g=ridged(x*.0068+3.1,d*.0068+7.7,6);m*=.66+.62*g;m+=(ridged(x*.03,d*.03,3)-.4)*14*Math.min(1,m/60);const b=sst(470,640,d);h=h*(1-.45*b)+m*b*(1-.12*Math.min(1,h/160))}}
+  if(m>0){m*=.10+.90*sst(-18,120,s);const g=ridged(x*.0068+3.1,d*.0068+7.7,6);m*=.66+.62*g;m+=(ridged(x*.03,d*.03,3)-.4)*14*Math.min(1,m/60);const b=sst(470,640,d);h=h*(1-.45*b)+m*b*(1-.12*Math.min(1,h/160))}}
  return h}
 // where the far-off cabin stands: a clearing just above the right-hand shore, in plain view over the bottles
 const CABX=186,CABD=352;
@@ -571,8 +573,8 @@ const aurMapM=new THREE.ShaderMaterial({uniforms:skyU,depthTest:false,depthWrite
  float field(vec2 p,float a,float s,float tt){vec2 w=vec2(n2(p*.42+vec2(tt*.050+s,s)),n2(p*.42+vec2(s+9.,-tt*.041)))-.5;
   return a+(n2(vec2(p.x*.30+tt*.021+s,p.y*.36-tt*.013+s)+w*1.5)-.5)*1.25+(n2(p*1.05+w*2.+vec2(s-tt*.035,tt*.02))-.5)*.42;}
  void main(){float tt=aT*.55,u=(vUv.x*2.-1.)*1.02,a=mix(${AUL0.toFixed(3)},${AUL1.toFixed(3)},vUv.y),z=exp(a);vec2 p=vec2(u*z,z);float R=0.,G=0.;
-  for(int k=0;k<3;k++){float s=float(k)*23.7;float f=field(p,a,s,tt)-(k==0?1.03:k==1?.52:1.55);float g=dFdy(f)/dFdy(a),gx=dFdx(f)/dFdx(u);
-   float dl=abs(f)/(sqrt(g*g+gx*gx*.012)+.12);float c=exp(-dl*dl/.0052);
+  for(int k=0;k<3;k++){float s=float(k)*23.7;float f=field(p,a,s,tt)-(k==0?1.03:k==1?.52:1.55);float g=(field(vec2(u,1.)*exp(a+.045),a+.045,s,tt)-field(vec2(u,1.)*exp(a-.045),a-.045,s,tt))/.09,gx=dFdx(f)/dFdx(u);
+   float dl=abs(f)/sqrt(g*g+gx*gx*.012+.42);float c=exp(-dl*dl/.0060);
    // rays: fine pleats drifting along the curtain, some bright, some faint
    float x=u*(k==1?22.:34.)+n2(p*.45+s)*2.6;float r1=n2(vec2(x+tt*1.1,z*.3+tt*.22)),r2=n2(vec2(x*2.7-tt*1.7,z*.3)),r3=n2(vec2(u*190.+x+tt*1.1,3.));
    float ray=r1*r1*1.2+r2*r2*r2*1.15+r3*r3*r3*.34;
@@ -584,7 +586,7 @@ uniform float t,aT,aur,cX,cA,dawn,tw,sunK,mVis;uniform vec3 sunD;uniform vec3 mD
 vec3 aurora(float u,float v,float j){if(v<.05)return vec3(0.);
  float a0=log(.965/v),a1=log(3.9/v),da=(a1-a0)/float(AST);vec3 s=vec3(0.);
  for(int i=0;i<AST;i++){float a=mix(a0,a1,(float(i)+j)/float(AST));vec2 m=textureLod(aM,vec2(u/2.04+.5,(a-(${AUL0.toFixed(3)}))/${(AUL1-AUL0).toFixed(3)}),0.).rg;
-  float x=exp(a)*v-1.;float pr=smoothstep(-.035,.03,x)*exp(-max(x,0.)/(.13+.80*m.g));
+  float x=exp(a)*v-1.;float pr=smoothstep(-.062,.052,x)*exp(-max(x,0.)/(.13+.80*m.g));
   vec3 c=mix(vec3(.10,1.,.50),vec3(.16,.62,.95),smoothstep(.10,.55,x));c=mix(c,vec3(.56,.26,1.),smoothstep(.45,1.25,x));c=mix(c,vec3(1.,.24,.55),smoothstep(1.1,2.4,x)*.7);
   c=mix(vec3(1.,.32,.55),c,smoothstep(-.02,.045,x));
   s+=m.r*pr*c;}
@@ -619,7 +621,7 @@ vec4 skyBase(vec3 q){vec3 d=normalize(q);float y=d.y;
  return vec4(min(c,vec3(8.)),T);}`;
 // the sky picture: drawn at about half the screen's sharpness every other frame (it is all soft light), then read by the window and by the lake
 const SKV0=-.06,SKV1=1.56,skyRT=new THREE.WebGLRenderTarget(64,64,{type:THREE.HalfFloatType,depthBuffer:false}),aurRT=new THREE.WebGLRenderTarget(CINE?1024:640,256,{type:THREE.HalfFloatType,depthBuffer:false});skyU.aM.value=aurRT.texture;
-const aurQ=new FullScreenQuad(aurMapM),skyM=new THREE.ShaderMaterial({defines:{AST:SOFTGL?22:30},uniforms:skyU,depthTest:false,depthWrite:false,vertexShader:QVS,fragmentShader:`varying vec2 vUv;${SKYFN}
+const aurQ=new FullScreenQuad(aurMapM),skyM=new THREE.ShaderMaterial({defines:{AST:SOFTGL?24:42},uniforms:skyU,depthTest:false,depthWrite:false,vertexShader:QVS,fragmentShader:`varying vec2 vUv;${SKYFN}
  void main(){gl_FragColor=skyBase(vec3((vUv.x*2.-1.)*${VU.toFixed(2)},mix(${SKV0.toFixed(2)},${SKV1.toFixed(2)},vUv.y),-1.));}`}),skyQ=new FullScreenQuad(skyM);
 let skyN=0,skyEvery=2;
 function skySize(){const h=Math.round(Math.max(360,Math.min(1080,rtH()*(CINE&&!degraded?.72:.55)))),w=Math.round(h*2*VU/(SKV1-SKV0));if(skyRT.width!=w||skyRT.height!=h)skyRT.setSize(w,h)}
