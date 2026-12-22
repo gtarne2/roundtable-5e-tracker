@@ -6,13 +6,13 @@
 
 **Potion Archway (R130)** — The last menu-free pieces Grant listed: History is an inked grimoire spread on wide screens (H or the History line), hit riders after a player's attack come as an "If it hit" letter, and a monster attack's outcome reads "Result" with "DM's call" instead of "Table ruling". Divine Smite is not a sheet rider in Roundtable yet, so it has no letter. Verified with the fast DM and player scene suites and both `--archway` runs. Still open: the Windows two-PC rehearsal, a real GPU and phone taps; Wishing Pool is left for Grant's model comparison.
 
-**Skywell (previous result, 1f86ec1)**
+**Classic UI refinement (R132, merged into `dev` at a4c5e70)**
 
-**Current result** — [Skywell](../concepts/skywell/README.md) is selectable alongside Wishing Pool and Potion Archway from the DM dashboard and joined player sheet. The launcher bundles the approved cliffside landscape with the shared live scene adapter. The bell requests an eligible turn advance, the round tablet opens the searchable turn order, and the shared host owns combat actions and permissions. See the [combat scene contract](combat-scene-contract.md).
+**Current result** — The classic player sheet and DM dashboard share a new look in `src/combat/theme.css`: warm ink colours, Alegreya type, ruled lists instead of nested cards, underlined tabs and flat buttons. No markup, behaviour or saved data changed, apart from the default palette's name (**Ink**, stored as `midnight`). The combat scenes keep their own styling.
 
-**Verification** — The launcher scene bundle, standalone Skywell build, both motion suites and `git diff --check` passed. The simulated DM and joined-player tests passed in Skywell with and without WebGL. The DM WebGL run exercised the projected lanterns, tablet and bell. The non-WebGL regression runs also passed in Wishing Pool and exercised switching between both live renderers while preserving the selected target. The combined Skywell and Potion Archway bundle built successfully after the merge, and both Skywell role tests passed again with WebGL disabled.
+**Verification** — `cargo test --locked`, `node tests/browser-review.cjs`, both Wishing Pool scene tests without WebGL, the generator `--check` tools and a simulated DM plus two-player walkthrough passed. Compact action list at 1536 × 745 is 264 px (260 px before). Daylight and Ink were checked in screenshots.
 
-**Next** — Rebuild the Windows launcher with `cargo build --release --locked --bins` then `.\launcher\build.cmd`. Run the Windows joined-player scene rehearsal against the rebuilt app. This Linux environment has no Windows build tools. The generated scene resource is in `target/tmp/combat-scenes.html`, with browser screenshots in `target/tmp/scenes-work/`.
+**Next** — Grant tries the Windows build. The launcher's C# change (two more embedded style sheets) is first compiled by the Windows workflow.
 
 See the [Potion Archway handoff at 1f86ec1](https://github.com/gtarne2/roundtable-5e-tracker/blob/1f86ec1ee8cf4c4067f88ccd063cbff30fcebea6/docs/handoff.md) for its playtest findings and remaining work.
 

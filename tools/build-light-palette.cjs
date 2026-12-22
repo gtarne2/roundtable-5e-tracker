@@ -20,8 +20,8 @@ const path = require("path");
 
 const root = path.join(__dirname, "..");
 const TARGETS = [
-  {out: "src/combat/sheet.css", inputs: ["src/combat/sheet.css", "src/combat/character-sheet.css", "src/combat/rules-search.css"]},
-  {out: "launcher/dm-dashboard.css", inputs: ["launcher/dm-dashboard.css", "src/combat/rules-search.css"]},
+  {out: "src/combat/sheet.css", inputs: ["src/combat/sheet.css", "src/combat/character-sheet.css", "src/combat/rules-search.css", "src/combat/theme.css"]},
+  {out: "launcher/dm-dashboard.css", inputs: ["launcher/dm-dashboard.css", "src/combat/rules-search.css", "src/combat/theme.css"]},
 ];
 const START = "/* light-palette:start";
 const END = "/* light-palette:end */";

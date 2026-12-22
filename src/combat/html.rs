@@ -24,9 +24,11 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <title>Combat sheet</title><style>",
     );
+    html.push_str(include_str!("fonts.css"));
     html.push_str(include_str!("sheet.css"));
     html.push_str(include_str!("character-sheet.css"));
     html.push_str(include_str!("rules-search.css"));
+    html.push_str(include_str!("theme.css"));
     html.push_str("</style>");
     // R107: the colour palette, before the body draws, so the page never flashes the default.
     html.push_str(PALETTE_EARLY);

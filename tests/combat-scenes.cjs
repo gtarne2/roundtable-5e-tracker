@@ -37,7 +37,7 @@ const scene = connectCombatScene({
 </script>`};
 const bundle = buildScenes([probe]);
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
-${read("launcher/dm-dashboard.css")}${read("src/combat/rules-search.css")}</style>${bundle}</head>
+${read("launcher/dm-dashboard.css")}${read("src/combat/rules-search.css")}${read("src/combat/fonts.css")}${read("src/combat/theme.css")}</style>${bundle}</head>
 <body data-party-lobby="true" data-party-url="https://roundtable.test/api">${read("launcher/dm-dashboard.html")}
 <script>${js}</script></body></html>`;
 const sceneHtml = Buffer.from(bundle.match(new RegExp('"id":"' + sceneId + '","name":"[^"]+","html":"([^"]+)"'))[1], "base64").toString();
@@ -708,7 +708,7 @@ async function runPlayer() {
       ["Starfall",'data-spell-save="dexterity half" data-save-dc="14" data-base-damage="2d6" data-spell-area="cone 15"'],
       ["Shield",'data-incoming-events="attack" data-spell-effect="shield"'],["Water Walk",""],["Misty Step",""]
     ];
-    const fixture = `<!doctype html><head><meta charset="utf-8"><style>${read("src/combat/sheet.css")}</style>${bundle}</head><body data-profile="scene-test">
+    const fixture = `<!doctype html><head><meta charset="utf-8"><style>${read("src/combat/sheet.css")}${read("src/combat/fonts.css")}${read("src/combat/theme.css")}</style>${bundle}</head><body data-profile="scene-test">
       <button id="settings" data-dialog="sheet-settings" onclick="document.querySelector('dialog').showModal()">Settings</button>
       ${read("src/combat/settings.html")}
       ${read("src/combat/turns.html")}
