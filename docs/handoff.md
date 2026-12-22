@@ -1,6 +1,8 @@
 # Current development handoff
 
-**Cloud Linux · Potion Archway R130 on `claude/project-thread-8dy2ig`, based on `dev` at 41ed926**
+**Cloud Linux · Potion Archway R131 on `claude/project-thread-e2bupa`, stacked on R130 (`claude/project-thread-8dy2ig`, 83d82b1)**
+
+**Potion Archway (R131)** — A performance pass and a new view. On an RTX 4070 Ti the first open fell from about 12 s to 3.4 s and a reopen from 6.6 s to about 2 s. Frame cost on that card is not settled, because a game was using it during the runs. Rendered on the processor alone, taking turns in one browser, a 1920×1080 frame of the usual table view takes 0.40 of the time it did. The valley is rendered once and lit live, the mirror map no longer compiles a blocking shader, and textures generate faster. See R131 and the [combat scenes notes](architecture.md#combat-scenes) for how it works and what a new material must do. Verified with all four Potion Archway and shared scene suites. **Next** — with the graphics card idle, run `node tools/bench-archway.cjs --pair before.html after.html`, where before is the page built at 83d82b1. No laptop has been timed yet, and the Windows two-PC rehearsal and phone taps are still open.
 
 **Potion Archway (R130)** — The last menu-free pieces Grant listed: History is an inked grimoire spread on wide screens (H or the History line), hit riders after a player's attack come as an "If it hit" letter, and a monster attack's outcome reads "Result" with "DM's call" instead of "Table ruling". Divine Smite is not a sheet rider in Roundtable yet, so it has no letter. Verified with the fast DM and player scene suites and both `--archway` runs. Still open: the Windows two-PC rehearsal, a real GPU and phone taps; Wishing Pool is left for Grant's model comparison.
 

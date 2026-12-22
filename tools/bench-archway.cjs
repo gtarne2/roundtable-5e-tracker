@@ -47,7 +47,7 @@ function runInPage(label, rows, shots, pair) {
     say("open ms", Math.round(performance.now() - window.__t0 - 1450));
     // Frame by frame, from the moment the curtain lifts: a browser may still be tuning shaders in the background.
     say("stages", performance.getEntriesByType("mark").filter(m => m.name.startsWith("archway")).map(m => [m.name.slice(8), Math.round(m.startTime - window.__t0)]));
-    say("slowest shaders", window.__links.map(l => [Math.round((l.t1 || 0) - l.t0), Math.round(l.t0 - window.__t0), l.w]).sort((a, b) => b[0] - a[0]).slice(0, 26));
+    if (!pair) say("slowest shaders", window.__links.map(l => [Math.round((l.t1 || l.t0) - l.t0), Math.round(l.t0 - window.__t0), l.w]).sort((a, b) => b[0] - a[0]).slice(0, 26));
     $ev("PAUSED=true"); await wait(500);
     const gl = $ev("R").getContext(), px = new Uint8Array(4), ext = gl.getExtension("WEBGL_debug_renderer_info");
     const sync = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };

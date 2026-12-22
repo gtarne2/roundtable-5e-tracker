@@ -1469,6 +1469,8 @@ const backM=Toon({map:backTex,color:0xc9bda6,roughness:.9,transparent:true,alpha
 const paperScene=new THREE.Scene();paperScene.add(new THREE.HemisphereLight(0xffe6c8,0x3a2818,1.15));{const l=new THREE.DirectionalLight(0xffd6a0,1.1);l.position.set(-1.5,3,1.5);paperScene.add(l);const l2=new THREE.DirectionalLight(0x9fb2ff,.35);l2.position.set(1,2,-3);paperScene.add(l2)}
 // the parchment is lit by the same two candles, flickering with them, so it belongs to the room
 const pCandL=new THREE.PointLight(0xff9a4a,0,6,1.4),pCandR=new THREE.PointLight(0xff9a4a,0,6,1.4);pCandL.position.set(-1.7,.36,-1.45);pCandR.position.set(1.76,.46,-1.5);paperScene.add(pCandL,pCandR);
+// held up to read, the sheet is turned to the candles: a soft light from behind your shoulder that is off while it lies on the table
+const pRead=new THREE.DirectionalLight(0xffdcb4,0);pRead.position.set(-.4,.9,2.4);paperScene.add(pRead);
 const parchG=new THREE.Group(),pInner=new THREE.Group();parchG.add(pInner);paperScene.add(parchG);let pFront,pBack;
 function buildPaper(){
  PORT=narrow();PW=PORT?720:1024;PH=PORT?1024:720;GW=PORT?1.9:2.7;GH=PORT?2.7:1.9;
@@ -1841,7 +1843,7 @@ function frame(){
  $('lookBtn').textContent=pitch<LD()+.12?'Look up at the window':'Look down at the table';
  // focus: the parchment when you look down, the bottles at the window, the far sky when you look up
  {const dB=rowD=Math.max(.5,-tmp.set(0,SY+.15,WZ-.36).applyMatrix4(cam.matrixWorldInverse).z),dP=Math.hypot(.42-TY,CZ-(CZ-1.0))*.95;const wUp=cl01((pitch-.12)/.25),wDn=cl01((LD()+.2-pitch)/.25);
-  let fT=dB*(1-wUp)+40*wUp;R.toneMappingExposure+=((1.25+.14*wDn-.07*wUp)*expMul-R.toneMappingExposure)*Math.min(1,dt*1.2);fT=fT*(1-wDn)+dP*wDn;if(holdT>.5)fT=.95;if(liftO){const e=ease(liftK);fT=fT*(1-e)+liftD*e}const nk=Math.max(bookK,cupK,noteK);if(nk>0){const e=ease(nk);fT=fT*(1-e)+(noteK>=Math.max(bookK,cupK)?noteD:bookK>=cupK?.33:cupD+.03)*e}if(restK>0){fT=fT*(1-restK)+70*restK}focusD+=(fT-focusD)*Math.min(1,dt*(nk>.5?7:3));dof.uniforms.focus.value=focusD;dof.uniforms.fN.value=Math.min(.55,focusD)*(1-wUp)+focusD*wUp;if(nk>0)dof.uniforms.fN.value=Math.min(dof.uniforms.fN.value,focusD*(1-.25*ease(nk)));if(restK>0)dof.uniforms.fN.value+=(focusD-dof.uniforms.fN.value)*restK}
+  let fT=dB*(1-wUp)+40*wUp;R.toneMappingExposure+=((1.25+.14*wDn-.07*wUp)*expMul-R.toneMappingExposure)*Math.min(1,dt*1.2);fT=fT*(1-wDn)+dP*wDn;if(holdT>.5)fT=.95;pRead.intensity=1.15*holdT;if(liftO){const e=ease(liftK);fT=fT*(1-e)+liftD*e}const nk=Math.max(bookK,cupK,noteK);if(nk>0){const e=ease(nk);fT=fT*(1-e)+(noteK>=Math.max(bookK,cupK)?noteD:bookK>=cupK?.33:cupD+.03)*e}if(restK>0){fT=fT*(1-restK)+70*restK}focusD+=(fT-focusD)*Math.min(1,dt*(nk>.5?7:3));dof.uniforms.focus.value=focusD;dof.uniforms.fN.value=Math.min(.55,focusD)*(1-wUp)+focusD*wUp;if(nk>0)dof.uniforms.fN.value=Math.min(dof.uniforms.fN.value,focusD*(1-.25*ease(nk)));if(restK>0)dof.uniforms.fN.value+=(focusD-dof.uniforms.fN.value)*restK}
  // the parchment: lying on the table under you, or held up in front of your face
  holdT+=((holding?1:0)-holdT)*Math.min(1,dt*(RM?12:5));flipA+=((flipped?Math.PI:0)-flipA)*Math.min(1,dt*(RM?14:6));pInner.rotation.y=flipA;pInner.position.z=Math.sin(flipA)*.25;
  {const e=holdT,D=.9,vh=2*D*Math.tan(cam.fov*Math.PI/360),vw=vh*cam.aspect,hs=Math.min(vh*.8/GH,vw*.94/GW);
