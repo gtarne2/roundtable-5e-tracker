@@ -64,16 +64,20 @@ function runInPage(label, rows, shots, pair, closeups) {
     if (closeups) {
       const size = (w, h) => { window.__W = w; window.__H = h; window.dispatchEvent(new Event("resize")); };
       const save = (n, q = .94) => fetch("/shot?" + label + "-" + n, {method:"POST", body:$ev("R.domElement.toDataURL('image/jpeg'," + q + ")")});
-      const flashes = (x, y, w, h) => { const a = document.createElement("canvas"), g = a.getContext("2d", {willReadFrequently:true}), n = w * h, top = new Uint8Array(n), sum = new Uint16Array(n), N = 40;
-        a.width = w; a.height = h; for (let f = 0; f < N; f++) { step(5); g.drawImage($ev("R.domElement"), x, y, w, h, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data;
-          for (let i = 0; i < n; i++) { const l = (d[i * 4] * 77 + d[i * 4 + 1] * 151 + d[i * 4 + 2] * 28) >> 8; sum[i] += l; if (l > top[i]) top[i] = l; } }
-        let k = 0, r = 1e9, b = 0, l = 1e9, e = 0; for (let i = 0; i < n; i++) if (top[i] - sum[i] / N > 40) { k++; const X = x + i % w, Y = y + (i / w | 0); l = Math.min(l, X); e = Math.max(e, X); r = Math.min(r, Y); b = Math.max(b, Y); }
-        return k ? {points:k, x:[l, e], y:[r, b]} : 0; };
+      const flashes = async (name, x, y, w, h) => { const a = document.createElement("canvas"), g = a.getContext("2d", {willReadFrequently:true}), n = w * h, N = 40, seen = [];
+        a.width = w; a.height = h; const look = () => { g.drawImage($ev("R.domElement"), x, y, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h); };
+        for (let f = 0; f < N; f++) { step(5); const d = look().data, l = new Uint8Array(n); for (let i = 0; i < n; i++) l[i] = (d[i * 4] * 77 + d[i * 4 + 1] * 151 + d[i * 4 + 2] * 28) >> 8; seen.push(l); }
+        // a flash is brighter than the same point both just before and just after; light that rises or falls slowly is not one
+        const by = new Array(N).fill(0), mark = new Uint8Array(n); let slow = 0;
+        for (let i = 0; i < n; i++) { let top = 0, sum = 0; for (let f = 0; f < N; f++) { const v = seen[f][i]; sum += v; if (v > top) top = v; if (f && f < N - 1 && v - Math.max(seen[f - 1][i], seen[f + 1][i]) > 24) { by[f]++; mark[i] = 1; } } if (top - sum / N > 40) slow++; }
+        const im = look(); let k = 0; for (let i = 0; i < n; i++) if (mark[i]) { k++; im.data[i * 4] = 255; im.data[i * 4 + 1] = im.data[i * 4 + 2] = 0; }
+        g.putImageData(im, 0, 0); await fetch("/shot?" + label + "-flashes-" + name, {method:"POST", body:a.toDataURL("image/jpeg", .94)});
+        return {flashes:k, "slow changes":slow, "by moment":by.join(" "), mean:[0, 13, 26, 39].map(f => Math.round(seen[f].reduce((p, q) => p + q) / n))}; };
       size(2560, 1440); await wait(900); $ev("T=30;pitch=pitchT=-.1"); step(90); await save("table");
       $ev("pitch=pitchT=.13"); step(90); await save("up");
       c.port1.postMessage({type:"view", serial:2, view:{role:"dm", phase:"setup", encounter:"E", revision:2, round:0, acting:"", next:"", rows:[], abilities:[], letters:[], history:[]}});
       await wait(600); $ev("pitch=pitchT=.13;frostU.frA.value=1"); step(120); $ev("frostU.frA.value=1"); step(1); await save("empty");
-      say("flashing points, left stone", flashes(110, 300, 210, 500)); say("flashing points, sill", flashes(560, 1190, 1400, 95));
+      say("left stone", await flashes("stone", 110, 300, 210, 500)); say("sill", await flashes("sill", 560, 1190, 1400, 95));
       for (const [n, z, x, y] of [["stone", 3, .02, .2], ["sill", 3, .3, .68]]) { $ev(`cam.setViewOffset(2560*${z},1440*${z},2560*${z}*${x},1440*${z}*${y},2560,1440)`); step(3); await save(n); }
       $ev("cam.clearViewOffset();pitch=pitchT=.24;owlFly();owlF.t=4.7"); step(60); await save("owl-far");
       for (let i = 0; i < 6; i++) { $ev("cam.clearViewOffset()"); step([1, 7, 7, 7, 130, 60][i]);
