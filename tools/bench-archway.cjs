@@ -67,7 +67,8 @@ function runInPage(label, rows, shots, pair, closeups) {
       const flashes = (x, y, w, h) => { const a = document.createElement("canvas"), g = a.getContext("2d", {willReadFrequently:true}), n = w * h, top = new Uint8Array(n), sum = new Uint16Array(n), N = 40;
         a.width = w; a.height = h; for (let f = 0; f < N; f++) { step(5); g.drawImage($ev("R.domElement"), x, y, w, h, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data;
           for (let i = 0; i < n; i++) { const l = (d[i * 4] * 77 + d[i * 4 + 1] * 151 + d[i * 4 + 2] * 28) >> 8; sum[i] += l; if (l > top[i]) top[i] = l; } }
-        let k = 0; for (let i = 0; i < n; i++) if (top[i] - sum[i] / N > 40) k++; return k; };
+        let k = 0, r = 1e9, b = 0, l = 1e9, e = 0; for (let i = 0; i < n; i++) if (top[i] - sum[i] / N > 40) { k++; const X = x + i % w, Y = y + (i / w | 0); l = Math.min(l, X); e = Math.max(e, X); r = Math.min(r, Y); b = Math.max(b, Y); }
+        return k ? {points:k, x:[l, e], y:[r, b]} : 0; };
       size(2560, 1440); await wait(900); $ev("T=30;pitch=pitchT=-.1"); step(90); await save("table");
       $ev("pitch=pitchT=.13"); step(90); await save("up");
       c.port1.postMessage({type:"view", serial:2, view:{role:"dm", phase:"setup", encounter:"E", revision:2, round:0, acting:"", next:"", rows:[], abilities:[], letters:[], history:[]}});

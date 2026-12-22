@@ -323,7 +323,7 @@ const rayQ=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:rays.uniforms,d
  void main(){vec2 d=mPos-vUv;float L=length(d*vec2(asp,1.));vec2 st=d/36.;vec2 u=vUv+st*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));float acc=0.,w=1.,ws=0.;
   for(int i=0;i<36;i++){u+=st;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)break;float sky=step(.99999,textureLod(tDepth,u,0.).x);
    float l=max(dot(textureLod(tDiffuse,u,0.).rgb,vec3(.3,.59,.11))-.3,0.);acc+=min(l,2.)*sky*w*smoothstep(.36,.08,length((mPos-u)*vec2(asp,1.)));ws+=w;w*=.975;}
-  gl_FragColor=vec4(acc/max(ws,1.)*amt*exp(-L*3.2)*2.2,0.,0.,1.);}`}));
+  gl_FragColor=vec4(acc/max(ws,1.)*amt*exp(-L*3.2)*2.2*(.12+.88*smoothstep(.02,.20,L)),0.,0.,1.);}`}));
 {const rn=rays.render.bind(rays);rays.setSize=(w,h)=>rayRT.setSize(Math.ceil(w/3),Math.ceil(h/3));rays.render=(r,wb,rb,...a)=>{rays.uniforms.tDiffuse.value=rb.texture;r.setRenderTarget(rayRT);rayQ.render(r);rn(r,wb,rb,...a)}}
 comp.addPass(rays);
 // the blur is a share of the screen, so it looks the same on a laptop and on a 1440p monitor
@@ -780,20 +780,20 @@ const owlU={sun:{value:MOOND.clone().normalize()},lit:{value:1}};
  for(const t of[wT,tT]){t.anisotropy=8;t.needsUpdate=true}
  const VS='varying vec3 vP,vN,vW;varying vec2 vUv;void main(){vUv=uv;vP=position;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}';
  // moonlight on one side, the blue of the sky on the other, and a cool edge where the bright sky wraps round the feathers
- const LIT=`uniform vec3 sun;uniform float lit;vec3 shade(vec3 alb,vec3 n,vec3 v,float thin,vec3 glow){float d=dot(n,sun),m=max(d,0.)+thin*max(-d,0.)*.55;
-  vec3 c=alb*(vec3(.62,.72,1.)*m*1.15*lit+mix(vec3(.062,.080,.120),vec3(.095,.130,.200),.5+.5*n.y));float r=pow(1.-abs(dot(n,v)),3.);return c+(vec3(.05,.10,.13)*r+glow*thin)*.9;}`;
+ const LIT=`uniform vec3 sun;uniform float lit;vec3 shade(vec3 alb,vec3 n,vec3 v,float thin,vec3 glow,float rim){float d=dot(n,sun),m=max(d,0.)+thin*max(-d,0.)*.55;
+  vec3 c=alb*(vec3(.62,.72,1.)*m*1.15*lit+mix(vec3(.062,.080,.120),vec3(.095,.130,.200),.5+.5*n.y));float r=pow(1.-abs(dot(n,v)),3.);return c+(vec3(.05,.10,.13)*r*rim+glow*thin)*.9;}`;
  const feather=map=>new THREE.ShaderMaterial({uniforms:{...owlU,map:{value:map}},side:THREE.DoubleSide,alphaToCoverage:CINE,vertexShader:VS,fragmentShader:`varying vec3 vP,vN,vW;varying vec2 vUv;uniform sampler2D map;${LIT}
   void main(){vec4 t=texture2D(map,vUv);float a=clamp((t.a-.5)/max(fwidth(t.a),1e-4)+.5,0.,1.);if(a<.05)discard;vec3 v=normalize(cameraPosition-vW),n=normalize(vN);if(dot(n,v)<0.)n=-n;
    // seen from below the feathers are paler, and the light comes through between the bars
    float under=step(n.y,0.);vec3 alb=mix(t.rgb,mix(t.rgb,vec3(.50,.40,.29),.30),under);float L=dot(alb,vec3(.3,.59,.11));
-   gl_FragColor=vec4(shade(alb,n,v,under*.42,vec3(.012,.040,.040)*smoothstep(.05,.4,L)),a);}`});
+   gl_FragColor=vec4(shade(alb,n,v,under*.42,vec3(.012,.040,.040)*smoothstep(.05,.4,L),.22),a);}`});
  const bodyM=new THREE.ShaderMaterial({uniforms:{...owlU,nT:noiseU},vertexShader:VS,fragmentShader:`varying vec3 vP,vN,vW;${NOISE}${LIT}
   void main(){vec3 n=normalize(vN),v=normalize(cameraPosition-vW),p=vP;float a=atan(p.x,p.y),up=smoothstep(-.035,.05,p.y+.02*sin(p.z*30.)),f=n2(vec2(a*9.,p.z*46.)),g=n2(vec2(a*20.+7.,p.z*95.));
    vec3 back=mix(vec3(.30,.19,.11),vec3(.56,.40,.26),f)*(.78+.5*g),belly=mix(vec3(.92,.75,.55),vec3(.44,.29,.18),smoothstep(.60,.78,n2(vec2(a*13.,p.z*24.)))*.8);vec3 c=mix(belly,back,up);
    // the face: a pale heart-shaped dish with a dark rim, two deep eyes and a small beak between them
    vec2 q=vec2(abs(p.x),p.y-.028);float face=smoothstep(.258,.290,p.z),R=length(vec2(q.x*.95-.018,q.y*1.05+.35*q.x));
    vec3 fc=mix(vec3(.72,.64,.54),vec3(.20,.12,.07),smoothstep(.070,.092,R));fc*=1.-.35*smoothstep(.02,.0,q.x)*step(0.,q.y);fc=mix(fc,vec3(.012),smoothstep(.0235,.019,length(q-vec2(.040,.012))));fc=mix(fc,vec3(.30,.24,.17),smoothstep(.013,.008,length(vec2(q.x*1.3,(q.y+.024)*.6))));
-   c=mix(c,fc,face);gl_FragColor=vec4(shade(c,n,v,0.,vec3(0.)),1.);}`});
+   c=mix(c,fc,face);gl_FragColor=vec4(shade(c,n,v,0.,vec3(0.),1.),1.);}`});
  // body and head are one form: an owl shows no neck, only a round head sunk into the shoulders
  {const prof=[[-.31,.012,.010,.012],[-.27,.040,.030,.012],[-.18,.078,.066,.004],[-.06,.112,.104,-.006],[.04,.124,.114,-.008],[.11,.113,.106,.002],[.155,.106,.102,.012],[.20,.119,.115,.022],[.245,.129,.123,.028],[.285,.119,.113,.030],[.313,.088,.084,.030],[.329,.050,.048,.030],[.335,.0,.0,.030]].map(a=>new THREE.Vector4(a[0],a[1],a[2],a[3]));
   const at=t=>{const x=t*(prof.length-1),i=Math.min(prof.length-2,x|0),f=x-i,c=k=>{const g=j=>prof[Math.max(0,Math.min(prof.length-1,j))].getComponent(k),a=g(i-1),b=g(i),d=g(i+1),e=g(i+2);return .5*(2*b+(d-a)*f+(2*a-5*b+4*d-e)*f*f+(3*b-a-3*d+e)*f*f*f)};return[c(0),Math.max(0,c(1)),Math.max(0,c(2)),c(3)]};
@@ -907,7 +907,7 @@ function frosty(m,key,amt=.8){m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,f
     const wz=Z-zc-sw+(vn(X*1.1+sd,Z*9)-.5)*.030+(vn(X*3.7+sd,Z*24+9)-.5)*.007,wh=h0+slope*(X-xh)+(vn(X*.8+sd+50,3)-.5)*.03,rr=Math.sqrt(wz*wz+wh*wh*1.4),yr=rr*52+vn(rr*21+sd,sd)*1.1,fr=yr-Math.floor(yr);
     const late=Math.pow(fr,2.6)*(1-sst(.93,1,fr)),fib=vn(X*16+sd,Z*620)-.5,fib2=vn(X*42+sd,Z*1100+3)-.5,blot=fbm2(X*1.7+sd,Z*7+sd,3)-.5;
     let ch=0;for(const[cx,cz,cl,cw]of ck){const q=Math.abs(X-cx)/cl;if(q<1){const e=Math.abs(Z-cz-(vn(X*4+cx*9,1)-.5)*.016);ch=Math.max(ch,sst(.0030*cw*(1-q*q)+.0004,.0,e))}}
-    let r=.250,g=.128,bl=.054;const v=tone*(1.04-.40*late+.24*fib+.12*fib2+.50*blot);r*=v;g*=v;bl*=v;
+    let r=.232,g=.112,bl=.040;const v=tone*(1.04-.40*late+.24*fib+.12*fib2+.50*blot);r*=v;g*=v;bl*=v;
     // years of weather and wax: grey on the outer boards, darker and richer where hands and elbows rest
     const gy=Math.max(0,Math.min(.85,grey+blot*.9-late*.15)),L=(r*.3+g*.6+bl*.1);r+=(L*1.12-r)*gy;g+=(L*1.09-g)*gy;bl+=(L*1.06-bl)*gy;
     if(kd>0){const kk=kd*(.62+.25*Math.sin(kr*15));r+=(.070-r)*kk;g+=(.036-g)*kk;bl+=(.020-bl)*kk}
