@@ -72,7 +72,7 @@ function runInPage(label, rows, shots, pair, closeups) {
       $ev("pitch=pitchT=.13"); step(90); await save("up");
       c.port1.postMessage({type:"view", serial:2, view:{role:"dm", phase:"setup", encounter:"E", revision:2, round:0, acting:"", next:"", rows:[], abilities:[], letters:[], history:[]}});
       await wait(600); $ev("pitch=pitchT=.13;frostU.frA.value=1"); step(120); $ev("frostU.frA.value=1"); step(1); await save("empty");
-      say("flashing points, left stone", flashes(120, 300, 300, 500)); say("flashing points, sill", flashes(560, 1100, 1400, 80));
+      say("flashing points, left stone", flashes(110, 300, 210, 500)); say("flashing points, sill", flashes(560, 1190, 1400, 95));
       for (const [n, z, x, y] of [["stone", 3, .02, .2], ["sill", 3, .3, .68]]) { $ev(`cam.setViewOffset(2560*${z},1440*${z},2560*${z}*${x},1440*${z}*${y},2560,1440)`); step(3); await save(n); }
       $ev("cam.clearViewOffset();pitch=pitchT=.24;owlFly();owlF.t=4.7"); step(60); await save("owl-far");
       for (let i = 0; i < 6; i++) { $ev("cam.clearViewOffset()"); step([1, 7, 7, 7, 130, 60][i]);

@@ -75,7 +75,7 @@ function body(html) {
   js = replaceSpan(js, "const F=[\n", "let N=F.length;", "const F=[];\n");
   edit("let N=F.length;let active=1,round=1,sel=1,openCards=false;", "let N=0;let active=-1,round=1,sel=-1,openCards=false;");
   edit("let PSL=Math.min(.4,rowW()/(N-1));", "let PSL=.4;");
-  edit("wTo=topOf(F[1]).add(new THREE.Vector3(.1,.35,.15))", "wTo=new THREE.Vector3(0,1.2,-1)");
+  edit("wTo=topOf(F[1]).add(new THREE.Vector3(.1,.19,.15))", "wTo=new THREE.Vector3(0,1.2,-1)");
   edit("const CINE=localStorage.getItem('pa-quality')!=='smooth';", "const CINE=PREFS.quality!=='smooth';");
   edit("+localStorage.getItem('pa-step')|0", "PREFS.step|0");
   edit("function saveTier(){localStorage.setItem('pa-step',tier)}", "function saveTier(){savePrefs()}");
@@ -131,8 +131,8 @@ function body(html) {
  pool.position.set(A.g.position.x,SY+.006,A.g.position.z+.12);pool.material.opacity=(.2+.05*Math.sin(T*1.3))*moonDim;
  {const base=A.g.position,hh=Math.max(.02,Math.min(A.H*.5,A.lvC!=null?A.lvC*A.bs-.07:99));for(let i=0;i<BB;i++){const q=bbS[i];q[1]+=dt*q[3]*.5;if(q[1]>1){q[1]=0;if(Math.random()<.03)sfx('bubble')}bbP[i*3]=base.x+q[0];bbP[i*3+1]=SY+.04+q[1]*hh;bbP[i*3+2]=base.z+q[2]}bbG.attributes.position.needsUpdate=true;bubbles.visible=A.side!='lair'&&A.hp>0}}
 `);
-  edit("  wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.35,.15));wT=0}",
-    "  if(F[active]){wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.35,.15));wT=0}}");
+  edit("  wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.19,.15));wT=0}",
+    "  if(F[active]){wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.19,.15));wT=0}}");
   edit("function frame(){\n", "function frame(){if(PAUSED){looping=false;return}\n");
   edit("nTick(dt);paperFlush();", "nTick(dt);bridgeTick(dt);paperFlush();");
 

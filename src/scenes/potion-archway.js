@@ -210,7 +210,7 @@ async function rtBottlesIn() {
 function rtMoth(id) {
   const o = rtById.get(id);
   if (!o) return;
-  wFrom.copy(wisp.position); wTo = topOf(o).add(new THREE.Vector3(.1, .35, .15)); wT = 0;
+  wFrom.copy(wisp.position); wTo = topOf(o).add(new THREE.Vector3(.1, .19, .15)); wT = 0;
 }
 
 /* ---------- the tale of the fight ---------- */

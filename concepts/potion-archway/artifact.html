@@ -314,10 +314,10 @@ const dofGather=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:{tA:{value
  dof.render=(r,wb,rb,...a)=>{if(dof.uniforms.ap.value>0){dofPre.material.uniforms.tDiffuse.value=rb.texture;dofPre.material.uniforms.px.value.set(1/rb.width,1/rb.height);r.setRenderTarget(dofA);dofPre.render(r);r.setRenderTarget(dofB);dofGather.render(r)}rn(r,wb,rb,...a)}}
 dof.enabled=CINE;comp.addPass(dof);
 // crepuscular rays: when the cloud bank crosses the moon, its light fans out through the gaps, blocked by the arch, the hills and the bottles.
-// They are soft by nature, so they are gathered at a third of the size, and the pass is skipped whenever there are none
+// They are soft by nature, so they are gathered at a third of the size and smoothed as they are added, and the pass is skipped whenever there are none
 const rayRT=new THREE.WebGLRenderTarget(Math.ceil(rtW()/3),Math.ceil(rtH()/3),{type:THREE.HalfFloatType,depthBuffer:false});
 const rays=new ShaderPass(new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},tDepth:{value:dCopyRT.texture},tR:{value:rayRT.texture},mPos:{value:new THREE.Vector2(.5,.8)},amt:{value:0},asp:{value:1}},vertexShader:FSV,
- fragmentShader:'uniform sampler2D tDiffuse,tR;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);c.rgb+=vec3(.62,.7,.95)*texture2D(tR,vUv).r;gl_FragColor=c;}'}));
+ fragmentShader:'uniform sampler2D tDiffuse,tR;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 px=1./vec2(textureSize(tR,0));float r=0.;for(int i=0;i<9;i++)r+=texture2D(tR,vUv+px*vec2(float(i%3)-1.,float(i/3)-1.)).r;c.rgb+=vec3(.62,.7,.95)*r/9.;gl_FragColor=c;}'}));
 const rayQ=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:rays.uniforms,depthTest:false,depthWrite:false,vertexShader:FSV,
  fragmentShader:`uniform sampler2D tDiffuse,tDepth;uniform vec2 mPos;uniform float amt,asp;varying vec2 vUv;
  void main(){vec2 d=mPos-vUv;float L=length(d*vec2(asp,1.));vec2 st=d/36.;vec2 u=vUv+st*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));float acc=0.,w=1.,ws=0.;
@@ -852,7 +852,7 @@ const STONE=(()=>{const W=1024,A=mkC(W,W),a=A.getContext('2d'),hgt=new Float32Ar
    const f=e<=0?0:e>=cr?1:Math.sqrt(1-(1-e/cr)*(1-e/cr)),sx=X*b.ca+Y*b.sn,sy=-X*b.sn+Y*b.ca;
    const sb=(vn(X/26+b.s+9,Y/26)-.5)*14,st=vn(sx/30+b.s,(sy+sb)/9),st2=vn(X/11+b.s+50,Y/9),big=vn(X/62+b.s,Y/46+b.s),gr=T[((jj*7+13)&255)*256+((ii*3+jj*5)&255)],gn=vn(ii/3.3,jj/3.3);
    const wk=vn(X/40+b.s+30,Y/34+b.s);let face=(.03+.09*wk)*(st-.5)+.06*(st2-.5)+.40*(big-.5)+.018*(gn-.5)+b.tx*(X/b.w-.5)*4+b.ty*(Y/bh-.5)*4;const pw=vn(ii/7.5+3,jj/7.5),pit=big>.58&&pw>.76?(pw-.76)*(pw-.76)*2.2:0;
-   const mort=.10+.10*vn(ii/5,jj/5);const hh=mort+(b.lv+face-pit-mort)*f;hgt[k]=hh;
+   const mort=.12+.045*vn(ii/13,jj/13);const hh=mort+(b.lv+face-pit-mort)*f;hgt[k]=hh;
    // colour follows form: pale where the chisel bit, sooty in the joints, a little damp and moss low on some blocks
    const cav=.42+.58*Math.min(1,Math.max(0,e/16)),tone=(.86+.20*(st-.5)+.20*(st2-.5)+.34*(big-.5)+.10*(gr-.5)-pit*2.)*cav;let r=b.r*tone,g=b.g*tone,bb=b.b*tone;
    if(f<.999){const m=.034*(.7+.6*gn),q=1-f;r+=(m-r)*q;g+=(m*.95-g)*q;bb+=(m*1.02-bb)*q}
@@ -1292,9 +1292,9 @@ const aimBeam=(m,to)=>{const L=16;m.position.copy(moon.position).sub(to).normali
 const beamTo=new THREE.Vector3();
 const pool=new THREE.Mesh(new THREE.CircleGeometry(.32,48),new THREE.MeshBasicMaterial({map:bugTex,color:new THREE.Color(.42,.5,.9),transparent:true,opacity:.3,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));pool.rotation.x=-Math.PI/2;S.add(pool);
 // a little moth of light that flutters to whoever's turn it is
-const wisp=new THREE.Sprite(new THREE.SpriteMaterial({map:bugTex,color:new THREE.Color(.95,.76,.46),transparent:true,depthWrite:true,alphaTest:.12,blending:THREE.AdditiveBlending}));wisp.scale.set(.06,.06,1);S.add(wisp);let wispA=0;
+const wisp=new THREE.Sprite(new THREE.SpriteMaterial({map:bugTex,color:new THREE.Color(.72,.56,.32),transparent:true,depthWrite:true,alphaTest:.12,blending:THREE.AdditiveBlending}));wisp.scale.set(.06,.06,1);S.add(wisp);let wispA=0;
 const topOf=o=>o.g.localToWorld(o.top.clone());
-S.updateMatrixWorld(true);let wFrom=new THREE.Vector3(0,1,0),wTo=topOf(F[1]).add(new THREE.Vector3(.1,.35,.15)),wT=1,wTrailT=0;
+S.updateMatrixWorld(true);let wFrom=new THREE.Vector3(0,1,0),wTo=topOf(F[1]).add(new THREE.Vector3(.1,.19,.15)),wT=1,wTrailT=0;
 
 /* ---------- effects ---------- */
 const fx=[];
@@ -1659,7 +1659,7 @@ function nextTurn(){
  const o=F[active];
  if(o.side=='lair'){surge=1;if(active!=0)banner('The tower stirs','Lair action')}
  else if(o.hp<=0&&o.side=='ally'&&o.ds[0]<3&&o.ds[1]<3){banner(o.n.split(' ')[0]+' rolls a death save','Tap Passed or Failed on the card')}
- wTo=topOf(o).add(new THREE.Vector3(.1,.35,.15));wT=0;
+ wTo=topOf(o).add(new THREE.Vector3(.1,.19,.15));wT=0;
  sel=active;hud();
 }
 const CL=Object.keys(COND);
@@ -1698,7 +1698,7 @@ function addEnemy(){
  makeBottle(o,idx);F.forEach((q,i)=>q.hit.userData.i=i);fillView();
  o.u.fill.value=-1;o.gu.rev.value=-1;o.cork.visible=o.rib.visible=false;o.lab.material.opacity=0;
  brewing=o;brewBeam.visible=true;
- wFrom.copy(wisp.position);wTo=topOf(o).add(new THREE.Vector3(.1,.35,.15));wT=0;
+ wFrom.copy(wisp.position);wTo=topOf(o).add(new THREE.Vector3(.1,.19,.15));wT=0;
  sfx('round');banner('A new potion is brewing…',o.n+' joins the fight · initiative '+o.init);
  note(o.n+' slips into the order at initiative '+o.init+'.');
  if(addK>=POOL.length){$('addBtn').disabled=true;$('addBtn').textContent='No more demo enemies'}
@@ -1718,7 +1718,7 @@ function brewStep(o,dt){
  if(ap<.7&&Math.random()<.08)sfx('bubble');if(ap<.7&&Math.random()<.3){const a=T*4+Math.random()*6.28,r=.18+Math.random()*.08,p=o.g.position.clone().add(new THREE.Vector3(Math.cos(a)*r,Math.random()*o.H,Math.sin(a)*r));burst(p,Math.random()<.5?0xcfd8ff:o.u.c1.value.getHex(),3,true,.5)}
  if(c1>=.98&&!o.popped){o.popped=true;sfx('pop');const p=topOf(o).add(new THREE.Vector3(0,o.H*.45,0));burst(p,0xfff0c0,70,true,2.5);burst(p,o.u.c1.value.getHex(),50,true,2)}
  if(ap>=1){o.u.fill.value=99;o.gu.rev.value=99;brewing=null;brewBeam.visible=false;o.labDrop=0;
-  wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.35,.15));wT=0}
+  wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.19,.15));wT=0}
 }
 let saver=false,idle=0;
 function setSaver(v){saver=v;document.body.classList.toggle('saver',v);if(v)putDown();idle=0}
