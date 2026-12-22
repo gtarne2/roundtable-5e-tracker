@@ -1116,6 +1116,13 @@ function setupDmInitiative(request, refresh) {
         return true;
       }
       if (action === "next") return board.running && board.current === id && change({kind:"next"});
+      // The scene's bell starts a fight that is set up; Classic's Start still handles missing initiative.
+      if (action === "start") {
+        if (board.running || !board.rows.length) return false;
+        const waiting = unrolled().map(member => member.name);
+        if (waiting.length) return "Waiting for initiative from " + waiting.join(", ") + ". Classic can start without them.";
+        return change({kind:"start"});
+      }
       const row = board.rows.find(item => item.id === id);
       if (!row) return false;
       if (action === "card") {

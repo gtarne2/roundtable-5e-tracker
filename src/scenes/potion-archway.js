@@ -338,9 +338,22 @@ function paperTap() {
   if (ltHeld) return;
   pickUp();
 }
+// No fight is running: the DM's bell starts it. After a fight it takes a second ring, so a stray one
+// never replaces the tale. With nobody left to fight, Classic is where the next one is set up.
+var startAsked = -1e9;
+function requestStart() {
+  if (!rtView.rows.some(row => row.kind === "Enemy" && row.hp !== 0)) { rtRequest("classic"); return false; }
+  if (rtView.tale && performance.now() - startAsked > 8000) {
+    startAsked = performance.now();
+    rtNotify("This fight is over. Ring again to start a new one with everyone here.");
+    return false;
+  }
+  startAsked = -1e9;
+  return rtRequest("start");
+}
 function requestTurn() {
   if (!rtView) return false;
-  if (rtView.role === "dm" && rtView.phase !== "fight") { rtRequest("classic"); return false; }
+  if (rtView.role === "dm" && rtView.phase !== "fight") return requestStart();
   if (!sceneCanEndTurn(rtView)) { rtNotify(rtView.role === "player" ? "The bell rings for your turn only." : "Start the fight in Classic first."); return false; }
   // A player's turn is theirs to end: the DM's bell stays still (Classic can still move a stuck turn on).
   const acting = rtRow(rtView.acting);
@@ -863,14 +876,15 @@ function rtUseHit(hit, point) {
   const tgt = F[sel], col = new THREE.Color(rtView.role === "dm" ? 0xff8a6a : 0xffc070);
   if (tgt && point) { comet(point, topOf(tgt), col); setTimeout(() => burst(topOf(tgt), col, 40, true, 1), 1500); }
   sfx("whoosh");
-  setTimeout(putDown, 450);
+  rtLowering = true;
+  setTimeout(() => { rtLowering = false; putDown(); rtLtPump(); }, 450);
 }
 
 /* ---------- letters: the table's real prompts and forms (R125) ---------- */
 // Each letter is a card or form Roundtable is showing this viewer. Prompts drift in
 // through the arch; a form opened from the parchment comes straight to hand. Tapping
 // inked words sets or presses the real control; Roundtable checks and applies it.
-var rtLt = new Map(), rtLtQ = [], rtOps = [], rtUsing = 0, rtTyping = null;
+var rtLt = new Map(), rtLtQ = [], rtOps = [], rtUsing = 0, rtLowering = false, rtTyping = null;
 LSEAL.form = ["#5a3a1a", "#a8743c"]; LSEAL.note = LSEAL.offer;
 const rtLtData = id => rtView?.letters?.find(letter => letter.id === id);
 function rtLetters() {
@@ -902,6 +916,8 @@ function rtLtPump() {
     if (!d) { rtLtQ.shift(); continue; }
     const L = letters.find(sheet => sheet.st8 === "off") || (letters.length < 6 ? ltMake() : null);
     if (!L) return;
+    // The form you asked for can be ready before the parchment is back on the table: it waits for your hands to be free.
+    if (d.kind === "form" && rtLowering) return;
     rtLtQ.shift();
     L.rid = d.id; L.local = new Map(); L.err = ""; L.scroll = 0; L.long = false; L.gone = false; L.pressed = null;
     L.data = rtLtShape(L, d); L.kind = d.kind in LSEAL ? d.kind : "offer"; L.data.kind = L.kind; L.choice = -1;

@@ -54,7 +54,7 @@ function head(html) {
       '<button id="' + id + '" class="small" type="button" hidden style="display:none!important">');
   }
   top = replaceOnce(top, '<div id="hint" class="hud">You\'re seated at the table. Drag up or down to look. Your parchment lies on the table below you: tap it to hold it up and read it. Tap a bottle to target it. Space passes the turn. Turn on Sound for the room.</div>',
-    '<div id="hint" class="hud">Tap a bottle to target it. Tap the parchment for Actions and the journal for Turn order and History. Ring the bell to pass the turn. Drag up or down to look.</div>');
+    '<div id="hint" class="hud">Tap a bottle to target it. Tap the parchment for Actions and the journal for Turn order and History. Ring the bell to start the fight and pass each turn. Drag up or down to look.</div>');
   top = replaceOnce(top, '<button id="lookBtn" class="hud" type="button">Look down at your parchment</button>',
     '<button id="lookBtn" class="hud" type="button">Look down at the table</button>');
   top = replaceOnce(top, '<div id="photoBar">', '<div id="photoBar" hidden style="display:none!important">');

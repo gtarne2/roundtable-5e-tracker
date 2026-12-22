@@ -33,6 +33,7 @@ The DM sees the private roster and currently shared player vitals. Players recei
 | Operation | DM | Player |
 | --- | --- | --- |
 | `next` with acting row ID | Advance the current turn | End your turn or your eligible companion's turn |
+| `start`, when no fight is running and the order has rows | Start the fight, or say whose initiative is missing | Not available |
 | `actions` | Open the configured monster's action panel using its row ID | Open the owner's searchable attacks, spells, tracked features, slots, health, checks and saves. Omit the row ID. |
 | `responses` | Review area spells, zones, concentration and reactions | Open your prompts, saves, concentration, reaction and offer forms |
 | `history` | View recent combat log | View your recent activity |

@@ -863,10 +863,13 @@ const STONE=(()=>{const W=1024,A=mkC(W,W),a=A.getContext('2d'),hgt=new Float32Ar
    const px=Math.min(X,b.w-X)+ex-6,py=Math.min(Y,bh-Y)+ey-6,cr=13,qx=cr-px,qy=cr-py;let e=qx>0&&qy>0?cr-Math.sqrt(qx*qx+qy*qy):Math.min(px,py);
    const f=e<=0?0:e>=cr?1:Math.sqrt(1-(1-e/cr)*(1-e/cr)),sx=X*b.ca+Y*b.sn,sy=-X*b.sn+Y*b.ca;
    const sb=(vn(X/26+b.s+9,Y/26)-.5)*14,st=vn(sx/30+b.s,(sy+sb)/9),st2=vn(X/11+b.s+50,Y/9),big=vn(X/62+b.s,Y/46+b.s),gr=T[((jj*7+13)&255)*256+((ii*3+jj*5)&255)],gn=vn(ii/3.3,jj/3.3);
-   const wk=vn(X/40+b.s+30,Y/34+b.s);let face=(.03+.09*wk)*(st-.5)+.06*(st2-.5)+.40*(big-.5)+.018*(gn-.5)+b.tx*(X/b.w-.5)*4+b.ty*(Y/bh-.5)*4;const pw=vn(ii/7.5+3,jj/7.5),pit=big>.58&&pw>.76?(pw-.76)*(pw-.76)*2.2:0;
+   const wk=vn(X/40+b.s+30,Y/34+b.s);
+   // the mason's hand, as fine as the grain in the oak beside it: short chisel strokes that skip and fade, a sandy grain, and here and there a hairline crack
+   const ck=vn(sx/12+b.s*2,(sy+sb*.6)/3.8),tool=(ck-.5)*(.35+.65*wk),cr1=Math.abs(vn(X/34+b.s*3,Y/34+b.s)-.5+(gn-.5)*.05),crk=cr1<.012&&big<.52?1-cr1/.012:0;
+   let face=(.05+.10*wk)*(st-.5)+.08*(st2-.5)+.34*(big-.5)+.052*tool+.036*(gn-.5)-.035*crk+b.tx*(X/b.w-.5)*4+b.ty*(Y/bh-.5)*4;const pw=vn(ii/7.5+3,jj/7.5),pit=big>.58&&pw>.76?(pw-.76)*(pw-.76)*2.2:0;
    const mort=.12+.045*vn(ii/13,jj/13);const hh=mort+(b.lv+face-pit-mort)*f;hgt[k]=hh;
    // colour follows form: pale where the chisel bit, sooty in the joints, a little damp and moss low on some blocks
-   const cav=.42+.58*Math.min(1,Math.max(0,e/16)),tone=(.86+.20*(st-.5)+.20*(st2-.5)+.34*(big-.5)+.10*(gr-.5)-pit*2.)*cav;let r=b.r*tone,g=b.g*tone,bb=b.b*tone;
+   const cav=.42+.58*Math.min(1,Math.max(0,e/16)),tone=(.86+.22*(st-.5)+.22*(st2-.5)+.30*(big-.5)+.27*tool+.34*(gn-.5)+.16*(gr-.5)-.30*crk-pit*2.)*cav;let r=b.r*tone,g=b.g*tone,bb=b.b*tone;
    if(f<.999){const m=.034*(.7+.6*gn),q=1-f;r+=(m-r)*q;g+=(m*.95-g)*q;bb+=(m*1.02-bb)*q}
    if(b.mo){const mm=Math.max(0,Math.min(1,(Y/bh-.62)*2.6+(gn-.5)*1.4+(big-.5)))*.55*f;r+=(.050-r)*mm;g+=(.068-g)*mm;bb+=(.030-bb)*mm}
    d[k*4]=LS(r);d[k*4+1]=LS(g);d[k*4+2]=LS(bb);d[k*4+3]=255;const ro=255*Math.min(1,b.ro+.12*(1-f)-.10*(st-.5));rg[k*4]=rg[k*4+1]=rg[k*4+2]=ro;rg[k*4+3]=255}}
@@ -1799,10 +1802,10 @@ const depthQ=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:{tD:dof.unifo
 const SKIP=/[?&]skip/.test(location.search);let lastNow=performance.now(),T=SKIP?8:0;if(SKIP)pitch=pitchT;const restP=new THREE.Vector3(),heldP=new THREE.Vector3(),restQ=new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI/2,0,.03));
 // the parchment is drawn after the post effects so nothing glows through it; when your eyes are on the window or the sky it gets the same lens blur as the room
 const paperRT=new THREE.WebGLRenderTarget(rtW()>>1,rtH()>>1,{type:THREE.HalfFloatType,samples:CINE?4:0}),ccol=new THREE.Color();
-const pbQ=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:{tP:{value:paperRT.texture},r:{value:0},res:{value:new THREE.Vector2(rtW(),rtH())}},transparent:true,depthTest:false,depthWrite:false,
+const pbQ=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:{...dof.uniforms,tP:{value:paperRT.texture},held:{value:-1},res:{value:new THREE.Vector2(rtW(),rtH())}},transparent:true,depthTest:false,depthWrite:false,
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
- fragmentShader:`uniform sampler2D tP;uniform float r;uniform vec2 res;varying vec2 vUv;
- void main(){vec4 a=texture2D(tP,vUv);float q=a.a;for(int i=0;i<8;i++){float an=float(i)*.7854;q+=texture2D(tP,vUv+vec2(cos(an),sin(an))*r/res).a+texture2D(tP,vUv+vec2(cos(an+.39),sin(an+.39))*r*.5/res).a;}
+ fragmentShader:`uniform sampler2D tP,tDepth;uniform float held;uniform vec2 res;varying vec2 vUv;${COC}
+ void main(){float r=held<0.?coc(vz(texture2D(tDepth,vUv).x)):held;vec4 a=texture2D(tP,vUv);float q=a.a;for(int i=0;i<8;i++){float an=float(i)*.7854;q+=texture2D(tP,vUv+vec2(cos(an),sin(an))*r/res).a+texture2D(tP,vUv+vec2(cos(an+.39),sin(an+.39))*r*.5/res).a;}
   if(q<.001)discard;
   for(int i=1;i<40;i++){float fi=float(i),an=fi*2.39996,rr=sqrt(fi/39.)*r;a+=texture2D(tP,vUv+vec2(cos(an),sin(an))*rr/res);}
   a/=40.;if(a.a<.003)discard;gl_FragColor=vec4(a.rgb/a.a,a.a);
@@ -1815,12 +1818,15 @@ let breeze=0,brT=16,brPh=-1,storm=0,stT=rnd(90,200),stPh=-1,stD=60;const POLE=ne
 // the parchment's shadow on the table, so it lies on the wood instead of floating over it
 const pShadow=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({color:0,transparent:true,depthWrite:false,opacity:.6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
  map:cvs(256,192,(x,w,h)=>{x.filter='blur(9px)';x.fillStyle='#000';x.fillRect(22,20,w-44,h-40)})}));pShadow.rotation.set(-Math.PI/2,0,.03);S.add(pShadow);
-const tmp=new THREE.Vector3();let moonDim=1,rowD=2.2,focusD=2.2,fpsAcc=0,fpsN=0,fpsT=0,degraded=!CINE||!!TIERS[tier].noDof;
+const tmp=new THREE.Vector3(),tmp2=new THREE.Vector3();
+// the lens blur (in pixels) of something z metres away: the same sum as the shader's coc()
+const cocAt=z=>{const u=dof.uniforms;let d=1/u.focus.value-1/z;if(d<0)d=Math.min(0,1/u.fN.value-1/z);return cl01((d<0?-d*u.kn.value:d*u.kf.value)*u.ap.value)*u.maxR.value};
+let moonDim=1,rowD=2.2,focusD=2.2,focusV=1/2.2,paperBlur=0,fpsAcc=0,fpsN=0,fpsT=0,degraded=!CINE||!!TIERS[tier].noDof;
 // draw the room through the post effects, then the parchment on top (blurred by the lens when your eyes are elsewhere)
 const _mv=new THREE.Vector3();
 function present(pr){vistaTick();dof.uniforms.kn.value=narrow()?1.:1.6;rays.enabled=rays.uniforms.amt.value>.002;cam.updateMatrixWorld();_mv.copy(MOOND).multiplyScalar(900).add(cam.position).project(cam);rays.uniforms.mPos.value.set(_mv.x*.5+.5,_mv.y*.5+.5);rays.uniforms.asp.value=innerWidth/innerHeight;comp.render();R.autoClear=false;
  if(pr<.6){R.clearDepth();if(holdT<.02)depthQ.render(R);R.render(paperScene,cam)}
- else{R.getClearColor(ccol);const ca=R.getClearAlpha();R.setRenderTarget(paperRT);R.setClearColor(0,0);R.clear();if(holdT<.02)depthQ.render(R);R.render(paperScene,cam);R.setRenderTarget(null);R.setClearColor(ccol,ca);pbQ.material.uniforms.r.value=pr;pbQ.render(R)}
+ else{R.getClearColor(ccol);const ca=R.getClearAlpha();R.setRenderTarget(paperRT);R.setClearColor(0,0);R.clear();if(holdT<.02)depthQ.render(R);R.render(paperScene,cam);R.setRenderTarget(null);R.setClearColor(ccol,ca);pbQ.material.uniforms.held.value=holdT<.02?-1:pr;pbQ.render(R)}
  R.autoClear=true}
 // keep it smooth: when a computer cannot hold a steady pace, the picture is drawn a little smaller and stretched back, in small steps, before
 // anything is switched off. A step that suited this computer is remembered, and a better one is tried again once things run easily
@@ -1915,7 +1921,20 @@ function frame(){
  $('lookBtn').textContent=pitch<LD()+.12?'Look up at the window':'Look down at the table';
  // focus: the parchment when you look down, the bottles at the window, the far sky when you look up
  {const dB=rowD=Math.max(.5,-tmp.set(0,SY+.15,WZ-.36).applyMatrix4(cam.matrixWorldInverse).z),dP=Math.hypot(.42-TY,CZ-(CZ-1.0))*.95;const wUp=ease(cl01((pitch-(narrow()?.12:0))/.13)),wNear=ease(cl01((pitch-.26)/.2)),wDn=cl01((LD()+.2-pitch)/.25);
-  let fT=dB*(1-wUp)+40*wUp;R.toneMappingExposure+=((1.25+.14*wDn-.07*wUp)*expMul-R.toneMappingExposure)*Math.min(1,dt*1.2);fT=fT*(1-wDn)+dP*wDn;if(holdT>.5)fT=.95;pRead.intensity=1.15*holdT;if(liftO){const e=ease(liftK);fT=fT*(1-e)+liftD*e}const nk=Math.max(bookK,cupK,noteK);if(nk>0){const e=ease(nk);fT=fT*(1-e)+(noteK>=Math.max(bookK,cupK)?noteD:bookK>=cupK?.33:cupD+.03)*e}if(restK>0){fT=fT*(1-restK)+70*restK}focusD+=(fT-focusD)*Math.min(1,dt*(nk>.5?7:3));dof.uniforms.focus.value=focusD;dof.uniforms.fN.value=1/((1-wNear)/Math.min(.55,focusD)+wNear/focusD);if(nk>0)dof.uniforms.fN.value=Math.min(dof.uniforms.fN.value,focusD*(1-.25*ease(nk)));if(restK>0)dof.uniforms.fN.value+=(focusD-dof.uniforms.fN.value)*restK}
+  // Everything is weighed in dioptres (1/metres), as an eye works, so a page lifted to your face is sharp as it arrives even when you were
+  // looking at the mountains; and what you lift is followed by its real distance, not by where it will end up
+  const mix=(a,b,k)=>a+(b-a)*k,far=(v,o=0)=>1/Math.max(.28,-tmp.copy(v).applyMatrix4(cam.matrixWorldInverse).z+o),up=(k,on)=>ease(cl01(k*(on?4:1.5)));
+  R.toneMappingExposure+=((1.25+.14*wDn-.07*wUp)*expMul-R.toneMappingExposure)*Math.min(1,dt*1.2);pRead.intensity=1.15*holdT;
+  let fV=mix(mix(1/dB,1/40,wUp),1/dP,wDn);const hw=up(holdT,holding),lw=liftO?up(liftK,liftTo>0):0,bw=up(bookK,bookHold),cw=up(cupK,true),nw=up(noteK,true),near=Math.max(lw,bw,cw,nw);
+  if(hw)fV=mix(fV,1/.95,hw);if(lw)fV=mix(fV,far(tmp2.copy(liftO.g.position).setY(liftO.g.position.y+liftO.H*.5)),lw);
+  if(bw)fV=mix(fV,far(bookG.position,.03),bw);if(cw)fV=mix(fV,1/(cupD+.03),cw);if(nw)fV=mix(fV,1/noteD,nw);if(restK>0)fV=mix(fV,1/70,restK);
+  focusV+=(fV-focusV)*Math.min(1,dt*(Math.max(near,hw)>.3?18:4));focusD=1/focusV;dof.uniforms.focus.value=focusD;
+  // the near limit: at the table everything from the parchment to the bottles is sharp; as your eyes rise to the valley the table softens
+  // first, then the bottles
+  let nV=mix(mix(1/Math.min(.55,focusD),1/Math.min(focusD,Math.max(.55,rowD-.45)),wUp),focusV,wNear);if(near>0)nV=Math.max(nV,focusV/(1-.25*near));if(restK>0)nV=mix(nV,focusV,restK);dof.uniforms.fN.value=1/nV;
+  // the parchment takes the same blur as the wood it lies on (point by point, in its own pass); this says how strong it gets where you can see it
+  paperBlur=0;if(dof.enabled&&dof.uniforms.ap.value>0&&(wUp>0||near>0||restK>0||holdT>=.02)){if(holdT<.02)for(let i=0;i<9;i++){tmp.set((i%3-1)*GW/2,(Math.floor(i/3)-1)*GH/2,0).applyMatrix4(parchG.matrixWorld).applyMatrix4(cam.matrixWorldInverse);const z=-tmp.z;if(z<.1)continue;tmp.applyMatrix4(cam.projectionMatrix);if(Math.abs(tmp.x)<1.2&&Math.abs(tmp.y)<1.2)paperBlur=Math.max(paperBlur,cocAt(z))}
+   else paperBlur=cocAt(parchG.position.distanceTo(cam.position))}}
  // the parchment: lying on the table under you, or held up in front of your face
  holdT+=((holding?1:0)-holdT)*Math.min(1,dt*(RM?12:5));flipA+=((flipped?Math.PI:0)-flipA)*Math.min(1,dt*(RM?14:6));pInner.rotation.y=flipA;pInner.position.z=Math.sin(flipA)*.25;
  {const e=holdT,D=.9,vh=2*D*Math.tan(cam.fov*Math.PI/360),vw=vh*cam.aspect,hs=Math.min(vh*.8/GH,vw*.94/GW);
@@ -1932,7 +1951,7 @@ function frame(){
  {const th=Math.tan(cam.fov*Math.PI/360);flames.forEach((f,i)=>{const hv=grade.uniforms.hz.value[i];if(!hv)return;tmp.set(0,f.userData.h,0);f.localToWorld(tmp);const d=cam.position.distanceTo(tmp);tmp.project(cam);
   const vis=tmp.z<1&&Math.abs(tmp.x)<1.3&&tmp.y>-1.3&&tmp.y<1.1?1:0;hv.set(tmp.x*.5+.5,tmp.y*.5+.5,1/(2*d*th),vis*(RM?0:(CINE&&!degraded?1:0))*f.userData.u.lit.value)})}
 
- nPost();shadowSig();candleShTick();snapPre();present(dof.enabled&&dof.uniforms.ap.value>0?cl01((focusD-rowD*1.4)/7)*dof.uniforms.maxR.value:0);
+ nPost();shadowSig();candleShTick();snapPre();present(paperBlur);
  snapTick();requestAnimationFrame(frame);
 }
 sel=1;hud();
@@ -1955,7 +1974,7 @@ function envDraw(){const F6=[[0,0,-1, 0,-1,0, 1,0,0],[0,0,1, 0,-1,0, -1,0,0],[1,
  for(let m=0;m<6;m++){const r=1-Math.sqrt(1-m/5);u.al.value=r*r;const n=256>>m;envRT.viewport.set(0,0,n,n);for(let f=0;f<6;f++){u.fc.value.fromArray(F6[f]);R.setRenderTarget(envRT,f,m);envQ.render(R)}}
  envRT.viewport.set(0,0,256,256);R.setRenderTarget(was)}
 S.environment=envRT.texture;S.environmentIntensity=.55;ENVT=envRT.texture;F.forEach(o=>{o.glassM.envMap=ENVT;o.glassM.envMapIntensity=.4});
-if(SKIP)window.__pa={lt:()=>({letters,ltSend,ltOpen,ltChoose,ltPut,ltHeld,LSPOT}),owlG:()=>owlG,cupG:()=>cupG,perf:(f)=>{const t0=performance.now();eval(f);return performance.now()-t0},drawParch:()=>drawParch(),drawFront:()=>drawFront(),drawBack:()=>drawBack(),hud:()=>hud(),Tget:()=>[T,skyU.aT.value,gust],active:()=>active,focus:v=>{focusD=v},bookG:()=>bookG,book:()=>bookUp(),unbook:()=>bookDown(),bookK:v=>{bookK=v},rest:()=>longRest(),srest:()=>shortRest(),restPh:v=>{restPh=v},bell:()=>ringBell(),dawnK:()=>dawnK,liftDbg:()=>({c:liftC&&liftC.n,o:liftO&&liftO.n,T,eat:liftEat,dt0:performance.now()-liftT0}),NIGHT,lift:i=>liftUp(F[i]),unlift:()=>liftDown(),liftK:v=>{liftK=v},endFight,finish:()=>finishDemo(),newFight,FL:()=>FL,rollK:()=>rollK,roll:(k,to)=>{rollK=k;if(to!=null)rollTo=to},tale:()=>({taleOn,taleW,taleL,fightOver}),taleW:v=>{taleW=v;taleD=-1;drawFront()},endG:v=>{endG=v},ds:p=>deathSave(p),sel:i=>{sel=i;hud()},pick:()=>pickUp(),teaCold:v=>{teaW=v},burn:t=>burnTick(t),warmTea,hp:(i,d)=>setHP(F[i],d),lvSnap:()=>F.forEach(o=>o.lvC=null),drip:()=>{cands.forEach(c=>spawnDrip(c))},dripAge:s=>{cands.forEach(c=>c.dr.forEach(d=>d.t=s));dripTick(0)},frost:v=>{frostU.frA.value=v},cab:(a,b)=>{cabA=a;cabB=b},storm:v=>{stPh=v},tapTea:()=>{teaRip.value=0;steamU.pf.value=1},owlFly:()=>{owlFly();},owlAt:k=>{owlFly();owlF.t=owlF.D*k},snow:v=>{snowU.fl.value=v},useAb:j=>useAbility(j,new THREE.Vector3(0,0,-.5)),setBreeze:v=>{brPh=v},S,R,comp,dof,bloom,grade,F,THREE,cam,setPitch:v=>{pitch=pitchT=v},setT:v=>{T=v},sky,beam,pool,flames};
+if(SKIP)window.__pa={lt:()=>({letters,ltSend,ltOpen,ltChoose,ltPut,ltHeld,LSPOT}),owlG:()=>owlG,cupG:()=>cupG,perf:(f)=>{const t0=performance.now();eval(f);return performance.now()-t0},drawParch:()=>drawParch(),drawFront:()=>drawFront(),drawBack:()=>drawBack(),hud:()=>hud(),Tget:()=>[T,skyU.aT.value,gust],active:()=>active,focus:v=>{focusV=1/v},bookG:()=>bookG,book:()=>bookUp(),unbook:()=>bookDown(),bookK:v=>{bookK=v},rest:()=>longRest(),srest:()=>shortRest(),restPh:v=>{restPh=v},bell:()=>ringBell(),dawnK:()=>dawnK,liftDbg:()=>({c:liftC&&liftC.n,o:liftO&&liftO.n,T,eat:liftEat,dt0:performance.now()-liftT0}),NIGHT,lift:i=>liftUp(F[i]),unlift:()=>liftDown(),liftK:v=>{liftK=v},endFight,finish:()=>finishDemo(),newFight,FL:()=>FL,rollK:()=>rollK,roll:(k,to)=>{rollK=k;if(to!=null)rollTo=to},tale:()=>({taleOn,taleW,taleL,fightOver}),taleW:v=>{taleW=v;taleD=-1;drawFront()},endG:v=>{endG=v},ds:p=>deathSave(p),sel:i=>{sel=i;hud()},pick:()=>pickUp(),teaCold:v=>{teaW=v},burn:t=>burnTick(t),warmTea,hp:(i,d)=>setHP(F[i],d),lvSnap:()=>F.forEach(o=>o.lvC=null),drip:()=>{cands.forEach(c=>spawnDrip(c))},dripAge:s=>{cands.forEach(c=>c.dr.forEach(d=>d.t=s));dripTick(0)},frost:v=>{frostU.frA.value=v},cab:(a,b)=>{cabA=a;cabB=b},storm:v=>{stPh=v},tapTea:()=>{teaRip.value=0;steamU.pf.value=1},owlFly:()=>{owlFly();},owlAt:k=>{owlFly();owlF.t=owlF.D*k},snow:v=>{snowU.fl.value=v},useAb:j=>useAbility(j,new THREE.Vector3(0,0,-.5)),setBreeze:v=>{brPh=v},S,R,comp,dof,bloom,grade,F,THREE,cam,setPitch:v=>{pitch=pitchT=v},setT:v=>{T=v},sky,beam,pool,flames};
 // everything is made ready behind the loading screen so the opening glide never hitches:
 // the fonts, every texture upload, every shader (including the effects made on the fly), and every buffer at each place the camera will look
 {const tg=document.createElement('button');tg.id='cardTog';tg.type='button';const c=$('card'),set=v=>{c.classList.toggle('compact',v);tg.textContent=v?'More':'Less';tg.setAttribute('aria-expanded',String(!v))};

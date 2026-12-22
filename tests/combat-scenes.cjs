@@ -68,6 +68,7 @@ async function run() {
   // Software WebGL draws the archway slowly; a smaller window keeps the rehearsal practical.
   const page = await browser.newPage({viewport:archway ? {width:1120, height:630} : {width:1440, height:810}, reducedMotion:"reduce"});
   page.setDefaultTimeout(webgl ? 90000 : 7000);
+  if (archway && !drawn) await page.addInitScript(skipDrawing);
   const errors = [];
   page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,650)); });
   page.on("console", msg => { if (msg.type() === "error" && !msg.text().includes("409 (Conflict)")) errors.push(msg.text().slice(0,300)); });
@@ -107,7 +108,8 @@ async function run() {
         board.current = board.next;
         board.next = player.id;
         board.round++;
-      } else errors.push(edit.kind);
+      } else if (edit.kind === "start") Object.assign(board, {running:true, round:1, log:[]});
+      else errors.push(edit.kind);
       board.revision++;
     }
     await route.fulfill({json:[]});
@@ -339,15 +341,24 @@ async function run() {
 const original = process.argv.includes("--original"), archwayId = original ? "potion-archway-original" : "potion-archway";
 // Potion Archway needs WebGL. Every request in these runs is routed, so a
 // CDN font or library fetch fails the run: the scene must load offline.
+// These suites check what the scene does, not how it looks, so the graphics card's drawing calls do nothing and
+// the room runs at full speed instead of one frame a second. Everything else is real: the scene's own code, its
+// shaders being built, its messages. --drawn draws as well, for the pictures in target/tmp/scenes-work.
+// How the scene looks is tools/look-archway.cjs's job.
+const drawn = process.argv.includes("--drawn");
+function skipDrawing() {
+  for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements",
+    "clear", "blitFramebuffer", "generateMipmap"]) WebGL2RenderingContext.prototype[name] = () => {};
+}
 const step = label => { if (process.env.ARCHWAY_TRACE) console.log(new Date().toISOString().slice(11, 19), label); };
 async function until(frame, test, label) {
   step(label);
-  // Software WebGL runs near 1 fps, so a letter can take minutes to fly in and settle.
-  const limit = Date.now() + 240000;
+  // Drawn by software WebGL it runs near 1 fps, so a letter can take minutes to fly in and settle.
+  const limit = Date.now() + (drawn ? 240000 : 45000);
   while (!(await frame.locator("body").evaluate(test))) {
     if (Date.now() > limit) throw new Error("Timed out: " + label + " · " + await frame.locator("body").evaluate(() =>
       JSON.stringify({notice:document.getElementById("rtNotice")?.textContent, letters:window.__archway?.letters?.()})).catch(() => ""));
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await new Promise(resolve => setTimeout(resolve, drawn ? 300 : 50));
   }
 }
 const archwayApi = (frame, call) => frame.locator("body").evaluate(new Function("return window.__archway." + call));
@@ -390,7 +401,7 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   await hudIs(scene, "target", "Ogre · 2", "target Ogre 2");
   assert.equal(await archwayApi(scene, "target()"), "1");
   assert.equal(await archwayApi(scene, "acting()"), player.id);
-  await page.screenshot({path:path.join(scratch, "archway-dm.png")});
+  if (drawn) await page.screenshot({path:path.join(scratch, "archway-dm.png")});
   step("actions");
   // The parchment lists the targeted monster's rules (not ready off its turn), with no panel.
   await archwayApi(scene, "paper()");
@@ -423,7 +434,7 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
     await new Promise(resolve => setTimeout(resolve, 300));
   }
   assert.deepEqual([hpWrites[0].row, hpWrites[0].healing, hpWrites[0].amount], [player.id, false, 7]);
-  await page.screenshot({path:path.join(scratch, "archway-book.png")});
+  if (drawn) await page.screenshot({path:path.join(scratch, "archway-book.png")});
   // R130: History is inked on the spread after the last page, newest first; Back returns to the page it left.
   Object.assign(board, {revision:board.revision + 1, log:[
     {kind:"damage", round:2, by:{name:"Ogre"}, to:{name:"Aster", member_id:"guest"}, amount:7, what:"Greataxe"}]});
@@ -432,7 +443,7 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   await bookHas(scene, "Ogre · Aster · 7 damage · Greataxe", "history spread");
   assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
   assert.ok((await archwayApi(scene, "book()")).text.includes("R2"), "history round");
-  await page.screenshot({path:path.join(scratch, "archway-history.png")});
+  if (drawn) await page.screenshot({path:path.join(scratch, "archway-history.png")});
   await press(scene, "Back to Aster");
   await bookHas(scene, "goes to their sheet", "back from history");
   await archwayApi(scene, "closeBook()");
@@ -483,7 +494,20 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   assert.equal(tale.lines[0], "Defeated: Ogre");
   assert.match(tale.lines[1], /^Heaviest blows: Aster, 12 damage all told · best 12 \(Longsword\)/);
   assert.equal(await page.locator("#recap-popup[open]").count(), 0);
-  await page.screenshot({path:path.join(scratch, "archway-tale.png")});
+  if (drawn) await page.screenshot({path:path.join(scratch, "archway-tale.png")});
+  // The bell starts the next fight without leaving the scene. A stray ring only asks, so it never replaces the tale.
+  // The version kept from before R131 still goes to Classic here.
+  if (!original) {
+    const over = {running:false, round:board.round, log:board.log};
+    await archwayApi(scene, "bell()");
+    await until(scene, () => /Ring again/.test(document.getElementById("rtNotice").textContent), "bell asks first");
+    assert.equal(writes.some(command => command.edit.kind === "start"), false);
+    await archwayApi(scene, "bell()");
+    await until(scene, () => window.__archway.hud().round === "1" && !window.__archway.tale().on, "bell starts the fight");
+    assert.equal(await page.locator("#combat-scene").evaluate(node => node.open), true);
+    Object.assign(board, over, {revision:board.revision + 1});
+    await until(scene, () => window.__archway.tale().on && !window.__archway.tale().rolling, "tale again");
+  }
   assert.equal(await archwayApi(scene, 'hold("candle")'), -1);
   await until(scene, () => window.__archway.rest().phase >= 0, "long rest under way");
   assert.equal((await archwayApi(scene, "rest()")).kind, "long");
@@ -499,7 +523,7 @@ async function archwayLettersDm({page, scene, writes, scratch, player}) {
   step("parchment");
   await archwayApi(scene, "paper()");
   await until(scene, () => window.__archway.parchment().holding && window.__archway.parchment().list.some(([name, ok]) => name === "Thunder" && ok), "Thunder ready");
-  await page.screenshot({path:path.join(scratch, "archway-parchment.png")});
+  if (drawn) await page.screenshot({path:path.join(scratch, "archway-parchment.png")});
   assert.equal(await archwayApi(scene, 'use("Thunder")'), true);
   await until(scene, () => window.__archway.letters().some(letter => letter.kind === "form" && letter.state === "held"), "form in hand");
   assert.ok(await page.locator("#dm-action-dialog").evaluate(node => node.open && node.classList.contains("scene-ghost")));
@@ -509,7 +533,7 @@ async function archwayLettersDm({page, scene, writes, scratch, player}) {
   assert.ok(labels.includes("Target") && labels.includes("Result") && labels.includes("Record action"), labels.join("|"));
   // The letter asks only what the turn needs: no mode, roll totals, rules text or private notes.
   assert.ok(!labels.some(label => /Resolution mode|Physical roll total|More options|Private note|Test action/.test(label || "")), labels.join("|"));
-  await page.screenshot({path:path.join(scratch, "archway-form.png")});
+  if (drawn) await page.screenshot({path:path.join(scratch, "archway-form.png")});
   await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Target", ${JSON.stringify(player.id)})`);
   await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Target" && item[2] === "owner:one"), "target written");
   await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Result", "hit")`);
@@ -532,7 +556,7 @@ async function archwayLettersDm({page, scene, writes, scratch, player}) {
   await until(scene, () => window.__archway.letters().some(letter => letter.title === "Aster casts Shield" && letter.state === "rest"), "letter landed");
   const note = (await archwayApi(scene, "letters()")).find(letter => letter.title === "Aster casts Shield");
   assert.equal(await archwayApi(scene, `open(${JSON.stringify(note.id)})`), true);
-  await page.screenshot({path:path.join(scratch, "archway-letter.png")});
+  if (drawn) await page.screenshot({path:path.join(scratch, "archway-letter.png")});
   await archwayApi(scene, `ink(${JSON.stringify(note.id)}, "Noted")`);
   await until(scene, () => !window.__archway.letters().some(letter => letter.title === "Aster casts Shield"), "letter answered");
   assert.equal(await page.locator("#dm-calls").evaluate(node => node.hidden), true);
@@ -568,7 +592,7 @@ async function archwayPlayer(page, errors) {
   assert.equal(await archwayApi(frame, "target()"), null);
   await archwayApi(frame, 'tap("guest")');
   await hudIs(frame, "target", "Brannoc", "target Brannoc");
-  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-player.png")});
+  if (drawn) await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-player.png")});
   // The grimoire shows another player's page without their HP, and no DM tools.
   await archwayApi(frame, "journal()");
   await bookHas(frame, "Turn order", "player book");
@@ -584,7 +608,7 @@ async function archwayPlayer(page, errors) {
   await press(frame, "Heal");
   await page.waitForFunction(() => window.hpOps?.length === 2);
   assert.deepEqual(await page.evaluate(() => window.hpOps), [["damage", "7"], ["heal", "7"]]);
-  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-own-hp.png")});
+  if (drawn) await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-own-hp.png")});
   await press(frame, "page Brannoc");
   assert.equal((await archwayApi(frame, "book()")).buttons.includes("Damage"), false);
   await archwayApi(frame, "closeBook()");
@@ -599,14 +623,14 @@ async function archwayPlayer(page, errors) {
   assert.ok((await archwayApi(frame, "parchment()")).checks.includes("Stealth check"));
   assert.equal(await archwayApi(frame, 'check("Dexterity saving throw")'), true);
   assert.equal((await archwayApi(frame, "parchment()")).say, "Dexterity saving throw");
-  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-checks.png")});
+  if (drawn) await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-checks.png")});
   assert.equal(await archwayApi(frame, "flip()"), false);
   assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
   await archwayApi(frame, 'use("Mending Light")');
   await until(frame, () => window.__archway.letters().some(letter => letter.kind === "form" && letter.state === "held"), "cast form in hand");
   assert.ok(await page.locator("#cast-dialog").evaluate(node => node.open && node.classList.contains("scene-ghost")));
   const cast = (await archwayApi(frame, "letters()")).find(letter => letter.kind === "form");
-  await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-cast.png")});
+  if (drawn) await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-cast.png")});
   await archwayApi(frame, `ink(${JSON.stringify(cast.id)}, "HP per selected target", 8)`);
   await page.waitForFunction(() => document.querySelector("input[name=healing]").value === "8");
   await until(frame, () => window.__archway.letters()[0]?.items.some(item => item[1] === "HP per selected target" && item[2] === "8"), "healing written");
@@ -675,6 +699,7 @@ async function runPlayer() {
   try {
     const page = await browser.newPage({viewport:{width:1280,height:720}, reducedMotion:"reduce"});
     page.setDefaultTimeout(/--webgl|--archway/.test(process.argv.join(" ")) ? 90000 : 12000);
+    if (process.argv.includes("--archway") && !drawn) await page.addInitScript(skipDrawing);
     fs.mkdirSync(path.resolve(__dirname, "../target/tmp/scenes-work"), {recursive:true});
     const errors = [];
     page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,700)); });

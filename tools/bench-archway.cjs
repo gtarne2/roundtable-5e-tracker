@@ -7,13 +7,19 @@
 // Nothing leaves this computer. Results print here and go to results.txt in the output folder; --shots also saves pictures.
 // --closeups skips the timing and saves the views where fine detail goes wrong: stone, sill, the empty window and the owl. It also counts the
 // points that flash for a moment on stone that should sit still.
+// --look is the quick check after a change to how the scene looks: about half a minute, on any computer, with or without a graphics card.
+// It builds the scene, saves a picture of each view, and fails if a shader or the page reports an error or the grimoire comes up blurred.
+//   node tools/bench-archway.cjs --look [--size=2560x1440]
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), http = require("node:http");
 const {spawn} = require("node:child_process");
 const args = process.argv.slice(2), opt = name => args.find(a => a.startsWith("--" + name + "="))?.split("=")[1];
 const root = path.join(__dirname, ".."), dir = path.resolve(opt("out") || path.join(root, "target/tmp/archway-bench"));
-const pages = args.filter(a => !a.startsWith("--")), shots = args.includes("--shots"), closeups = args.includes("--closeups"), pair = args.includes("--pair"), limit = +(opt("limit") || (args.includes("--pair") ? 400000 : 120000));
-if (!pages.length) pages.push(path.join(root, "target/tmp/potion-archway.html"));
+const pages = args.filter(a => !a.startsWith("--")), shots = args.includes("--shots"), closeups = args.includes("--closeups"), pair = args.includes("--pair"), look = args.includes("--look"), limit = +(opt("limit") || (args.includes("--pair") ? 400000 : 120000));
 fs.mkdirSync(dir, {recursive:true});
+if (!pages.length) {
+  pages.push(path.join(root, "target/tmp/potion-archway.html"));
+  if (look) { fs.mkdirSync(path.dirname(pages[0]), {recursive:true}); fs.writeFileSync(pages[0], require("./build-combat-scenes.cjs").potionArchway()); }
+}
 const chrome = [process.env.CHROME, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
   path.join(process.env.LOCALAPPDATA || "", "Google\\Chrome\\Application\\chrome.exe"),
@@ -21,6 +27,9 @@ const chrome = [process.env.CHROME, "C:\\Program Files\\Google\\Chrome\\Applicat
   "/usr/bin/google-chrome", "/opt/pw-browsers/chromium"].find(p => p && fs.existsSync(p));
 if (!chrome) throw new Error("No Chrome found; set CHROME to its path");
 
+const size = (opt("size") || "1280x720").split("x").map(Number);
+// In a container there is no graphics card and no Chrome sandbox; software WebGL has to be asked for.
+const container = process.platform === "linux" && process.getuid() === 0 ? ["--no-sandbox", "--enable-unsafe-swiftshader"] : [];
 // A synthetic fight, the same dice every time, and a pretend window size.
 const rows = [["a", "Aster Vale", "Player", 31, 38, "Blessed"], ["b", "Ogre", "Enemy", 35, 59, ""], ["c", "Brannoc", "Player", 22, 52, "Poisoned"],
   ["d", "Goblin Boss", "Enemy", 21, 21, "Frightened"], ["e", "Pip Tallow", "Player", 9, 33, ""], ["f", "Hollow", "Lair"],
@@ -35,12 +44,13 @@ window.__links=L;const X=0x91B1,iv=setInterval(()=>{const g=window.__gl;if(g)for
 const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(k,...a){const c=gc.call(this,k,...a);if(c&&/webgl/.test(k)){window.__gl=c;c.getExtension("KHR_parallel_shader_compile")}return c};
 for(const [k,v] of [["innerWidth",()=>window.__W||1920],["innerHeight",()=>window.__H||1080],["devicePixelRatio",()=>1]])Object.defineProperty(window,k,{get:v});
 </script>`;
-function runInPage(label, rows, shots, pair, closeups) {
+function runInPage(label, rows, shots, pair, closeups, look) {
   const say = (k, v) => fetch("/r", {method:"POST", body:label + " " + k + " " + JSON.stringify(v)}).catch(() => {});
   const wait = ms => new Promise(r => setTimeout(r, ms)), c = new MessageChannel(), $ev = s => window.__ev(s);
   c.port1.onmessage = e => { if (e.data.type === "ready") c.port1.postMessage({type:"view", serial:1, view:{role:"dm", phase:"fight", encounter:"E",
     revision:1, round:3, acting:"b", next:"c", rows, abilities:[], letters:[], history:[]}}); };
   window.addEventListener("error", e => say("err", e.message));
+  const report = console.error; console.error = (...a) => { say("err", a.join(" ").slice(0, 1500)); report(...a); };
   (async () => {
     window.dispatchEvent(new MessageEvent("message", {source:window.parent, data:{type:"connect", preferences:{quality:"cinematic"}}, ports:[c.port2]}));
     say("script ms", Math.round(performance.now() - window.__t0));
@@ -60,6 +70,25 @@ function runInPage(label, rows, shots, pair, closeups) {
       window.__go = (view, n) => { $ev(view); step(3); sync(); const t = performance.now(); step(n); sync(); return (performance.now() - t) / n; };
       window.__size = async (w, h) => { window.__W = w; window.__H = h; window.dispatchEvent(new Event("resize")); await wait(900); step(2); sync(); };
       window.__ready = true; return;
+    }
+    if (look) {
+      // The room's clock runs on without drawing; only the frame that is saved is drawn.
+      const quick = n => { $ev("window.__draw=present;present=()=>{}"); step(n - 1); $ev("present=window.__draw"); step(1); };
+      const save = n => fetch("/shot?" + label + "-" + n, {method:"POST", body:$ev("R.domElement.toDataURL('image/jpeg',.94)")});
+      [window.__W, window.__H] = look; window.dispatchEvent(new Event("resize")); await wait(300);
+      const zoom = (k, x, y) => $ev(`cam.setViewOffset(innerWidth*${k},innerHeight*${k},innerWidth*${k}*${x},innerHeight*${k}*${y},innerWidth,innerHeight)`);
+      for (const [n, pitch] of [["table", -.1], ["down", -.6], ["up", .13], ["sky", .3]]) { $ev(`T=30;pitch=pitchT=${pitch}`); quick(90); await save(n); }
+      // Looking at the sky, a page lifted to the face must be sharp by the time it arrives, not a second later.
+      let frames = 0; $ev("openBook()");
+      const blur = () => $ev("bookK<.3?99:cocAt(-bookG.position.clone().applyMatrix4(cam.matrixWorldInverse).z)");
+      $ev("window.__draw=present;present=()=>{}"); while (frames < 90 && blur() > .6) { step(1); frames++; } $ev("present=window.__draw");
+      say("grimoire sharp after frames", frames); if (frames > 20) say("err", "the grimoire came up blurred");
+      quick(40); await save("grimoire"); $ev("bookDown()"); quick(90);
+      c.port1.postMessage({type:"view", serial:2, view:{role:"dm", phase:"setup", encounter:"E", revision:2, round:0, acting:"", next:"",
+        rows:rows.filter(row => row.id === "b"), abilities:[], letters:[], history:[]}});
+      await wait(400); $ev("pitch=pitchT=.16"); quick(90); await save("one-bottle");
+      zoom(3, .02, .3); quick(2); await save("stone"); zoom(3, .3, .68); quick(2); await save("sill");
+      say("done", 1); return;
     }
     if (closeups) {
       const size = (w, h) => { window.__W = w; window.__H = h; window.dispatchEvent(new Event("resize")); };
@@ -124,10 +153,10 @@ function pageFor(file, label) {
   let html = fs.readFileSync(file, "utf8").replace(/<title>[^<]*<\/title>/, m => m + before());
   html = html.replace("const q=new URLSearchParams(location.search).get('night')", "const q='snow'")
     .replace("window.__archway = {", "window.__ev=s=>eval(s);window.__archway = {");
-  return html.replace(/<\/body>/, () => "<script>(" + runInPage + ")(" + JSON.stringify(label) + "," + JSON.stringify(rows) + "," + shots + "," + pair + "," + closeups + ")</script></body>");
+  return html.replace(/<\/body>/, () => "<script>(" + runInPage + ")(" + JSON.stringify(label) + "," + JSON.stringify(rows) + "," + shots + "," + pair + "," + closeups + "," + JSON.stringify(look && size) + ")</script></body>");
 }
 
-const out = []; let finish;
+const out = []; let finish, failed = false;
 const say = line => { console.log(line); out.push(line); };
 const served = pages.map((file, i) => [path.basename(file, ".html") + (i ? "-" + i : ""), file]);
 const server = http.createServer((req, res) => {
@@ -135,7 +164,7 @@ const server = http.createServer((req, res) => {
   if (req.method === "POST") {
     let body = ""; req.on("data", c => body += c); req.on("end", () => { res.end();
       if (url === "/shot") return fs.writeFileSync(path.join(dir, query.replace(/[^\w-]/g, "") + ".jpg"), Buffer.from(body.split(",")[1], "base64"));
-      say(body); if (/ done 1$/.test(body)) finish?.(); });
+      say(body); if (body.includes(" err ")) failed = true; if (/ done 1$/.test(body)) finish?.(); });
     return;
   }
   if (url === "/pair") { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(pairPage(served.map(s => s[0]))); }
@@ -145,15 +174,19 @@ const server = http.createServer((req, res) => {
 server.listen(0, "127.0.0.1", async () => {
   for (const i of pair ? ["pair"] : served.keys()) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "archway-bench-"));
-    for (const pass of pair ? ["side by side"] : closeups ? ["closeups"] : ["cold", "warm"]) {
+    for (const pass of pair ? ["side by side"] : closeups ? ["closeups"] : look ? ["look"] : ["cold", "warm"]) {
       say("=== " + (pair ? served.map(s => s[0]).join(" and ") : served[i][0]) + " " + pass);
       const child = spawn(chrome, ["--headless=new", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--force_high_performance_gpu",
-        "--window-size=1920,1080", ...(process.env.CHROME_ARGS || "").split(" ").filter(Boolean), "http://127.0.0.1:" + server.address().port + "/" + i], {stdio:"ignore"});
-      await new Promise(resolve => { finish = resolve; setTimeout(resolve, limit); });
+        "--window-size=1920,1080", ...container, ...(process.env.CHROME_ARGS || "").split(" ").filter(Boolean), "http://127.0.0.1:" + server.address().port + "/" + i], {stdio:"ignore"});
+      await new Promise(resolve => {
+        const late = setTimeout(() => { say("err: stopped after " + limit / 1000 + " s without finishing"); failed = true; resolve(); }, limit);
+        finish = () => { clearTimeout(late); resolve(); };
+      });
       child.kill(); await new Promise(resolve => setTimeout(resolve, 1500));
     }
     try { fs.rmSync(profile, {recursive:true, force:true, maxRetries:5, retryDelay:500}); } catch { /* Chrome may still be letting go of it */ }
   }
   fs.writeFileSync(path.join(dir, "results.txt"), out.join("\n") + "\n");
-  server.close(); process.exit(0);
+  if (look) say(failed ? "FAILED" : "Looks fine to the machine. Pictures are in " + dir);
+  server.close(); process.exit(failed ? 1 : 0);
 });

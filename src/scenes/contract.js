@@ -33,6 +33,8 @@ function sceneCanRequest(view, action, id, amount, detail) {
       return dm ? row?.kind === "Enemy" && row.actions === true : id == null;
     case "next":
       return sceneCanEndTurn(view) && id === view.acting;
+    case "start":
+      return dm && view.phase !== "fight" && view.rows.length > 0;
     case "reveal":
       return dm && row?.kind === "Enemy";
     // R125: scenes that read letters and abilities (see src/scenes/letters.js).
