@@ -2,12 +2,14 @@
 // Times the Potion Archway on this computer's real graphics card: how long it takes to open, and how long a frame takes.
 //   node tools/build-combat-scenes.cjs && node tools/bench-archway.cjs [--out=target/tmp/archway-bench] [--shots] [page.html ...]
 // It opens a separate headless Chrome (or Edge) with a throwaway profile, twice: once with nothing cached, once warm.
+// Other programs share the graphics card and skew frame times. To compare two builds fairly, close games and use --pair old.html new.html:
+// both open side by side and take turns, a few frames each, so whatever else is running slows both alike.
 // Nothing leaves this computer. Results print here and go to results.txt in the output folder; --shots also saves pictures.
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), http = require("node:http");
 const {spawn} = require("node:child_process");
 const args = process.argv.slice(2), opt = name => args.find(a => a.startsWith("--" + name + "="))?.split("=")[1];
 const root = path.join(__dirname, ".."), dir = path.resolve(opt("out") || path.join(root, "target/tmp/archway-bench"));
-const pages = args.filter(a => !a.startsWith("--")), shots = args.includes("--shots"), limit = +(opt("limit") || 120000);
+const pages = args.filter(a => !a.startsWith("--")), shots = args.includes("--shots"), pair = args.includes("--pair"), limit = +(opt("limit") || (args.includes("--pair") ? 400000 : 120000));
 if (!pages.length) pages.push(path.join(root, "target/tmp/potion-archway.html"));
 fs.mkdirSync(dir, {recursive:true});
 const chrome = [process.env.CHROME, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -31,7 +33,7 @@ window.__links=L;const X=0x91B1,iv=setInterval(()=>{const g=window.__gl;if(g)for
 const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(k,...a){const c=gc.call(this,k,...a);if(c&&/webgl/.test(k)){window.__gl=c;c.getExtension("KHR_parallel_shader_compile")}return c};
 for(const [k,v] of [["innerWidth",()=>window.__W||1920],["innerHeight",()=>window.__H||1080],["devicePixelRatio",()=>1]])Object.defineProperty(window,k,{get:v});
 </script>`;
-function runInPage(label, rows, shots) {
+function runInPage(label, rows, shots, pair) {
   const say = (k, v) => fetch("/r", {method:"POST", body:label + " " + k + " " + JSON.stringify(v)}).catch(() => {});
   const wait = ms => new Promise(r => setTimeout(r, ms)), c = new MessageChannel(), $ev = s => window.__ev(s);
   c.port1.onmessage = e => { if (e.data.type === "ready") c.port1.postMessage({type:"view", serial:1, view:{role:"dm", phase:"fight", encounter:"E",
@@ -52,6 +54,11 @@ function runInPage(label, rows, shots) {
     say("gpu", ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "?"); say("shaders", $ev("R.info.programs.length"));
     const step = n => $ev(`(()=>{const q=window.requestAnimationFrame;window.requestAnimationFrame=()=>0;PAUSED=false;for(let i=0;i<${n};i++){moveT=1e12;lastNow=performance.now()-16;frame()}PAUSED=true;looping=false;window.requestAnimationFrame=q})()`);
     $ev("typeof moveT=='undefined'&&(window.moveT=0)");
+    if (pair) {
+      window.__go = (view, n) => { $ev(view); step(3); sync(); const t = performance.now(); step(n); sync(); return (performance.now() - t) / n; };
+      window.__size = async (w, h) => { window.__W = w; window.__H = h; window.dispatchEvent(new Event("resize")); await wait(900); step(2); sync(); };
+      window.__ready = true; return;
+    }
     { const first = []; for (let i = 0; i < 90; i++) { const t = performance.now(); step(1); sync(); first.push(performance.now() - t); if (i % 10 === 9) await wait(1); }
       say("first frames ms", Array.from({length:9}, (_, i) => +(first.slice(i * 10, i * 10 + 10).reduce((a, b) => a + b) / 10).toFixed(1))); }
     const run = async (n = 40) => { step(5); sync(); const t = performance.now(); for (let i = 0; i < n; i++) step(1); sync();
@@ -71,11 +78,28 @@ function runInPage(label, rows, shots) {
     say("done", 1);
   })();
 }
+// Two builds in one page, taking turns: old, new, new, old, and so on.
+function comparePair(names, views, rounds, frames) {
+  const say = (k, v) => fetch("/r", {method:"POST", body:"pair " + k + " " + JSON.stringify(v)}), wait = ms => new Promise(r => setTimeout(r, ms));
+  const at = (list, q) => { const a = [...list].sort((x, y) => x - y); return +a[Math.floor((a.length - 1) * q)].toFixed(2); };
+  (async () => {
+    const w = [...document.querySelectorAll("iframe")].map(f => f.contentWindow);
+    while (!w.every(x => x.__ready)) await wait(100);
+    for (const [W, H] of [[1920, 1080], [2560, 1440]]) { for (const x of w) await x.__size(W, H);
+      for (const k in views) { const ms = [[], []], ratio = [];
+        for (let i = 0; i < rounds; i++) { const now = []; for (const j of i % 2 ? [1, 0] : [0, 1]) { now[j] = w[j].__go(views[k], frames); ms[j].push(now[j]); } ratio.push(now[1] / now[0]); await wait(1); }
+        await say(W + " " + k, {[names[0] + " ms"]:at(ms[0], .5), [names[1] + " ms"]:at(ms[1], .5), "quietest":[at(ms[0], .1), at(ms[1], .1)], "second / first":[at(ratio, .25), at(ratio, .5), at(ratio, .75)]}); } }
+    await say("done", 1);
+  })();
+}
+const pairPage = names => '<!doctype html><body style="margin:0;background:#000">' + names.map((n, i) => '<iframe src="/' + i + '" style="position:absolute;inset:0;width:1920px;height:1080px;border:0"></iframe>').join("") +
+  "<script>(" + comparePair + ")(" + JSON.stringify(names) + ',{table:"T=30;pitch=pitchT=-.1;focusD=2.2",sky:"pitch=pitchT=.3;focusD=40",down:"pitch=pitchT=-.6;focusD=1"},' +
+  +(opt("rounds") || 24) + "," + +(opt("frames") || 12) + ")</script>";
 function pageFor(file, label) {
   let html = fs.readFileSync(file, "utf8").replace(/<title>[^<]*<\/title>/, m => m + before());
   html = html.replace("const q=new URLSearchParams(location.search).get('night')", "const q='snow'")
     .replace("window.__archway = {", "window.__ev=s=>eval(s);window.__archway = {");
-  return html.replace(/<\/body>/, () => "<script>(" + runInPage + ")(" + JSON.stringify(label) + "," + JSON.stringify(rows) + "," + shots + ")</script></body>");
+  return html.replace(/<\/body>/, () => "<script>(" + runInPage + ")(" + JSON.stringify(label) + "," + JSON.stringify(rows) + "," + shots + "," + pair + ")</script></body>");
 }
 
 const out = []; let finish;
@@ -89,14 +113,15 @@ const server = http.createServer((req, res) => {
       say(body); if (/ done 1$/.test(body)) finish?.(); });
     return;
   }
+  if (url === "/pair") { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(pairPage(served.map(s => s[0]))); }
   const hit = served[+url.slice(1)]; if (!hit) { res.statusCode = 404; return res.end(); }
   res.setHeader("content-type", "text/html; charset=utf-8"); res.end(pageFor(hit[1], hit[0]));
 });
 server.listen(0, "127.0.0.1", async () => {
-  for (const i of served.keys()) {
+  for (const i of pair ? ["pair"] : served.keys()) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "archway-bench-"));
-    for (const pass of ["cold", "warm"]) {
-      say("=== " + served[i][0] + " " + pass);
+    for (const pass of pair ? ["side by side"] : ["cold", "warm"]) {
+      say("=== " + (pair ? served.map(s => s[0]).join(" and ") : served[i][0]) + " " + pass);
       const child = spawn(chrome, ["--headless=new", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--force_high_performance_gpu",
         "--window-size=1920,1080", ...(process.env.CHROME_ARGS || "").split(" ").filter(Boolean), "http://127.0.0.1:" + server.address().port + "/" + i], {stdio:"ignore"});
       await new Promise(resolve => { finish = resolve; setTimeout(resolve, limit); });
