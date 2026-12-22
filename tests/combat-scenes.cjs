@@ -335,6 +335,8 @@ async function run() {
     await browser.close();
   }
 }
+// --original runs the same rehearsal in the version kept from before R131.
+const original = process.argv.includes("--original"), archwayId = original ? "potion-archway-original" : "potion-archway";
 // Potion Archway needs WebGL. Every request in these runs is routed, so a
 // CDN font or library fetch fails the run: the scene must load offline.
 const step = label => { if (process.env.ARCHWAY_TRACE) console.log(new Date().toISOString().slice(11, 19), label); };
@@ -368,8 +370,8 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
         policy:{cost:"action", uses:null}, counter:{remaining:null}}]}},
     {id:"lair", name:"Hollow", score:10, lair:{owner:"001", actions:[]}}], revision:1, running:true, current:player.id, next:"1", round:3});
   state.members = [{name:"Aster", member_id:"guest", online:true, inspection:{vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}}];
-  await page.evaluate(() => localStorage.setItem("roundtable-scene-dm-potion-archway", JSON.stringify({quality:"smooth"})));
-  await switchScene(page, "#dm-settings-open", "potion-archway");
+  await page.evaluate(id => localStorage.setItem("roundtable-scene-dm-" + id, JSON.stringify({quality:"smooth"})), archwayId);
+  await switchScene(page, "#dm-settings-open", archwayId);
   await archwayReady(scene);
   // No menus over the room: no visible HTML panel, only the 3D scene's own UI.
   assert.equal(await scene.locator("#rtPanel").isVisible(), false);
@@ -453,12 +455,19 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   step("switch");
   // Switching renderers keeps the encounter and the viewer's target.
   await page.locator(".scene-exit").click();
+  if (original) {
+    // The two versions sit side by side: hop to the other one and leave it again mid-fight.
+    await switchScene(page, "#dm-settings-open", "potion-archway");
+    await archwayReady(scene);
+    await hudIs(scene, "acting", "Aster", "acting in the other archway");
+    await page.locator(".scene-exit").click();
+  }
   await switchScene(page, "#dm-settings-open", "wishing-pool");
   await scene.locator("#actor").filter({hasText:"Aster"}).waitFor();
   await scene.locator("#round").filter({hasText:"05"}).waitFor();
   await page.locator(".scene-exit").click();
   assert.equal(await page.locator("#dm-round").textContent(), "Round 5");
-  await switchScene(page, "#dm-settings-open", "potion-archway");
+  await switchScene(page, "#dm-settings-open", archwayId);
   await archwayReady(scene);
   await hudIs(scene, "acting", "Aster", "acting after switch");
   assert.deepEqual(await archwayApi(scene, "shelf()"), [player.id, "001", "1", "lair"]);
@@ -530,8 +539,8 @@ async function archwayLettersDm({page, scene, writes, scratch, player}) {
 }
 async function archwayPlayer(page, errors) {
   const frame = page.frameLocator("#combat-scene iframe");
-  await page.evaluate(() => localStorage.setItem("roundtable-scene-player-potion-archway", JSON.stringify({quality:"smooth"})));
-  await switchScene(page, "#settings", "potion-archway");
+  await page.evaluate(id => localStorage.setItem("roundtable-scene-player-" + id, JSON.stringify({quality:"smooth"})), archwayId);
+  await switchScene(page, "#settings", archwayId);
   await archwayReady(frame);
   assert.equal(await frame.locator("#rtPanel").isVisible(), false);
   // Two hidden creatures in a row are one blank DM turn: a player cannot count them.
