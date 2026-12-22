@@ -674,6 +674,8 @@ async function archwayPlayer(page, errors) {
   assert.equal(await page.locator("#attack-riders button").first().textContent(), "Sneak Attack used");
   const projection = await frame.locator("body").evaluate(() => JSON.stringify(window.__archway.shelf()));
   assert.doesNotMatch(projection, /Private Ogre|private-member/);
+  // The bell stays still while the last change is being confirmed.
+  await until(frame, () => !window.__archway.pending(), "rider confirmed");
   await archwayApi(frame, "bell()");
   await page.waitForFunction(() => writes === 1);
   await hudIs(frame, "acting", "DM turn", "DM turn");

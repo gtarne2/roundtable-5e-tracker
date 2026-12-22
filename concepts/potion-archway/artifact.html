@@ -924,12 +924,15 @@ function frosty(m,key,amt=.8){m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,f
  const und=new THREE.Mesh(new THREE.BoxGeometry(SL,.08,WD+.05),new THREE.MeshStandardMaterial({color:0x0b0706,roughness:1}));und.position.set(0,SY-.075,WZ-WD/2-.005);und.receiveShadow=true;S.add(und)}
 // oak planks running toward the window, with grain, a few knots, worn wax and dark seams
 const WOOD=(()=>{const W=1024,A=mkC(W,W),a=A.getContext('2d'),im=a.createImageData(W,W),d=im.data,hgt=new Float32Array(W*W),rg=mkC(W,W),rx=rg.getContext('2d'),rim=rx.createImageData(W,W);
- const P=4,pw=W/P,tint=[...Array(P)].map(()=>[rnd(.85,1.1),rnd(.9,1.05)]),knots=[...Array(7)].map(()=>[rnd(0,W),rnd(0,W),rnd(10,22)]);
+ const P=4,pw=W/P,tint=[...Array(P)].map(()=>[rnd(.85,1.1),rnd(.9,1.05)]),
+  // each knot is the foot of a branch: small dark rings, with the long grain parting to run round it
+  knots=[[0,.18,.42,9],[1,.71,.60,12],[2,.36,.36,7],[3,.05,.62,10],[3,.55,.30,6]].map(([p,y,x,r])=>[(p+x)*pw,y*W,r]);
  for(let j=0;j<W;j++)for(let i=0;i<W;i++){const p=Math.floor(i/pw),u=(i%pw)/pw,k=j*W+i;let warp=vn(i/40,j/160)*6+vn(i/9,j/40)*1.2;
-  for(const[kx,ky,kr]of knots){const ax=i-kx,ay=(j-ky)*.5;if(ax>kr*4||ax<-kr*4||ay>kr*4||ay<-kr*4)continue;const dd=Math.sqrt(ax*ax+ay*ay);if(dd<kr*4)warp+=(kr*4-dd)/(kr*4)*6*Math.sin(Math.atan2(j-ky,i-kx)*2)}
-  const ring=.5+.5*Math.sin((u*14+warp+p*3.1)*3.1),fine=vn(i/1.5,j/24);let g=Math.pow(ring,3)*.55+fine*.25;
+  let part=0,K=0,kd=9;for(const[kx,ky,kr]of knots){const ax=i-kx;if(ax>kr*8||ax<-kr*8)continue;const ay=((j-ky+W*1.5)%W)-W/2,D=Math.hypot(ax,ay*.5)/(kr*1.9);if(D<3)part-=ax*.88*Math.exp(-D*D*.8);
+   const q=Math.hypot(ax,ay*1.45)/kr;if(q<1.7){kd=q;K=Math.max(K,sst(1.45,.75,q+(vn(i/5,j/5)-.5)*.35))}}
+  const uw=u+part/pw;let ring=.5+.5*Math.sin((uw*14+warp+p*3.1)*3.1);const fine=vn(i/1.5,j/24);ring+=(.5+.5*Math.sin(kd*9.5)-ring)*K;let g=Math.pow(ring,3)*.55+fine*.25;
   const seam=Math.min(u,1-u)<.012?1:0;const[t1,t2]=tint[p];
-  let r=(.36+g*.16)*t1,gg=(.2+g*.1)*t1*t2,b=(.11+g*.05)*t1;if(seam){r*=.25;gg*=.25;b*=.25}
+  let r=(.36+g*.16)*t1,gg=(.2+g*.1)*t1*t2,b=(.11+g*.05)*t1;if(K>0){const k2=1-K*(.62-.12*ring);r*=k2;gg*=k2*.94;b*=k2*.86}if(seam){r*=.25;gg*=.25;b*=.25}
   d[k*4]=r*255;d[k*4+1]=gg*255;d[k*4+2]=b*255;d[k*4+3]=255;hgt[k]=seam?-.6:g*.18+fine*.05;
   const ro=(.42+g*.25+vn(i/60,j/60)*.2)*255;rim.data[k*4]=rim.data[k*4+1]=rim.data[k*4+2]=ro;rim.data[k*4+3]=255}
  a.putImageData(im,0,0);rx.putImageData(rim,0,0);return{map:toTex(A),nrm:normalMap(hgt,W,W,3),rgh:toTex(rg,false)}})();
@@ -947,7 +950,7 @@ const candleL=new THREE.PointLight(0xff8a3c,0,0,2);candleL.position.set(-1.7,.32
 const candleR=new THREE.PointLight(0xff8a3c,0,0,2);candleR.position.set(1.76,.42,-1.5);S.add(candleR);
 // a hearth somewhere behind you: a low, warm, flickering glow on the near edge of the table
 const hearthL=new THREE.PointLight(0xff7a30,0,6,1.6);S.add(hearthL);
-for(const L of [candleL,candleR]){L.castShadow=true;L.shadow.mapSize.set(CINE?512:384,CINE?512:384);L.shadow.autoUpdate=false;L.shadow.needsUpdate=true;L.shadow.camera.near=.03;L.shadow.camera.far=7;L.shadow.bias=-.003;L.shadow.radius=3}
+for(const L of [candleL,candleR]){L.castShadow=true;L.shadow.mapSize.set(CINE?512:384,CINE?512:384);L.shadow.autoUpdate=false;L.shadow.needsUpdate=true;L.shadow.camera.near=.03;L.shadow.camera.far=7;L.shadow.bias=-.0009;L.shadow.normalBias=.003;L.shadow.radius=2.5}
 const turnLight=new THREE.PointLight(0xffd090,0,2.2,2);S.add(turnLight);
 
 /* ---------- candles in brass dishes, an inkwell, a quill and two old books ---------- */
@@ -1006,15 +1009,12 @@ function sparkTick(dt,litOK){if((sparkT-=dt)<0){sparkT=rnd(5,16);const c=cands[M
   if(typeof crackle==='function')crackle()}}
  for(const s of sparks){const u=s.userData;if(u.t>1){s.material.opacity=0;continue}u.t+=dt*1.6;u.v.y-=dt*.25;s.position.addScaledVector(u.v,dt);s.material.opacity=Math.pow(Math.max(0,1-u.t),1.5)*(.6+.4*Math.sin(u.t*40.))}}
 // an inkwell and a real quill: a barred tawny feather, barbs split here and there, a horn barrel with an inked nib
-const IWP=new THREE.Vector3(1.17,TY,-.93);
+const IWP=new THREE.Vector3(1.27,TY,-.88);
 {const iwP=new THREE.CatmullRomCurve3([[0,0],[.075,0],[.088,.012],[.09,.06],[.07,.11],[.036,.128],[.033,.15],[.04,.156],[.036,.162],[.03,.158]].map(([a,b])=>new THREE.Vector3(a,b,0)),false,'centripetal').getSpacedPoints(60).map(v=>new THREE.Vector2(Math.max(v.x,0),v.y));const iw=new THREE.Mesh(new THREE.LatheGeometry(iwP,56),
-  new THREE.MeshPhysicalMaterial({color:0xe6eef8,transmission:1,thickness:.06,roughness:.06,ior:1.5,specularIntensity:.5,attenuationColor:new THREE.Color(0x2a3550),attenuationDistance:.25,envMapIntensity:.5}));
+  // near-black bottle glass: solid to the eye, so its foot meets its own shadow on the boards
+  new THREE.MeshPhysicalMaterial({color:0x0d1626,roughness:.16,clearcoat:1,clearcoatRoughness:.05,specularIntensity:.7,envMapIntensity:.8,side:THREE.DoubleSide}));
  iw.position.copy(IWP);iw.castShadow=true;S.add(iw);
- const ink2=new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(.001,.003),...iwP.filter(v=>v.y<.055&&v.x>.01).map(v=>new THREE.Vector2(v.x*.945,Math.max(.003,v.y))),new THREE.Vector2(.001,.055)],48),new THREE.MeshPhysicalMaterial({color:0x04050a,roughness:.08,clearcoat:1,clearcoatRoughness:.05}));ink2.position.set(IWP.x,TY,IWP.z);S.add(ink2);
- // a dried ink stain on the boards where it was once knocked
- const blot=cvs(256,256,(x,w)=>{x.translate(w/2,w/2);for(let k=0;k<5;k++){x.beginPath();const r0=rnd(30,70),cx=k?rnd(-50,50):0,cy=k?rnd(-40,40):0;for(let a=0;a<=6.3;a+=.15){const r=(k?r0*.45:r0)*(1+.18*Math.sin(a*5+k)+.1*Math.sin(a*11));x.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r)}
-  const g=x.createRadialGradient(cx,cy,0,cx,cy,r0);g.addColorStop(0,'rgba(10,12,26,.5)');g.addColorStop(.8,'rgba(10,12,26,.62)');g.addColorStop(1,'rgba(6,8,18,.8)');x.fillStyle=g;x.fill()}});
- const bm=new THREE.Mesh(new THREE.PlaneGeometry(.2,.2),new THREE.MeshStandardMaterial({map:blot,transparent:true,depthWrite:false,roughness:.3,polygonOffset:true,polygonOffsetFactor:-2}));bm.rotation.set(-Math.PI/2,0,.7);bm.position.set(IWP.x-.12,TY+.0015,IWP.z+.16);bm.receiveShadow=true;S.add(bm)}
+ const ink2=new THREE.Mesh(new THREE.CircleGeometry(.0335,40),new THREE.MeshPhysicalMaterial({color:0x04050a,roughness:.08,clearcoat:1,clearcoatRoughness:.05}));ink2.rotation.x=-Math.PI/2;ink2.position.set(IWP.x,TY+.136,IWP.z);S.add(ink2);}
 {const L=.62,B=.16,rach=new THREE.CatmullRomCurve3([0,.2,.4,.6,.8,1].map(f=>new THREE.Vector3(.05*f*f,f*L,-.03*f*f)));
  const tube=(t0,t1,r0,r1,mat)=>{const c=new THREE.CatmullRomCurve3(Array.from({length:12},(_,k)=>rach.getPointAt(t0+(t1-t0)*k/11))),g=new THREE.TubeGeometry(c,60,1,10,false),p=g.attributes.position,v=new THREE.Vector3();
   for(let i=0;i<=60;i++){const P=c.getPointAt(i/60),r=r0+(r1-r0)*Math.pow(i/60,1.4);for(let j=0;j<=10;j++){const k=i*11+j;v.fromBufferAttribute(p,k).sub(P).multiplyScalar(r).add(P);p.setXYZ(k,v.x,v.y,v.z)}}
@@ -1044,10 +1044,34 @@ const IWP=new THREE.Vector3(1.17,TY,-.93);
  // stand it in the ink, leaning out of the frame and turned so its broad side faces you
  const nib=new THREE.Vector3(IWP.x-.01,TY+.02,IWP.z+.005),dir=new THREE.Vector3(.56,.8,-.16).normalize(),toCam=new THREE.Vector3(0,.42,.45).sub(nib);toCam.addScaledVector(dir,-toCam.dot(dir)).normalize();
  const xa=new THREE.Vector3().crossVectors(dir,toCam).normalize();q.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xa,dir,toCam));q.rotateY(.5);q.position.copy(nib);S.add(q)}
-{const bookM=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:.7,normalMap:STONE.nrm,normalScale:new THREE.Vector2(.25,.25)}),pageM=new THREE.MeshStandardMaterial({color:0xd9caa4,roughness:.9});
- [[0x4a1e1a,.62,.44,.11,-.2],[0x223040,.56,.4,.09,.35]].forEach(([c,w,d,hh,rot],k)=>{const g=new THREE.Group(),cov=new THREE.Mesh(new RoundedBoxGeometry(w,hh,d,3,.012),bookM(c));g.add(cov);
-  const pg=new THREE.Mesh(new THREE.BoxGeometry(w-.03,hh-.025,d-.035),pageM);pg.position.x=.012;g.add(pg);
-  g.position.set(-1.5+k*.03,TY+hh/2+(k?.11:0),-.35);g.rotation.y=rot;g.children.forEach(m=>{m.castShadow=m.receiveShadow=true});S.add(g)})}
+// two old books at your elbow: leather boards worn pale at the edges, gilt rules and an ornament, cut pages between them, and a spine with raised bands
+{const pgT=cvs(256,64,(x,w,h)=>{x.fillStyle='#cdb98c';x.fillRect(0,0,w,h);for(let y=0;y<h;y+=1.6){x.fillStyle=`rgba(${Math.random()<.5?'70,45,20':'255,240,205'},${rnd(.08,.34)})`;x.fillRect(0,y,w,rnd(.5,1.3))}
+  for(let i=0;i<26;i++){x.fillStyle=`rgba(90,58,26,${rnd(.04,.12)})`;x.fillRect(rnd(0,w),0,rnd(4,26),h)}}),pageM=new THREE.MeshStandardMaterial({map:pgT,roughness:.92});
+ const giltM=new THREE.MeshStandardMaterial({color:0xb98a3c,metalness:.85,roughness:.42});
+ // goatskin: a fine pebble of cells with a few long creases
+ const lthr=(()=>{const n=256,h=new Float32Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++){let a=9,b=9;const cx=x/8,cy=y/8,ix=Math.floor(cx),iy=Math.floor(cy);
+   for(let j=-1;j<2;j++)for(let i=-1;i<2;i++){const gx=(ix+i+32)%32,gy=(iy+j+32)%32,q=Math.hypot(ix+i+.15+.7*hsh(gx,gy)-cx,iy+j+.15+.7*hsh(gx+77,gy)-cy);if(q<a){b=a;a=q}else if(q<b)b=q}h[y*n+x]=sst(0,.34,b-a)}
+  const t=normalMap(h,n,n,.55);t.repeat.set(2.2,1.6);return t})();
+ const cover=(c,orn)=>cvs(768,560,(x,w,h)=>{x.fillStyle=c;x.fillRect(0,0,w,h);
+  for(let i=0;i<240;i++){const cx=rnd(0,w),cy=rnd(0,h),q=rnd(20,110),g=x.createRadialGradient(cx,cy,0,cx,cy,q);g.addColorStop(0,Math.random()<.5?'rgba(0,0,0,.10)':'rgba(255,190,130,.055)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(cx-q,cy-q,q*2,q*2)}
+  for(let i=0;i<5200;i++){x.fillStyle=Math.random()<.55?`rgba(0,0,0,${rnd(.05,.2)})`:`rgba(255,205,155,${rnd(.02,.09)})`;x.beginPath();x.ellipse(rnd(0,w),rnd(0,h),rnd(.8,2.8),rnd(.6,1.8),rnd(0,3),0,7);x.fill()}
+  // rubbed pale along the edges and most of all at the corners
+  x.filter='blur(7px)';x.strokeStyle='rgba(190,140,95,.40)';x.lineWidth=16;x.strokeRect(0,0,w,h);for(const[a,b]of[[0,0],[w,0],[0,h],[w,h]]){x.fillStyle='rgba(200,150,105,.5)';x.beginPath();x.arc(a,b,34,0,7);x.fill()}x.filter='none';
+  x.strokeStyle='#c39a4e';x.globalAlpha=.85;x.lineWidth=5;x.strokeRect(46,46,w-92,h-92);x.lineWidth=2;x.strokeRect(60,60,w-120,h-120);
+  for(const[a,b,sx,sy]of[[60,60,1,1],[w-60,60,-1,1],[60,h-60,1,-1],[w-60,h-60,-1,-1]]){x.save();x.translate(a,b);x.scale(sx,sy);x.lineWidth=3;x.beginPath();x.moveTo(0,74);x.quadraticCurveTo(52,58,74,0);x.moveTo(0,48);x.quadraticCurveTo(30,36,48,0);x.stroke();x.fillStyle='#c39a4e';x.beginPath();x.arc(20,20,6,0,7);x.fill();x.restore()}
+  x.save();x.translate(w/2,h/2);x.lineWidth=4;x.beginPath();x.arc(0,0,88,0,7);x.stroke();x.lineWidth=2;x.beginPath();x.arc(0,0,76,0,7);x.stroke();x.fillStyle='#c39a4e';
+  if(orn){for(let k=0;k<8;k++){x.rotate(Math.PI/4);x.beginPath();x.moveTo(-9,-20);x.lineTo(0,k%2?-48:-68);x.lineTo(9,-20);x.fill()}x.beginPath();x.arc(0,0,20,0,7);x.fill()}
+  else{x.beginPath();x.arc(0,0,50,0,7);x.arc(22,-8,42,0,7,true);x.fill('evenodd')}x.restore();
+  // the gilt has flaked where hands have been
+  x.globalAlpha=1;for(let i=0;i<420;i++){x.fillStyle=c;x.globalAlpha=rnd(.2,.8);x.beginPath();x.arc(rnd(30,w-30),rnd(30,h-30),rnd(.8,3.2),0,7);x.fill()}x.globalAlpha=1});
+ [['#5a221b',.62,.44,.11,-.2,0],['#243a4c',.54,.39,.09,2.86,1]].forEach(([c,w,d,hh,rot,k])=>{const g=new THREE.Group(),t=.011,ln=new THREE.MeshStandardMaterial({color:c,roughness:.62,normalMap:lthr,normalScale:new THREE.Vector2(.24,.24)}),cm=new THREE.MeshStandardMaterial({map:cover(c,k),roughness:.58,normalMap:lthr,normalScale:new THREE.Vector2(.24,.24)});
+  for(const y of[-1,1]){const b=new THREE.Mesh(new RoundedBoxGeometry(w,t,d,3,.005),ln);b.position.y=y*(hh-t)/2;g.add(b)}
+  const top=new THREE.Mesh(new THREE.PlaneGeometry(w-.012,d-.012),cm);top.rotation.x=-Math.PI/2;top.position.y=hh/2+.0006;g.add(top);
+  const pg=new THREE.Mesh(new THREE.BoxGeometry(w-.026,hh-t*2,d-.03),pageM);pg.position.x=-.004;g.add(pg);
+  // the spine: a rounded back with four raised bands and a gilt line beside each
+  const arc=(r,len,z,m)=>{const q=new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,28,1,false,Math.PI,Math.PI),m);q.rotation.x=Math.PI/2;q.scale.x=.42;q.position.set(-w/2+.004,0,z);g.add(q)};
+  arc(hh/2,d,0,ln);[-.36,-.13,.13,.36].forEach(f=>{arc(hh/2+.0045,.013,f*d,ln);arc(hh/2+.0012,.003,f*d+.014,giltM);arc(hh/2+.0012,.003,f*d-.014,giltM)});
+  g.position.set(-1.46+k*.03,TY+hh/2+(k?.11:0),-.35);g.rotation.y=rot;g.children.forEach(m=>{m.castShadow=m.receiveShadow=true});top.castShadow=false;S.add(g)})}
 // a cup of tea gone just warm enough to drink, steam curling off it and bending whenever a breeze comes through
 const steamU={nT:noiseU,t:{value:0},gu:{value:0},pf:{value:0},w:{value:1}},teaRip={value:9};let teaG=null,teaMat=null,teaW=1,teaWarm=0,teaGlow=null;
 {const TP=new THREE.Vector3(-1.0,TY,-.74),lath=(pts,n=64)=>new THREE.LatheGeometry(new THREE.CatmullRomCurve3(pts.map(([a,b])=>new THREE.Vector3(a,b,0)),false,'centripetal').getSpacedPoints(n).map(v=>new THREE.Vector2(Math.max(v.x,0),v.y)),64);
@@ -1093,26 +1117,36 @@ const short=o=>o.side=='ally'?o.n.split(' ')[0]:o.n;
 const label=(o)=>{
  const me=F.indexOf(o)===VIEW;
  const t=cvs(512,220,(x,w,h)=>{
-  const rr=(X,Y,W,H,R)=>{x.beginPath();x.roundRect?x.roundRect(X,Y,W,H,R):x.rect(X,Y,W,H)};
-  x.fillStyle=o.side=='lair'?'#dfe4ec':'#ece0c2';rr(8,8,w-24,h-26,18);x.fill();
-  for(let i=0;i<500;i++){x.fillStyle=`rgba(110,80,40,${Math.random()*.06})`;x.fillRect(8+Math.random()*(w-24),8+Math.random()*(h-26),2,2)}
-  x.fillStyle=o.side=='foe'?'#9a4a5e':o.side=='lair'?'#4f6c98':'#5e8a52';rr(8,8,w-24,18,[18,18,0,0]);x.fill();
-  x.strokeStyle='rgba(60,36,20,.55)';x.lineWidth=3;rr(8,8,w-24,h-26,18);x.stroke();
+  // cut from rag paper with a knife, no two quite alike; the same card every time it is redrawn, so only the writing changes
+  let sd=7;for(const ch of String(o.id??'')+o.n)sd=(Math.imul(sd,31)+ch.charCodeAt(0))|0;const u=(sd>>>0)%997*1.37;let rs=sd>>>0;const rd=(a,b)=>{rs=(Math.imul(rs,1664525)+1013904223)>>>0;return a+(b-a)*rs/4294967296};
+  const x0=12,y0=12,x1=w-16,y1=h-22,cut=[rd(4,15),rd(4,15),rd(4,15),rd(4,15)],tl=[rd(-3,3),rd(-3,3),rd(-3,3),rd(-3,3)],pts=[];
+  const side=(ax,ay,bx,by,nx,ny,c0,c1)=>{const L=Math.hypot(bx-ax,by-ay),n=Math.round(L/4);for(let i=0;i<=n;i++){const t=(c0+(L-c0-c1)*i/n)/L,X=ax+(bx-ax)*t,Y=ay+(by-ay)*t,e=(vn(X/46+u,Y/46)-.5)*7+(vn(X/9+u,Y/9)-.5)*2.6;pts.push([X+nx*e,Y+ny*e])}};
+  side(x0,y0+tl[0],x1,y0+tl[1],0,1,cut[0],cut[1]);side(x1,y0+tl[1],x1,y1+tl[2],1,0,cut[1],cut[2]);side(x1,y1+tl[2],x0,y1+tl[3],0,1,cut[2],cut[3]);side(x0,y1+tl[3],x0,y0+tl[0],1,0,cut[3],cut[0]);
+  const card=new Path2D();pts.forEach(([X,Y],i)=>i?card.lineTo(X,Y):card.moveTo(X,Y));card.closePath();
+  // the card's own thickness, then its face
+  x.save();x.translate(2.5,5);x.fillStyle=o.side=='lair'?'#7f8896':'#8c7650';x.fill(card);x.restore();
+  x.fillStyle=o.side=='lair'?'#dfe4ec':'#ece0c2';x.fill(card);x.save();x.clip(card);
+  for(let i=0;i<14;i++){const X=rd(0,w),Y=rd(0,h),q=rd(40,130),g=x.createRadialGradient(X,Y,0,X,Y,q);g.addColorStop(0,i%2?'rgba(120,84,40,.10)':'rgba(255,252,240,.16)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,w,h)}
+  x.lineCap='round';for(let i=0;i<420;i++){const X=rd(0,w),Y=rd(0,h),a=rd(0,6.28),l=rd(3,15);x.lineWidth=rd(.6,1.5);x.strokeStyle=i%3?`rgba(110,78,40,${rd(.04,.14)})`:`rgba(255,250,232,${rd(.08,.25)})`;x.beginPath();x.moveTo(X,Y);x.quadraticCurveTo(X+Math.cos(a)*l*.5+rd(-2,2),Y+Math.sin(a)*l*.5+rd(-2,2),X+Math.cos(a)*l,Y+Math.sin(a)*l);x.stroke()}
+  // whose side they are on: one pass of a loaded brush along the top, thinner where it ran dry
+  const col=o.side=='foe'?'154,74,94':o.side=='lair'?'79,108,152':'94,138,82';for(let k=0;k<15;k++){const Y=y0-3+k*1.75,a=x0+rd(-6,k>10?34:8),b=x1-rd(-6,k>9?80:16);x.strokeStyle=`rgba(${col},${k>11?rd(.25,.6):rd(.62,.95)})`;x.lineWidth=rd(1.8,3.2);x.beginPath();x.moveTo(a,Y+rd(-1,1));x.bezierCurveTo(w*.33,Y+rd(-1.6,1.6),w*.66,Y+rd(-1.6,1.6),b,Y+rd(-1,1));x.stroke()}
+  // thumbed darker toward the edge
+  x.filter='blur(6px)';x.strokeStyle='rgba(96,62,28,.42)';x.lineWidth=11;x.stroke(card);x.filter='none';x.restore();x.strokeStyle='rgba(60,36,20,.4)';x.lineWidth=1.6;x.stroke(card);
   let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?'Resting':'Corked';else if(me)s='You · '+o.hp+' / '+o.max;
   const cs=(o.c||[]).filter(k=>o.hp>0);
-  x.textAlign='center';x.fillStyle='#2a1a0e';x.font='76px "IM Fell English SC", serif';
+  x.textAlign='center';x.fillStyle='#2a1a0e';x.font='86px "IM Fell English SC", serif';
   let nm=short(o).replace('The ','');while(x.measureText(nm).width>w-70&&nm.length>3)nm=nm.slice(0,-1);
   const ny=o.hp<=0&&o.side=='ally'?96:s||cs.length?112:132;x.fillText(nm,w/2-8,ny);
   if(s){x.font='italic 40px "IM Fell English", serif';x.fillStyle=me?'#8a3a10':'#5a4228';x.fillText(s,w/2-8,o.hp<=0&&o.side=='ally'?140:164)}
   if(cs.length){const y=s?184:160,dx=w/2-8-((cs.length-1)*30)/2;cs.forEach((k,j)=>{x.fillStyle=COND[k];x.beginPath();x.arc(dx+j*30,y,11,0,7);x.fill();x.strokeStyle='#3a2438';x.lineWidth=3;x.stroke()})}
  });
  if(o.lab){o.lab.material.map.dispose();o.lab.material.map=t;o.lab.material.emissiveMap=t;o.lab.material.needsUpdate=true;return}
- o.lab=new THREE.Mesh(new THREE.PlaneGeometry(1,220/512),new THREE.MeshStandardMaterial({map:t,emissiveMap:t,emissive:new THREE.Color(.16,.13,.1),roughness:.85,transparent:true,alphaTest:.05}));o.lab.rotation.x=-.12;o.lab.receiveShadow=true};
+ o.lab=new THREE.Mesh(new THREE.PlaneGeometry(1,220/512),new THREE.MeshStandardMaterial({map:t,emissiveMap:t,emissive:new THREE.Color(.16,.13,.1),roughness:.85,transparent:true,alphaTest:.05}));o.lab.rotation.x=-.12;o.lab.rotation.z=(hsh(o.n.length*7+o.n.charCodeAt(0),o.n.charCodeAt(o.n.length-1))-.5)*.05;o.lab.receiveShadow=true};
 // a soft contact shadow where each bottle meets the stone, so it sits on the sill instead of floating
 const csTex=cvs(128,128,(x)=>{const g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'rgba(0,0,0,.8)');g.addColorStop(.42,'rgba(0,0,0,.45)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,128,128)});
 // the inkwell and the saucer get the same soft contact shadow, so they rest on the boards
 {const aoTex=cvs(128,128,(x)=>{const g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'rgba(0,0,0,.9)');g.addColorStop(.62,'rgba(0,0,0,.8)');g.addColorStop(.8,'rgba(0,0,0,.3)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,128,128)});
-[[IWP.x,IWP.z,.29,1],[-1.0,-.74,.29,.8]].forEach(([x,z,w,o])=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w),new THREE.MeshBasicMaterial({map:aoTex,color:0x000000,transparent:true,opacity:o,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));m.rotation.x=-Math.PI/2;m.position.set(x,TY+.0035,z);m.renderOrder=-1;S.add(m)})}
+[[IWP.x,IWP.z,.27,1],[-1.0,-.74,.36,.85]].forEach(([x,z,w,o])=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w),new THREE.MeshBasicMaterial({map:aoTex,color:0x000000,transparent:true,opacity:o,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));m.rotation.x=-Math.PI/2;m.position.set(x,TY+.0035,z);m.renderOrder=-1;S.add(m)})}
 const bugTex=cvs(64,64,(x)=>{const g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.25,'rgba(255,255,255,.6)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64)});
 const zzzTex=cvs(128,128,(x)=>{x.font='italic 56px "IM Fell English", serif';x.fillStyle='#e8f0ff';x.shadowColor='#000';x.shadowBlur=8;x.fillText('z',20,100);x.font='italic 40px "IM Fell English", serif';x.fillText('z',62,62);x.font='italic 28px "IM Fell English", serif';x.fillText('z',92,32)});
 const SHAPES={
@@ -1187,7 +1221,7 @@ const smoothP=(P,n=64)=>new THREE.CatmullRomCurve3(P.map(([r,y])=>new THREE.Vect
 function liquidPts(pts,frac){const top=pts[pts.length-1][1],fy=top*frac,out=[[0,.04]];for(let i=1;i<pts.length;i++){const[r0,y0]=pts[i-1],[r1,y1]=pts[i];if(y1<=fy){if(y1>.04)out.push([r1*.86,y1])}else{if(y0<fy){const k=(fy-y0)/(y1-y0);out.push([(r0+(r1-r0)*k)*.86,fy])}break}}out.push([0,fy]);return out}
 const LOOK={1:['flask',.62],2:['jug',.6],3:['square',.6],4:['cone',.55],5:['vial',.72],6:['tiny',.6],7:['tear',.6]};
 F.forEach((o,i)=>{if(LOOK[i]){o.shape=LOOK[i][0];o.frac=LOOK[i][1]}o.ap=1});
-const BS=.3,GLASS_R=.13,pick=[];let ENVT=null;const rowW=()=>2.75;let PSL=Math.min(.4,rowW()/(N-1));
+const BS=.3,GLASS_R=.13,pick=[];let ENVT=null;const rowW=()=>2.45;let PSL=Math.min(.4,rowW()/(N-1));
 const slotX=i=>(i-(N-1)/2)*PSL,slotZ=i=>WZ-.36+(i%2?.06:-.06);
 // caustics: light bent by each bottle lands on the sill as a slow, rippling pool of its colour
 const causFS=`varying vec2 vU;uniform vec3 c;uniform float k,t,seed;
@@ -1459,7 +1493,7 @@ function paperLook(x){const W=PW,H=PH;
  let g=x.createRadialGradient(W*.47,H*.45,60,W/2,H/2,Math.max(W,H)*.66);g.addColorStop(0,'#f2e5c4');g.addColorStop(.5,'#e7d3a5');g.addColorStop(.82,'#d3b47a');g.addColorStop(1,'#7f5b2f');x.fillStyle=g;x.fillRect(0,0,W,H);
  // cloudy mottling where the skin took the lime unevenly
  for(let i=0;i<90;i++){const cx=rnd(0,W),cy=rnd(0,H),r=rnd(30,170),lt=Math.random()<.45,gg=x.createRadialGradient(cx,cy,0,cx,cy,r);
-  gg.addColorStop(0,lt?'rgba(255,248,225,.07)':'rgba(150,105,50,.06)');gg.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=gg;x.fillRect(cx-r,cy-r,r*2,r*2)}
+  gg.addColorStop(0,lt?'rgba(255,248,225,.07)':'rgba(150,105,50,.06)');gg.addColorStop(1,lt?'rgba(255,248,225,0)':'rgba(150,105,50,0)');x.fillStyle=gg;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()}
  // fibres: thousands of hairline strokes, mostly along the grain
  x.lineCap='round';for(let i=0;i<7000;i++){const px=rnd(0,W),py=rnd(0,H),a=rnd(-.5,.5)+(Math.random()<.3?1.57:0),l=rnd(2,13);x.lineWidth=rnd(.4,1.1);
   x.strokeStyle=Math.random()<.55?`rgba(110,75,35,${rnd(.03,.09)})`:`rgba(255,248,228,${rnd(.04,.1)})`;x.beginPath();x.moveTo(px,py);x.lineTo(px+Math.cos(a)*l,py+Math.sin(a)*l);x.stroke()}
@@ -1482,7 +1516,6 @@ function paperLook(x){const W=PW,H=PH;
  x.globalCompositeOperation='source-over'}
 // the relief: soft crumples, fibres, the two folds and tiny wrinkles, turned into a normal map
 function paperRelief(){const W=PW,H=PH,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='rgb(128,128,128)';x.fillRect(0,0,W,H);
- for(let i=0;i<70;i++){const cx=rnd(0,W),cy=rnd(0,H),r=rnd(40,200),gg=x.createRadialGradient(cx,cy,0,cx,cy,r),v=Math.random()<.5?255:0;gg.addColorStop(0,`rgba(${v},${v},${v},.09)`);gg.addColorStop(1,`rgba(${v},${v},${v},0)`);x.fillStyle=gg;x.fillRect(cx-r,cy-r,r*2,r*2)}
  x.lineCap='round';for(let i=0;i<9000;i++){const px=rnd(0,W),py=rnd(0,H),a=rnd(-.5,.5)+(Math.random()<.3?1.57:0),l=rnd(2,10),v=Math.random()<.5?255:0;x.lineWidth=rnd(.5,1.2);x.strokeStyle=`rgba(${v},${v},${v},${rnd(.02,.06)})`;x.beginPath();x.moveTo(px,py);x.lineTo(px+Math.cos(a)*l,py+Math.sin(a)*l);x.stroke()}
  for(let i=0;i<40;i++){let px=rnd(0,W),py=rnd(0,H),a=rnd(0,6.28);x.lineWidth=rnd(1.2,2.6);x.strokeStyle=`rgba(255,255,255,${rnd(.05,.11)})`;x.beginPath();x.moveTo(px,py);for(let k=0;k<5;k++){a+=rnd(-.6,.6);px+=Math.cos(a)*rnd(6,16);py+=Math.sin(a)*rnd(6,16);x.lineTo(px,py)}x.stroke()}
  const band=(vert,pos,up)=>{const w=7,lg=vert?x.createLinearGradient(pos-w,0,pos+w,0):x.createLinearGradient(0,pos-w,0,pos+w),v=up?255:0;lg.addColorStop(0,`rgba(${v},${v},${v},0)`);lg.addColorStop(.5,`rgba(${v},${v},${v},.32)`);lg.addColorStop(1,`rgba(${v},${v},${v},0)`);x.fillStyle=lg;vert?x.fillRect(pos-w,0,w*2,H):x.fillRect(0,pos-w,W,w*2)};
@@ -1491,12 +1524,13 @@ function paperRelief(){const W=PW,H=PH,c=document.createElement('canvas');c.widt
  for(let i=0;i<900;i++){const cx=rnd(0,W),cy=rnd(0,H),a=rnd(0,6.28);for(let k=0;k<3;k++){const q=a+k*2.1,r=rnd(1.6,2.6);x.fillStyle=`rgba(0,0,0,${rnd(.1,.2)})`;x.beginPath();x.arc(cx+Math.cos(q)*r,cy+Math.sin(q)*r,rnd(.45,.8),0,7);x.fill()}}
  const d=x.getImageData(0,0,W,H).data,h=new Float32Array(W*H);
  // the tooth: a fine grain you only notice when the candlelight grazes it
- let a0=0;for(let i=0;i<W*H;i++){a0=a0*.35+(Math.random()-.5);h[i]=d[i*4]/255+a0*.022}
+ // and the broad soft crumple, worked out in full precision: painted in eight bits it left faint square patches
+ const sd=rnd(0,90);let a0=0;for(let i=0;i<W*H;i++){const X=i%W,Y=(i/W)|0;a0=a0*.35+(Math.random()-.5);h[i]=d[i*4]/255+a0*.022+(vn(X/83+sd,Y/83)-.5)*.15+(vn(X/31+sd,Y/31+40)-.5)*.045}
  const t=normalMap(h,W,H,1.6,false);t.flipY=true;t.needsUpdate=true;return t}
 // the sheet itself: folded in four and flattened again, a soft crumple, edges that curl up
 function paperGeo(){const pg=new THREE.PlaneGeometry(GW,GH,128,90),hw=GW/2,hh=GH/2,hx=hw-.23,hy=hh-.17,p=pg.attributes.position;
  for(let i=0;i<p.count;i++){const X=p.getX(i),Y=p.getY(i),ex=Math.max(0,Math.abs(X)-hx)/.23,ey=Math.max(0,Math.abs(Y)-hy)/.17;
-  p.setZ(i,.07*ex*ex+.05*ey*ey+.012*(1-Math.abs(X)/hw)+.007*Math.abs(Y)/hh+.0035*(Math.sin(X*5.3+1.)*Math.cos(Y*4.1)+.6*Math.sin(X*11.+Y*7.+2.)))}
+  p.setZ(i,(.07*ex*ex+.05*ey*ey)*(1-.62*ex*ey)+.012*(1-Math.abs(X)/hw)+.007*Math.abs(Y)/hh+.0035*(Math.sin(X*5.3+1.)*Math.cos(Y*4.1)+.6*Math.sin(X*11.+Y*7.+2.)))}
  pg.computeVertexNormals();return pg}
 // the paper is a little glossier where the ink lies, so the writing catches the candlelight; the corner by the window lifts when a breeze comes through
 const paperHLF={value:new THREE.Vector4(-1,-1,-1,-1)},paperHLB={value:new THREE.Vector4(-1,-1,-1,-1)};
@@ -1549,9 +1583,16 @@ function buildPaper(){
  PORT=narrow();PW=PORT?720:1024;PH=PORT?1024:720;GW=PORT?1.9:2.7;GH=PORT?2.7:1.9;
  [pBase,pCv,bCv].forEach(c=>{c.width=PW*PSC;c.height=PH*PSC});parchTex.dispose();backTex.dispose();
  const x=pBase.getContext('2d');x.setTransform(PSC,0,0,PSC,0,0);paperLook(x);
- x.globalCompositeOperation='destination-out';x.fillStyle='#000';x.beginPath();
- for(let i=0;i<=60;i++)x.lineTo(i/60*PW,rnd(0,10));for(let i=0;i<=40;i++)x.lineTo(PW-rnd(0,10),i/40*PH);for(let i=60;i>=0;i--)x.lineTo(i/60*PW,PH-rnd(0,10));for(let i=40;i>=0;i--)x.lineTo(rnd(0,10),i/40*PH);
- x.rect(-5,-5,PW+10,PH+10);x.fill('evenodd');x.globalCompositeOperation='source-over';
+ // the deckle: a hide trimmed by hand and thumbed for years. It wanders slowly, frays finely, has a few old nicks, and its corners are worn round
+ const edge=new Path2D();{const L=2*(PW+PH),cr=26,sd=rnd(0,90),nk=[...Array(8)].map(()=>[rnd(0,L),rnd(9,24),rnd(2.5,6.5)]);
+  for(let q=0;q<L;q+=2){let X,Y,nx,ny,a=q;if(a<PW){X=a;Y=0;nx=0;ny=1}else if((a-=PW)<PH){X=PW;Y=a;nx=-1;ny=0}else if((a-=PH)<PW){X=PW-a;Y=PH;nx=0;ny=-1}else{a-=PW;X=0;Y=PH-a;nx=1;ny=0}
+   // the noise is read off the sheet itself, so the line closes on itself without a step
+   let e=6.5+(vn(X/74+sd,Y/74)-.5)*9+(vn(X/19+sd,Y/19+40)-.5)*4+(vn(X/5+sd,Y/5+80)-.5)*1.7;for(const[p,w,h]of nk){const t=Math.abs(q-p)/w;if(t<1)e+=h*(1-t*t)*(1-t*t)}
+   const cx=Math.min(X,PW-X),cy=Math.min(Y,PH-Y);X+=nx*e;Y+=ny*e;if(cx+cy<cr*2.4){const ox=X<PW/2?cr+6:PW-cr-6,oy=Y<PH/2?cr+6:PH-cr-6,dx=X-ox,dy=Y-oy;if((X<PW/2?dx<0:dx>0)&&(Y<PH/2?dy<0:dy>0)){const l=Math.hypot(dx,dy),k=Math.min(1,(cr+(vn(X/9+sd,Y/9)-.5)*5)/l);X=ox+dx*k;Y=oy+dy*k}}
+   q?edge.lineTo(X,Y):edge.moveTo(X,Y)}edge.closePath()}
+ // handled a little browner along the very edge
+ x.save();x.globalCompositeOperation='multiply';x.lineJoin='round';x.filter=`blur(${6*PSC}px)`;x.strokeStyle='rgba(168,118,66,.42)';x.lineWidth=16;x.stroke(edge);x.filter=`blur(${1.6*PSC}px)`;x.strokeStyle='rgba(150,100,52,.45)';x.lineWidth=5;x.stroke(edge);x.restore();
+ x.globalCompositeOperation='destination-in';x.fillStyle='#000';x.fill(edge);x.globalCompositeOperation='source-over';
  x.strokeStyle='rgba(90,50,20,.35)';x.lineWidth=2;x.strokeRect(34,30,PW-68,PH-60);
  const pg=paperGeo();paperU.pS.value.set(GW/2,GH/2);if(frontM.normalMap)frontM.normalMap.dispose();frontM.normalMap=backM.normalMap=paperRelief();frontM.needsUpdate=backM.needsUpdate=true;
  if(pFront){pInner.remove(pFront,pBack);pFront.geometry.dispose()}
@@ -2159,7 +2200,9 @@ const bellG=new THREE.Group(),bellB=new THREE.Group();bellG.add(bellB);
  const lip=new THREE.Mesh(new THREE.TorusGeometry(.0378,.0019,10,56),bm.material);lip.rotation.x=PI/2;lip.position.y=.003;
  bellB.add(bm,hm,lip);bellB.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true}});
  const sh=new THREE.Mesh(new THREE.PlaneGeometry(.13,.13),new THREE.MeshBasicMaterial({map:cvs(64,64,(x)=>{const g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(0,0,0,.85)');g.addColorStop(.55,'rgba(0,0,0,.6)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,64,64)}),color:0x000000,transparent:true,opacity:.75,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
- sh.rotation.x=-PI/2;sh.position.y=.0035;bellG.add(sh);bellG.position.set(1.06,TY,-1.15);bellG.rotation.y=.4;bellG.scale.setScalar(1.45);S.add(bellG)}
+ sh.rotation.x=-PI/2;sh.position.y=.0035;bellG.add(sh);bellG.rotation.y=.4;bellG.scale.setScalar(1.45);S.add(bellG);
+ // clear of the last name tag; an upright phone sees less of the table, so there it stands nearer and further in
+ const seat=()=>narrow()?bellG.position.set(Math.min(1,1.84*innerWidth/innerHeight),TY,-.42):bellG.position.set(1.27,TY,-1.13);seat();addEventListener('resize',seat)}
 const bellPick=[];bellB.traverse(m=>{if(m.isMesh)bellPick.push(m)});
 function ringBell(){if(restPh>=0)return;bellT=0;sfx('bell');bellNow=1;try{nextTurn()}finally{bellNow=0}}
 function bellTick(dt){bellT+=dt;const t=bellT,a=t<3?Math.exp(-t*2.4):0;

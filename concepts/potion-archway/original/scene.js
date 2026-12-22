@@ -1222,7 +1222,7 @@ addEventListener("pagehide", () => { try { AC?.close(); } catch {} R.dispose(); 
 window.__archway = {
   shelf:() => F.map(o => o.id), acting:() => F[active]?.id ?? null, target:() => F[sel]?.id ?? null,
   fill:id => { const o = rtById.get(id); return o ? {known:o.known, level:o.u.lv.value, top:o.fillTop} : null; },
-  tap:id => bottleTap(rtById.get(id)), paper:() => paperTap(), bell:() => ringBell(), journal:() => openBook(), closeBook:() => { if (bookHold) bookDown(); },
+  tap:id => bottleTap(rtById.get(id)), paper:() => paperTap(), bell:() => ringBell(), pending:() => Boolean(rtView?.busy || scene.pending), journal:() => openBook(), closeBook:() => { if (bookHold) bookDown(); },
   book:() => ({open:bookHold, page:F[bookSel]?.id ?? null, text:bookText.slice(), buttons:bookHits.map(h => h.label).filter(Boolean)}),
   press:label => { const hit = bookHits.find(h => h.label === label); if (!hit) return false; hit.act(); bookDirty = true; return true; },
   hud:() => ({acting:rtRow(rtView?.acting)?.name ?? null, target:rtRow(scene.target)?.name ?? null, round:$("rnd").textContent,
