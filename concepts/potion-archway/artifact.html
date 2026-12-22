@@ -322,7 +322,7 @@ const rayQ=new FullScreenQuad(new THREE.ShaderMaterial({uniforms:rays.uniforms,d
  fragmentShader:`uniform sampler2D tDiffuse,tDepth;uniform vec2 mPos;uniform float amt,asp;varying vec2 vUv;
  void main(){vec2 d=mPos-vUv;float L=length(d*vec2(asp,1.));vec2 st=d/36.;vec2 u=vUv+st*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));float acc=0.,w=1.,ws=0.;
   for(int i=0;i<36;i++){u+=st;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)break;float sky=step(.99999,textureLod(tDepth,u,0.).x);
-   float l=max(dot(textureLod(tDiffuse,u,0.).rgb,vec3(.3,.59,.11))-.3,0.);acc+=min(l,2.)*sky*w;ws+=w;w*=.975;}
+   float l=max(dot(textureLod(tDiffuse,u,0.).rgb,vec3(.3,.59,.11))-.3,0.);acc+=min(l,2.)*sky*w*smoothstep(.36,.08,length((mPos-u)*vec2(asp,1.)));ws+=w;w*=.975;}
   gl_FragColor=vec4(acc/max(ws,1.)*amt*exp(-L*3.2)*2.2,0.,0.,1.);}`}));
 {const rn=rays.render.bind(rays);rays.setSize=(w,h)=>rayRT.setSize(Math.ceil(w/3),Math.ceil(h/3));rays.render=(r,wb,rb,...a)=>{rays.uniforms.tDiffuse.value=rb.texture;r.setRenderTarget(rayRT);rayQ.render(r);rn(r,wb,rb,...a)}}
 comp.addPass(rays);
@@ -740,44 +740,81 @@ function cabinTick(dt){if((cabTA-=dt)<0){cabA=cabA>.5?0:1;cabTA=cabA?rnd(300,720
    float n=fbm(vec2(x*2.+t*.05,y*3.-t*.18)),w=.05+.5*y;float a=smoothstep(w,w*.1,abs(x+(n-.5)*.5*y))*smoothstep(0.,.05,y)*(1.-smoothstep(.35,1.,y))*(.45+.8*n);
    gl_FragColor=vec4(vec3(.13,.14,.19),a*.16);}`}));
  sm.position.copy(sp);sm.lookAt(sp.x*0,sp.y,0);S.add(sm)}
-// an owl: now and then one glides across the valley, beating its soft wings a few times and then sailing, a dark shape against the aurora
-const owlG=new THREE.Group(),WS=.62,WC=.36,WW=.26;
-function wingPose(m,aA,aH,sw){const u=m.userData,s0=u.s0,c0=u.c0,sg=u.sg,p=m.geometry.attributes.position,a=p.array,ca=Math.cos(aA),sa=Math.sin(aA),h=aA+aH,ch=Math.cos(h),sh=Math.sin(h);
- for(let i=0;i<s0.length;i++){const s=s0[i],c=c0[i],cn=c/(WC/2);let x,y,z=c;
-  if(s<=WW){x=s*ca;y=s*sa}else{const d=s-WW;x=WW*ca+d*ch;y=WW*sa+d*sh;z-=sw*d*d/(WS-WW)}
-  // an arched chord (round leading edge, thin trailing edge) and long primaries that lift a little at their tips
-  y+=.034*(1-cn*cn)*(1-.6*s/WS)+.04*Math.pow(Math.max(0,(s-.5)/.12),2);
+// an owl: now and then one crosses the valley on broad, silent wings, a few slow beats and then a long glide. Its feathers are drawn
+// one by one (barred primaries, soft-edged coverts), the moon catches its back and the aurora shows faintly through its wings
+const owlG=new THREE.Group(),WS=.86,WC=.5,WW=.36;
+function wingPose(m,aA,aH,sw){const u=m.userData,s0=u.s0,c0=u.c0,sg=u.sg,p=m.geometry.attributes.position,a=p.array;
+ for(let i=0;i<s0.length;i++){const s=s0[i],c=c0[i],cn=c/(WC/2);
+  // the bend from arm to hand is spread along the wing, so it curves instead of folding at a hinge
+  const k=THREE.MathUtils.smoothstep(s,WW*.45,WW*1.7),g=aA+aH*k*.62,q=Math.max(0,s-WW);
+  let x=s*Math.cos(g),y=s*Math.sin(g),z=c-sw*q*q*1.5;
+  // an arched chord (round leading edge, thin trailing edge), and the long outer feathers lift a little at their tips
+  y+=.045*(1-cn*cn)*(1-.7*s/WS)+.05*Math.pow(Math.max(0,(s-.6)/.26),2);
   a[i*3]=x*sg;a[i*3+1]=y;a[i*3+2]=z}
- p.needsUpdate=true}
-{const M=new THREE.MeshBasicMaterial({color:0x06070c,fog:false,side:THREE.DoubleSide});
- const body=new THREE.Mesh(new THREE.SphereGeometry(.12,16,12),M);body.scale.set(1,.85,1.9);
- const head=new THREE.Mesh(new THREE.SphereGeometry(.1,18,14),M);head.position.set(0,.045,.215);head.scale.set(1.28,.92,.8);
- const tuft=sg=>{const m=new THREE.Mesh(new THREE.ConeGeometry(.026,.085,8),M);m.position.set(sg*.075,.12,.2);m.rotation.z=-sg*.38;m.rotation.x=-.25;return m};
- const tl=new THREE.Shape();tl.moveTo(-.05,0);tl.lineTo(.05,0);tl.lineTo(.1,-.2);tl.quadraticCurveTo(0,-.24,-.1,-.2);tl.closePath();
- const tail=new THREE.Mesh(new THREE.ShapeGeometry(tl),M);tail.rotation.x=-Math.PI/2;tail.position.set(0,0,-.18);tail.rotation.x=Math.PI/2;
- // the wing's outline (five fingered primaries) is a mask on a bent, cambered sheet: raised at the arm, drooping at the hand
- const wT=cvs(256,160,(x,W,H)=>{const X=a=>a/.62*W,Y=b=>(.18-b)/.36*H;x.fillStyle='#fff';x.beginPath();x.moveTo(X(0),Y(.1));x.bezierCurveTo(X(.2),Y(.16),X(.42),Y(.14),X(.56),Y(.06));
-  for(let k=0;k<5;k++){const a=.06-k*.045;x.lineTo(X(.6-k*.012),Y(a));x.lineTo(X(.53-k*.02),Y(a-.022))}x.bezierCurveTo(X(.4),Y(-.16),X(.18),Y(-.16),X(0),Y(-.1));x.closePath();x.fill()});
- const WM=new THREE.MeshBasicMaterial({color:0x06070c,fog:false,side:THREE.DoubleSide,alphaMap:wT,alphaTest:.5});
- // each wing is a jointed sheet (arm, then hand) that the flight code bends every frame: raised at the shoulder,
- // drooping and swept back at the hand when it glides, the hand lagging the arm when it beats, so it is never a flat board
- const wing=sg=>{const g=new THREE.PlaneGeometry(WS,WC,24,8);g.translate(WS/2,0,0);const p=g.attributes.position,n=p.count,s0=new Float32Array(n),c0=new Float32Array(n);
+ p.needsUpdate=true;m.geometry.computeVertexNormals()}
+const owlU={sun:{value:MOOND.clone().normalize()},lit:{value:1}};
+{// one feather, root at (x,y), pointing along a: a soft rounded vane with dark bars across it, a pale shaft and a pale tip
+ const plume=(x,X0,Y0,a,L,w,base,bars,al=1)=>{x.save();x.translate(X0,Y0);x.rotate(a);x.beginPath();x.moveTo(0,-w*.22);x.bezierCurveTo(L*.3,-w*.62,L*.82,-w*.6,L,-w*.06);x.bezierCurveTo(L*.99,w*.4,L*.7,w*.62,L*.32,w*.56);x.quadraticCurveTo(L*.1,w*.5,0,w*.22);x.closePath();
+  x.globalAlpha=al;const g=x.createLinearGradient(0,0,L,0);g.addColorStop(0,`rgb(${base.map(v=>v*.82|0)})`);g.addColorStop(.75,`rgb(${base})`);g.addColorStop(1,`rgb(${base.map(v=>Math.min(255,v*1.22)|0)})`);x.fillStyle=g;x.fill();x.save();x.clip();
+  for(let i=0;i<bars;i++){const p=L*(.2+.74*i/bars);x.strokeStyle='rgba(38,26,20,.62)';x.lineWidth=L*.052;x.beginPath();x.moveTo(p-L*.02,-w);x.quadraticCurveTo(p+L*.035,0,p-L*.02,w);x.stroke()}
+  x.strokeStyle='rgba(30,20,16,.5)';x.lineWidth=w*.1;x.beginPath();x.moveTo(0,w*.56);x.quadraticCurveTo(L*.6,w*.74,L,w*.1);x.stroke();x.restore();
+  x.strokeStyle='rgba(236,214,178,.5)';x.lineWidth=Math.max(1,w*.06);x.beginPath();x.moveTo(0,0);x.lineTo(L*.95,-w*.03);x.stroke();x.restore()};
+ const WX=640,WY=Math.round(WX*WC/WS),PX=WX/WS,wT=cvs(WX,WY,x=>{const X=s=>s*PX,Y=c=>(WC/2-c)*PX,rd=d=>d*Math.PI/180,mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);x.clearRect(0,0,WX,WY);
+  // secondaries along the arm, then ten primaries fanned from the wrist, the outermost last so it lies on top
+  for(let i=0;i<11;i++){const k=i/10;plume(x,X(.02+.34*k),Y(.06+.05*k),rd(97-14*k),X(.285-.015*k),X(.085),mix([150,112,78],[158,120,84],k),5)}
+  const PL=[.27,.30,.335,.37,.41,.445,.47,.48,.465,.42],PA=[80,71,62,53,44,35.5,27,19,11.5,4.5];
+  for(let i=0;i<10;i++)plume(x,X(.345+.004*i),Y(.10+.006*i),rd(PA[i]),X(PL[i]),X(.064-.0012*i),mix([160,122,86],[132,98,70],i/9),7);
+  // rows of coverts, overlapping like shingles, each row shorter toward the leading edge
+  for(let r=0;r<4;r++){const n=17-r;for(let i=0;i<n;i++){const s=.0+(.43-.02*r)*i/(n-1),h=.045+.038*r+.075*THREE.MathUtils.smoothstep(s,0,.36)-.045*THREE.MathUtils.smoothstep(s,.36,.46);plume(x,X(s),Y(h),rd(96-52*Math.pow(s/.43,3)),X(.105-.014*r),X(.05),mix([128,92,64],[176,140,102],((i*7+r*5)%6)/6),r<2?2:1)}}
+  // the leading edge: small tight feathers over the arm bones
+  x.lineCap='round';x.strokeStyle='rgb(120,88,62)';x.lineWidth=X(.036);x.beginPath();x.moveTo(X(.0),Y(.135));x.bezierCurveTo(X(.12),Y(.165),X(.26),Y(.225),X(.36),Y(.205));x.quadraticCurveTo(X(.43),Y(.185),X(.47),Y(.15));x.stroke()});
+ const tT=cvs(160,160,x=>{x.clearRect(0,0,160,160);for(const i of[-3,3,-2,2,-1,1,0])plume(x,80+i*4,4,Math.PI/2-i*.115,142-Math.abs(i)*5,36,[150-Math.abs(i)*5,114-Math.abs(i)*4,80],5)});
+ for(const t of[wT,tT]){t.anisotropy=8;t.needsUpdate=true}
+ const VS='varying vec3 vP,vN,vW;varying vec2 vUv;void main(){vUv=uv;vP=position;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}';
+ // moonlight on one side, the blue of the sky on the other, and a cool edge where the bright sky wraps round the feathers
+ const LIT=`uniform vec3 sun;uniform float lit;vec3 shade(vec3 alb,vec3 n,vec3 v,float thin,vec3 glow){float d=dot(n,sun),m=max(d,0.)+thin*max(-d,0.)*.55;
+  vec3 c=alb*(vec3(.62,.72,1.)*m*1.15*lit+mix(vec3(.062,.080,.120),vec3(.095,.130,.200),.5+.5*n.y));float r=pow(1.-abs(dot(n,v)),3.);return c+(vec3(.05,.10,.13)*r+glow*thin)*.9;}`;
+ const feather=map=>new THREE.ShaderMaterial({uniforms:{...owlU,map:{value:map}},side:THREE.DoubleSide,alphaToCoverage:CINE,vertexShader:VS,fragmentShader:`varying vec3 vP,vN,vW;varying vec2 vUv;uniform sampler2D map;${LIT}
+  void main(){vec4 t=texture2D(map,vUv);float a=clamp((t.a-.5)/max(fwidth(t.a),1e-4)+.5,0.,1.);if(a<.05)discard;vec3 v=normalize(cameraPosition-vW),n=normalize(vN);if(dot(n,v)<0.)n=-n;
+   // seen from below the feathers are paler, and the light comes through between the bars
+   float under=step(n.y,0.);vec3 alb=mix(t.rgb,mix(t.rgb,vec3(.50,.40,.29),.30),under);float L=dot(alb,vec3(.3,.59,.11));
+   gl_FragColor=vec4(shade(alb,n,v,under*.42,vec3(.012,.040,.040)*smoothstep(.05,.4,L)),a);}`});
+ const bodyM=new THREE.ShaderMaterial({uniforms:{...owlU,nT:noiseU},vertexShader:VS,fragmentShader:`varying vec3 vP,vN,vW;${NOISE}${LIT}
+  void main(){vec3 n=normalize(vN),v=normalize(cameraPosition-vW),p=vP;float a=atan(p.x,p.y),up=smoothstep(-.035,.05,p.y+.02*sin(p.z*30.)),f=n2(vec2(a*9.,p.z*46.)),g=n2(vec2(a*20.+7.,p.z*95.));
+   vec3 back=mix(vec3(.30,.19,.11),vec3(.56,.40,.26),f)*(.78+.5*g),belly=mix(vec3(.92,.75,.55),vec3(.44,.29,.18),smoothstep(.60,.78,n2(vec2(a*13.,p.z*24.)))*.8);vec3 c=mix(belly,back,up);
+   // the face: a pale heart-shaped dish with a dark rim, two deep eyes and a small beak between them
+   vec2 q=vec2(abs(p.x),p.y-.028);float face=smoothstep(.262,.285,p.z),R=length(vec2(q.x*.95-.018,q.y*1.05+.35*q.x));
+   vec3 fc=mix(vec3(.72,.64,.54),vec3(.20,.12,.07),smoothstep(.070,.092,R));fc*=1.-.35*smoothstep(.02,.0,q.x)*step(0.,q.y);fc=mix(fc,vec3(.012),smoothstep(.0235,.019,length(q-vec2(.040,.012))));fc=mix(fc,vec3(.30,.24,.17),smoothstep(.013,.008,length(vec2(q.x*1.3,(q.y+.024)*.6))));
+   c=mix(c,fc,face);gl_FragColor=vec4(shade(c,n,v,0.,vec3(0.)),1.);}`});
+ // body and head are one form: an owl shows no neck, only a round head sunk into the shoulders
+ {const prof=[[-.31,.012,.010,.012],[-.27,.040,.030,.012],[-.18,.078,.066,.004],[-.06,.112,.104,-.006],[.05,.126,.118,-.008],[.13,.122,.114,.0],[.185,.116,.108,.012],[.23,.121,.112,.022],[.27,.116,.108,.027],[.297,.094,.088,.028],[.312,.060,.056,.028],[.318,.0,.0,.028]].map(a=>new THREE.Vector4(a[0],a[1],a[2],a[3]));
+  const at=t=>{const x=t*(prof.length-1),i=Math.min(prof.length-2,x|0),f=x-i,c=k=>{const g=j=>prof[Math.max(0,Math.min(prof.length-1,j))].getComponent(k),a=g(i-1),b=g(i),d=g(i+1),e=g(i+2);return .5*(2*b+(d-a)*f+(2*a-5*b+4*d-e)*f*f+(3*b-a-3*d+e)*f*f*f)};return[c(0),Math.max(0,c(1)),Math.max(0,c(2)),c(3)]};
+  const NR=40,NA=28,P=[],I=[];for(let r=0;r<=NR;r++){const q=at(r/NR);for(let a=0;a<=NA;a++){const h=a/NA*6.28319;P.push(Math.sin(h)*q[1],Math.cos(h)*q[2]+q[3],q[0])}}
+  for(let r=0;r<NR;r++)for(let a=0;a<NA;a++){const k=r*(NA+1)+a;I.push(k,k+NA+1,k+1,k+1,k+NA+1,k+NA+2)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(P.length/3*2),2));g.setIndex(I);g.computeVertexNormals();bodyM.side=THREE.DoubleSide;owlG.add(new THREE.Mesh(g,bodyM))}
+ // the short fanned tail
+ const tg=new THREE.PlaneGeometry(.34,.32,6,1);tg.translate(0,-.15,0);{const p=tg.attributes.position;for(let i=0;i<p.count;i++)p.setZ(i,-.9*p.getX(i)*p.getX(i))}tg.rotateX(Math.PI/2);tg.computeVertexNormals();
+ const tail=new THREE.Mesh(tg,feather(tT));tail.position.set(0,.012,-.2);
+ // each wing is one curved sheet that the flight code bends every frame, the hand trailing behind the arm on every beat
+ const WM=feather(wT),wing=sg=>{const g=new THREE.PlaneGeometry(WS,WC,30,8);g.translate(WS/2,0,0);const p=g.attributes.position,n=p.count,s0=new Float32Array(n),c0=new Float32Array(n);
   for(let i=0;i<n;i++){s0[i]=p.getX(i);c0[i]=p.getY(i)}const m=new THREE.Mesh(g,WM);m.frustumCulled=false;m.userData={s0,c0,sg};
-  const pv=new THREE.Group();pv.add(m);pv.position.set(sg*.07,.045,.02);pv.userData.m=m;wingPose(m,.14,-.42,.25);return pv};
- const wL=wing(-1),wR=wing(1);owlG.add(body,head,tuft(-1),tuft(1),tail,wL,wR);owlG.userData={wL,wR};owlG.position.set(0,-3000,0);owlG.scale.setScalar(3.6);S.add(owlG)}
+  const pv=new THREE.Group();pv.add(m);pv.position.set(sg*.06,.05,.02);pv.userData.m=m;wingPose(m,.14,-.42,.25);return pv};
+ const wL=wing(-1),wR=wing(1);owlG.add(tail,wL,wR);owlG.userData={wL,wR,tail};owlG.position.set(0,-3000,0);owlG.scale.setScalar(3.4);S.add(owlG)}
 let owlF=null,owlNext=40;
-function owlFly(){const dir=Math.random()<.5?1:-1,z0=-rnd(55,80),el=rnd(.2,.36),a=new THREE.Vector3(-dir*60,0,z0),b=new THREE.Vector3(dir*60,0,z0-rnd(-18,18));
- a.y=-a.z*Math.tan(el)+rnd(-3,3);b.y=-b.z*Math.tan(el+rnd(-.05,.05));owlF={t:0,D:rnd(9,12),a,b,arc:rnd(-3,4),hoot:rnd(2,5),dir}}
+function owlFly(){const dir=Math.random()<.5?1:-1,z0=-rnd(40,56),el=rnd(.2,.36),X=-z0*.86,a=new THREE.Vector3(-dir*X,0,z0),b=new THREE.Vector3(dir*X,0,z0-rnd(-14,14));
+ a.y=-a.z*Math.tan(el)+rnd(-3,3);b.y=-b.z*Math.tan(el+rnd(-.05,.05));owlF={t:0,D:rnd(11,14),a,b,arc:rnd(-2.5,3.5),hoot:rnd(2,5),dir}}
+const _oA=new THREE.Vector3(),_oB=new THREE.Vector3(),_oP=(f,k,v)=>{v.copy(f.a).lerp(f.b,k);v.y+=Math.sin(k*Math.PI)*f.arc;v.z+=Math.sin(k*Math.PI*2)*3*f.dir;return v};
 function owlTick(dt){
  if(restPh>=0||restK>0){if(owlF){owlF=null;owlG.position.y=-3000}return}
  if(!owlF){if((owlNext-=dt)<0){owlNext=rnd(70,160);owlFly()}return}
  const f=owlF;f.t+=dt;const k=f.t/f.D;if(k>=1){owlF=null;owlG.position.y=-3000;return}
- const P=f.a.clone().lerp(f.b,k);P.y+=Math.sin(k*Math.PI)*f.arc;
- // a few beats, then a long glide; the body lifts a touch on each downstroke
- const c=f.t%3.4,ph=c*2.6*6.283,env=THREE.MathUtils.smoothstep(c,0,.3)*(1-THREE.MathUtils.smoothstep(c,1.25,1.6)),gl=.03*Math.sin(f.t*1.3);P.y-=.12*Math.sin(ph)*env;
- owlG.position.copy(P);owlG.lookAt(P.clone().add(f.b.clone().sub(f.a)));owlG.rotateZ(-f.dir*(.34+.07*Math.sin(f.t*.7)));
- const aA=(.14+gl)*(1-env)+(.08+.55*Math.sin(ph))*env,aH=-.42*(1-env)+(-.2+.42*Math.sin(ph-1.1))*env,sw=.25*(1-env)+.12*env;
- wingPose(owlG.userData.wR.userData.m,aA,aH,sw);wingPose(owlG.userData.wL.userData.m,aA,aH,sw);
+ // four or five slow, deep beats, then a long glide that sinks a little; the body rises on each downstroke
+ const c=f.t%4.6,w=2.15*6.283,ph=c*w,env=THREE.MathUtils.smoothstep(c,0,.45)*(1-THREE.MathUtils.smoothstep(c,1.75,2.35)),gl=.025*Math.sin(f.t*1.1)+.012*Math.sin(f.t*2.7);
+ const P=_oP(f,k,_oA);P.y+=.16*Math.cos(ph)*env+.5*Math.sin((c-2.3)/4.6*6.283);
+ owlG.position.copy(P);owlG.lookAt(_oP(f,k+.02,_oB));owlG.rotateX(.05-.09*env);owlG.rotateZ(-f.dir*(.30+.09*Math.sin(f.t*.7)));
+ // the downstroke is slower and fuller than the upstroke, and on the way up the wing half folds
+ const b=ph+.42*Math.sin(ph),up=Math.max(0,Math.cos(b)),aA=(.17+gl)*(1-env)+(.10+.60*Math.sin(b))*env,aH=(-.34+gl)*(1-env)+(-.16+.62*Math.sin(b-1.25))*env,sw=.20*(1-env)+(.10+.40*up)*env;
+ wingPose(owlG.userData.wR.userData.m,aA,aH,sw);wingPose(owlG.userData.wL.userData.m,aA+.03*Math.sin(f.t*1.7)*(1-env),aH,sw);owlG.userData.tail.rotation.z=.10*Math.sin(f.t*.9);owlU.lit.value=moonDim;
  if(f.hoot>0&&(f.hoot-=dt)<=0&&sndOn&&AC){const s=P.clone().project(cam);owl(Math.max(-.9,Math.min(.9,s.x)))}}
 // light snow: when the cloud bank crosses the moon, a few flakes drift down past the archway
 const snowU={t:skyU.t,fl:{value:NIGHT=='snow'?.42:0},pr:flyU.pr,gu:gustU};
@@ -814,20 +851,23 @@ const STONE=(()=>{const W=1024,A=mkC(W,W),a=A.getContext('2d'),hgt=new Float32Ar
    const px=Math.min(X,b.w-X)+ex-6,py=Math.min(Y,bh-Y)+ey-6,cr=13,qx=cr-px,qy=cr-py;let e=qx>0&&qy>0?cr-Math.sqrt(qx*qx+qy*qy):Math.min(px,py);
    const f=e<=0?0:e>=cr?1:Math.sqrt(1-(1-e/cr)*(1-e/cr)),sx=X*b.ca+Y*b.sn,sy=-X*b.sn+Y*b.ca;
    const sb=(vn(X/26+b.s+9,Y/26)-.5)*14,st=vn(sx/30+b.s,(sy+sb)/9),st2=vn(X/11+b.s+50,Y/9),big=vn(X/62+b.s,Y/46+b.s),gr=T[((jj*7+13)&255)*256+((ii*3+jj*5)&255)],gn=vn(ii/3.3,jj/3.3);
-   const wk=vn(X/40+b.s+30,Y/34+b.s);let face=(.05+.19*wk)*(st-.5)+.13*(st2-.5)+.40*(big-.5)+.045*(gn-.5)+b.tx*(X/b.w-.5)*4+b.ty*(Y/bh-.5)*4;const pit=big>.62&&gn>.80?(gn-.80)*1.1:0;
+   const wk=vn(X/40+b.s+30,Y/34+b.s);let face=(.03+.09*wk)*(st-.5)+.06*(st2-.5)+.40*(big-.5)+.018*(gn-.5)+b.tx*(X/b.w-.5)*4+b.ty*(Y/bh-.5)*4;const pw=vn(ii/7.5+3,jj/7.5),pit=big>.58&&pw>.76?(pw-.76)*(pw-.76)*2.2:0;
    const mort=.10+.10*vn(ii/5,jj/5);const hh=mort+(b.lv+face-pit-mort)*f;hgt[k]=hh;
    // colour follows form: pale where the chisel bit, sooty in the joints, a little damp and moss low on some blocks
-   const cav=.42+.58*Math.min(1,Math.max(0,e/16)),tone=(.86+.20*(st-.5)+.20*(st2-.5)+.34*(big-.5)+.10*(gr-.5)-pit*1.2)*cav;let r=b.r*tone,g=b.g*tone,bb=b.b*tone;
+   const cav=.42+.58*Math.min(1,Math.max(0,e/16)),tone=(.86+.20*(st-.5)+.20*(st2-.5)+.34*(big-.5)+.10*(gr-.5)-pit*2.)*cav;let r=b.r*tone,g=b.g*tone,bb=b.b*tone;
    if(f<.999){const m=.034*(.7+.6*gn),q=1-f;r+=(m-r)*q;g+=(m*.95-g)*q;bb+=(m*1.02-bb)*q}
    if(b.mo){const mm=Math.max(0,Math.min(1,(Y/bh-.62)*2.6+(gn-.5)*1.4+(big-.5)))*.55*f;r+=(.050-r)*mm;g+=(.068-g)*mm;bb+=(.030-bb)*mm}
    d[k*4]=LS(r);d[k*4+1]=LS(g);d[k*4+2]=LS(bb);d[k*4+3]=255;const ro=255*Math.min(1,b.ro+.12*(1-f)-.10*(st-.5));rg[k*4]=rg[k*4+1]=rg[k*4+2]=ro;rg[k*4+3]=255}}
   y+=bh}
  a.putImageData(im,0,0);
+ // years of weather: the finest edges are worn down, so no single point catches the light on its own and shimmers
+ {const t=new Float32Array(W*W);for(let j=0;j<W;j++)for(let i=0;i<W;i++){const k=j*W;t[k+i]=hgt[k+i]*.4+(hgt[k+(i+1&W-1)]+hgt[k+(i-1&W-1)])*.3}
+  for(let j=0;j<W;j++){const k=j*W,a=(j-1&W-1)*W,b=(j+1&W-1)*W;for(let i=0;i<W;i++)hgt[k+i]=t[k+i]*.4+(t[a+i]+t[b+i])*.3}}
  return{map:toTex(A),nrm:normalMap(hgt,W,W,3.2),rgh:dTex(rg,W)}})();
-const stoneM=new THREE.MeshStandardMaterial({map:STONE.map,normalMap:STONE.nrm,roughnessMap:STONE.rgh,roughness:1,normalScale:new THREE.Vector2(1.15,1.15),color:0xaea8b0});
+const stoneM=new THREE.MeshStandardMaterial({map:STONE.map,normalMap:STONE.nrm,roughnessMap:STONE.rgh,roughness:1,normalScale:new THREE.Vector2(.95,.95),color:0xaea8b0});
 [STONE.map,STONE.nrm,STONE.rgh].forEach(t=>t.repeat.set(.42,.42));
-// frost: it creeps in over the outer half of the archway and the sill, where the night air reaches; it thickens after snow
-// and catches the moonlight as tiny glints, while the candle-warm inner stones stay clear
+// frost: it creeps in over the outer half of the archway and the sill, where the night air reaches; it thickens after snow,
+// a soft matt bloom that never twinkles, while the candle-warm inner stones stay clear
 const frostU={nT:noiseU,frA:{value:.5},frT:{value:0},frM:{value:1}};
 function frosty(m,key){m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,frostU);
  sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vFW;varying vec3 vFN;').replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvFW=(modelMatrix*vec4(transformed,1.)).xyz;vFN=normalize(mat3(modelMatrix)*objectNormal);');
@@ -835,9 +875,7 @@ function frosty(m,key){m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,frostU);
   {float fz=${(WZ-.22).toFixed(3)}+(frA-.5)*.56;float edge=smoothstep(fz,fz-${(WD-.26).toFixed(3)},vFW.z);float up=.55+.45*smoothstep(.2,.9,vFN.y);
    float fn=fbm(vFW.xy*7.+vFW.z*5.)*.6+fbm(vec2(vFW.x+vFW.z,vFW.y)*26.)*.4;
    frC=edge*up*smoothstep(1.05-frA*.75,1.25-frA*.75,fn+edge*.45);
-   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.86,.97),frC*.8);}`).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.45,frC);').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-  {vec3 c=floor(vFW*380.);float hv=h(c.xy+c.z*17.31);float tw=pow(max(0.,sin(frT*(1.+hv*2.)+hv*60.)),12.);
-   totalEmissiveRadiance+=vec3(.75,.85,1.)*step(.975,hv)*tw*frC*frM*1.6;}`)};
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.86,.97),frC*.8);}`).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.72,frC);')};
  m.customProgramCacheKey=()=>key}
 {const sh=new THREE.Shape();sh.moveTo(-14,-6);sh.lineTo(14,-6);sh.lineTo(14,14);sh.lineTo(-14,14);sh.closePath();
  const h=new THREE.Path();h.moveTo(-AW,SY);h.lineTo(AW,SY);h.lineTo(AW,AY);h.absarc(0,AY,AW,0,Math.PI,false);h.lineTo(-AW,SY);sh.holes.push(h);
@@ -847,7 +885,7 @@ function frosty(m,key){m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,frostU);
   s2.moveTo(Math.cos(a0)*r0,Math.sin(a0)*r0);s2.lineTo(Math.cos(a0)*r1,Math.sin(a0)*r1);s2.lineTo(Math.cos(a1)*r1,Math.sin(a1)*r1);s2.lineTo(Math.cos(a1)*r0,Math.sin(a1)*r0);s2.closePath();
   const d=key?.16:.1+.025*(k%3),v=new THREE.Mesh(new THREE.ExtrudeGeometry(s2,{depth:d,bevelEnabled:true,bevelSize:.022,bevelThickness:.022,bevelSegments:3}),stoneM);v.position.set(0,AY,WZ-.03);v.castShadow=v.receiveShadow=true;S.add(v)}
  // the sill: one long slab, smoothed by years of elbows, its nose standing proud of the wall
- const sillM=stoneM.clone();sillM.color=new THREE.Color(0xd8d0d4);sillM.roughness=.62;sillM.map=STONE.map.clone();sillM.map.repeat.set(.9,.25);sillM.map.offset.set(.3,.1);sillM.map.needsUpdate=true;frosty(stoneM,'stoneF');frosty(sillM,'sillF');
+ const sillM=stoneM.clone();sillM.color=new THREE.Color(0xd8d0d4);sillM.roughness=.8;sillM.normalScale=new THREE.Vector2(.55,.55);sillM.map=STONE.map.clone();sillM.map.repeat.set(.9,.25);sillM.map.offset.set(.3,.1);sillM.map.needsUpdate=true;frosty(stoneM,'stoneF');frosty(sillM,'sillF');
  const lip=new THREE.Mesh(new RoundedBoxGeometry(AW*2+.5,.14,WD+.09,4,.025),sillM);lip.position.set(0,SY-.066,WZ-WD/2+.005);lip.castShadow=lip.receiveShadow=true;S.add(lip)}
 // oak planks running toward the window, with grain, a few knots, worn wax and dark seams
 const WOOD=(()=>{const W=1024,A=mkC(W,W),a=A.getContext('2d'),im=a.createImageData(W,W),d=im.data,hgt=new Float32Array(W*W),rg=mkC(W,W),rx=rg.getContext('2d'),rim=rx.createImageData(W,W);
@@ -1145,13 +1183,13 @@ function makeBottle(o,i){
  const glassM=new THREE.MeshPhysicalMaterial({color:tint,transmission:1,thickness:.32,roughness:GLASS_R,ior:1.45,dispersion:.08,specularIntensity:.45,
   attenuationColor:new THREE.Color(o.side=='lair'?'#a8c8ff':o.fl[0]).lerp(new THREE.Color(1,1,1),.45),attenuationDistance:1.4,clippingPlanes:[o.clip]});o.glassM=glassM;o.tR={value:.012};
  glassM.onBeforeCompile=sh=>{sh.uniforms.nT=noiseU;sh.uniforms.tRough=o.tR;sh.uniforms.frA=frostU.frA;sh.uniforms.frT=frostU.frT;sh.fragmentShader='uniform float tRough,frA,frT;\n'+NOISE+'\n'+sh.fragmentShader.replace('#include <transmission_fragment>',THREE.ShaderChunk.transmission_fragment.replace('n, v, material.roughness,','n, v, tRough,')
-  // when the snow has been falling a while, rime creeps up the glass from the cold stone: feathery, crisp, glinting
+  // when the snow has been falling a while, rime creeps up the glass from the cold stone: feathery and matt
   .replace('vec3 n = transformNormalByInverseViewMatrix( normal, viewMatrix );',`vec3 n = transformNormalByInverseViewMatrix( normal, viewMatrix );
    float gby=pos.y-(${SY.toFixed(3)}),gfa=smoothstep(.6,1.,frA);
    float gq=fbm(vec2(pos.x*75.+pos.z*58.,gby*90.))*.55+fbm(vec2(pos.x*210.-pos.z*160.,gby*260.))*.45;
    float gfr=gfa*smoothstep(.46,.66,gq+(1.-smoothstep(.0,.07+.16*gfa,gby))*.55-gby*1.2)*(1.-smoothstep(.12,.3,gby));
    material.transmission*=1.-gfr*.42;
-   totalDiffuse+=vec3(.55,.62,.75)*gfr*.07+vec3(.8,.9,1.)*step(.982,h(floor(pos.xy*420.)+floor(pos.z*420.)))*pow(max(0.,sin(frT*2.3+h(floor(pos.xz*420.))*40.)),10.)*gfr*.9;`))};if(ENVT){glassM.envMap=ENVT;glassM.envMapIntensity=.4}
+   totalDiffuse+=vec3(.55,.62,.75)*gfr*.07;`))};if(ENVT){glassM.envMap=ENVT;glassM.envMapIntensity=.4}
  o.gu={tint:{value:u.c1.value},frost:{value:0},rev:{value:99}};
  let H;
  if(o.side=='lair'){
@@ -1254,7 +1292,7 @@ const aimBeam=(m,to)=>{const L=16;m.position.copy(moon.position).sub(to).normali
 const beamTo=new THREE.Vector3();
 const pool=new THREE.Mesh(new THREE.CircleGeometry(.32,48),new THREE.MeshBasicMaterial({map:bugTex,color:new THREE.Color(.42,.5,.9),transparent:true,opacity:.3,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));pool.rotation.x=-Math.PI/2;S.add(pool);
 // a little moth of light that flutters to whoever's turn it is
-const wisp=new THREE.Sprite(new THREE.SpriteMaterial({map:bugTex,color:new THREE.Color(1.25,1.05,.7),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));wisp.scale.set(.06,.06,1);S.add(wisp);
+const wisp=new THREE.Sprite(new THREE.SpriteMaterial({map:bugTex,color:new THREE.Color(.95,.76,.46),transparent:true,depthWrite:true,alphaTest:.12,blending:THREE.AdditiveBlending}));wisp.scale.set(.06,.06,1);S.add(wisp);let wispA=0;
 const topOf=o=>o.g.localToWorld(o.top.clone());
 S.updateMatrixWorld(true);let wFrom=new THREE.Vector3(0,1,0),wTo=topOf(F[1]).add(new THREE.Vector3(.1,.35,.15)),wT=1,wTrailT=0;
 
@@ -1799,8 +1837,10 @@ function frame(){
  const mid=wFrom.clone().lerp(wTo,.5);mid.y+=.6;mid.z+=.4;
  const p=wFrom.clone().multiplyScalar((1-e)*(1-e)).add(mid.multiplyScalar(2*(1-e)*e)).add(wTo.clone().multiplyScalar(e*e));
  wisp.position.copy(p).add(new THREE.Vector3(Math.sin(T*2.1)*.05,Math.sin(T*3.3)*.04,Math.cos(T*1.7)*.05));
- if(wT<1&&(wTrailT+=dt)>.05){wTrailT=0;burst(wisp.position,0xffe8b0,2,true,.4)}
- wisp.scale.setScalar(.07+.02*Math.sin(T*9));
+ if(wT<1&&wispA>.5&&(wTrailT+=dt)>.05){wTrailT=0;burst(wisp.position,0xffe8b0,2,true,.4)}
+ // it keeps to the table: small and steady beside the bottle, and gone when nobody is acting or you look up at the sky
+ {const on=F[active]?1-cl01((pitch-.02)/.12):0;wispA+=(on-wispA)*Math.min(1,dt*4);wisp.visible=wispA>.01;wisp.material.opacity=wispA*(.85+.1*Math.sin(T*2.3))}
+ wisp.scale.setScalar(.042+.003*Math.sin(T*2.3));
  const A=F[active];
  turnLight.position.copy(topOf(A)).add(new THREE.Vector3(0,.05,.25));turnLight.color.copy(A.u.c1.value);turnLight.intensity=.3;
  beamTo.copy(A.g.position);aimBeam(beam,beamTo);beamMat.uniforms.t.value=T;
@@ -1842,8 +1882,8 @@ function frame(){
  if(liftO&&liftI>=0&&F[liftI]===liftO)liftPose(liftO,liftI,liftLe,dt);nTick(dt);paperFlush();
  $('lookBtn').textContent=pitch<LD()+.12?'Look up at the window':'Look down at the table';
  // focus: the parchment when you look down, the bottles at the window, the far sky when you look up
- {const dB=rowD=Math.max(.5,-tmp.set(0,SY+.15,WZ-.36).applyMatrix4(cam.matrixWorldInverse).z),dP=Math.hypot(.42-TY,CZ-(CZ-1.0))*.95;const wUp=cl01((pitch-.12)/.25),wDn=cl01((LD()+.2-pitch)/.25);
-  let fT=dB*(1-wUp)+40*wUp;R.toneMappingExposure+=((1.25+.14*wDn-.07*wUp)*expMul-R.toneMappingExposure)*Math.min(1,dt*1.2);fT=fT*(1-wDn)+dP*wDn;if(holdT>.5)fT=.95;pRead.intensity=1.15*holdT;if(liftO){const e=ease(liftK);fT=fT*(1-e)+liftD*e}const nk=Math.max(bookK,cupK,noteK);if(nk>0){const e=ease(nk);fT=fT*(1-e)+(noteK>=Math.max(bookK,cupK)?noteD:bookK>=cupK?.33:cupD+.03)*e}if(restK>0){fT=fT*(1-restK)+70*restK}focusD+=(fT-focusD)*Math.min(1,dt*(nk>.5?7:3));dof.uniforms.focus.value=focusD;dof.uniforms.fN.value=Math.min(.55,focusD)*(1-wUp)+focusD*wUp;if(nk>0)dof.uniforms.fN.value=Math.min(dof.uniforms.fN.value,focusD*(1-.25*ease(nk)));if(restK>0)dof.uniforms.fN.value+=(focusD-dof.uniforms.fN.value)*restK}
+ {const dB=rowD=Math.max(.5,-tmp.set(0,SY+.15,WZ-.36).applyMatrix4(cam.matrixWorldInverse).z),dP=Math.hypot(.42-TY,CZ-(CZ-1.0))*.95;const wUp=ease(cl01((pitch-(narrow()?.12:0))/.13)),wNear=ease(cl01((pitch-.26)/.2)),wDn=cl01((LD()+.2-pitch)/.25);
+  let fT=dB*(1-wUp)+40*wUp;R.toneMappingExposure+=((1.25+.14*wDn-.07*wUp)*expMul-R.toneMappingExposure)*Math.min(1,dt*1.2);fT=fT*(1-wDn)+dP*wDn;if(holdT>.5)fT=.95;pRead.intensity=1.15*holdT;if(liftO){const e=ease(liftK);fT=fT*(1-e)+liftD*e}const nk=Math.max(bookK,cupK,noteK);if(nk>0){const e=ease(nk);fT=fT*(1-e)+(noteK>=Math.max(bookK,cupK)?noteD:bookK>=cupK?.33:cupD+.03)*e}if(restK>0){fT=fT*(1-restK)+70*restK}focusD+=(fT-focusD)*Math.min(1,dt*(nk>.5?7:3));dof.uniforms.focus.value=focusD;dof.uniforms.fN.value=1/((1-wNear)/Math.min(.55,focusD)+wNear/focusD);if(nk>0)dof.uniforms.fN.value=Math.min(dof.uniforms.fN.value,focusD*(1-.25*ease(nk)));if(restK>0)dof.uniforms.fN.value+=(focusD-dof.uniforms.fN.value)*restK}
  // the parchment: lying on the table under you, or held up in front of your face
  holdT+=((holding?1:0)-holdT)*Math.min(1,dt*(RM?12:5));flipA+=((flipped?Math.PI:0)-flipA)*Math.min(1,dt*(RM?14:6));pInner.rotation.y=flipA;pInner.position.z=Math.sin(flipA)*.25;
  {const e=holdT,D=.9,vh=2*D*Math.tan(cam.fov*Math.PI/360),vw=vh*cam.aspect,hs=Math.min(vh*.8/GH,vw*.94/GW);

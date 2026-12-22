@@ -1,15 +1,17 @@
 "use strict";
 // Times the Potion Archway on this computer's real graphics card: how long it takes to open, and how long a frame takes.
-//   node tools/build-combat-scenes.cjs && node tools/bench-archway.cjs [--out=target/tmp/archway-bench] [--shots] [page.html ...]
+//   node tools/build-combat-scenes.cjs && node tools/bench-archway.cjs [--out=target/tmp/archway-bench] [--shots] [--closeups] [page.html ...]
 // It opens a separate headless Chrome (or Edge) with a throwaway profile, twice: once with nothing cached, once warm.
 // Other programs share the graphics card and skew frame times. To compare two builds fairly, close games and use --pair old.html new.html:
 // both open side by side and take turns, a few frames each, so whatever else is running slows both alike.
 // Nothing leaves this computer. Results print here and go to results.txt in the output folder; --shots also saves pictures.
+// --closeups skips the timing and saves the views where fine detail goes wrong: stone, sill, the empty window and the owl. It also counts the
+// points that flash for a moment on stone that should sit still.
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), http = require("node:http");
 const {spawn} = require("node:child_process");
 const args = process.argv.slice(2), opt = name => args.find(a => a.startsWith("--" + name + "="))?.split("=")[1];
 const root = path.join(__dirname, ".."), dir = path.resolve(opt("out") || path.join(root, "target/tmp/archway-bench"));
-const pages = args.filter(a => !a.startsWith("--")), shots = args.includes("--shots"), pair = args.includes("--pair"), limit = +(opt("limit") || (args.includes("--pair") ? 400000 : 120000));
+const pages = args.filter(a => !a.startsWith("--")), shots = args.includes("--shots"), closeups = args.includes("--closeups"), pair = args.includes("--pair"), limit = +(opt("limit") || (args.includes("--pair") ? 400000 : 120000));
 if (!pages.length) pages.push(path.join(root, "target/tmp/potion-archway.html"));
 fs.mkdirSync(dir, {recursive:true});
 const chrome = [process.env.CHROME, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -33,7 +35,7 @@ window.__links=L;const X=0x91B1,iv=setInterval(()=>{const g=window.__gl;if(g)for
 const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(k,...a){const c=gc.call(this,k,...a);if(c&&/webgl/.test(k)){window.__gl=c;c.getExtension("KHR_parallel_shader_compile")}return c};
 for(const [k,v] of [["innerWidth",()=>window.__W||1920],["innerHeight",()=>window.__H||1080],["devicePixelRatio",()=>1]])Object.defineProperty(window,k,{get:v});
 </script>`;
-function runInPage(label, rows, shots, pair) {
+function runInPage(label, rows, shots, pair, closeups) {
   const say = (k, v) => fetch("/r", {method:"POST", body:label + " " + k + " " + JSON.stringify(v)}).catch(() => {});
   const wait = ms => new Promise(r => setTimeout(r, ms)), c = new MessageChannel(), $ev = s => window.__ev(s);
   c.port1.onmessage = e => { if (e.data.type === "ready") c.port1.postMessage({type:"view", serial:1, view:{role:"dm", phase:"fight", encounter:"E",
@@ -58,6 +60,24 @@ function runInPage(label, rows, shots, pair) {
       window.__go = (view, n) => { $ev(view); step(3); sync(); const t = performance.now(); step(n); sync(); return (performance.now() - t) / n; };
       window.__size = async (w, h) => { window.__W = w; window.__H = h; window.dispatchEvent(new Event("resize")); await wait(900); step(2); sync(); };
       window.__ready = true; return;
+    }
+    if (closeups) {
+      const size = (w, h) => { window.__W = w; window.__H = h; window.dispatchEvent(new Event("resize")); };
+      const save = (n, q = .94) => fetch("/shot?" + label + "-" + n, {method:"POST", body:$ev("R.domElement.toDataURL('image/jpeg'," + q + ")")});
+      const flashes = (x, y, w, h) => { const a = document.createElement("canvas"), g = a.getContext("2d", {willReadFrequently:true}), n = w * h, top = new Uint8Array(n), sum = new Uint16Array(n), N = 40;
+        a.width = w; a.height = h; for (let f = 0; f < N; f++) { step(5); g.drawImage($ev("R.domElement"), x, y, w, h, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data;
+          for (let i = 0; i < n; i++) { const l = (d[i * 4] * 77 + d[i * 4 + 1] * 151 + d[i * 4 + 2] * 28) >> 8; sum[i] += l; if (l > top[i]) top[i] = l; } }
+        let k = 0; for (let i = 0; i < n; i++) if (top[i] - sum[i] / N > 40) k++; return k; };
+      size(2560, 1440); await wait(900); $ev("T=30;pitch=pitchT=-.1"); step(90); await save("table");
+      $ev("pitch=pitchT=.13"); step(90); await save("up");
+      c.port1.postMessage({type:"view", serial:2, view:{role:"dm", phase:"setup", encounter:"E", revision:2, round:0, acting:"", next:"", rows:[], abilities:[], letters:[], history:[]}});
+      await wait(600); $ev("pitch=pitchT=.13;frostU.frA.value=1"); step(120); $ev("frostU.frA.value=1"); step(1); await save("empty");
+      say("flashing points, left stone", flashes(120, 300, 300, 500)); say("flashing points, sill", flashes(560, 1100, 1400, 80));
+      for (const [n, z, x, y] of [["stone", 3, .02, .2], ["sill", 3, .3, .68]]) { $ev(`cam.setViewOffset(2560*${z},1440*${z},2560*${z}*${x},1440*${z}*${y},2560,1440)`); step(3); await save(n); }
+      $ev("cam.clearViewOffset();pitch=pitchT=.24;owlFly();owlF.t=4.7"); step(60); await save("owl-far");
+      for (let i = 0; i < 6; i++) { $ev("cam.clearViewOffset()"); step([1, 7, 7, 7, 130, 60][i]);
+        $ev("{const v=owlG.position.clone().project(cam);cam.setViewOffset(2560*6,1440*6,(v.x*.5+.5)*2560*6-1280,(.5-v.y*.5)*1440*6-720,2560,1440)}"); step(1); await save("owl" + i, .9); }
+      say("done", 1); return;
     }
     { const first = []; for (let i = 0; i < 90; i++) { const t = performance.now(); step(1); sync(); first.push(performance.now() - t); if (i % 10 === 9) await wait(1); }
       say("first frames ms", Array.from({length:9}, (_, i) => +(first.slice(i * 10, i * 10 + 10).reduce((a, b) => a + b) / 10).toFixed(1))); }
@@ -99,7 +119,7 @@ function pageFor(file, label) {
   let html = fs.readFileSync(file, "utf8").replace(/<title>[^<]*<\/title>/, m => m + before());
   html = html.replace("const q=new URLSearchParams(location.search).get('night')", "const q='snow'")
     .replace("window.__archway = {", "window.__ev=s=>eval(s);window.__archway = {");
-  return html.replace(/<\/body>/, () => "<script>(" + runInPage + ")(" + JSON.stringify(label) + "," + JSON.stringify(rows) + "," + shots + "," + pair + ")</script></body>");
+  return html.replace(/<\/body>/, () => "<script>(" + runInPage + ")(" + JSON.stringify(label) + "," + JSON.stringify(rows) + "," + shots + "," + pair + "," + closeups + ")</script></body>");
 }
 
 const out = []; let finish;
@@ -120,7 +140,7 @@ const server = http.createServer((req, res) => {
 server.listen(0, "127.0.0.1", async () => {
   for (const i of pair ? ["pair"] : served.keys()) {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "archway-bench-"));
-    for (const pass of pair ? ["side by side"] : ["cold", "warm"]) {
+    for (const pass of pair ? ["side by side"] : closeups ? ["closeups"] : ["cold", "warm"]) {
       say("=== " + (pair ? served.map(s => s[0]).join(" and ") : served[i][0]) + " " + pass);
       const child = spawn(chrome, ["--headless=new", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--force_high_performance_gpu",
         "--window-size=1920,1080", ...(process.env.CHROME_ARGS || "").split(" ").filter(Boolean), "http://127.0.0.1:" + server.address().port + "/" + i], {stdio:"ignore"});
