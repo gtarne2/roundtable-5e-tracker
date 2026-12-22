@@ -1,0 +1,173 @@
+/* The table ledger: the shared look of the classic player sheet and DM dashboard.
+   Loaded after both base style sheets. It changes type, surfaces and shape only, and takes
+   every background and line colour from the palette tokens, so all palettes follow it.
+   Ruled lines separate things; boxes are kept for things you can press or type into.
+   Gold still means "whose turn" or "the main thing to do". */
+
+:root {
+  --round: 3px;
+  --control-round: 3px;
+  --sans: "Roundtable Sans", "Segoe UI", system-ui, sans-serif;
+  --serif: "Roundtable Serif", "Palatino Linotype", Constantia, Georgia, serif;
+  --on-gold: #1d160b;
+  font-family: var(--sans);
+  /* Alegreya is small for its point size; match the x-height the layout was built around. */
+  font-size-adjust: .5;
+}
+/* The `font` shorthand resets these two, so they are set on every element rather than inherited. */
+:where(*, ::before, ::after) { font-variant-numeric: lining-nums tabular-nums; font-size-adjust: .5; }
+/* A label hidden with font-size 0 must stay hidden. */
+.pin-button { font-size-adjust: none; }
+body { font-family: var(--sans); }
+h1, h2, .brand strong, .identity h1, .dm-member-name, .dm-enemy-head h3, .dm-round,
+.sheet-heading h2, .reference-card h3, .option-inspector h2, #round-number {
+  font-family: var(--serif); letter-spacing: 0;
+}
+
+/* Page and top bar: one flat sheet, ruled off. */
+body, body.dm-page { background-image: none; }
+.command-bar, .dm-topbar {
+  background: var(--base); box-shadow: none; backdrop-filter: none; border-bottom: 1px solid var(--line-strong);
+}
+.brand-mark, .dm-brand-mark { background: none; border: 0; border-radius: 0; }
+.brand-mark { font: 700 26px/1 var(--serif); }
+.brand small, .product-name { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--faint); }
+
+/* Tabs are underlined words, not chips. */
+.command-nav a, .command-nav button, .action-tabs a,
+.command-nav :is(a, button)[aria-current], .action-tabs a[data-current] {
+  border-width: 0 0 2px; border-style: solid; border-radius: 0; background: transparent; box-shadow: none;
+}
+.command-nav a, .command-nav button, .action-tabs a { border-color: transparent; }
+.command-nav :is(a, button)[aria-current], .action-tabs a[data-current] { border-color: var(--gold); color: var(--text); font-weight: 700; }
+.command-nav :is(a, button):hover, .action-tabs a:hover { background: var(--surface); }
+.action-tabs { border-bottom-color: var(--line-strong); }
+
+/* Buttons: flat, square-shouldered; one solid gold for the main action on screen. */
+.dm-primary, .gold-button:not(:disabled), #next-turn, #start-encounter, .party-template-send {
+  background: var(--gold); border-color: var(--gold); color: var(--on-gold); font-weight: 700;
+}
+.dm-primary:hover:not(:disabled), .gold-button:hover:not(:disabled), #next-turn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--gold) 82%, #fff); border-color: var(--gold);
+}
+.dm-primary:disabled { background: var(--surface); border-color: var(--line); color: var(--faint); }
+/* Only the main action and dangerous ones colour their icon. */
+button .icon { color: var(--faint); }
+.dm-primary .icon { color: var(--on-gold); }
+.dm-primary:disabled .icon { color: var(--faint); }
+.dm-danger .icon, .dm-danger-quiet .icon { color: var(--red); }
+
+/* Tags and counters are small square labels. */
+.dm-badge, .dm-pill, .dm-tag, .dm-temp, .dm-round, .dm-cost, .dm-condition-pick, .dm-quick-target,
+.option-badges > span, .party-chip-count, #party-controls .party-status, .economy-chip, .rules-kind, .rules-chip,
+.tracker-toggle, .tracker-chip {
+  border-radius: 2px;
+}
+.dm-round { background: none; border: 0; padding: 0; font-size: 18px; }
+.dm-cost, .dm-field, .dm-add-bar label, .dm-action-pick label, .dm-action-catalog h4, .dm-group-label,
+.dm-stat-label, .dm-areas h3, .dm-waiting h3, .stat-card h3, .focus-status h2, .kind, .party-template-label {
+  text-transform: none; letter-spacing: 0;
+}
+.dm-field, .dm-add-bar label, .dm-action-pick label, .dm-stat-label { font-size: 13px; }
+
+/* Empty states are plain sentences. */
+.dm-empty, .dm-turns-empty, .dm-focus-empty {
+  border: 0; border-top: 1px solid var(--line-soft); border-radius: 0; text-align: left; align-items: flex-start;
+  padding-inline: 0;
+}
+.dm-hint { text-align: left; }
+
+/* DM dashboard: columns on one page, divided by rules. */
+.dm-panel { background: none; box-shadow: none; border: 0; border-radius: 0; padding: 0; }
+@media (min-width: 1500px) {
+  .dm-party { border-left: 1px solid var(--line); padding-left: 20px; }
+  .dm-shell:has(#dm-initiative[hidden]) .dm-party { border-left: 0; padding-left: 0; }
+}
+.dm-shell { gap: 22px; }
+.panel-heading { border-bottom: 2px solid var(--line-strong); padding-bottom: 6px; }
+h2 { font-size: 19px; }
+
+.dm-turns { gap: 0; }
+.dm-turn, .dm-turn:hover, .dm-turn[data-next=true] {
+  border-width: 0 0 1px; border-color: var(--line-soft); border-radius: 0; background: transparent; box-shadow: none;
+}
+.dm-turn:hover { background: var(--surface); }
+.dm-turn[data-selected=true] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-hover); }
+.dm-turn[data-current=true] {
+  background: color-mix(in srgb, var(--gold) 16%, var(--base)); border-color: var(--gold); box-shadow: inset 0 1px 0 var(--gold);
+}
+.dm-turn[data-current=true][data-selected=true] { box-shadow: inset 0 0 0 1px var(--gold); }
+.dm-turn[data-current=true]::before { content: none; }
+.dm-turn-score, .dm-turn[data-kind=enemy] .dm-turn-score, .dm-turn[data-kind=companion] .dm-turn-score {
+  background: none; border: 0; border-radius: 2px; font: 700 21px var(--serif);
+}
+.dm-turn[data-kind=enemy] .dm-turn-score { color: var(--red); }
+.dm-turn[data-kind=companion] .dm-turn-score { color: var(--teal); }
+.dm-turn[data-current=true] .dm-turn-score { background: var(--gold); color: var(--on-gold); }
+
+.dm-hp-meter { height: 4px; border-radius: 0; }
+.dm-turn-hp .dm-hp-meter { height: 3px; }
+
+.dm-enemy-card, .dm-actions, .dm-stat-details {
+  background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding-inline: 0;
+}
+.dm-enemy-card:first-child { border-top: 0; padding-top: 0; }
+.dm-enemy-head h3 { font-size: 26px; }
+.dm-stat-details > summary { padding-inline: 0; }
+.dm-stat { background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 10px; }
+
+.dm-party-list { gap: 0; }
+.dm-member {
+  background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0;
+}
+.dm-owlbear { background: none; border: 0; border-radius: 0; padding: 12px 0 0; border-top: 1px solid var(--line); }
+.dm-waiting { background: none; border: 0; border-block: 1px solid var(--line); border-radius: 0; padding-inline: 0; }
+.dm-rule-detail, .dm-rule-text { background: var(--panel); }
+
+/* The DM's Inspect view: figures in ruled columns. */
+:is(#dm-inspector-content, .dm-sheet-details) dl { gap: 8px 0; }
+:is(#dm-inspector-content, .dm-sheet-details) dl div { background: none; border-width: 0 0 0 1px; border-radius: 0; }
+.dm-action-card { border-radius: 2px; }
+
+/* Player sheet: flat regions; the figures sit on ruled columns instead of in tiles. */
+.overview, #encounter, .combat-workspace, .sidebar-reference > section {
+  background: var(--panel); box-shadow: none; border-color: var(--line); border-radius: var(--round);
+}
+#encounter, .sidebar-reference > section { background: none; border-width: 2px 0 0; border-radius: 0; border-color: var(--line-strong); }
+#combat-turn-order .initiative-score { background: none; border: 0; }
+.overview { border-width: 0 0 2px; border-radius: 0; border-color: var(--line-strong); background: none; }
+.stat-card, #concentration, .ability-tile {
+  background: none; border-width: 0 0 0 1px; border-radius: 0; border-color: var(--line);
+}
+.ability-tile:not(:first-child) { border-left-color: var(--line-soft); }
+.ability-tile:hover:not(:disabled) { background: var(--surface); }
+.hp-card { background: none; border-color: var(--line); }
+.stat-number { font-family: var(--serif); }
+.ability-tile strong { font-family: var(--serif); font-size: 23px; }
+#concentration:has(.has-concentration) { background: color-mix(in srgb, var(--gold) 9%, transparent); }
+.identity-mark { background: var(--surface); border: 0; border-radius: 2px; }
+#encounter-resources li { background: none; border-width: 0 1px 0 0; border-radius: 0; padding-right: 8px; }
+
+.option-category > h3 {
+  background: none; border: 0; border-bottom: 2px solid var(--line-strong); border-radius: 0;
+  padding-inline: 2px; font: 700 17px var(--serif); color: var(--text);
+}
+.option-row, .option-row:last-child { background: none; border-width: 0 0 1px; border-color: var(--line-soft); border-radius: 0; }
+.option-row:hover { background: var(--surface); }
+.option-row.selected-option, .option-row.selected-option:hover { background: var(--raised); }
+.option-title { font-size: 16px; font-weight: 700; }
+.option-badges > span { background: none; border-color: var(--line-strong); color: var(--muted); font-weight: 500; }
+.option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--teal); }
+.option-badges .unavailable-badge, .option-unavailable .row-quantity { background: none; border-color: var(--red); color: var(--red); }
+
+.reference-card { background: none; border-width: 2px 0 0; border-radius: 0; border-color: var(--line-strong); padding-inline: 2px; }
+.journal-columns > div { border-radius: var(--round); }
+#combat-turn-order li[aria-current] { background: color-mix(in srgb, var(--gold) 16%, var(--panel)); }
+
+/* Pop-ups keep an edge and a shadow: they sit above the page. */
+dialog { border-radius: 4px; border-color: var(--line-strong); }
+.sidebar-reference > section > .rail-heading { background: var(--base); padding-inline: 0; }
+#encounter { padding-inline: 2px; }
+.feature-list { gap: 0; column-gap: 24px; }
+.feature-row { background: none; border-width: 0 0 1px; border-color: var(--line); border-radius: 0; padding-inline: 2px; }
+.feature-chip { border-radius: 2px; }

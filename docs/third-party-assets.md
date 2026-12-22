@@ -15,13 +15,17 @@ The player sheet also draws icons with CSS masks from data URIs defined as `--gi
 
 The dashboard footer and the player sheet's ⚙ Settings → About show the credit. Keep this table, the footer and About in step when adding icons.
 
+## Fonts
+
+`src/combat/fonts.css` embeds subsets of Alegreya Sans and Alegreya (Huerta Tipográfica) from the `@fontsource` 5.3.1 packages, under the SIL Open Font License 1.1. Both the player sheet and the DM dashboard use them, so the pages look the same offline on every computer.
+
 ## Wishing Pool
 
 The Windows DM scene bundles [Three.js under MIT](../concepts/wishing-pool/vendor/three-LICENSE.txt) and the [EB Garamond fonts under SIL OFL 1.1](../concepts/wishing-pool/art/OFL.txt). The scene builder embeds the full notices in the offline HTML alongside the assets.
 
 ## Notices in the packages
 
-The Windows zip and the Mac app ship `LICENSE.txt` (the project's MIT License), the two SRD notices and `THIRD-PARTY-NOTICES.txt`. That file lists every Rust crate compiled into the programs with its license text, plus the Owlbear Rodeo SDK and game-icons.net. After changing `Cargo.toml` or `Cargo.lock`, run `python tools/build-third-party-notices.py` (needs cargo) and commit the result; the Windows build fails on a stale file (`--check`).
+The Windows zip and the Mac app ship `LICENSE.txt` (the project's MIT License), the two SRD notices and `THIRD-PARTY-NOTICES.txt`. That file lists every Rust crate compiled into the programs with its license text, plus the fonts, the Owlbear Rodeo SDK and game-icons.net. After changing `Cargo.toml` or `Cargo.lock`, run `python tools/build-third-party-notices.py` (needs cargo) and commit the result; the Windows build fails on a stale file (`--check`).
 
 The icons in `icons/` (R97: conditions, damage types, concentration, rests, death saves, the HP heart and End encounter) are not third-party. They were drawn for this project in a style like [Lucide](https://lucide.dev) (24×24, 2px round stroke) but copy no Lucide paths, so they need no credit.
 
