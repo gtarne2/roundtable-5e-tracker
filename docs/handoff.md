@@ -1,6 +1,6 @@
 # Current development handoff
 
-**Cloud Linux · Classic UI refinement (R130) · based on `dev` at `41ed926`**
+**Cloud Linux · Classic UI refinement (R132) · based on `dev` at `41ed926`**
 
 **Current result** — The classic player sheet and DM dashboard share a new look in `src/combat/theme.css`: warm ink colours, Alegreya type, ruled lists instead of nested cards, underlined tabs and flat buttons. No markup, behaviour or saved data changed, apart from the default palette's name (**Ink**, stored as `midnight`). The combat scenes keep their own styling.
 
