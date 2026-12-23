@@ -4,6 +4,8 @@
 
 Players see revealed enemies' conditions, Down and (with the DM's setting) Bloodied in the Classic turn list, plus the conditions and downed state other players share. Roll Bonuses rows are one height. Twelve icons are redrawn and effect and damage-type icons are 16 px, with Owlbear badges rebuilt to match. Checked with a DM and two players in the Linux harness; not yet on Windows. The 3D scenes don't show these fields to players: `src/scenes/player.js` doesn't pass them on.
 
+**DM character and enemy panel (R133), based on `dev` at 3b85dba** — Larger character details, unprepared spells in their own list, an HP line modelled on the player sheet, and damage or healing from the turn list. Code is in `launcher/dm-initiative.js` (`hpAmount`, `quickHp`, `playerHp`, `openRowHp`), `launcher/dm-dashboard.js` (`dmCharacterSections`) and `launcher/dm-dashboard.css`. **Next** — Grant tries it at 1440p.
+
 **Cloud Linux · Potion Archway R131 on `claude/project-thread-e2bupa`, stacked on R130 (`claude/project-thread-8dy2ig`, 83d82b1)**
 
 **App icon (R136, `claude/project-thread-sbjlju`)** — The launcher exe, its windows and the tray show a round table with a d20, from `launcher/icon/roundtable.ico`. Built by `tools/build-app-icon.cjs`. Browser tabs, the Mac app and the two helper exes keep their default icons.

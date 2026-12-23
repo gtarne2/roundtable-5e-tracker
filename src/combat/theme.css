@@ -57,6 +57,17 @@ button .icon { color: var(--faint); }
 .dm-primary:disabled .icon { color: var(--faint); }
 .dm-danger .icon, .dm-danger-quiet .icon { color: var(--red); }
 
+/* One colour, one meaning on both screens (R133). Green is health: HP figures, HP bars and healing.
+   Red is harm: damage, 0 HP, enemies and buttons that end or remove something. Blue is temporary HP.
+   Violet is concentration.
+   Gold is whose turn it is, the main action, and what you can still spend: actions, slots. */
+[data-hp-op=damage] { border-color: #81565b; color: #fac9c7; }
+[data-hp-op=heal] { border-color: #2f6a48; color: #a9e3bd; }
+[data-hp-op=temp] { border-color: #3d5a80; color: #bbd8ff; }
+:is([data-hp-op=damage], .dm-danger, .dm-danger-quiet, .danger-outline):hover:not(:disabled) { border-color: #c78288; }
+[data-hp-op=heal]:hover:not(:disabled) { border-color: var(--green); }
+:is([data-hp-op], .dm-danger, .dm-danger-quiet):disabled { color: var(--faint); border-color: var(--line-soft); }
+
 /* Tags and counters are small square labels. */
 .dm-badge, .dm-pill, .dm-tag, .dm-temp, .dm-round, .dm-cost, .dm-condition-pick, .dm-quick-target,
 .option-badges > span, .party-chip-count, #party-controls .party-status, .economy-chip, .rules-kind, .rules-chip,
@@ -157,7 +168,8 @@ h2 { font-size: 19px; }
 .option-row.selected-option, .option-row.selected-option:hover { background: var(--raised); }
 .option-title { font-size: 16px; font-weight: 700; }
 .option-badges > span { background: none; border-color: var(--line-strong); color: var(--muted); font-weight: 500; }
-.option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--teal); }
+.option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--text); }
+.option-badges .focus-badge { color: var(--violet); }
 .option-badges .unavailable-badge, .option-unavailable .row-quantity { background: none; border-color: var(--red); color: var(--red); }
 
 .reference-card { background: none; border-width: 2px 0 0; border-radius: 0; border-color: var(--line-strong); padding-inline: 2px; }

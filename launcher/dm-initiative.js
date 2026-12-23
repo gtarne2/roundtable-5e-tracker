@@ -74,6 +74,11 @@ function setupDmInitiative(request, refresh) {
     // R105: a tick is not a pick.
     if (event.target.closest(".dm-turn-tick")) return;
     const item = event.target.closest("[data-row]");
+    // R133: the HP figure opens a small damage box and leaves the selection alone.
+    if (item && event.target.closest("button.dm-turn-hp")) {
+      if (rowHp.dataset.row === item.dataset.row) closeRowHp(); else openRowHp(item.dataset.row);
+      return;
+    }
     if (!item || order.value === item.dataset.row) return;
     order.value = item.dataset.row;
     order.dispatchEvent(new Event("change"));
@@ -97,7 +102,11 @@ function setupDmInitiative(request, refresh) {
       item.dataset.row = row.id;
       const enemy = row.enemy;
       item.dataset.kind = enemy ? "enemy" : row.lair ? "lair" : row.damage_recipient ? "player" : "companion";
-      if (board.running && row.id === board.current) item.dataset.current = "true";
+      // The gold row is the current turn and the next one follows it, so neither is spelled out.
+      if (board.running && row.id === board.current) {
+        item.dataset.current = "true";
+        item.setAttribute("aria-current", "true");
+      }
       // R102: an enemy at 0 HP keeps its row but Next Turn skips it.
       const defeated = enemy ? enemy.hp === 0 : Boolean(row.lair && lairSkipped(row));
       if (defeated) item.dataset.defeated = "true";
@@ -113,17 +122,16 @@ function setupDmInitiative(request, refresh) {
       }
       title.append(make("span", shownName(row)));
       if (typeName(row)) title.append(make("small", typeName(row), "dm-turn-type"));
-      if (enemy) title.append(icon(enemy.revealed ? "eyeball" : "invisible"));
+      // Only hidden enemies are marked: a revealed one is the ordinary case.
+      if (enemy && !enemy.revealed) title.append(icon("invisible"));
       body.append(title);
       const sub = [];
-      if (board.running && row.id === board.current) sub.push("Current turn");
-      else if (board.running && row.id === board.next && board.next !== board.current) sub.push("Up next");
       if (defeated) sub.push(row.lair ? "Its creature is down · turn skipped" : "Defeated · turn skipped");
       if (row.lair) {
         const pick = board.running && lairPick(row, board.round);
         sub.push(pick ? "This round: " + pick : "Lair action on 20, after ties");
       }
-      if (enemy) sub.push(enemy.revealed ? "Revealed" : "Hidden from players");
+      if (enemy && !enemy.revealed) sub.push("Hidden");
       if (enemy?.template?.pack.edition) sub.push(enemy.template.pack.edition);
       if (row.shared?.length) sub.push("with " + row.shared.join(", "));
       if (enemy?.conditions) sub.push(enemy.conditions);
@@ -138,7 +146,8 @@ function setupDmInitiative(request, refresh) {
       }
       item.append(score, body);
       if (hp) {
-        const side = make("span", null, "dm-turn-hp");
+        const side = make(enemy && enemy.hp == null ? "span" : "button", null, "dm-turn-hp");
+        if (side.localName === "button") Object.assign(side, {type:"button", tabIndex:-1, title:"Damage or heal " + shownName(row)});
         side.append(make("span", (hp.current ?? "—") + " / " + (hp.max ?? "—")), meter(hp.current, hp.max));
         item.append(side);
       }
@@ -147,7 +156,47 @@ function setupDmInitiative(request, refresh) {
       return item;
     }));
     renderTicked();
+    placeRowHp();
   }
+  // R133: damage or healing from the turn list. The box floats by the row's HP figure, outside
+  // the list, so a refresh of the list never takes the cursor out of it. Like the ticks it is a
+  // pointer shortcut; D and the selected creature's card do the same from the keyboard.
+  const rowHp = el("dm-row-hp");
+  function closeRowHp() {
+    rowHp.hidden = true;
+    delete rowHp.dataset.row;
+    rowHp.replaceChildren();
+    for (const open of turns.querySelectorAll("button.dm-turn-hp[data-open]")) delete open.dataset.open;
+  }
+  function openRowHp(id) {
+    const row = room?.combat?.rows.find(r => r.id === id);
+    closeRowHp();
+    if (!row) return;
+    const options = {draft:hpDraft(), compact:true, done:closeRowHp};
+    rowHp.dataset.row = id;
+    rowHp.append(row.enemy ? quickHp(row, options) : playerHp(row, options));
+    rowHp.hidden = false;
+    placeRowHp();
+    rowHp.querySelector("input").focus({preventScroll:true});
+  }
+  function placeRowHp() {
+    if (rowHp.hidden) return;
+    const figure = turns.querySelector(`[data-row="${CSS.escape(rowHp.dataset.row)}"] button.dm-turn-hp`);
+    if (!figure) return closeRowHp();
+    figure.dataset.open = "true";
+    const box = figure.getBoundingClientRect(), frame = rowHp.offsetParent.getBoundingClientRect();
+    rowHp.style.top = box.bottom - frame.top + 5 + "px";
+    rowHp.style.right = Math.max(0, frame.right - box.right) + "px";
+  }
+  rowHp.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeRowHp();
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!rowHp.hidden && !event.target.closest?.("#dm-row-hp, button.dm-turn-hp")) closeRowHp();
+  });
+  window.addEventListener("resize", placeRowHp);
   // R105: tick several creatures, then give them one damage roll ("Damage several"). The
   // ticks are a pointer shortcut; the form lists the same creatures for the keyboard.
   const ticked = new Set();
@@ -443,6 +492,19 @@ function setupDmInitiative(request, refresh) {
   const standing = () => (room?.combat?.rows || []).filter(r => r.enemy && r.enemy.hp !== 0);
   el("dm-end-keep").onclick = () => { endCheck.hidden = true; };
   el("dm-end-confirm").onclick = () => { endCheck.hidden = true; change({kind:"end"}); };
+  // R133: the HP line reads like the player sheet's HP section: a large figure, the amount box
+  // with its buttons beside it, and the bar underneath.
+  function vitalsLine(current, max, temporary) {
+    const line = make("div", null, "dm-vitals"), track = meter(current, max);
+    const figure = make("div", null, "dm-hp-figure");
+    figure.dataset.band = track.dataset.band;
+    const label = make("span", null, "dm-hp-text");
+    label.append(ownIcon("hp"), make("span", "HP"));
+    figure.append(label, make("strong", (current ?? "—") + " / " + (max ?? "—")));
+    if (temporary) figure.append(make("span", "+" + temporary + " temp HP", "dm-temp"));
+    line.append(figure);
+    return line;
+  }
   let cardKey;
   function renderEnemyCard(row) {
     const card = el("dm-enemy-detail");
@@ -453,8 +515,11 @@ function setupDmInitiative(request, refresh) {
     card.hidden = !row;
     // Keep folded detail sections the DM opened across refreshes.
     const open = new Set([...card.querySelectorAll("details[open] > summary")].map(s => s.textContent.replace(/ \(\d+\)$/, "")));
+    // Keep the cursor in the damage box when a refresh redraws the card.
+    const typing = document.activeElement?.matches(".dm-hp-amount") && card.contains(document.activeElement);
     card.replaceChildren();
     queueMicrotask(() => {
+      if (typing) card.querySelector(".dm-hp-amount")?.focus({preventScroll:true});
       for (const fold of card.querySelectorAll("details > summary")) if (open.has(fold.textContent.replace(/ \(\d+\)$/, ""))) fold.parentElement.open = true;
     });
     if (!row) return;
@@ -474,18 +539,14 @@ function setupDmInitiative(request, refresh) {
     if (!enemy) {
       const vitals = row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
       if (vitals) {
-        const stats = make("div", null, "dm-enemy-stats");
-        const hp = make("div", null, "dm-enemy-hp");
-        const label = make("span", null, "dm-hp-text");
-        label.append(ownIcon("hp"), make("span", "HP " + (vitals.current_hp ?? "—") + " / " + (vitals.max_hp ?? "—")));
-        if (vitals.temporary_hp) label.append(make("span", "+" + vitals.temporary_hp + " temp", "dm-temp"));
-        hp.append(label, meter(vitals.current_hp, vitals.max_hp));
-        stats.append(hp);
+        const stats = vitalsLine(vitals.current_hp, vitals.max_hp, vitals.temporary_hp);
         if (vitals.effective_ac != null) {
           const armor = make("span", null, "dm-stat dm-ac");
           armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(vitals.effective_ac)));
           stats.append(armor);
         }
+        if (row.damage_recipient) stats.append(playerHp(row));
+        stats.append(meter(vitals.current_hp, vitals.max_hp));
         card.append(stats);
         const tags = make("div", null, "dm-tags");
         const dying = dmDeathSaves(vitals);
@@ -500,7 +561,7 @@ function setupDmInitiative(request, refresh) {
         if (vitals.inspiration) tags.append(iconTag(null, "★ Inspiration", "dm-tag dm-inspired"));
         if (tags.childElementCount) card.append(tags);
       }
-      if (row.damage_recipient) card.append(playerHp(row));
+      if (row.damage_recipient && !vitals) card.append(playerHp(row));
       if (row.damage_recipient && !vitals?.inspiration) card.append(dmInspireButton(room, row.damage_recipient));
       const details = member?.inspection?.details;
       if (details) {
@@ -510,17 +571,13 @@ function setupDmInitiative(request, refresh) {
       }
       return;
     }
-    const stats = make("div", null, "dm-enemy-stats");
-    const hp = make("div", null, "dm-enemy-hp");
-    const label = make("span", null, "dm-hp-text");
-    label.append(ownIcon("hp"), make("span", "HP " + (enemy.hp ?? "—") + " / " + (enemy.max_hp ?? "—")));
-    hp.append(label, meter(enemy.hp, enemy.max_hp));
+    const stats = vitalsLine(enemy.hp, enemy.max_hp);
     const armor = make("span", null, "dm-stat dm-ac");
     armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(enemy.ac ?? "—")));
     const init = make("span", null, "dm-stat");
     init.append(icon("dice-twenty-faces-twenty"), make("span", "Init", "dm-stat-label"), make("strong", String(row.score)));
-    stats.append(hp, armor, init);
-    card.append(stats, quickHp(row));
+    stats.append(armor, quickHp(row), init, meter(enemy.hp, enemy.max_hp));
+    card.append(stats);
     if (conditionList(enemy).length) {
       const tags = make("div", null, "dm-tags");
       for (const condition of conditionList(enemy)) {
@@ -611,138 +668,170 @@ function setupDmInitiative(request, refresh) {
   // amount survives the dashboard's refresh. A damage type applies the enemy's imported
   // immunities, resistances and vulnerabilities; "Magical" decides clauses such as "from
   // nonmagical attacks".
-  let quickAmount = "", quickFocus = false, quickType = "", quickMagical = false;
   // R112: a second amount with its own type, such as a flame tongue's fire beside its slashing.
-  let quickTwo = false, quickExtra = "", quickExtraType = "";
+  function hpDraft() { return {amount:"", type:"", magical:false, two:false, extra:"", extraType:""}; }
+  const enemyDraft = hpDraft(), playerDraft = hpDraft();
+  // The number box shared by the enemy card, the player card and the turn list.
+  function hpAmount(row, draft, compact) {
+    const amount = Object.assign(document.createElement("input"), {type:"number", min:0, max:100000, inputMode:"numeric", value:draft.amount, placeholder:"HP"});
+    amount.className = "dm-hp-amount";
+    amount.setAttribute("aria-label", "HP change for " + shownName(row));
+    if (!compact) {
+      amount.setAttribute("aria-keyshortcuts", "D");
+      amount.title = "Press D to jump here. Enter deals the damage.";
+    } else amount.title = "Enter deals the damage. Esc closes.";
+    amount.oninput = () => { draft.amount = amount.value; };
+    return amount;
+  }
+  function hpButton(label, op, type = "button") {
+    const button = Object.assign(make("button", label), {type, disabled:busy});
+    button.dataset.hpOp = op;
+    return button;
+  }
   // Both presentations commit the final HP adjustment through the same room writer.
-  async function applyEnemyHp(row, delta) {
+  function applyEnemyHp(row, delta) { return writeEnemyHp(row, row.enemy.hp + delta); }
+  async function writeEnemyHp(row, value) {
     const enemy = row.enemy;
-    const hp = delta <= 0 ? Math.max(0, enemy.hp + delta) : Math.min(enemy.max_hp ?? Number.MAX_SAFE_INTEGER, enemy.hp + delta);
+    const hp = Math.max(0, Math.min(enemy.max_hp ?? Number.MAX_SAFE_INTEGER, value));
     const next = {revealed:enemy.revealed, hp, max_hp:enemy.max_hp, ac:enemy.ac};
     for (const name of ["name","alias","conditions","notes"]) next[name] = enemy[name] ?? "";
     const board = room.combat;
-    const source = delta < 0 && board.running && board.current && board.current !== row.id ? board.current : undefined;
+    const source = enemy.hp != null && hp < enemy.hp && board.running && board.current && board.current !== row.id ? board.current : undefined;
     return await change({kind:"enemy", id:row.id, score:row.score, enemy:next, ...(source ? {source} : {})}) ? hp : null;
   }
-  function quickHp(row) {
-    const enemy = row.enemy;
-    const defenses = enemy.template?.monster.stats.defenses;
-    const box = make("form", null, "dm-quick-hp");
-    const amount = Object.assign(document.createElement("input"), {type:"number", min:1, max:100000, value:quickAmount, placeholder:"Amount"});
-    amount.setAttribute("aria-label", "HP change for " + shownName(row));
-    amount.setAttribute("aria-keyshortcuts", "D");
-    amount.title = "Press D to jump here";
-    amount.oninput = () => { quickAmount = amount.value; };
-    amount.onfocus = () => { quickFocus = true; };
-    amount.onblur = () => { quickFocus = false; };
+  function quickHp(row, {draft = enemyDraft, compact = false, done} = {}) {
+    const defenses = row.enemy.template?.monster.stats.defenses;
+    const box = make("form", null, "dm-quick-hp" + (compact ? " dm-quick-compact" : ""));
+    const amount = hpAmount(row, draft, compact);
     const type = document.createElement("select");
     type.setAttribute("aria-label", "Damage type");
     type.append(new Option("Any type", ""), ...monsterAssist.DAMAGE_TYPES.map(t => new Option(t.charAt(0).toUpperCase() + t.slice(1), t)));
-    type.value = quickType;
-    const magicalBox = Object.assign(document.createElement("input"), {type:"checkbox", checked:quickMagical});
+    type.value = draft.type;
+    const magicalBox = Object.assign(document.createElement("input"), {type:"checkbox", checked:draft.magical});
     const magical = make("label", null, "dm-quick-magical");
     magical.append(magicalBox, " Magical or silvered");
     magical.title = "For clauses such as \"from nonmagical attacks\". Spells count as magical.";
     const hint = make("span", "", "dm-quick-defense");
     const typeOptions = select => select.append(...monsterAssist.DAMAGE_TYPES.map(t => new Option(t.charAt(0).toUpperCase() + t.slice(1), t)));
-    const extra = Object.assign(document.createElement("input"), {type:"number", min:0, max:100000, value:quickExtra, placeholder:"Second", hidden:!quickTwo});
+    const extra = Object.assign(document.createElement("input"), {type:"number", min:0, max:100000, value:draft.extra, placeholder:"Second", hidden:!draft.two});
     extra.setAttribute("aria-label", "Second damage amount for " + shownName(row));
-    const extraType = Object.assign(document.createElement("select"), {hidden:!quickTwo});
+    const extraType = Object.assign(document.createElement("select"), {hidden:!draft.two});
     extraType.setAttribute("aria-label", "Second damage type");
     typeOptions(extraType);
-    extraType.value = quickExtraType || "fire";
-    const more = Object.assign(make("button", quickTwo ? "−" : "+", "dm-quick-more"), {type:"button",
-      title: quickTwo ? "Back to one damage type" : "Add a second damage type, such as fire on top of slashing"});
+    extraType.value = draft.extraType || "fire";
+    const more = Object.assign(make("button", draft.two ? "−" : "+", "dm-quick-more"), {type:"button",
+      title: draft.two ? "Back to one damage type" : "Add a second damage type, such as fire on top of slashing"});
     more.setAttribute("aria-label", more.title);
     more.onclick = () => {
-      quickTwo = !quickTwo;
-      quickExtraType = extraType.value;
-      if (!quickTwo) quickExtra = extra.value = "";
-      extra.hidden = extraType.hidden = !quickTwo;
-      more.textContent = quickTwo ? "−" : "+";
-      more.title = quickTwo ? "Back to one damage type" : "Add a second damage type, such as fire on top of slashing";
+      draft.two = !draft.two;
+      draft.extraType = extraType.value;
+      if (!draft.two) draft.extra = extra.value = "";
+      extra.hidden = extraType.hidden = !draft.two;
+      more.textContent = draft.two ? "−" : "+";
+      more.title = draft.two ? "Back to one damage type" : "Add a second damage type, such as fire on top of slashing";
       more.setAttribute("aria-label", more.title);
       show();
-      if (quickTwo) extra.focus();
+      if (draft.two) extra.focus();
     };
     const check = (kind = type.value) => monsterAssist.defense(defenses, kind, {magical: magicalBox.checked});
     // Each part meets its own defense, then they add up.
     const parts = () => {
       const list = [{value: amount.valueAsNumber, result: check()}];
-      if (quickTwo && Number.isInteger(extra.valueAsNumber) && extra.valueAsNumber > 0) list.push({value: extra.valueAsNumber, result: check(extraType.value)});
+      if (draft.two && Number.isInteger(extra.valueAsNumber) && extra.valueAsNumber > 0) list.push({value: extra.valueAsNumber, result: check(extraType.value)});
       return list;
     };
     const show = () => {
       const list = parts();
-      magical.hidden = !list.some(part => part.result.qualified) && !(quickTwo && check(extraType.value).qualified);
+      magical.hidden = !list.some(part => part.result.qualified) && !(draft.two && check(extraType.value).qualified);
       const notes = list.map(part => part.result.note).filter(Boolean);
       const known = list.every(part => Number.isInteger(part.value) && part.value > 0);
       const raw = list.reduce((sum, part) => sum + part.value, 0), taken = list.reduce((sum, part) => sum + part.result.apply(part.value), 0);
-      hint.textContent = notes.length ? notes.join(", ") + (known ? ": " + raw + " → " + taken : "") : quickTwo && known && list.length > 1 ? "Total " + raw : "";
+      hint.textContent = notes.length ? notes.join(", ") + (known ? ": " + raw + " → " + taken : "") : draft.two && known && list.length > 1 ? "Total " + raw : "";
     };
-    type.onchange = () => { quickType = type.value; show(); };
-    extra.oninput = () => { quickExtra = extra.value; show(); };
-    extraType.onchange = () => { quickExtraType = extraType.value; show(); };
-    magicalBox.onchange = () => { quickMagical = magicalBox.checked; show(); };
+    type.onchange = () => { draft.type = type.value; show(); };
+    extra.oninput = () => { draft.extra = extra.value; show(); };
+    extraType.onchange = () => { draft.extraType = extraType.value; show(); };
+    magicalBox.onchange = () => { draft.magical = magicalBox.checked; show(); };
     amount.addEventListener("input", show);
     show();
-    const apply = async sign => {
-      const value = amount.valueAsNumber;
-      if (!Number.isInteger(value) || value < 1 || enemy.hp == null) {
-        status.textContent = enemy.hp == null ? "Set this enemy's HP in Edit enemy first." : "Type a whole number first.";
-        return;
-      }
-      const list = sign < 0 ? parts() : [{value, result: {note: "", apply: n => n}}];
-      const result = {note: list.map(part => part.result.note).filter(Boolean).join(", ")};
+    const apply = async op => {
+      if (busy) return;
+      // The row as it is now: the turn list's box can outlive a few changes to it.
+      const live = room?.combat?.rows.find(r => r.id === row.id), value = amount.valueAsNumber;
+      if (!live?.enemy) return;
+      if (!Number.isInteger(value) || value < (op === "set" ? 0 : 1) || value > 100000) { status.textContent = "Type a whole number first."; amount.focus(); return; }
+      if (live.enemy.hp == null && op !== "set") { status.textContent = "This enemy has no HP yet. Type it and press Set HP."; return; }
+      const list = op === "damage" ? parts() : [{value, result: {note: "", apply: n => n}}];
+      const note = list.map(part => part.result.note).filter(Boolean).join(", ");
       const raw = list.reduce((sum, part) => sum + part.value, 0);
       const taken = list.reduce((sum, part) => sum + part.result.apply(part.value), 0);
-      const hp = await applyEnemyHp(row, sign < 0 ? -taken : value);
-      if (hp != null) {
-        quickAmount = quickExtra = "";
-        const why = result.note && taken !== raw ? " (" + raw + ", " + result.note + ")" : list.length > 1 ? " (" + list.map(part => part.value).join(" + ") + ")" : "";
-        status.textContent = (sign < 0 ? "Damaged " + shownName(row) + " by " + taken + why : "Healed " + shownName(row) + " by " + value) + ". HP " + hp + (enemy.max_hp == null ? "" : " / " + enemy.max_hp) + ".";
+      // Empty the box before the change redraws the card, so the number can't be sent twice.
+      const typed = {amount:draft.amount, extra:draft.extra};
+      draft.amount = draft.extra = "";
+      const hp = await (op === "set" ? writeEnemyHp(live, value) : applyEnemyHp(live, op === "damage" ? -taken : value));
+      if (hp == null) {
+        Object.assign(draft, typed);
+        if (!compact) controls();
+        return;
       }
+      const why = note && taken !== raw ? " (" + raw + ", " + note + ")" : list.length > 1 ? " (" + list.map(part => part.value).join(" + ") + ")" : "";
+      status.textContent = (op === "damage" ? "Damaged " + shownName(live) + " by " + taken + why : op === "heal" ? "Healed " + shownName(live) + " by " + value : "Set " + shownName(live) + "'s HP")
+        + ". HP " + hp + (live.enemy.max_hp == null ? "" : " / " + live.enemy.max_hp) + ".";
+      done?.();
     };
-    const damage = Object.assign(make("button", "Damage"), {type:"submit", disabled:busy});
-    const heal = Object.assign(make("button", "Heal"), {type:"button", disabled:busy});
-    heal.onclick = () => apply(1);
-    box.onsubmit = event => { event.preventDefault(); apply(-1); };
-    box.append(amount, type, more, extra, extraType, magical, damage, heal, hint);
-    if (quickFocus) queueMicrotask(() => amount.focus({preventScroll:true}));
+    const heal = hpButton("Heal", "heal");
+    heal.onclick = () => apply("heal");
+    box.onsubmit = event => { event.preventDefault(); apply("damage"); };
+    const actions = make("div", null, "dm-hp-actions");
+    actions.append(hpButton("Damage", "damage", "submit"), heal);
+    if (!compact) {
+      const set = hpButton("Set HP", "set");
+      set.onclick = () => apply("set");
+      actions.append(set);
+    }
+    // In the turn list the type only shows for a creature whose defenses it can change.
+    const typed = make("div", null, "dm-hp-types");
+    typed.append(type, more, extra, extraType, magical);
+    more.hidden = compact;
+    typed.hidden = compact && !monsterAssist.DAMAGE_TYPES.some(kind => {
+      const met = monsterAssist.defense(defenses, kind, {magical:false});
+      return met.note || met.qualified;
+    });
+    box.append(amount, actions, typed, hint);
     return box;
   }
   // UX rework A: damage or healing for a player straight from their card. It reaches their
   // sheet like damage from the Owlbear token menu (R95), credited to whoever's turn it is.
-  let playerAmount = "", playerFocus = false, playerNote = {row:null, text:""};
-  function playerHp(row) {
-    const box = make("form", null, "dm-quick-hp dm-player-hp");
-    const amount = Object.assign(document.createElement("input"), {type:"number", min:1, max:100000, value:playerAmount, placeholder:"Amount"});
-    amount.setAttribute("aria-label", "HP change for " + shownName(row));
-    amount.setAttribute("aria-keyshortcuts", "D");
-    amount.title = "Press D to jump here";
-    amount.oninput = () => { playerAmount = amount.value; };
-    amount.onfocus = () => { playerFocus = true; };
-    amount.onblur = () => { playerFocus = false; };
-    const note = make("span", playerNote.row === row.id ? playerNote.text : "", "dm-quick-defense");
+  let playerNote = {row:null, text:""};
+  function playerHp(row, {draft = playerDraft, compact = false, done} = {}) {
+    const box = make("form", null, "dm-quick-hp dm-player-hp" + (compact ? " dm-quick-compact" : ""));
+    const amount = hpAmount(row, draft, compact);
+    const note = make("span", !compact && playerNote.row === row.id ? playerNote.text : "", "dm-quick-defense");
     const apply = async healing => {
       const value = amount.valueAsNumber;
-      if (!Number.isInteger(value) || value < 1) { note.textContent = "Type a whole number first."; return; }
+      if (!Number.isInteger(value) || value < 1) { note.textContent = "Type a whole number first."; amount.focus(); return; }
       if (busy || !room?.combat) return;
+      const typed = draft.amount;
+      let sent = false;
+      draft.amount = "";
       busy = true; controls();
       try {
         await request("row_hp", {room_id:room.room_id, row:row.id, healing, amount:value});
-        playerAmount = "";
-        playerNote = {row:row.id, text:(healing ? "Healed " + shownName(row) + " by " : "Sent " + shownName(row) + " ") + value + (healing ? "." : " damage.") + " It's on their sheet."};
+        sent = true;
+        const said = (healing ? "Healed " + shownName(row) + " by " : "Sent " + shownName(row) + " ") + value + (healing ? "." : " damage.") + " It's on their sheet.";
+        if (compact) status.textContent = said; else playerNote = {row:row.id, text:said};
       } catch (error) {
-        playerNote = {row:row.id, text:error.message};
+        draft.amount = typed;
+        if (compact) note.textContent = error.message; else playerNote = {row:row.id, text:error.message};
       } finally { await refresh(); busy = false; controls(); }
+      if (sent) done?.();
     };
-    const damage = Object.assign(make("button", "Damage"), {type:"submit", disabled:busy});
-    const heal = Object.assign(make("button", "Heal"), {type:"button", disabled:busy});
+    const heal = hpButton("Heal", "heal");
     heal.onclick = () => apply(true);
     box.onsubmit = event => { event.preventDefault(); apply(false); };
-    box.append(amount, damage, heal, note);
-    if (playerFocus) queueMicrotask(() => amount.focus({preventScroll:true}));
+    const actions = make("div", null, "dm-hp-actions");
+    actions.append(hpButton("Damage", "damage", "submit"), heal);
+    box.append(amount, actions, note);
     return box;
   }
   // Timed conditions (R77): each counts the start or end of a chosen creature's turn, like the
@@ -1638,7 +1727,7 @@ function setupDmInitiative(request, refresh) {
     if (rest) restBox.querySelector("[data-party-rest=" + rest + "]")?.click();
   });
   document.addEventListener("dm-settings-change", () => controls());
-  // R117: Heroic Inspiration for one player, from their card here or in the party list.
+  // R117: Heroic Inspiration for one player, from their card here or from Inspect.
   // Their sheet marks it without asking; their card shows a star once it has.
   let inspiring = false;
   document.addEventListener("dm-award-inspiration", async event => {
@@ -1763,7 +1852,7 @@ function setupDmInitiative(request, refresh) {
       event.preventDefault();
       next.click();
     } else if (key === "d") {
-      const box = document.querySelector(".dm-quick-hp input[type=number]");
+      const box = document.querySelector("#dm-enemy-detail .dm-hp-amount");
       if (!box || box.disabled) return;
       event.preventDefault();
       box.focus();
@@ -1777,6 +1866,7 @@ function setupDmInitiative(request, refresh) {
     panel.hidden = !room?.combat || room.ended;
     if (!panel.hidden) watchConcentration();
     if (panel.hidden) {
+      closeRowHp();
       scene?.update(false);
       signature = null;
       damageSignature = null;

@@ -148,7 +148,8 @@
       </div>
       <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>
-      <div id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><button type="button" id="dm-ticked-damage" class="dm-primary">Damage them…</button><button type="button" id="dm-ticked-clear">Clear ticks</button></div>
+      <div id="dm-row-hp" class="dm-row-hp" role="group" aria-label="Damage or heal from the turn list" hidden></div>
+      <div id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><button type="button" id="dm-ticked-damage" data-hp-op="damage">Damage them…</button><button type="button" id="dm-ticked-clear">Clear ticks</button></div>
       <p class="dm-turns-empty" id="dm-turns-empty">No combatants yet. Players appear here when they join the room. Add enemies from the Monster library, or make a Custom enemy with just a name and HP.</p>
       <section class="dm-waiting" id="dm-waiting" aria-labelledby="dm-waiting-title" hidden>
         <h3 id="dm-waiting-title">Not in the order yet</h3>
@@ -161,7 +162,7 @@
         <button type="button" id="dm-custom-open" title="A creature the library doesn't have: a name and HP is enough"><svg class="icon" aria-hidden="true"><use href="#gi-wolf-head"/></svg><span>Custom enemy</span></button>
         <button data-edit="edit"><svg class="icon" aria-hidden="true"><use href="#gi-quill-ink"/></svg><span>Edit enemy</span></button>
         <button data-edit="reveal"><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal</span></button>
-        <button type="button" id="dm-group-open" title="One damage roll for several creatures, such as a fireball or a dragon's breath. Tick them in the turn list or in the form."><span class="icon ri" data-icon="fire" aria-hidden="true"></span><span>Damage several</span></button>
+        <button type="button" id="dm-group-open" data-hp-op="damage" title="One damage roll for several creatures, such as a fireball or a dragon's breath. Tick them in the turn list or in the form."><span class="icon ri" data-icon="fire" aria-hidden="true"></span><span>Damage several</span></button>
         <button data-edit="reveal_group" hidden><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal all</span></button>
       </div>
       <details id="dm-difficulty" class="dm-difficulty" hidden>
