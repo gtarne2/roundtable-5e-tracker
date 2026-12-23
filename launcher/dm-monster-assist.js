@@ -15,12 +15,14 @@ const monsterAssist = (() => {
     return terms.every(Boolean) ? terms : null;
   }
 
-  function rollDamage(terms, canCrit) {
+  // A crit adds a second roll of the dice or, by the table's own rule, their full value.
+  function rollDamage(terms, canCrit, fullDice = false) {
     let normal = 0, critical = 0;
     for (const {count,sides,modifier} of terms) {
       let first = modifier, extra = 0;
       for (let i = 0; i < count; i++) first += die(sides);
-      if (canCrit) for (let i = 0; i < count; i++) extra += die(sides);
+      if (canCrit && fullDice) extra = count * sides;
+      else if (canCrit) for (let i = 0; i < count; i++) extra += die(sides);
       normal += Math.max(0, first);
       critical += Math.max(0, first + extra);
     }
@@ -276,5 +278,5 @@ const monsterAssist = (() => {
     return result("none");
   }
 
-  return {needs, die, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, saveSpellTable};
+  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, saveSpellTable};
 })();

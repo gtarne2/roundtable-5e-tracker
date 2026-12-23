@@ -123,6 +123,16 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"9");
   await third.locator('[data-result="hit"]').click();
   assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"4");
+  // The table's own crit rule: full dice plus the roll, bonus once. 1d6 + 2 becomes 6 + 1d6 + 2.
+  await dashboard.evaluate(()=>dmSettings.set("critFullDice",true));
+  await third.locator('[data-result="crit"]').click();
+  await third.getByText("Roll 1d6 + 8. The 6 for full dice is already added.").waitFor();
+  await setDice(.2);
+  await third.getByRole("button",{name:"Roll 1d6 + 8",exact:true}).click();
+  assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"10");
+  await third.locator('[data-result="hit"]').click();
+  assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"4");
+  await dashboard.evaluate(()=>dmSettings.set("critFullDice",false));
   await third.getByLabel("Damage",{exact:true}).fill("");
   await third.getByLabel("Attack roll").fill("20");
   assert.equal(await third.getByText(/could be a natural 20/).count(),0);

@@ -3,6 +3,7 @@ function setupMonsterActions(el, change, selectRow) {
   const picker = el("dm-action-rule");
   // R134: one switch, kept as a DM setting and shown at the top of the attack window.
   const rolling = () => dmSettings.get("assistDefault");
+  const fullDiceCrits = () => dmSettings.get("critFullDice");
   const rollSwitch = el("dm-roll-for-me"), rollInput = rollSwitch.querySelector("input");
   const dialog = el("dm-action-dialog");
   const form = el("dm-action-form");
@@ -81,8 +82,21 @@ function setupMonsterActions(el, change, selectRow) {
   const signed = value => (value < 0 ? "− " : "+ ") + Math.abs(value);
   const spaced = dice => dice.replace(/([+-])/, " $1 ").replace("-", "−");
   const diceText = damage => damage.map(part => spaced(part.dice || String(part.average ?? ""))).filter(Boolean).join(" + ");
-  // The rules for a critical hit: roll every damage die twice, add the modifiers once.
-  const critDice = damage => damage.map(part => ({...part, dice:part.dice?.replace(/^\s*\d+/, count => 2 * count)}));
+  // The rules for a critical hit: roll every damage die twice, add the modifiers once. The DM can
+  // choose full dice plus a roll instead, which turns 2d6 + 4 into 2d6 + 16.
+  const critDice = damage => damage.map(part => {
+    const term = fullDiceCrits() && part.dice ? monsterAssist.dice(part.dice) : null;
+    if (!term) return {...part, dice:part.dice?.replace(/^\s*\d+/, count => 2 * count)};
+    const flat = term.count * term.sides + term.modifier;
+    return {...part, dice:term.count + "d" + term.sides + (flat ? (flat < 0 ? "-" : "+") + Math.abs(flat) : "")};
+  });
+  const critAdvice = damage => {
+    if (!fullDiceCrits()) return "Roll the damage dice twice, add the bonus once.";
+    const terms = monsterAssist.damageTerms(damage);
+    if (!terms) return "Count the damage dice as full, roll them once more, and add the bonus once.";
+    return "Roll " + diceText(critDice(damage)) + ". The " + terms.reduce((sum, term) => sum + term.count * term.sides, 0)
+      + " for full dice is already added.";
+  };
   const damageText = damage => damage.map(part => [spaced(part.dice || String(part.average ?? "")), part.damage_type].filter(Boolean).join(" ")).join(" + ");
 
   function renderRule() {
@@ -557,12 +571,12 @@ function setupMonsterActions(el, change, selectRow) {
       const guide = make("div");
       guide.className = "dm-dice-row";
       box.append(guide);
-      const critical = field(guide, "Critical hit: double the dice", toggle(naturalCritical));
+      const critical = field(guide, fullDiceCrits() ? "Critical hit: full dice plus a roll" : "Critical hit: double the dice", toggle(naturalCritical));
       critical.closest("label").hidden = Boolean(save) || ruling === "miss" || !terms;
       const feedback = make("p");
       let rolled, storing = false, selectedAmount;
       const criticalAverage = () => !critical.checked ? averages : terms && averages != null
-        ? terms.reduce((sum, term) => sum + Math.max(0, Math.floor(term.count * (term.sides + 1) + term.modifier)), 0) : null;
+        ? terms.reduce((sum, term) => sum + Math.max(0, Math.floor(term.count * (fullDiceCrits() ? term.sides + (term.sides + 1) / 2 : term.sides + 1) + term.modifier)), 0) : null;
       const rolledAmount = () => {
         const roll = saved();
         return roll ? monsterAssist.amount(critical.checked ? roll.critical : roll.normal, branch) : null;
@@ -577,7 +591,7 @@ function setupMonsterActions(el, change, selectRow) {
       const rollButton = controlButton("Roll damage", async () => {
         if (saved()) { pickAmount(rolledAmount(), rolledAmount); return; }
         if (!terms || busy || storing) return;
-        rolled ||= monsterAssist.rollDamage(terms, !save);
+        rolled ||= monsterAssist.rollDamage(terms, !save, fullDiceCrits());
         const pending = draft;
         storing = true;
         update();
@@ -709,7 +723,7 @@ function setupMonsterActions(el, change, selectRow) {
         update();
       });
       damageRoll = controlButton("Roll " + diceText(asks.damage), () => {
-        const rolled = monsterAssist.rollDamage(terms, attacks);
+        const rolled = monsterAssist.rollDamage(terms, attacks, fullDiceCrits());
         damage.value = rolled.normal;
         damage.dispatchEvent(new Event("input"));
         // Changing between Hit and Crit afterwards keeps the same dice.
@@ -753,7 +767,7 @@ function setupMonsterActions(el, change, selectRow) {
       advice.textContent = !attacks ? "" : [
         !roll?.digital ? "" : "Rolled " + natural + (roll.digital_total == null ? ". Add the attack bonus." : " for " + roll.digital_total + against + "."),
         maybe ? read(total) + " could be a natural 20 (20 " + signed(bonus) + "). If it was, press Crit." : "",
-        result === "crit" ? (natural === 20 ? "Natural 20: a crit. " : "") + "Roll the damage dice twice, add the bonus once." : natural === 1 ? "Natural 1: a miss." : "",
+        result === "crit" ? (natural === 20 ? "Natural 20: a crit. " : "") + critAdvice(asks.damage) : natural === 1 ? "Natural 1: a miss." : "",
         dice && armor == null && result === "table" && (roll || total.value !== "") ? "Their AC isn't shared, so pick Hit or Miss." : ""
       ].filter(Boolean).join(" ");
       advice.hidden = !advice.textContent;
