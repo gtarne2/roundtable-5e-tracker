@@ -51,6 +51,32 @@ function sceneAbilityCards() {
   }).filter(Boolean);
 }
 
+// A rules text as plain paragraphs, for a scene that writes it on a page.
+function sceneProse(root) {
+  const lines = [];
+  let line = "";
+  const flush = () => { const text = line.replace(/\s+/g, " ").trim(); if (text && text !== "•") lines.push(text); line = ""; };
+  const walk = node => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3) line += child.textContent;
+      else if (child.nodeType !== 1) continue;
+      else if (/^(BR|HR)$/.test(child.tagName)) flush();
+      else if (/^(P|DIV|UL|OL|LI|TABLE|CAPTION|TR)$/.test(child.tagName)) {
+        flush();
+        if (child.tagName === "LI") line = "• ";
+        walk(child);
+        flush();
+      } else {
+        if (/^(TD|TH)$/.test(child.tagName) && child.previousElementSibling) line += " · ";
+        walk(child);
+      }
+    }
+  };
+  if (root) walk(root);
+  flush();
+  return lines;
+}
+
 window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
   // The scene plays its rest when this sheet finishes one (the rest form's Complete rest).
   let rested = null;
@@ -58,6 +84,28 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
     rested = {kind:event.detail?.kind === "long" ? "long" : "short", n:(rested?.n || 0) + 1, at:Date.now()};
     queueMicrotask(() => scene.update(Boolean(board()?.joined)));
   });
+  // R143: what the sheet offers besides its action rows: a cannon already on the table and other
+  // repeated bonus actions (as in Quick Actions), and the companions a feature can create.
+  const shortCannon = name => name.replace(/^Eldritch Cannon\s*[-—:]?\s*/i, "");
+  function followups(state) {
+    const order = board(), own = order?.rows.find(row => row.key === "owner");
+    return playbook.followups(state).map(action => {
+      const why = plain(playbook.followupReason(action, state)), name = shortCannon(action.name);
+      return {action, id:action.key, name, label:action.companion ? "Activate " + name : name, ok:aligned() && !why, why,
+        ...(action.companion ? {companion:order?.rows.find(row => row.key === "companion:" + action.companion)?.id ?? own?.companion_rows?.[action.companion]} : {})};
+    });
+  }
+  // On this player's own pages "this participant" is simply them.
+  const plain = why => why.replace("this participant's", "your");
+  const creations = card => [...card.querySelectorAll(".option-execute [data-summon-variant] option")];
+  const pageOrder = ["At hand", "Attacks", "Cantrips", "Level", "Features", "Items"];
+  // Bookkeeping on the sheet's card that nobody needs in the middle of a turn.
+  const unread = new Set(["Source", "Spellcasting", "Spell slot", "School", "Level", "Equipped", "Aurora content"]);
+  const prose = new WeakMap();
+  const proseOf = card => {
+    if (!prose.has(card)) prose.set(card, sceneProse(card.querySelector(".option-body .description")));
+    return prose.get(card);
+  };
   const prompts = [...document.querySelectorAll("#party-offer-rail,#party-saves,#party-calls,.party-questions,#concentration-save,#party-templates")];
   function project() {
     const order = board();
@@ -118,7 +166,13 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
     // The parchment lists the same rows as the Actions panel; using one presses its sheet control.
     abilities(refreshOption) {
       const state = previewEncounter.current(), stale = !aligned();
-      return sceneAbilityCards().map(({card, control, id}) => {
+      const again = followups(state).map(({id, label, companion, ok, action}) =>
+        ({id, name:label, kind:"followup", hint:action.roll || "", cost:"bonus", ok, ...(companion != null ? {companion} : {})}));
+      // A feature with a choice of companions to create: its line opens the page with the choices.
+      const making = [...document.querySelectorAll("#action-groups article.option-row")].filter(card => creations(card).length).map(card =>
+        ({id:card.dataset.pin, name:card.querySelector(".option-title").textContent.trim(), kind:"open", hint:"create", cost:"action",
+          ok:!stale && !actionEconomy.reason(state, "owner", "action")}));
+      return [...again, ...making, ...sceneAbilityCards().map(({card, control, id}) => {
         refreshOption?.(card, state);
         if (control.hidden) return null;
         // The parchment lists only spells that are prepared (or need no preparing).
@@ -129,11 +183,67 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
         return {id, name:card.querySelector(".option-title").textContent.trim(),
           kind:control.matches("[data-record-attack]") ? "attack" : control.matches("[data-cast-spell]") ? "spell" : "feature",
           hint:level || group, cost:tools.dataset.turnCost?.replace("bonus-action", "bonus") || "", ok:!stale && !control.disabled};
-      }).filter(Boolean);
+      }).filter(Boolean)];
+    },
+    // R143: the grimoire's ability pages, in the sheet's own words. Everything on the parchment has a
+    // page; so do features and items the sheet only describes, without a way to use them from here.
+    pages() {
+      const state = previewEncounter.current(), stale = !aligned(), found = new Map();
+      for (const {id, name, label, ok, why, companion, action} of followups(state)) found.set(id, {id, name, group:"At hand", hint:[action.roll, "bonus action"].filter(Boolean).join(" · "),
+        facts:[], text:String(action.detail || action.notes || "").split(/\n+/).map(line => line.trim()).filter(Boolean),
+        uses:[{id, label, ok, why}], ...(companion != null ? {companion} : {})});
+      for (const card of document.querySelectorAll("#action-groups article.option-row")) {
+        const name = card.querySelector(".option-title")?.textContent.trim(), id = card.dataset.pin || name;
+        if (!name || found.has(id) || card.querySelector("[data-feature-level-blocked]")) continue;
+        const tools = card.querySelector(".option-execute");
+        const control = tools?.querySelector(":is([data-record-attack],[data-cast-spell],[data-feature-use])");
+        if (control?.matches("[data-cast-spell]") && !playbook.isPrepared(card.dataset.pin, state)) continue;
+        const kind = card.querySelector("[data-kind]")?.dataset.kind || "", level = card.querySelector(".spell-level")?.textContent.trim() || "";
+        const cost = tools?.dataset.turnCost?.replace("-", " ") || "";
+        const facts = [...card.querySelectorAll(".option-body dl > div")].map(pair =>
+          [pair.querySelector("dt")?.textContent.trim() || "", pair.querySelector("dd")?.textContent.trim() || ""])
+          .filter(([label, value]) => value && !unread.has(label) && !(label === "Casting time" && /^(1 |a )?(bonus )?(re)?action$/i.test(value)))
+          .map(([label, value]) => [label.replace("Dice in description", "Dice"), value]);
+        const why = plain(tools?.querySelector("[data-option-availability]:not([hidden])")?.textContent.trim() || "");
+        const uses = control && !control.hidden ? [{id, label:control.textContent.trim(), ok:!stale && !control.disabled, why}] : [];
+        const busy = plain(actionEconomy.reason(state, "owner", "action"));
+        for (const option of creations(card)) uses.push({id:"create:" + option.value, label:"Create " + option.textContent.trim(), ok:!stale && !busy, why:busy});
+        const text = proseOf(card);
+        if (!uses.length && !text.length) continue;
+        found.set(id, {id, name, group:level.replace(/^Cantrip$/, "Cantrips") || {Attack:"Attacks", Scroll:"Items", Item:"Items"}[kind] || "Features",
+          hint:[level || kind, cost].filter(Boolean).join(" · "), facts, text, uses});
+      }
+      const order = page => pageOrder.findIndex(group => page.group.startsWith(group));
+      return [...found.values()].sort((a, b) => order(a) - order(b) || a.group.localeCompare(b.group));
+    },
+    // Every spell slot and tracked resource, pinned ones first.
+    pools() {
+      const state = previewEncounter.current(), pins = layoutPreferences.pinnedResources() || [];
+      const at = key => pins.includes(key) ? pins.indexOf(key) : pins.length;
+      return encounterTracker.resources(state).filter(item => item.capacity > 0).map(({key, name, capacity}) => {
+        const slot = /^(Spell slot|Pact Magic slot):(\d+)$/.exec(key);
+        return {key, name, capacity, remaining:Math.max(0, capacity - (state.progress?.used?.[key] || 0)),
+          ...(slot ? {slot:Number(slot[2]), ...(slot[1] === "Spell slot" ? {} : {pact:true})} : {})};
+      }).sort((a, b) => at(a.key) - at(b.key)).map(({key, ...item}) => item);
     },
     use(id, ability, {target, refreshOption}) {
-      const order = board(), found = sceneAbilityCards().find(item => item.id === ability);
-      if (!order?.joined || !found || !aligned()) return "Your sheet is catching up. Try again in a moment.";
+      const order = board();
+      if (!order?.joined || !aligned()) return "Your sheet is catching up. Try again in a moment.";
+      const state = previewEncounter.current(), again = followups(state).find(item => item.id === ability);
+      if (again) {
+        if (!again.ok) return again.why || "That is not available right now.";
+        playbook.followupButton(again.action, state).click();
+        return true;
+      }
+      if (ability.startsWith("create:")) {
+        const made = [...document.querySelectorAll("#action-groups article.option-row")].flatMap(creations).find(option => "create:" + option.value === ability);
+        const why = actionEconomy.reason(state, "owner", "action");
+        if (!made || why) return why || "That is not available right now.";
+        companionControls.createCannon(made.value);
+        return true;
+      }
+      const found = sceneAbilityCards().find(item => item.id === ability);
+      if (!found) return "That is not available right now.";
       refreshOption?.(found.card, previewEncounter.current());
       if (found.control.hidden || found.control.disabled) return "That is not available right now.";
       const picked = target(), row = picked && order.rows.find(item => item.id === picked.id);
