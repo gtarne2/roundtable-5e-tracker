@@ -311,9 +311,8 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-actor { color: var(--muted); font-size: 13px; }
 .dm-budget { display: flex; flex-wrap: wrap; gap: 6px; }
 .dm-pill { padding: 2px 10px; border-radius: 3px; font-size: 12px; font-weight: 600; border: 1px solid; }
-.dm-pill[data-state=ready] { color: var(--text); border-color: var(--line-hover); background: var(--surface); }
+.dm-pill[data-state=ready] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); background: none; }
 .dm-pill[data-state=spent] { color: var(--faint); border-color: var(--line); background: transparent; text-decoration: line-through; text-decoration-color: #6d6963; }
-.dm-pill-legendary[data-state=ready] { color: var(--gold); border-color: #7e6436; background: #2a2417; }
 .dm-action-pick { display: flex; flex-wrap: wrap; gap: 10px; }
 .dm-action-pick label { display: grid; gap: 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
 .dm-action-pick label:first-child { flex: 1 1 240px; }
@@ -1152,9 +1151,8 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-actions { background-color: var(--well); border-color: var(--line-soft); }
 :root[data-palette="light"] .dm-actor { color: var(--muted); }
 :root[data-palette="light"] .dm-pill { border-color: currentcolor; }
-:root[data-palette="light"] .dm-pill[data-state=ready] { color: var(--text); border-color: var(--line-hover); background-color: var(--surface); }
+:root[data-palette="light"] .dm-pill[data-state=ready] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); background: none; }
 :root[data-palette="light"] .dm-pill[data-state=spent] { color: var(--faint); border-color: var(--line); background-color: transparent; text-decoration-color: currentcolor; text-decoration-color: #948f89; }
-:root[data-palette="light"] .dm-pill-legendary[data-state=ready] { color: var(--gold); border-color: #9f814d; background-color: #eae7e0; }
 :root[data-palette="light"] .dm-action-pick label { color: var(--faint); }
 :root[data-palette="light"] .dm-rule-text { background-color: var(--parch); color: var(--parch-ink); border-color: var(--parch-edge); }
 :root[data-palette="light"] .dm-rule-detail { border-color: var(--line); border-left-color: var(--gold); background-color: var(--surface); }

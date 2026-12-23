@@ -1058,7 +1058,7 @@ body.party-encounter-active #combat-turn-order { max-height: 220px; }
 /* Turn action chips on the combat rail and the Settings dialog. */
 .economy-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-right: 6px; }
 .economy-chip { padding: 2px 9px; border-radius: 3px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
-.economy-chip[data-state=ready] { color: var(--text); border-color: var(--line-hover); background: var(--surface); }
+.economy-chip[data-state=ready] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); background: none; }
 .economy-chip[data-state=spent] { color: var(--muted); background: transparent; text-decoration: line-through; }
 .economy-chip[data-state=waiting] { color: var(--muted); background: transparent; opacity: .7; }
 .economy-chip:disabled { cursor: default; }
@@ -1656,7 +1656,7 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .hp-card .rest-button { color: var(--amber); border-color: #988452; background-color: #f0ede7; --icon: var(--gi-fire); }
 :root[data-palette="light"] .hp-card .rest-button::before { background-color: currentColor; }
 :root[data-palette="light"] .economy-chip { border-color: var(--line); }
-:root[data-palette="light"] .economy-chip[data-state=ready] { color: var(--text); border-color: var(--line-hover); background-color: var(--surface); }
+:root[data-palette="light"] .economy-chip[data-state=ready] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); background: none; }
 :root[data-palette="light"] .economy-chip[data-state=spent] { color: var(--muted); background-color: transparent; text-decoration-color: currentcolor; }
 :root[data-palette="light"] .economy-chip[data-state=waiting] { color: var(--muted); background-color: transparent; }
 :root[data-palette="light"] .is-my-turn #options-heading { color: var(--gold); }

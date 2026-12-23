@@ -60,7 +60,7 @@ button .icon { color: var(--faint); }
 /* One colour, one meaning on both screens (R133). Green is health: HP figures, HP bars and healing.
    Red is harm: damage, 0 HP, enemies and buttons that end or remove something. Blue is temporary HP.
    Violet is concentration.
-   Gold is whose turn it is or the main action. Things that are only available stay neutral. */
+   Gold is whose turn it is, the main action, and what you can still spend: actions, slots. */
 [data-hp-op=damage] { border-color: #81565b; color: #fac9c7; }
 [data-hp-op=heal] { border-color: #2f6a48; color: #a9e3bd; }
 [data-hp-op=temp] { border-color: #3d5a80; color: #bbd8ff; }
