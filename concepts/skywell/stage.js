@@ -18,6 +18,8 @@ function moonStage(view, canvas, context) {
   const camera=new T.PerspectiveCamera(31,1,.1,170);
   const reflection=new T.PerspectiveCamera(31,1,.1,170);
   const clock={value:0},gust={value:0},alert={value:0};
+  // Sunrise after a rest, 0 to 1. The lens grades the whole picture with it.
+  const dawn={value:0};
   const cover={value:0},meteor={value:new T.Vector2(-1,0)};
   const contacts=[V(),V(),V(),V()];
   const chinContact=new T.Vector4();
@@ -99,6 +101,9 @@ function moonStage(view, canvas, context) {
     uniform vec3 contact[4];
     uniform vec4 chinContact;
     uniform vec4 lightBoat[2];
+    #ifdef PAPER
+      uniform float fill;
+    #endif
     #ifdef RIDGE
       float rockSeed(vec2 p){
         vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -289,6 +294,12 @@ function moonStage(view, canvas, context) {
         float light=.97+.033*sin(wick)+.021*cos(wick*2.71)+flame*(.13+.064*dart);
         c=texture2D(art,st,-.65).rgb*falloff*light;
         c+=vec3(.09,.025,.013)*edge;
+        // The light stands as high in the paper as the creature's health.
+        // Full lanterns are untouched.
+        float hurt=1.-step(.995,fill);
+        float level=fill+.012*sin(time*2.3+pos.x*9.);
+        c*=mix(vec3(1.),vec3(.43,.36,.58),hurt*smoothstep(level-.035,level+.03,st.y));
+        c+=hurt*vec3(1.,.66,.26)*.5*exp(-pow((st.y-level)*34.,2.));
       #elif defined(RIDGE)
         float depth=length(pos.xz-vec2(0.,4.));
         // Project across the curved horizon so the stone stays fixed
@@ -450,7 +461,7 @@ function moonStage(view, canvas, context) {
   function material(kind,art) {
     if(!art && materials[kind])return materials[kind];
     const m=new T.ShaderMaterial({vertexShader,fragmentShader:pixel,side:T.DoubleSide,
-      uniforms:{time:clock,gust,alert,cover,art:{value:art||null},contact:{value:contacts},chinContact:{value:chinContact},lightBoat:{value:lamps},...lightUniforms},defines:{[kind]:1}});
+      uniforms:{time:clock,gust,alert,cover,fill:{value:1},art:{value:art||null},contact:{value:contacts},chinContact:{value:chinContact},lightBoat:{value:lamps},...lightUniforms},defines:{[kind]:1}});
     if(!art)materials[kind]=m;
     return m;
   }
@@ -568,7 +579,7 @@ function moonStage(view, canvas, context) {
     const sprite=new T.Sprite(mat);sprite.layers.set(1);
     sprite.scale.set(w,h,1);sprite.position.set(x,y,z);p.add(sprite);return sprite;
   }
-  return {T,scene,camera,reflection,renderer,view,clock,gust,alert,cover,meteor,lamps,contacts,chinContact,shadows,V,rand,random,mix,ease,clamp,rgb,blend,
+  return {T,scene,camera,reflection,renderer,view,clock,gust,alert,cover,dawn,meteor,lamps,contacts,chinContact,shadows,V,rand,random,mix,ease,clamp,rgb,blend,
     material,mesh,group,ball,box,post,ring,solid,grid,line,bake,texture,glow,lightMap};
 }
 
@@ -582,12 +593,12 @@ function moonLens(s){
   target.texture.generateMipmaps=true;
   target.texture.minFilter=T.LinearMipmapLinearFilter;
   const screen=new T.Scene(),lens=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const uniforms={frame:{value:target.texture},depth:{value:target.depthTexture},focus:{value:14},pixel:{value:new T.Vector2()}};
+  const uniforms={frame:{value:target.texture},depth:{value:target.depthTexture},focus:{value:14},dawn:s.dawn,pixel:{value:new T.Vector2()}};
   const material=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
     vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader:`
     varying vec2 v;
-    uniform float focus;
+    uniform float focus,dawn;
     uniform sampler2D frame,depth;
     uniform vec2 pixel;
     void main(){
@@ -609,6 +620,9 @@ function moonLens(s){
       color=pow(color,vec3(1.17,1.12,1.09));
       color+=spread*(.054+.179*haze)*(1.-color*.81)+haze*.025;
       color+=vec3(.033,.034,.058)*(1.-color);
+      // First light comes over the pass and spreads down to the water.
+      vec3 morning=color*vec3(1.3,1.12,.92)+vec3(.27,.145,.045)*exp(-3.1*length((v-vec2(.5,.66))*vec2(.8,1.25)))+vec3(.05,.035,.02);
+      color=mix(color,morning,dawn);
       float rim=smoothstep(.32,.716,length(v-.5));
       color*=1.-.32*rim;
       color+=.016*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);

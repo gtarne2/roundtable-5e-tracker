@@ -68,7 +68,7 @@ async function run() {
   // Software WebGL draws the archway slowly; a smaller window keeps the rehearsal practical.
   const page = await browser.newPage({viewport:archway ? {width:1120, height:630} : {width:1440, height:810}, reducedMotion:"reduce"});
   page.setDefaultTimeout(webgl ? 90000 : 7000);
-  if (archway && !drawn) await page.addInitScript(skipDrawing);
+  if ((archway || skywellWebgl) && !drawn) await page.addInitScript(skipDrawing);
   const errors = [];
   page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,650)); });
   page.on("console", msg => { if (msg.type() === "error" && !msg.text().includes("409 (Conflict)")) errors.push(msg.text().slice(0,300)); });
@@ -110,6 +110,7 @@ async function run() {
         board.next = player.id;
         board.round++;
       } else if (edit.kind === "start") Object.assign(board, {running:true, round:1, log:[]});
+      else if (edit.kind === "end") board.running = false;
       else errors.push(edit.kind);
       board.revision++;
     }
@@ -118,7 +119,7 @@ async function run() {
   const scene = page.frameLocator("#combat-scene iframe");
   const action = name => scene.locator('[data-action="' + name + '"]');
   const wait = (selector, text) => scene.locator(selector).filter({hasText:text}).first()
-    .waitFor({state:skywellWebgl && /^(#actor|#target|#round|\.up-next)$/.test(selector) ? "attached" : "visible"});
+    .waitFor({state:skywellWebgl ? "attached" : "visible"});
   function fill() {
     state.members = [member];
     Object.assign(board, {rows:[player, enemy("001", 0), enemy("1", 35),
@@ -143,26 +144,19 @@ async function run() {
     assert.equal(await page.locator(".party-feedback").innerText(), "");
     await wait("#round", "03");
     assert.equal(await page.locator("#dm-round").textContent(), "Round 3");
+    if (skywellWebgl) return await skywellDm({page, scene, board, state, writes, offerWrites, errors, scratch, player});
     if (webgl) {
       await scene.locator("#shrine").waitFor();
       await scene.locator(".float").nth(2).click();
       await wait("#target", "Ogre · 2");
       await page.screenshot({path:path.join(scratch, "scene.png")});
-      await (skywellWebgl ? scene.locator(".float.aimed") : scene.locator("#target button")).click();
+      await scene.locator("#target button").click();
       await wait("#sheet", "Hidden from players");
       await page.screenshot({path:path.join(scratch, "inspector.png")});
       await action("options").click();
       await scene.locator("#graphics summary").click();
       await scene.locator("#weather").selectOption("rain");
       await page.waitForFunction(id => JSON.parse(localStorage.getItem("roundtable-scene-dm-" + id))?.weather === "rain", sceneId);
-      if (skywellWebgl) {
-        await scene.locator("#round").click();
-        await wait("#sheet h1", "Turn order");
-        await action("close").click();
-        await action("end").click();
-        await wait("#actor", "Ogre · 2");
-        assert.equal(writes.length, 1);
-      }
       assert.deepEqual(errors, []);
       console.log("WebGL stage and live dashboard rendered.");
       return;
@@ -231,7 +225,8 @@ async function run() {
     board.log = [{round:4,kind:"heal",amount:4,to:{name:"Ogre"},what:"A private entry"}];
     board.revision++;
     await wait('[data-action="inspect-actor"]',"Actions");
-    await scene.locator(".float").first().click();
+    // Skywell keeps whoever is acting at the front of the line.
+    await scene.locator('.float[aria-label^="Aster"]').click();
     await wait("#target","Aster");
     await action("inspect-actor").click();
     const dmFolio = page.locator("#scene-folio");
@@ -277,7 +272,8 @@ async function run() {
     assert.equal(await find.inputValue(),"");
     await action("history").click();
     await page.locator("#scene-folio[open]").filter({hasText:"A private entry"}).waitFor();
-    assert.doesNotMatch(await scene.locator("body").evaluate(()=>JSON.stringify(view)),/private entry/);
+    // Skywell writes the DM's own history on its scroll (R141).
+    if (sceneId !== "skywell") assert.doesNotMatch(await scene.locator("body").evaluate(()=>JSON.stringify(view)),/private entry/);
     await page.locator("#scene-folio > header button").click();
     await action("close").click();
     await action("options").click();
@@ -695,6 +691,165 @@ async function archwayPlayer(page, errors) {
   assert.deepEqual(errors, []);
   console.log("Potion Archway player scene passed offline. Own fill only, companion vials, temp HP, masked turn, target, grimoire privacy, Actions and End turn.");
 }
+// R141: Skywell's own table. Things in the scene do the work of Classic's panels, so
+// #scene-folio must stay shut and each request must reach the real room or sheet.
+const lantern = (scene, name) => scene.locator('.float[aria-label^="' + name + '"]');
+const tap = locator => locator.evaluate(node => node.click());
+async function skywellDm({page, scene, board, state, writes, offerWrites, errors, scratch, player}) {
+  const picture = async name => drawn && page.screenshot({path:path.join(scratch, name + ".png")});
+  const bell = scene.locator('[data-action="end"]'), plaque = scene.locator("#plaque"), note = scene.locator("#note");
+  const next = () => writes.filter(command => command.edit.kind === "next").length;
+  await scene.locator("#shrine").waitFor();
+  // The line starts with whoever is acting and runs back in turn order.
+  assert.deepEqual(await scene.locator(".float").evaluateAll(list => list.map(node => node.getAttribute("aria-label").split(" · Acting")[0].split(" · Target")[0])),
+    ["Aster", "Ogre · 1", "Ogre · 2", "Hollow"]);
+  assert.deepEqual(await scene.locator(".float").evaluateAll(list => list.map(node => node.dataset.side)), ["friend", "foe", "foe", "foe"]);
+  const marks = await scene.locator(".float").evaluateAll(list => list.map(node => node.dataset.crest));
+  assert.equal(new Set(marks).size, 4, "no two lanterns share a mark: " + marks);
+  // Damage and Reveal are on the plaque beside the lantern.
+  await tap(lantern(scene, "Ogre · 2"));
+  await plaque.filter({hasText:"Hidden from players"}).waitFor();
+  assert.equal(await scene.locator(".float.aimed").count(), 1);
+  await scene.locator("#amount").fill("7");
+  await plaque.locator('[data-edit="damage"]').click();
+  await plaque.filter({hasText:/28\s*of 35/}).waitFor();
+  assert.deepEqual([writes[0].edit.id, writes[0].edit.source, writes[0].edit.enemy.hp, writes[0].edit.enemy.notes], ["1", player.id, 28, "secret-notes"]);
+  assert.equal(await lantern(scene, "Ogre · 2").getAttribute("data-fill"), "0.800");
+  await plaque.locator('[data-sky="reveal"]').click();
+  await plaque.filter({hasText:"Players see it"}).waitFor();
+  await picture("skywell-plaque");
+  // A player's turn is the player's to end.
+  await tap(bell);
+  await scene.locator("#notice").filter({hasText:"Aster rings the bell"}).waitFor();
+  assert.equal(next(), 0);
+  // The turn moves on: the target goes with it, and the monster's rules hang on the maple.
+  board.rows[2].actions = {action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder",
+    text:"Melee Attack Roll: +5, reach 5 ft. Hit: 9 (2d6 + 2) Thunder damage.", strikes:["test"], policy:{cost:"action", uses:null}, counter:{remaining:null}}]};
+  Object.assign(board, {current:"1", next:player.id, round:4, revision:board.revision + 1});
+  await scene.locator('.float.active[aria-label^="Ogre · 2"]').waitFor({state:"attached"});
+  assert.equal(await scene.locator(".float.aimed").count(), 0, "the last turn's target is cleared");
+  await tap(scene.locator("#slip-spot"));
+  await scene.locator(".slip").filter({hasText:"Thunder"}).click();
+  await note.filter({hasText:"Thunder"}).waitFor();
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  await note.getByRole("button", {name:"Aster", exact:true}).click();
+  await note.locator('[aria-pressed="true"]').filter({hasText:"Aster"}).waitFor();
+  await note.getByRole("button", {name:"Hit", exact:true}).click();
+  await note.locator('[aria-pressed="true"]').filter({hasText:/^Hit$/}).waitFor();
+  await picture("skywell-form");
+  await note.getByRole("button", {name:"Record action"}).click();
+  await note.waitFor({state:"hidden"});
+  const record = writes.find(command => command.edit.kind === "monster_action").edit.action;
+  assert.deepEqual([record.kind, record.action.strikes[0].target, record.action.strikes[0].outcome], ["record", player.id, "hit"]);
+  // A reply card waits at the fox's paws until it is read.
+  await page.evaluate(() => {
+    document.getElementById("dm-call-list").innerHTML = '<div class="dm-area"><strong>Aster casts Shield</strong><p>The attack misses.</p><button type="button" onclick="this.parentNode.remove();document.getElementById(\'dm-calls\').hidden=true">Noted</button></div>';
+    document.getElementById("dm-calls").hidden = false;
+  });
+  await scene.locator("#note-spot").filter({hasText:"Aster casts Shield"}).waitFor();
+  await tap(scene.locator("#note-spot"));
+  await note.getByRole("button", {name:"Noted"}).click();
+  await scene.locator("#note-spot").waitFor({state:"hidden"});
+  assert.equal(await page.locator("#dm-calls").evaluate(node => node.hidden), true);
+  // Turn order and history share the scroll.
+  await tap(scene.locator("#round"));
+  assert.equal(await scene.locator(".entry").count(), 4);
+  await scene.locator('[data-tab="history"]').click();
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  await scene.locator('[data-action="close"]').click();
+  await bell.evaluate(node => { node.click(); node.click(); });
+  await scene.locator('.float.active[aria-label^="Aster"]').waitFor({state:"attached"});
+  assert.equal(next(), 1);
+  // With every enemy down, the bell ends the fight even on a player's turn. The tale follows on the scroll.
+  board.rows[2].enemy.hp = 0;
+  Object.assign(board, {revision:board.revision + 1, log:[
+    {kind:"damage", round:5, by:{name:"Aster", member_id:"guest"}, to:{name:"Ogre", id:"1", enemy:true}, amount:12, what:"Longsword"},
+    {kind:"down", round:5, who:{name:"Ogre"}, by:{name:"Aster", member_id:"guest"}}]});
+  await scene.locator('[data-action="end"][aria-label*="End the fight"]').waitFor({state:"attached"});
+  await tap(bell);
+  await scene.locator(".tale").filter({hasText:"Heaviest blow: Aster, 12 with Longsword"}).waitFor();
+  await picture("skywell-tale");
+  await scene.locator('[data-kind="long"]').click();
+  for (const limit = Date.now() + 20000; !offerWrites.length;) {
+    if (Date.now() > limit) throw new Error("Timed out: long rest");
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.deepEqual(offerWrites[0].command.effect, {kind:"rest", amount:"long"});
+  state.ended = true;
+  await page.locator("#combat-scene").waitFor({state:"hidden"});
+  assert.deepEqual(errors, []);
+  console.log("Skywell DM table passed. Marks, plaque damage and reveal, bell, cleared target, slips, notes, scroll, tale and rest.");
+}
+async function skywellPlayer(page, errors) {
+  const scene = page.frameLocator("#combat-scene iframe"), note = scene.locator("#note"), plaque = scene.locator("#plaque");
+  const picture = async name => drawn && page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work", name + ".png")});
+  await switchScene(page, "#settings", "skywell");
+  await scene.locator("#shrine").waitFor();
+  await lantern(scene, "Aster").locator(".you").waitFor({state:"attached"});
+  // Only the player's own things show numbers.
+  assert.equal(await lantern(scene, "Brannoc").locator(".life").count(), 0);
+  await tap(lantern(scene, "Brannoc"));
+  await scene.locator(".float.aimed").waitFor({state:"attached"});
+  // Own HP goes through the sheet's HP box.
+  await tap(lantern(scene, "Aster"));
+  for (const kind of ["damage", "heal"]) {
+    await scene.locator("#amount").fill("7");
+    await plaque.locator('[data-edit="' + kind + '"]').click();
+    await page.waitForFunction(count => window.hpOps?.length === count, kind === "damage" ? 1 : 2);
+  }
+  assert.deepEqual(await page.evaluate(() => window.hpOps), [["damage", "7"], ["heal", "7"]]);
+  await plaque.locator('[data-sky="slips-of"]').click();
+  await scene.locator(".slip").filter({hasText:"Starfall"}).waitFor();
+  assert.equal(await scene.locator(".slip").filter({hasText:"Water Walk"}).count(), 0, "unprepared spells stay away");
+  await picture("skywell-slips");
+  await page.setViewportSize({width:390, height:844});
+  assert.ok(await scene.locator("#slips").evaluate(node => node.scrollWidth <= node.clientWidth + 1), "slips fit a phone");
+  await page.setViewportSize({width:1280, height:720});
+  await scene.locator('[data-sky="slip-tab"]').click();
+  await scene.locator(".told").filter({hasText:"Stealth"}).waitFor();
+  await scene.locator('[data-sky="slip-tab"]').click();
+  // A cast form comes to hand as a note and sends the real cast.
+  await scene.locator(".slip").filter({hasText:"Mending Light"}).click();
+  await note.locator('input[type="text"]').first().waitFor();
+  assert.ok(await page.locator("#cast-dialog").evaluate(node => node.open && node.classList.contains("scene-ghost")));
+  await note.getByLabel("HP per selected target").fill("8");
+  await picture("skywell-cast");
+  await note.getByRole("button", {name:"Confirm cast"}).click();
+  await page.locator("#cast-dialog").waitFor({state:"hidden"});
+  await note.waitFor({state:"hidden"});
+  assert.equal(await page.evaluate(() => Object.values(previewEncounter.delivery().outbox).length), 1);
+  assert.match(await page.evaluate(() => JSON.stringify(previewEncounter.delivery().outbox)), /private-member/);
+  // A save waits at the fox's paws. Putting the note back leaves it unanswered.
+  await page.locator("#party-saves").evaluate(node => {
+    node.innerHTML = '<form class="party-card"><strong>Dexterity save, DC 13</strong><button type="button" onclick="this.closest(\'#party-saves\').hidden=true">Save succeeded</button><button type="button">Save failed</button></form>';
+    node.hidden = false;
+  });
+  const spot = scene.locator("#note-spot").filter({hasText:"Dexterity save"});
+  await spot.waitFor();
+  await tap(spot);
+  await note.waitFor();
+  await picture("skywell-save");
+  await page.keyboard.press("Escape");
+  await note.waitFor({state:"hidden"});
+  assert.equal(await page.locator("#party-saves").evaluate(node => node.hidden), false);
+  await spot.waitFor();
+  await tap(spot);
+  await note.getByRole("button", {name:"Save succeeded"}).click();
+  await spot.waitFor({state:"hidden"});
+  assert.equal(await page.locator("#party-saves").evaluate(node => node.hidden), true);
+  assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  assert.doesNotMatch(await scene.locator("body").evaluate(() => JSON.stringify(view)), /private spell|Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+  const bell = scene.locator('[data-action="end"]');
+  await bell.evaluate(node => { node.click(); node.click(); });
+  await scene.locator('.float.active[aria-label^="DM turn"]').waitFor({state:"attached"});
+  assert.equal(await page.evaluate(() => writes), 1);
+  assert.equal(await scene.locator(".float.aimed").count(), 0, "the target goes with the turn");
+  assert.equal(await bell.isDisabled(), true);
+  await page.evaluate(() => { order.joined = false; adapter.sync(); });
+  await page.locator("#combat-scene").waitFor({state:"hidden"});
+  assert.deepEqual(errors, []);
+  console.log("Skywell player table passed. Own HP, slips, checks, cast form, save note, privacy and the bell.");
+}
 async function switchScene(page, settings, id) {
   await page.locator(settings).click();
   await page.locator("#scene-settings select").selectOption(id);
@@ -711,8 +866,8 @@ async function runPlayer() {
   });
   try {
     const page = await browser.newPage({viewport:{width:1280,height:720}, reducedMotion:"reduce"});
-    page.setDefaultTimeout(/--webgl|--archway/.test(process.argv.join(" ")) ? 90000 : 12000);
-    if (process.argv.includes("--archway") && !drawn) await page.addInitScript(skipDrawing);
+    page.setDefaultTimeout(/--webgl|--archway/.test(process.argv.join(" ")) ? skywellWebgl ? 30000 : 90000 : 12000);
+    if ((process.argv.includes("--archway") || skywellWebgl) && !drawn) await page.addInitScript(skipDrawing);
     fs.mkdirSync(path.resolve(__dirname, "../target/tmp/scenes-work"), {recursive:true});
     const errors = [];
     page.on("pageerror", error => { errors.push(error.message); console.error(error.stack?.slice(0,700)); });
@@ -766,7 +921,7 @@ async function runPlayer() {
       const deathSaves = {damaged:()=>""};
       const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
       const sheetSettings = {get:key=>key==="trackActions"};
-      const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),logCast:async()=>{},logHp:()=>{}}};
+      const partyInitiative = {templates:{available:()=>true,mapLinked:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),logCast:async()=>{},logHp:()=>{}}};
       const playbook = {isPrepared:key=>key!=="Water Walk"}, companionControls={available:()=>true};
       const effectControls = {entries:()=>[],recordShield:state=>state.progress.shield=true};
       ${read("src/combat/concentration.js")}
@@ -799,10 +954,11 @@ async function runPlayer() {
     await page.route("https://roundtable.test/", route => route.fulfill({contentType:"text/html",body:fixture}));
     await page.goto("https://roundtable.test/");
     if (process.argv.includes("--archway")) return await archwayPlayer(page, errors);
+    if (skywellWebgl) return await skywellPlayer(page, errors);
     const pool = page.frameLocator("#combat-scene iframe");
     const action = name => pool.locator('[data-action="' + name + '"]');
     const waitVitals = (selector, text) => pool.locator(selector).filter({hasText:text})
-      .waitFor({state:skywellWebgl ? "attached" : "visible"});
+      .waitFor();
     await page.locator("#settings").click();
     await page.locator("#scene-settings select").selectOption(sceneId);
     await page.locator("#scene-settings button").click();
@@ -864,11 +1020,13 @@ async function runPlayer() {
     await folio.filter({hasText:"Cast Mending Light"}).waitFor();
     await close.click();
     await action("close").click();
-    await pool.locator(skywellWebgl ? ".float.active" : "#actor button").click();
+    await pool.locator("#actor button").click();
     await pool.locator("#sheet").filter({hasText:"16 / 26 HP"}).waitFor();
     await pool.locator(".resources").filter({hasText:"2 / 4"}).waitFor();
     const projection = await pool.locator("body").evaluate(() => JSON.stringify(view));
-    assert.doesNotMatch(projection, /Mending Light|private spell|Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+    // Skywell hangs the player's own abilities on the maple (R141).
+    if (sceneId !== "skywell") assert.doesNotMatch(projection, /Mending Light/);
+    assert.doesNotMatch(projection, /private spell|Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
     await pool.locator("body").evaluate(()=>window.resumeMarker = "same frame");
     await action("sheet").click();
     await page.waitForFunction(() => opened === 1);
@@ -887,7 +1045,7 @@ async function runPlayer() {
     await page.locator("#scene-folio > header button").click();
     assert.equal(await page.locator("#encounter > #party-saves").count(),1);
     assert.equal(await page.evaluate(()=>opened),1);
-    assert.equal(await pool.locator(".float").nth(1).isDisabled(),true);
+    assert.equal(await pool.locator('.float[aria-label^="DM turn"]').first().isDisabled(),true);
     await page.evaluate(()=>{
       questions.questions.push({window:{id:"test-hit",version:1},question:"attack"});
       windows.render(questions);

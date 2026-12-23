@@ -341,7 +341,15 @@ function moonRiver(s){
     const panel=mesh(boat,styles[0].geometry,paper("","#ffb65e"));
     const flame=glow(boat,0,.49,.05,2.02,1.92,0xff8535);
     const halo=glow(boat,0,.038,.18,1.66,.27,0xff8535,.4);
-    return {boat,panel,flame,halo,kind:-1,lit:-1};
+    const lamp={boat,panel,flame,halo,kind:-1,lit:-1,fill:1,tilt:0};
+    // Two lanterns can share a paper, so each sets its own level as it is drawn.
+    panel.onBeforeRender=(_r,_s,_c,_g,mat)=>{
+      if(!mat.uniforms?.fill)return;
+      mat.uniforms.fill.value=lamp.fill;
+      mat.uniformsNeedUpdate=true;
+    };
+    Object.assign(lamp,lanternDress(s,boat));
+    return lamp;
   }
   const lamps=Array.from({length:8},buildLantern);
   const signs=lanternSigns(s);
@@ -363,6 +371,9 @@ function moonRiver(s){
   // Carry a boat's own wave response between berths. On consecutive
   // steps the shared boats move in parallel, including across round one.
   let entries=[];
+  // After a victory the lights climb out of the pool, then drift back down.
+  let rising=-100;
+  function lift(t){rising=t}
   function layout(){
     const nodes=Array.from(doc.querySelectorAll(".float"));
     const aspect=camera.aspect;
@@ -379,7 +390,7 @@ function moonRiver(s){
     entries=nodes.map((node,i)=>{
 
       const id=Number(node.dataset.id),phase=id*2.38;
-      const slots=[[-5.7,8.25,.88],[-3.76,7.94,.87],[-1.97,7.22,.86],[-.28,5.93,.83],[-1.05,3.55,.8],[-2.69,2.23,.82],[-3.93,-.52,.79],[-2.04,-2.91,.77]];
+      const slots=[[-5.7,8.25,.88],[-3.76,7.94,.87],[-1.97,7.22,.86],[-.28,5.93,.83],[-1.05,3.55,.8],[-2.95,2.2,.82],[-3.93,-.52,.79],[-1.72,-2.85,.77]];
       const [x,z,r]=slots[i];
       const base=V(x,0,z);
       const acting=node.classList.contains("active"),aimed=node.classList.contains("aimed");
@@ -390,16 +401,23 @@ function moonRiver(s){
         if(prior)base.copy(prior.base);
         else {base.x+=step*shift*(aspect>1.66?.89:.54);base.z-=.76}
       }else if(prior && prior.berth.equals(berth))base.copy(prior.base);
+      // The lantern that has just acted goes round to the back of the line. It
+      // dims out over the near water and lights again upstream.
+      const wrap=shift===1&&prior===old[0]&&i===nodes.length-1&&nodes.length<=8&&!!prior;
       const keep=!shift&&prior?.berth.equals(berth);
       const start=keep?prior.start:clock.value,origin=keep?prior.origin:base.clone();
-      return {node,id,phase,base,berth,origin,start,size,acting,aimed,point:V(),top:V()};
+      return {node,id,phase,base,berth,origin,start,size,acting,aimed,point:V(),top:V(),
+        wrap:keep?prior.wrap:wrap,span:keep?prior.span:shift?1.55:.76};
     });
   }
   function project(){
     const w=view.innerWidth,h=view.innerHeight;
     for(const [i,{point,top}] of entries.entries()){
       const boat=lamps[i].boat;
-      top.set(0,1.065*boat.scale.y,0).applyQuaternion(boat.quaternion).add(boat.position);
+      top.set(0,1.065*boat.scale.y,0);
+      // A capsized lantern keeps the hit area and label of an upright one.
+      if(lamps[i].tilt<.2)top.applyQuaternion(boat.quaternion);
+      top.add(boat.position);
       top.project(camera);
       point.copy(boat.position).project(camera);
     }
@@ -429,16 +447,32 @@ function moonRiver(s){
       }
       lamp.size+=(size-lamp.size)*(reduceMotion.matches?1:1-exp(-dt*9));
       const startX=base.x,startZ=base.z;
-      const progress=reduceMotion.matches?1:ease(0,.76,t-entry.start);
-      base.lerpVectors(entry.origin,entry.berth,progress);
+      const progress=reduceMotion.matches?1:ease(0,entry.span,t-entry.start);
+      let ferry=1;
+      if(entry.wrap&&progress<1){
+        const away=progress<.5;
+        ferry=away?1-ease(0,.46,progress):ease(.54,1,progress);
+        base.copy(away?entry.origin:entry.berth);
+        if(away){base.x-=.5*progress;base.z+=.9*progress}
+        else base.z-=1.1*(1-progress);
+      }else base.lerpVectors(entry.origin,entry.berth,progress);
       const motion=lamp.motion(t,dt,base,lamp.size,ripples);
-      const lanternColor=wall>.49?"#ff9a38":acting?"#91ffef":aimed?"#ff442b":"#ffbb63";
+      const {side}=node.dataset,veiled="veiled" in node.dataset;
+      const lanternColor=wall>.49?"#ff9a38":acting?"#91ffef":aimed?"#ff442b":side==="foe"?"#c56bff":"#ffbb63";
       const tint=colors[i].setRGB(...s.blend(0xff922c,parseInt(lanternColor.slice(1),16),acting && wall<.49 ? .93 : .63));
       const down=node.classList.contains("down")&&wall<.49;
       const ember=phase+3.1*t+.56*sin(5.73*t-phase);
       const fire=.053*sin(ember)+.032*cos(2.38*ember+phase)+.012*sin(11.52*t+id);
       const pulse=.5+.5*cos(2.43*t+phase);
-      const power=(down?.095+.12*pulse:1)*(1+fire);
+      const health=wall>.49||down?1:Number(node.dataset.fill??1);
+      lamp.fill+=((health>.995?1:.13+.7*health)-lamp.fill)*(reduceMotion.matches?1:1-exp(-dt*3.4));
+      if(health>.995&&lamp.fill>.98)lamp.fill=1;
+      // A bloodied flame gutters. It dips now and then instead of burning steadily.
+      const gutter=health<=.5?.62+.2*sin(ember*1.7)*sin(ember*.43)+.1*cos(3.1*ember):1;
+      const climb=t-rising-i*.27;
+      const up=reduceMotion.matches||down?0:ease(0,4.6,climb)*ease(11.5,8.2,climb);
+      node.classList.toggle("rising",up>.02);
+      const power=(down?.095+.12*pulse:1)*(1+fire)*gutter*ferry*(veiled?.55:1)*(1-up);
       const mark=wall>.49?"":node.dataset.crest;
       const kind=lanternStyle(mark);
       if(kind!==lamp.kind){
@@ -449,12 +483,17 @@ function moonRiver(s){
         panel.geometry=styles[kind].geometry;
       }
       panel.material=paper(mark,down?"#36162a":lanternColor);
-      const targetScale=lamp.size*(1-wall*.57);
+      const targetScale=lamp.size*(1-wall*.57)*Math.max(.001,ferry)*(acting?1.09:1)*(1-.45*up);
+      lamp.dress(node,wall,t,phase);
       boat.scale.setScalar(targetScale);
       boat.position.set(base.x+motion.x+.018*sin(phase+t*.64),motion.y-targetScale*.023,
         base.z+motion.z+.022*cos(phase+t*.573));
       // Tilt in world axes before turning the crest on its own axis.
-      boat.rotation.set(-motion.sz,-.061*(base.x+2.92)+.083*sin(phase+t*.61),motion.sx,"ZXY");
+      lamp.tilt+=((down?1:0)-lamp.tilt)*(reduceMotion.matches?1:1-exp(-dt*2.6));
+      boat.rotation.set(-motion.sz,-.061*(base.x+2.92)+.083*sin(phase+t*.61),motion.sx-1.17*lamp.tilt,"ZXY");
+      boat.position.y+=.17*targetScale*lamp.tilt+up*(5.4+.5*sin(phase));
+      boat.position.x+=up*(1.1*sin(phase)+.35*sin(t*.7+phase));
+      boat.position.z-=up*3.4;
       contact[i].set(motion.sx,motion.y,motion.sz);
       drift[i].set(motion.vx+(base.x-startX)*.84,motion.vz+(base.z-startZ)*.84);
       flame.position.x=.042*sin(ember);
@@ -472,7 +511,6 @@ function moonRiver(s){
       sources[i].set(boat.position.x,boat.position.z,targetScale,power);
       if(down){
         flame.material.opacity=.49+.42*pulse;
-        boat.scale.y*=.79;
       }
     });
     leaves(t,dt,sources);
@@ -492,5 +530,5 @@ function moonRiver(s){
     renderer.setRenderTarget(null);
     plane.visible=true;
   }
-  return {update,ripple,plane,layout,positionOf,fish:koi.fish};
+  return {update,ripple,plane,layout,lift,positionOf,fish:koi.fish};
 }

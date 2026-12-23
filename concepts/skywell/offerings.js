@@ -101,6 +101,56 @@ function lanternSigns(s){
   return update;
 }
 
+// What a lantern wears: paper charms for its conditions, a pennant on the
+// viewer's own, and gauze over a creature the players cannot see yet.
+// Every part is read from data attributes, so a bare lantern has none.
+function lanternDress(s,boat){
+  const {T,mesh,group,grid,post,ball,blend}=s;
+  const {sin,cos,PI}=Math;
+  s.dressing??={
+    charm:grid(3,6,(u,v)=>[(u-.5)*.105,-.225*v,.012*sin(v*PI*1.6)],
+      (u,v)=>v<.1||v>.93||Math.abs(u-.5)>.42?[.36,.1,.12]:[1.04,.97,.8]),
+    cloth:grid(10,5,(u,v)=>[.4*u,.2*(v-.5)*(1-.62*u),.035*sin(u*7)],
+      (u,v)=>Math.abs(v-.5)>.4?[1.2,1.06,.62]:blend(0x0d8f86,0x25d6c2,u)),
+    gauze:grid(40,10,(u,v)=>{
+      const a=2*PI*u,r=.1+.47*Math.pow(v,.62)+.028*v*sin(9*a);
+      return [r*sin(a),1.09-1.04*v,r*cos(a)];
+    },0xffffff),
+    haze:new T.MeshBasicMaterial({color:0x9fb2e8,transparent:true,opacity:.3,depthWrite:false,side:T.DoubleSide})
+  };
+  const {charm,cloth,gauze,haze}=s.dressing;
+  const dyes=[0xffffff,0xffb7a3,0xa7e8d0,0xd9b8ff];
+  const charms=dyes.map((dye,j)=>{
+    const a=(j-1.5)*.52,hook=group(boat,.4*sin(a),.84,.4*cos(a));
+    hook.rotation.y=a;
+    const paper=mesh(hook,charm,"PAINT");
+    ball(hook,0,.012,0,.02,.02,.02,dye,"PAINT",6);
+    hook.visible=false;
+    return {hook,paper};
+  });
+  const pennant=group(boat,.05,.98,0);
+  post(pennant,0,.31,0,.012,.016,.66,0xf3c069,"BRASS",7);
+  ball(pennant,0,.66,0,.034,.034,.034,0xffd987,"BRASS",9);
+  const flag=mesh(pennant,cloth,"PAINT",.01,.52,0);
+  pennant.visible=false;
+  const veil=mesh(boat,gauze,haze);
+  veil.visible=false;
+  return {dress(node,wall,t,phase){
+    const count=wall>.49?0:Number(node.dataset.charms||0);
+    charms.forEach(({hook,paper},j)=>{
+      // They hang to either side, clear of the mark on the front.
+      const a=(j%2?1:-1)*(j<2?.98:1.42);
+      hook.visible=j<count;
+      hook.position.set(.4*sin(a),.84,.4*cos(a));hook.rotation.y=a;
+      paper.rotation.x=.12*sin(t*2.1+j+phase)+.3*s.gust.value;
+      paper.rotation.z=.09*sin(t*1.7+j*2+phase);
+    });
+    pennant.visible="own" in node.dataset&&wall<.5&&!node.classList.contains("down");
+    flag.rotation.y=.24*sin(t*2.2)-.3*s.gust.value;
+    veil.visible="veiled" in node.dataset&&wall<.5;
+  }};
+}
+
 // A bounded pool of petals, sparks and embers. One instanced draw for
 // each kind of particle, with a separate clock for each occurrence.
 function poolReactions(s){

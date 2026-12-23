@@ -76,10 +76,14 @@ function foxBehavior(s){
     const splashAge=calm?undefined:subject?.splashAge;
     const alert=splashAge==null?0:subject.weight*hold(splashAge,.22,.83,1.54,2.7)*
       (1-interest)*ease(6.8,8.1,a);
-    const lift=max(riseAt(a),touchRise,.52*alert);
-    const rise=calm?.925:max(riseAt(a-.14),hold(since,.12,1.07,5.53,7.26),.42*alert);
-    const awake=calm?1:max(hold(a,.985+delay,1.47+delay,settle+.29,settle+1.36),
-      hold(since,.01,.215,5.81,6.78),.91*alert);
+    // The table can ask it to sit up (a note to deliver, a victory) or to
+    // curl up (the party rests). Zero leaves the animal to itself.
+    const wish=calm?0:(s.mood?.value||0);
+    const swayed=value=>wish>0?mix(value,1,wish):value*(1+wish);
+    const lift=swayed(max(riseAt(a),touchRise,.52*alert));
+    const rise=calm?.925:swayed(max(riseAt(a-.14),hold(since,.12,1.07,5.53,7.26),.42*alert));
+    const awake=calm?1:swayed(max(hold(a,.985+delay,1.47+delay,settle+.29,settle+1.36),
+      hold(since,.01,.215,5.81,6.78),.91*alert));
     const vigilance=calm?1:lift;
     const rest=1-vigilance;
     // Keep the current flight on a mid-swipe tap. A sleeping fox can

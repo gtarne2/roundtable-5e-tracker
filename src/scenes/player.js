@@ -10,7 +10,10 @@ function projectPlayerScene(board, ready, busy, attention, ownStats, companions)
       return {...base, kind:"Your companion", hp:card?.currentHp, max:card?.maxHp, temp:card?.temporary, resources:card?.resources?.map(({name,remaining,capacity}) => ({name,remaining,capacity}))};
     }
     const masked = row.score == null;
-    return {...base, masked, kind:masked ? "DM turn" : "Combatant"};
+    // R135/R141: what the player's own turn list already shows about others, never a number.
+    const shown = masked ? {} : {...(Array.isArray(row.conditions) && row.conditions.length ? {conditions:row.conditions.join(", ")} : {}),
+      ...(row.down ? {down:true} : {}), ...(row.bloodied && !row.down ? {bloodied:true} : {})};
+    return {...base, masked, kind:masked ? "DM turn" : "Combatant", ...shown};
   });
   // Hidden creatures that act one after another show as a single DM turn, so a player
   // cannot count them. The run takes its first row's ID; acting and next point at it.
