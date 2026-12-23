@@ -1,6 +1,7 @@
 // Player-sheet settings: assists and tracking the player can switch on or off. Kept in this
 // browser, for every character. Other modules read them with sheetSettings.get(name) and
-// listen for "sheet-settings-change".
+// listen for "sheet-settings-change". R138: profiles work as on the DM dashboard
+// (launcher/dm-dashboard.js): the current one is whichever the switches match, otherwise Custom.
 const sheetSettings = (() => {
   const KEY = "aurora-sheet-settings-v1";
   const DEFAULTS = {trackActions: true, trackActionsSolo: false, autoRollArea: false, concentrationReminder: true, autoAcceptOffers: true, rollDeathSaves: false, rollConcentration: false, turnChime: false};
@@ -10,23 +11,53 @@ const sheetSettings = (() => {
   // on the rail). Settings saved before this change kept the old "off" as a value, not as a
   // choice, so they start on once; turning it off again after that is kept.
   if (!values.offersOnByDefault) { values.autoAcceptOffers = true; values.offersOnByDefault = true; }
+  const BASE = {autoRollArea: false, concentrationReminder: true, rollConcentration: false, rollDeathSaves: false, autoAcceptOffers: true};
+  const PROFILES = {
+    default: BASE,
+    manual: {...BASE, autoAcceptOffers: false},
+    automatic: {...BASE, autoRollArea: true, rollConcentration: true, rollDeathSaves: true},
+  };
   const status = document.getElementById("sheet-settings-status");
   const inputs = [...document.querySelectorAll("[data-sheet-setting]")];
+  const profileInputs = [...document.querySelectorAll("[data-sheet-profile]")];
+  const mix = () => Object.fromEntries(Object.keys(BASE).map((name) => [name, Boolean(values[name])]));
+  const profile = () => Object.keys(PROFILES).find((key) => Object.entries(PROFILES[key]).every(([name, on]) => Boolean(values[name]) === on)) || "custom";
   function render() {
     for (const input of inputs) input.checked = Boolean(values[input.dataset.sheetSetting]);
+    const current = profile();
+    for (const input of profileInputs) {
+      input.checked = input.value === current;
+      // Custom has nothing to offer until the player has made a mix.
+      if (input.value === "custom") input.closest("label").hidden = current !== "custom" && !values.custom;
+    }
   }
+  function commit() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(values));
+      status.textContent = "Saved.";
+    } catch {
+      status.textContent = "Browser storage is unavailable. This applies to this tab.";
+    }
+    render();
+    document.dispatchEvent(new Event("sheet-settings-change"));
+    // Option availability depends on turn tracking, so redraw the sheet.
+    document.dispatchEvent(new Event("preview-encounter-change"));
+  }
+  if (profile() === "custom" && !values.custom) values.custom = mix();
   for (const input of inputs) {
     input.addEventListener("change", () => {
-      values[input.dataset.sheetSetting] = input.checked;
-      try {
-        localStorage.setItem(KEY, JSON.stringify(values));
-        status.textContent = "Saved.";
-      } catch {
-        status.textContent = "Browser storage is unavailable. This applies to this tab.";
-      }
-      document.dispatchEvent(new Event("sheet-settings-change"));
-      // Option availability depends on turn tracking, so redraw the sheet.
-      document.dispatchEvent(new Event("preview-encounter-change"));
+      const name = input.dataset.sheetSetting;
+      values[name] = input.checked;
+      if (name in BASE && profile() === "custom") values.custom = mix();
+      commit();
+    });
+  }
+  for (const input of profileInputs) {
+    input.addEventListener("change", () => {
+      const chosen = input.value === "custom" ? values.custom : PROFILES[input.value];
+      if (!input.checked || !chosen) return;
+      for (const name of Object.keys(BASE)) values[name] = Boolean(chosen[name]);
+      commit();
     });
   }
   // Choices (R103): a select whose value is kept as a string, such as the map outline colour.

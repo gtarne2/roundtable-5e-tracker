@@ -2,6 +2,16 @@
   <div class="dialog-heading"><h2 id="sheet-settings-title">Settings</h2><form method="dialog"><button>Close</button></form></div>
   <p class="settings-note">Saved in this browser for every character. <button type="button" class="quiet-button" data-dialog="sheet-shortcuts" aria-keyshortcuts="Shift+?">Keyboard shortcuts <kbd>?</kbd></button></p>
   <fieldset class="settings-group">
+    <legend>Profile</legend>
+    <div class="profile-pick" role="radiogroup" aria-label="Settings profile">
+      <label><input type="radio" name="sheet-profile" value="default" data-sheet-profile><strong>Default</strong><span>You roll your own dice. Damage and healing from the party apply by themselves, with Undo.</span></label>
+      <label><input type="radio" name="sheet-profile" value="manual" data-sheet-profile><strong>Manual</strong><span>You roll everything, and accept each change to your HP yourself.</span></label>
+      <label><input type="radio" name="sheet-profile" value="automatic" data-sheet-profile><strong>Automatic</strong><span>The app rolls spell damage, and adds Roll buttons for concentration and death saves.</span></label>
+      <label hidden><input type="radio" name="sheet-profile" value="custom" data-sheet-profile><strong>Custom</strong><span>Your own mix of the switches below.</span></label>
+    </div>
+    <p class="settings-hint">Sets the switches under Assists and Party offers. Change any of them and your mix is kept as Custom. Turn tracking, colour and map choices stay as they are.</p>
+  </fieldset>
+  <fieldset class="settings-group">
     <legend>Turn tracking</legend>
     <label><input type="checkbox" data-sheet-setting="trackActions"> Track my action, bonus action and reaction in the DM's initiative</label>
     <label><input type="checkbox" data-sheet-setting="trackActionsSolo"> Also track them in solo encounters on this sheet</label>

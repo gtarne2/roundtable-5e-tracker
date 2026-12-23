@@ -40,13 +40,24 @@
     <h2 id="dm-settings-title">Settings</h2>
     <p class="dm-muted">Saved in this browser.</p>
     <fieldset class="dm-settings-group">
+      <legend>Profile</legend>
+      <div class="profile-pick" role="radiogroup" aria-label="Settings profile">
+        <label><input type="radio" name="dm-profile" value="default" data-dm-profile><strong>Default</strong><span>Rulebook rules. You roll the attacks, and the app rolls monsters' saves against area spells.</span></label>
+        <label><input type="radio" name="dm-profile" value="table" data-dm-profile><strong>Our table</strong><span>Default with our house rule for crits: full dice, plus a roll of the same dice.</span></label>
+        <label><input type="radio" name="dm-profile" value="manual" data-dm-profile><strong>Manual</strong><span>Everyone rolls everything by hand. The app keeps track.</span></label>
+        <label><input type="radio" name="dm-profile" value="automatic" data-dm-profile><strong>Automatic</strong><span>The app rolls for monsters and rolls everyone's initiative. You still confirm each result.</span></label>
+        <label hidden><input type="radio" name="dm-profile" value="custom" data-dm-profile><strong>Custom</strong><span>Your own mix of the switches below.</span></label>
+      </div>
+      <p class="dm-waiting-hint">Sets the switches under Assists, Players and Monsters. Change any of them and your mix is kept as Custom. Screen, map and colour choices stay as they are. Players pick their own profile in their sheet's Settings.</p>
+    </fieldset>
+    <fieldset class="dm-settings-group">
       <legend>Screen</legend>
       <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
       <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Assists</legend>
-      <label><input type="checkbox" data-dm-setting="autoSaves"> Roll saves for area spells with Assist</label>
+      <label><input type="checkbox" data-dm-setting="autoSaves"> Roll monsters' saves against area spells</label>
       <p class="dm-waiting-hint">When off, each area spell has a Roll saves button, or you can choose outcomes from the table's rolls.</p>
       <label><input type="checkbox" data-dm-setting="assistDefault"> Roll monster attacks for me</label>
       <p class="dm-waiting-hint">Adds dice buttons to the attack window: one rolls the d20 with the printed bonus and picks Hit or Miss when the target's AC is known, one rolls the damage. The same switch, <strong>Roll for me</strong>, is at the top of that window.</p>
@@ -79,6 +90,10 @@
       <legend>Monsters</legend>
       <label><input type="checkbox" data-dm-setting="rollHp"> Roll monster HP from hit dice</label>
       <p class="dm-waiting-hint">Each monster you add gets its own HP, such as 2d8 + 2 for a wolf. When off, monsters use the printed average. Monsters without hit dice always use it.</p>
+      <label><input type="checkbox" data-dm-setting="rollMonsterInit"> Roll initiative when I pick a monster</label>
+      <p class="dm-waiting-hint">The monster library fills in a d20 plus the monster's bonus, and you can still change it. When off, use the Roll button beside the initiative box.</p>
+      <label><input type="checkbox" data-dm-setting="rollMonsterConcentration"> Roll concentration saves for monsters</label>
+      <p class="dm-waiting-hint">When a concentrating monster takes damage, the reminder also shows its rolled save. You clear the condition if it breaks. When off, the reminder gives the DC and you roll.</p>
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Colours</legend>
