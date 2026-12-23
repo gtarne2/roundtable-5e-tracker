@@ -92,10 +92,11 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await first.getByLabel("Target",{exact:true}).selectOption(observerId);
   await setDice(.98);
   await rollAttack(first,-1);
-  await first.getByText(/Natural 20: a critical hit.*Their AC isn't shared/).waitFor();
-  assert.equal(await result(first),"table");
+  // A natural 20 is a crit whatever the AC.
+  await first.getByText(/Natural 20: a crit/).waitFor();
+  assert.equal(await result(first),"crit");
   await first.getByLabel("Target",{exact:true}).selectOption(playerId);
-  assert.equal(await result(first),"hit");
+  assert.equal(await result(first),"crit");
   await dialog.getByLabel("Roll for me").uncheck();
   assert.equal(await first.getByLabel("Attack roll").inputValue(),"23");
   await dialog.getByLabel("Roll for me").check();
@@ -109,8 +110,22 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   assert.equal(await result(third),"table");
   await share.selectOption("vitals");
   await wait(()=>result(third),value=>value==="hit","Hit again once AC is shared");
-  assert.equal(await result(first),"hit");
-  assert.equal(await third.getByText(/critical hit/).count(),0);
+  assert.equal(await result(first),"crit");
+  assert.equal(await third.getByText(/a crit/).count(),0);
+  // A typed total that a natural 20 would give is pointed out, never applied. The dice stay the
+  // same between Crit and Hit: 1d6 + 2 becomes 2d6 + 2, with the bonus added once.
+  await third.getByLabel("Attack roll").fill("24");
+  await third.getByText(/24 could be a natural 20/).waitFor();
+  assert.equal(await result(third),"hit");
+  await third.locator('[data-result="crit"]').click();
+  await setDice(.2,.8);
+  await third.getByRole("button",{name:"Roll 2d6 + 2",exact:true}).click();
+  assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"9");
+  await third.locator('[data-result="hit"]').click();
+  assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"4");
+  await third.getByLabel("Damage",{exact:true}).fill("");
+  await third.getByLabel("Attack roll").fill("20");
+  assert.equal(await third.getByText(/could be a natural 20/).count(),0);
   // The buttons drive the same labelled select.
   await second.locator('[data-result="miss"]').click();
   assert.equal(await result(second),"miss");
@@ -138,6 +153,18 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await history(multi.input.id).getByText(/Waiting for reply/).waitFor();
   assert.equal(await history(multi.input.id).getByRole("button",{name:"Resolve damage for strike 1",exact:true}).count(),0);
   await history(multi.input.id).getByRole("button",{name:"Review strike 2",exact:true}).click();
+  // A table that crits on a 19 can say so: the choice is kept over the die rolled here.
+  await setDice(.94);
+  await rollAttack(dialog,50);
+  await dialog.locator('[data-result="crit"]').click();
+  await button("Save").click();
+  await dialog.waitFor({state:"hidden"});
+  const wideCrit = (await entry()).input.strikes[1];
+  assert.equal(wideCrit.outcome,"hit");
+  assert.deepEqual(wideCrit.attack_roll,{natural:20,digital_total:null});
+  await history(multi.input.id).getByRole("button",{name:"Review strike 2",exact:true}).click();
+  assert.equal(await result(dialog),"crit");
+  await dialog.locator('[data-result="miss"]').click();
   await setDice(.01);
   await rollAttack(dialog,50);
   await dialog.getByText(/Natural 1: a miss/).waitFor();
@@ -160,7 +187,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   assert.equal(await dialog.getByLabel("Final damage amount").inputValue(),"");
   const rolls = await loseResponse("store_damage_roll");
   await setDice(.2,.8);
-  await button("Roll 1d6 + 2").click();
+  await button("Roll 2d6 + 2").click();
   await wait(()=>dialog.getByLabel("Final damage amount").inputValue(),value=>value==="9","Critical damage");
   assert.equal(rolls.length,1);
   await dashboard.unroute("**/initiative");

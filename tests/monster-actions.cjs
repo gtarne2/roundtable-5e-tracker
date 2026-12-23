@@ -291,7 +291,9 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await pick("pack:actions.multiattack");
   await page.locator("#dm-preview-action").click();
   assert.deepEqual(await modal.locator("fieldset legend").allTextContents(),["Strike 1 · Bite","Strike 2 · Claws"]);
-  for (const [i, outcome] of ["hit","miss"].entries()) {
+  // Without any dice buttons, Crit marks the hit as a natural 20.
+  assert.equal(await modal.getByRole("button",{name:/^Roll /}).count(),0);
+  for (const [i, outcome] of ["crit","miss"].entries()) {
     const strike = modal.locator("fieldset").nth(i);
     await strike.getByLabel("Target",{exact:true}).selectOption(targets[i]);
     await strike.getByLabel("Attack roll").fill(String(15-i*6));
@@ -305,6 +307,9 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   assert.equal(mauled.history[0].source.cost,"action");
   assert.deepEqual(mauled.history[0].input.strikes.map(s=>[s.rule,s.outcome]),
     [["pack:actions.bite","hit"],["pack:actions.claws","miss"]]);
+  assert.deepEqual(mauled.history[0].input.strikes[0].attack_roll,{natural:20,digital_total:null});
+  assert.equal(mauled.history[0].input.strikes[1].attack_roll,undefined);
+  await panel.getByText(/Strike 1 · .*Critical hit/).waitFor({state:"attached"});
   await pick("pack:actions.bite");
   assert.equal(await page.locator("#dm-preview-action").isDisabled(),true);
 

@@ -14,8 +14,10 @@ function setupMonsterActions(el, change, selectRow) {
   const resetLabels = {manual:"Manual / rest", start:"Start of own turn", end:"End of own turn", round:"Round advance"};
   const outcomes = {table:"Not decided yet", hit:"Hit", miss:"Miss", save_success:"Saved", save_failure:"Failed save"};
   // The results each kind of ability can have (monsterAssist.needs).
-  const results = {attack:["table","hit","miss"], save:["table","save_failure","save_success"], damage:["table"], none:["table"],
-    open:["table","hit","miss","save_failure","save_success"]};
+  const results = {attack:["table","hit","crit","miss"], save:["table","save_failure","save_success"], damage:["table"], none:["table"],
+    open:["table","hit","crit","miss","save_failure","save_success"]};
+  // A crit is recorded as a hit with a natural 20, so the room needs no result of its own for it.
+  const resultLabels = {...outcomes, crit:"Crit"};
   const questions = {attack:"Attack hit or reaction", save:"Saving throw", magic_missile:"Magic Missile reaction"};
   const history = el("dm-action-history");
   let room, row, currentId, busy, draft;
@@ -79,6 +81,8 @@ function setupMonsterActions(el, change, selectRow) {
   const signed = value => (value < 0 ? "− " : "+ ") + Math.abs(value);
   const spaced = dice => dice.replace(/([+-])/, " $1 ").replace("-", "−");
   const diceText = damage => damage.map(part => spaced(part.dice || String(part.average ?? ""))).filter(Boolean).join(" + ");
+  // The rules for a critical hit: roll every damage die twice, add the modifiers once.
+  const critDice = damage => damage.map(part => ({...part, dice:part.dice?.replace(/^\s*\d+/, count => 2 * count)}));
   const damageText = damage => damage.map(part => [spaced(part.dice || String(part.average ?? "")), part.damage_type].filter(Boolean).join(" ")).join(" + ");
 
   function renderRule() {
@@ -404,13 +408,14 @@ function setupMonsterActions(el, change, selectRow) {
         const phase = window?.resolution.kind;
         const ruling = phase === "final" ? window.resolution.outcome : strike.outcome;
         const result = board.damage?.[strike.id]?.result;
+        const crit = ruling === "hit" && strike.attack_roll?.natural === 20;
         // An ability with nothing to roll was simply used.
         if (!strike.target && !strike.target_note && ruling === "table" && !window && !result && asksOf(power, actions.rules).kind === "none") return;
         const line = make("p", [
           "Strike " + number, target,
-          strike.attack_roll == null ? "" : "Natural " + strike.attack_roll.natural,
+          strike.attack_roll == null || crit && !strike.attack_roll.digital ? "" : "Natural " + strike.attack_roll.natural,
           strike.attack_roll?.digital_total == null ? "" : "Digital total " + strike.attack_roll.digital_total,
-          strike.total === null ? "" : "Total " + strike.total, ruling === "table" && result ? "" : outcomes[ruling]
+          strike.total === null ? "" : "Total " + strike.total, ruling === "table" && result ? "" : crit ? "Critical hit" : outcomes[ruling]
         ].filter(Boolean).join(" · "));
         function control(label, handler) {
           const button = Object.assign(make("button", label), {type:"button", disabled:busy});
@@ -553,7 +558,7 @@ function setupMonsterActions(el, change, selectRow) {
       guide.className = "dm-dice-row";
       box.append(guide);
       const critical = field(guide, "Critical hit: double the dice", toggle(naturalCritical));
-      critical.closest("label").hidden = !naturalCritical;
+      critical.closest("label").hidden = Boolean(save) || ruling === "miss" || !terms;
       const feedback = make("p");
       let rolled, storing = false, selectedAmount;
       const criticalAverage = () => !critical.checked ? averages : terms && averages != null
@@ -572,7 +577,7 @@ function setupMonsterActions(el, change, selectRow) {
       const rollButton = controlButton("Roll damage", async () => {
         if (saved()) { pickAmount(rolledAmount(), rolledAmount); return; }
         if (!terms || busy || storing) return;
-        rolled ||= monsterAssist.rollDamage(terms, naturalCritical);
+        rolled ||= monsterAssist.rollDamage(terms, !save);
         const pending = draft;
         storing = true;
         update();
@@ -597,7 +602,7 @@ function setupMonsterActions(el, change, selectRow) {
         guide.hidden = amount.disabled || !rolling() || !member;
         rollButton.hidden = !terms;
         rollButton.textContent = saved() ? "Use the roll" + (rolledAmount() == null ? "" : " (" + rolledAmount() + ")")
-          : rolled ? "Retry storing damage roll" : "Roll " + (terms ? diceText(components) : "damage");
+          : rolled ? "Retry storing damage roll" : "Roll " + (terms ? diceText(critical.checked ? critDice(components) : components) : "damage");
         rollButton.disabled = busy || storing || !branch || branch === "none";
         useAverage.hidden = averages == null;
         useAverage.textContent = "Use average" + (averageAmount() == null ? "" : " (" + averageAmount() + ")");
@@ -634,17 +639,17 @@ function setupMonsterActions(el, change, selectRow) {
   // scene-letter control, the way the turn list drives #dm-order. An unclear ability shows the select.
   function resultField(box, kind, value = "table") {
     const keys = [...new Set([...results[kind], value])];
-    const input = field(box, "Result", select(Object.fromEntries(keys.map(key => [key, outcomes[key]])), value));
+    const input = field(box, "Result", select(Object.fromEntries(keys.map(key => [key, resultLabels[key]])), value));
     const label = input.closest("label");
     label.classList.add("dm-result");
     label.hidden = keys.length < 2;
     const picks = make("div");
     picks.className = "dm-result-pick";
     picks.setAttribute("aria-hidden", "true");
-    picks.hidden = keys.length !== 3;
+    picks.hidden = kind === "open" || keys.length < 3;
     label.classList.toggle("dm-result-buttons", !picks.hidden);
     for (const key of keys.filter(key => key !== "table")) {
-      const button = controlButton(outcomes[key], () => {
+      const button = controlButton(resultLabels[key], () => {
         input.value = input.value === key ? "table" : key;
         input.dispatchEvent(new Event("change", {bubbles:true}));
       });
@@ -656,7 +661,8 @@ function setupMonsterActions(el, change, selectRow) {
     const show = () => { for (const button of picks.children) button.dataset.on = String(button.dataset.result === input.value); };
     show();
     input.addEventListener("change", show);
-    return {input, set(next) { if (input.value !== next) { input.value = next; show(); } }};
+    return {input, hint(key) { for (const button of picks.children) button.dataset.maybe = String(button.dataset.result === key); },
+      set(next) { if (input.value !== next) { input.value = next; show(); } }};
   }
 
   // The boxes one strike needs, and the dice when Roll for me is on. `sends` adds the damage box,
@@ -671,9 +677,12 @@ function setupMonsterActions(el, change, selectRow) {
     total.closest("label").hidden = !attacks;
     total.placeholder = "Optional";
     if (attacks) hint(total, Number.isInteger(bonus) ? "d20 " + signed(bonus) : "total");
-    const outcome = resultField(group, kind, kept.outcome && results[kind].includes(kept.outcome) ? kept.outcome : prior.outcome);
+    const before = attacks && prior.outcome === "hit" && prior.attack_roll?.natural === 20 ? "crit" : prior.outcome;
+    const outcome = resultField(group, kind, kept.outcome && results[kind].includes(kept.outcome) ? kept.outcome : before);
     let byHand = outcome.input.value !== "table";
-    let roll = kept.roll ?? prior.attack_roll ?? null;
+    // A natural 20 that was marked rather than rolled here follows the Crit choice.
+    let roll = kept.roll ?? (before === "crit" && !prior.attack_roll.digital ? null : prior.attack_roll) ?? null;
+    const crit = () => outcome.input.value === "crit";
     const adjustment = field(extra, "Bonus or penalty to the d20", number(0, -1000, 1000));
     const rollButton = controlButton("Roll d20" + (Number.isInteger(bonus) ? " " + signed(bonus) : ""), () => {
       if (roll?.digital || !adjustment.reportValidity()) return;
@@ -688,21 +697,24 @@ function setupMonsterActions(el, change, selectRow) {
     group.append(rollButton);
 
     const deals = sends && (kind === "open" || asks.damage.length > 0 || kind === "attack" && !/\bhit\s*:/i.test(asks.text || ""));
-    let damage, damageRoll, typed = kept.damage != null && kept.damage !== "";
+    let damage, damageRoll, diceRolled, typed = kept.damage != null && kept.damage !== "";
     if (sends) {
       damage = field(group, "Damage", number(kept.damage, 1));
       damage.closest("label").classList.add("dm-strike-damage");
-      hint(damage, shared ? "" : damageText(asks.damage));
       damage.addEventListener("input", () => {
+        diceRolled = null;
         typed = damage.value !== "";
         // An amount for an undecided attack means it hit.
         if (typed && kind === "attack" && outcome.input.value === "table") { outcome.set("hit"); byHand = true; }
         update();
       });
       damageRoll = controlButton("Roll " + diceText(asks.damage), () => {
-        const rolled = monsterAssist.rollDamage(terms, attacks && roll?.natural === 20);
-        damage.value = roll?.natural === 20 && attacks ? rolled.critical : rolled.normal;
+        const rolled = monsterAssist.rollDamage(terms, attacks);
+        damage.value = rolled.normal;
         damage.dispatchEvent(new Event("input"));
+        // Changing between Hit and Crit afterwards keeps the same dice.
+        diceRolled = rolled;
+        update();
       });
       damageRoll.className = "dm-roll-damage";
       group.append(damageRoll);
@@ -718,7 +730,8 @@ function setupMonsterActions(el, change, selectRow) {
       rollButton.disabled = Boolean(roll?.digital);
       adjustment.closest("label").hidden = rollButton.hidden || !Number.isInteger(bonus);
       adjustment.disabled = Boolean(roll?.digital);
-      if (dice && attacks && !byHand) outcome.set(monsterAssist.compare(roll?.natural, read(total), armor) || "table");
+      if (dice && attacks && !byHand) outcome.set(roll?.natural === 20 ? "crit" : roll?.natural === 1 ? "miss"
+        : monsterAssist.compare(roll?.natural, read(total), armor) || "table");
       const result = outcome.input.value;
       if (damage) {
         const goes = sends(), none = result === "miss" || result === "save_success" && save?.on_success === "none";
@@ -726,13 +739,22 @@ function setupMonsterActions(el, change, selectRow) {
         damage.disabled = !deals || goes !== "player" || none;
         damage.placeholder = none ? "None" : goes === "nobody" ? "Pick a target" : goes === "other" ? "Use its HP box" : "";
         if (shared && !typed) damage.value = monsterAssist.amount(shared(), monsterAssist.branch(save, result)) || "";
+        const parts = crit() ? critDice(asks.damage) : asks.damage;
+        hint(damage, shared ? "" : damageText(parts));
+        damageRoll.textContent = "Roll " + diceText(parts);
+        if (diceRolled) damage.value = crit() ? diceRolled.critical : diceRolled.normal;
         damageRoll.hidden = !dice || !terms || Boolean(shared) || damage.disabled;
       }
       const natural = roll?.natural, against = armor == null ? "" : " against AC " + armor;
-      advice.textContent = !attacks || !dice ? "" : [
+      // A typed total that a natural 20 would give is only pointed out: a bonus the table added
+      // could make the same number, so the DM decides.
+      const maybe = attacks && !roll?.digital && Number.isInteger(bonus) && read(total) === 20 + bonus && ["table","hit"].includes(result);
+      outcome.hint(maybe ? "crit" : "");
+      advice.textContent = !attacks ? "" : [
         !roll?.digital ? "" : "Rolled " + natural + (roll.digital_total == null ? ". Add the attack bonus." : " for " + roll.digital_total + against + "."),
-        natural === 20 ? "Natural 20: a critical hit." + (damageRoll && !damageRoll.hidden ? " The damage button doubles the dice." : "") : natural === 1 ? "Natural 1: a miss." : "",
-        armor == null && result === "table" && (roll || total.value !== "") ? "Their AC isn't shared, so pick Hit or Miss." : ""
+        maybe ? read(total) + " could be a natural 20 (20 " + signed(bonus) + "). If it was, press Crit." : "",
+        result === "crit" ? (natural === 20 ? "Natural 20: a crit. " : "") + "Roll the damage dice twice, add the bonus once." : natural === 1 ? "Natural 1: a miss." : "",
+        dice && armor == null && result === "table" && (roll || total.value !== "") ? "Their AC isn't shared, so pick Hit or Miss." : ""
       ].filter(Boolean).join(" ");
       advice.hidden = !advice.textContent;
       changed();
@@ -745,7 +767,8 @@ function setupMonsterActions(el, change, selectRow) {
       damage:() => !damage || damage.disabled || damage.value === "" ? null : read(damage),
       read:() => {
         update();
-        return {total:attacks ? read(total) : null, outcome:outcome.input.value, attack_roll:attacks ? roll : null,
+        return {total:attacks ? read(total) : null, outcome:crit() ? "hit" : outcome.input.value,
+          attack_roll:!attacks ? null : crit() && roll?.natural !== 20 ? {natural:20, digital:false, digital_total:null} : roll,
           assist_damage:rolling() && asks.damage.length > 0};
       }};
   }
