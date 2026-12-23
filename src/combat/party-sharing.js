@@ -144,7 +144,7 @@ function setupPartySharing(panel, request) {
           await request("publish", payload);
           last = signature;
         }
-        if (room === target && mode === readChoice(target.key)) status.textContent = "Sharing " + choices[mode] + ".";
+        if (room === target && mode === readChoice(target.key)) status.textContent = "";
       }, true);
     } catch (error) {
       status.textContent = "Sharing update pending. " + error.message;

@@ -97,6 +97,7 @@ function setupDmInitiative(request, refresh) {
     const nextButton = document.querySelector('#dm-initiative [data-edit="next"]');
     if (nextButton) nextButton.title = upcoming ? "Next Turn: " + shownName(upcoming) + " (N)" : "Next Turn (N)";
     el("dm-turns-empty").hidden = rows.length > 0 || waitingCount > 0;
+    const mixedEditions = new Set(rows.map(row => row.enemy?.template?.pack.edition).filter(Boolean)).size > 1;
     turns.replaceChildren(...rows.map(row => {
       const item = make("li", null, "dm-turn");
       item.dataset.row = row.id;
@@ -132,7 +133,8 @@ function setupDmInitiative(request, refresh) {
         sub.push(pick ? "This round: " + pick : "Lair action on 20, after ties");
       }
       if (enemy && !enemy.revealed) sub.push("Hidden");
-      if (enemy?.template?.pack.edition) sub.push(enemy.template.pack.edition);
+      // The edition is only worth reading when the table mixes them.
+      if (mixedEditions && enemy?.template?.pack.edition) sub.push(enemy.template.pack.edition);
       if (row.shared?.length) sub.push("with " + row.shared.join(", "));
       if (enemy?.conditions) sub.push(enemy.conditions);
       for (const timer of enemy?.timers || []) sub.push(timer.remaining ? timer.name + " (" + timer.remaining + ")" : timer.name + " ended");
@@ -301,6 +303,7 @@ function setupDmInitiative(request, refresh) {
       f.type.value = f.ability.value = f.extraType.value = "";
     }
     el("dm-group-details").open = f.use.value === "";
+    el("dm-group-second").open = Boolean(f.extraAmount.value);
     groupSaveFields();
     groupMagicField();
     groupSummary();
@@ -398,8 +401,8 @@ function setupDmInitiative(request, refresh) {
     const rollOwn = dmSettings.get("autoSeat") && !dmSettings.get("autoRoll");
     el("dm-waiting-title").textContent = rollOwn ? "Waiting for initiative" : "Not in the order yet";
     el("dm-waiting-hint").textContent = rollOwn
-      ? "Their sheet asks them to roll and send it. You can also enter the number they rolled at the table."
-      : "Players can roll from their sheet, or enter the number they rolled at the table.";
+      ? "Their sheet asks them to roll. You can also type their number."
+      : "They can roll from their sheet, or type their number.";
     const typed = new Map([...waitingList.querySelectorAll("input[data-seat]")].map(input => [input.dataset.seat, input.value]));
     const focused = document.activeElement?.closest?.("#dm-waiting-list [data-seat]")?.dataset.seat;
     waitingList.replaceChildren(...members.map(member => {
@@ -529,7 +532,6 @@ function setupDmInitiative(request, refresh) {
     if (typeName(row)) title.append(make("small", typeName(row), "dm-turn-type"));
     head.append(title);
     const board = room.combat;
-    if (board.running && row.id === board.current) head.append(make("span", "Current turn", "dm-badge dm-badge-current"));
     if (enemy) {
       const badge = make("span", null, "dm-badge " + (enemy.revealed ? "dm-badge-shown" : "dm-badge-hidden"));
       badge.append(icon(enemy.revealed ? "eyeball" : "invisible"), make("span", enemy.revealed ? "Revealed to players" : "Hidden from players"));
@@ -613,7 +615,6 @@ function setupDmInitiative(request, refresh) {
     const board = room.combat, lair = row.lair;
     const head = make("div", null, "dm-enemy-head");
     head.append(make("h3", lair.name));
-    if (board.running && row.id === board.current) head.append(make("span", "Current turn", "dm-badge dm-badge-current"));
     head.append(make("span", "Initiative 20 · after ties", "dm-badge"));
     card.append(head);
     if (lairSkipped(row)) card.append(make("p", (lairOwner(row).enemy.name || "Its creature") + " is down, so Next Turn skips the lair.", "dm-enemy-notes"));

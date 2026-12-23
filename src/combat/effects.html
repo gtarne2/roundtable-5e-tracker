@@ -7,7 +7,7 @@
     <button type="button" data-dialog="dawn-dialog">Advance to dawn</button>
     <form id="effect-clock" class="focus-form">
       <label>Elapsed game time <input name="elapsed" type="number" min="1" max="4294967295" value="1" required></label>
-      <label for="effect-clock-unit">Game time unit</label>
+      <label for="effect-clock-unit" class="visually-hidden">Game time unit</label>
       <select id="effect-clock-unit" name="unit"><option value="1">Seconds</option><option value="60">Minutes</option><option value="3600">Hours</option><option value="rounds">Rounds (6 seconds each)</option></select>
       <button>Advance game time</button>
     </form>
