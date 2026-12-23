@@ -111,14 +111,14 @@ const characterTrackers = (() => {
     toggle.onclick = () => act((draft) => setInspiration(draft, !inspired(draft)));
     inspiration.append(toggle, make("p", on
       ? (rules(state) === "2024" ? "Spend it to reroll any one die." : "Spend it for advantage on one roll.")
-      : "The DM can award it from their screen.", "tracker-note"));
+      : "", "tracker-note"));
 
     const tired = make("article", null, "tracker-card tracker-exhaustion");
     tired.dataset.level = String(level);
     tired.append(make("h3", "Exhaustion"),
       stepper("exhaustion", level, () => act((draft) => setExhaustion(draft, exhaustion(draft) - 1)),
         () => act((draft) => setExhaustion(draft, exhaustion(draft) + 1)), {max: 6}),
-      make("p", exhaustionEffect(level, state), "tracker-note"));
+      make("p", level ? exhaustionEffect(level, state) : "", "tracker-note"));
 
     const cards = [inspiration, tired];
     if (pool.length) {

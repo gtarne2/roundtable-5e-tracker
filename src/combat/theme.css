@@ -183,3 +183,32 @@ dialog { border-radius: 4px; border-color: var(--line-strong); }
 .feature-list { gap: 0; column-gap: 24px; }
 .feature-row { background: none; border-width: 0 0 1px; border-color: var(--line); border-radius: 0; padding-inline: 2px; }
 .feature-chip { border-radius: 2px; }
+
+/* R142: polish pass. */
+input[type=checkbox], input[type=radio] { accent-color: var(--gold); }
+/* HP boxes are typed into; spinner arrows only crowd the figure. */
+.dm-hp-amount, [data-hp-amount], #concentration-damage input[type=number], #heal-owner input[type=number] { appearance: textfield; }
+:is(.dm-hp-amount, [data-hp-amount], #concentration-damage input, #heal-owner input)::-webkit-inner-spin-button { appearance: none; }
+input[type=file]::file-selector-button { margin-right: 8px; padding: 3px 10px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--round); cursor: pointer; }
+.tracker-note:empty { display: none; }
+.exploration-reference:not(:has(dl > div, dl ~ *)) { display: none; }
+
+/* Player header: the pin star sits at the corner of its own figures, and only shows when
+   you reach for it (a pinned one stays lit). */
+.saves-card { grid-template-columns: minmax(0, 420px); }
+.ability-tile strong, .compact-combat .ability-tile strong { font-size: 20px; }
+.compact-combat .ability-tile span { font-size: 13px; }
+@media (hover: hover) {
+  :is(.stat-card, .saves-card) .pin-button[aria-pressed="false"] { opacity: 0; }
+  :is(.stat-card, .saves-card):is(:hover, :focus-within) .pin-button[aria-pressed="false"] { opacity: 1; }
+}
+
+#damage-hp[data-unset="true"] { color: var(--muted); font-weight: 500; }
+#concentration-damage .more-options { order: 1; flex-basis: 100%; }
+
+/* DM monster actions: the panel title names the creature and the cards pick the action,
+   so the repeated name, the drop-down and the "All actions" heading are for screen readers. */
+#dm-monster-actions > :is(#dm-actions-actor, .dm-action-pick), #dm-action-catalog-title {
+  position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+#dm-monster-actions { position: relative; }

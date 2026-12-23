@@ -1,5 +1,7 @@
 # Current development handoff
 
+**Classic UI polish (R142) on `claude/project-thread-pwwgyg`, from `dev` 166c621** — Less repeated text and clutter on both Classic screens, larger ability modifiers on the sheet. Browser files and one button class in `src/combat/html.rs`; no saved-data change. Checked at 1920×1080 on Linux with `cargo test`, `node tests/browser-review.cjs` and the `--dashboard`, `--monster-actions`, `--monster-assist` and `--initiative` rehearsals. Owlbear and the 3D scenes are unchanged. **Next** — Grant tries it on Windows.
+
 **Template box without a map (R140) on `claude/project-thread-jpk4l0`, from `dev` a48a7c0** — The room marks the combat view `map_linked` while the Owlbear bridge asked for the table in the last 15 s (`RoomService::saw_map`); the cast dialog uses it in `openMap` (`src/combat/concentration.js`). Checked with `cargo test` (table_rules) and a Linux rehearsal with a stand-in bridge. **Next** — untried on Windows with real Owlbear; needs a new Windows build, DM and players both.
 
 **Smaller Owlbear names (R139) on `claude/project-thread-ul7186`, from `dev` 9328893** — Token names scale with the map down to 14 screen pixels (`labelMetrics` in `owlbear/tokens.js`, through the label's `minViewScale`). Checked with `node tests/owlbear-tokens.cjs` and a drawn preview. **Next** — Grant checks the size in real Owlbear once it is on `dev`, which publishes the extension.
