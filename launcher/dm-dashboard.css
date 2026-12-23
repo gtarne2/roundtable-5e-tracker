@@ -114,11 +114,11 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 #party-controls .party-feedback { color: var(--teal); font-size: 13px; flex-basis: 100%; text-align: right; }
 #party-controls .party-announcements { flex-basis: 100%; margin: 0; padding: 0; list-style: none; }
 #party-controls .party-announcements li { padding: 6px 10px; border-left: 3px solid var(--gold); background: var(--well); border-radius: 4px; }
-/* Outgoing DM damage offers */
+/* Damage the DM has sent to players */
 /* A pop-out under its button (playtest 5): opening it no longer grows the header. */
 #party-controls .party-panel > details { position: relative; flex-basis: 100%; display: flex; justify-content: flex-end; }
 #party-controls .party-panel > details > summary {
-  display: list-item; color: var(--gold); font-weight: 600; cursor: pointer;
+  display: list-item; color: var(--text); font-weight: 600; cursor: pointer;
   border: 1px solid var(--line); border-radius: var(--round); background: var(--panel); padding: 6px 12px;
 }
 #party-controls .party-panel > details > .party-offers {
@@ -158,6 +158,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 }
 .dm-status:empty { display: none; }
 .dm-status { color: var(--amber); margin: 8px 0; }
+#dm-initiative-status { display: block; height: 1.5em; line-height: 1.5em; margin: 4px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dm-group-label { color: var(--faint); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-right: 2px; }
 .dm-muted { color: var(--muted); }
 
@@ -469,6 +470,9 @@ dialog form > button, #monster-confirm button { margin-top: 10px; margin-right: 
 
 .dm-action-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line-soft); }
 .dm-action-dialog-head h2 { margin: 0; }
+/* Record and Cancel stay in reach on a long multiattack. */
+.dm-action-foot { position: sticky; bottom: 0; z-index: 1; margin: 0 -20px -16px; padding: 0 20px 16px; background: var(--panel); }
+.dm-spell-picks > span { color: var(--muted); font-size: 13px; }
 #dm-roll-for-me { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; white-space: nowrap; }
 #dm-roll-for-me[hidden] { display: none; }
 #dm-action-fields { display: grid; gap: 4px; }
@@ -593,6 +597,10 @@ button.dm-pill:hover:not(:disabled) { filter: brightness(1.25); }
 .dm-condition-picks { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
 .dm-condition-pick { padding: 2px 8px; min-height: 0; font-size: 13px; border-radius: 3px; }
 .dm-condition-pick[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+#dm-initiative .dm-concentration-pick { border-color: #5b4a8c; color: var(--violet); }
+#dm-initiative .dm-concentration-pick[aria-pressed="true"] { border-color: var(--violet); background: #221e18; }
+:root[data-palette="light"] #dm-initiative .dm-concentration-pick { border-color: #8a77c5; }
+:root[data-palette="light"] #dm-initiative .dm-concentration-pick[aria-pressed="true"] { background: #eeece9; }
 .dm-timer-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 4px; }
 .dm-timer-form input:not([type=number]) { width: 140px; }
 .dm-timer-form input[type=number] { width: 64px; }
@@ -701,6 +709,8 @@ h1, h2, h3, h4 { text-wrap: balance; }
 #dm-initiative[data-focused] .dm-turn-controls > [data-edit=end] { order: 3; margin: 14px 0 0; align-self: flex-start; padding: 6px 12px; }
 #dm-initiative[data-focused] .dm-tracker > #dm-areas, #dm-initiative[data-focused] .dm-tracker > #dm-calls, #dm-initiative[data-focused] .dm-tracker > #dm-zones { margin: 4px 0 8px; }
 #dm-initiative[data-focused] .dm-cannot, #dm-initiative[data-focused] .dm-order-picker { display: none; }
+/* No bare "Fix order" heading over buttons that are all hidden. */
+#dm-initiative[data-focused] .dm-fixes:not(:has(button:not(.dm-cannot))) { display: none; }
 #dm-initiative[data-focused]:not([data-phase=fight]) .dm-turn-controls > :is([data-edit=next], [data-edit=end]) { display: none; }
 #dm-initiative[data-focused][data-phase=setup] .dm-turn-controls > [data-edit=start] { padding: 11px 12px; font-size: 16px; }
 #dm-initiative[data-focused][data-phase=fight] #dm-difficulty,
@@ -904,7 +914,6 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .dm-group-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; max-height: 40vh; overflow-y: auto; }
 #dm-group-form .dm-group-list label { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 3px 0; }
 .dm-group-list small { color: var(--faint); }
-.dm-area-waiting { margin: 6px 0 0; color: var(--muted); font-size: 12.5px; }
 .dm-area-done td { color: var(--muted); }
 
 
@@ -1135,7 +1144,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] #party-controls .party-actions > button:first-child { border-color: #9f814d; background-color: #eae7e0; }
 :root[data-palette="light"] #party-controls .party-feedback { color: var(--teal); }
 :root[data-palette="light"] #party-controls .party-announcements li { border-left-color: var(--gold); background-color: var(--well); }
-:root[data-palette="light"] #party-controls .party-panel > details > summary { color: var(--gold); border-color: var(--line); background-color: var(--panel); }
+:root[data-palette="light"] #party-controls .party-panel > details > summary { color: var(--text); border-color: var(--line); background-color: var(--panel); }
 :root[data-palette="light"] #party-controls .party-panel > details > .party-offers { border-color: var(--line); background-color: var(--panel); box-shadow: 0 12px 32px #0000002e; }
 :root[data-palette="light"] .party-card { border-color: var(--line-soft); border-left-color: var(--crimson); background-color: var(--well); }
 :root[data-palette="light"] .party-card[data-status=accepted] { border-left-color: var(--green); }
@@ -1402,7 +1411,6 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-group-targets { border-color: var(--line-soft); background-color: var(--well); }
 :root[data-palette="light"] .dm-group-targets legend { color: var(--gold); }
 :root[data-palette="light"] .dm-group-list small { color: var(--faint); }
-:root[data-palette="light"] .dm-area-waiting { color: var(--muted); }
 :root[data-palette="light"] .dm-area-done td { color: var(--muted); }
 :root[data-palette="light"] .dm-rules-detail { border-left-color: var(--line-soft); }
 @media (max-width: 820px) {

@@ -49,6 +49,61 @@ pub struct Policy {
     pub recharge: Option<Recharge>,
 }
 
+/// The bracketed notes of a printed name, such as "Recharge 5–6" in "Fire Breath (Recharge 5–6)".
+/// Most packs carry these counters only here, not as structured data.
+fn notes(name: &str) -> impl Iterator<Item = &str> {
+    name.split('(')
+        .skip(1)
+        .filter_map(|part| part.split_once(')'))
+        .map(|(note, _)| note.trim())
+}
+
+fn leading_number(text: &str) -> Option<(u32, &str)> {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    Some((text[..end].parse().ok()?, &text[end..]))
+}
+
+fn printed_recharge(name: &str) -> Option<Recharge> {
+    notes(name).find_map(|note| {
+        let (minimum, rest) = leading_number(note.strip_prefix("Recharge ")?)?;
+        matches!(rest, "" | "–6" | "-6")
+            .then_some(Recharge { die: 6, minimum })
+            .filter(valid_die)
+    })
+}
+
+/// "3/Day", and the first figure of "3/Day, or 4/Day in Lair".
+fn printed_uses(name: &str) -> Option<u32> {
+    notes(name).find_map(|note| {
+        let (count, rest) = leading_number(note)?;
+        rest.starts_with("/Day").then_some(count)
+    })
+}
+
+fn printed_cost(name: &str) -> Option<u32> {
+    notes(name).find_map(|note| {
+        let (cost, rest) = leading_number(note.strip_prefix("Costs ")?)?;
+        (cost > 0 && rest.starts_with(" Action")).then_some(cost)
+    })
+}
+
+/// "Legendary Action Uses: 3 (4 in Lair)" or "can take 3 legendary actions".
+fn printed_budget(preamble: &str) -> Option<u32> {
+    let text = preamble.to_ascii_lowercase();
+    let after = |marker: &str| {
+        let (_, rest) = text.split_once(marker)?;
+        leading_number(rest.trim_start())
+    };
+    if let Some((count, _)) = after("legendary action uses:") {
+        return Some(count);
+    }
+    after("can take ")
+        .filter(|(_, rest)| rest.starts_with(" legendary action"))
+        .map(|(count, _)| count)
+}
+
 impl Policy {
     fn printed(action: &Action, cost: Cost) -> Self {
         let uses = action.uses.as_ref();
@@ -59,13 +114,19 @@ impl Policy {
                     .resolution
                     .as_ref()
                     .and_then(|r| r.legendary_cost)
+                    .or_else(|| printed_cost(&action.name))
                     .unwrap_or(1)
             } else {
                 0
             },
-            uses: uses.map(|Uses { count, .. }| *count),
+            uses: uses
+                .map(|Uses { count, .. }| *count)
+                .or_else(|| printed_uses(&action.name)),
             reset: Reset::printed(uses.and_then(|u| u.reset.as_deref())),
-            recharge: action.recharge.clone(),
+            recharge: action
+                .recharge
+                .clone()
+                .or_else(|| printed_recharge(&action.name)),
         }
     }
 
@@ -262,6 +323,25 @@ impl Default for Actions {
 }
 
 impl Actions {
+    /// A new enemy, with the legendary budget its stat block prints.
+    pub(super) fn for_snapshot(snapshot: Option<&Snapshot>) -> Self {
+        let mut actions = Self::default();
+        actions.seed_legendary(snapshot);
+        actions
+    }
+    /// Fills an unset legendary budget, such as on a fight prepared before budgets were read.
+    pub(super) fn seed_legendary(&mut self, snapshot: Option<&Snapshot>) {
+        if self.legendary_max > 0 {
+            return;
+        }
+        let budget = snapshot
+            .map(|snapshot| &snapshot.monster.stats)
+            .filter(|stats| !stats.legendary_actions.is_empty())
+            .and_then(|stats| stats.details.as_ref()?.legendary_preamble.as_deref())
+            .and_then(printed_budget)
+            .unwrap_or(0);
+        (self.legendary_max, self.legendary_left) = (budget, budget);
+    }
     pub(super) fn review(
         &mut self,
         action: Uuid,
@@ -698,5 +778,92 @@ impl Actions {
             ),
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monsters::Pack;
+
+    #[test]
+    fn counters_are_read_from_printed_names() {
+        for name in ["Breath (Recharge 5–6)", "Breath (Recharge 5-6)"] {
+            assert_eq!(
+                printed_recharge(name).map(|r| (r.die, r.minimum)),
+                Some((6, 5))
+            );
+        }
+        assert_eq!(
+            printed_recharge("Web (Recharge 6)").map(|r| r.minimum),
+            Some(6)
+        );
+        for name in [
+            "Rest (Recharges after a Short or Long Rest)",
+            "Rest (Recharge after a Short or Long Rest)",
+            "Bite",
+            "Odd (Recharge 9)",
+        ] {
+            assert!(printed_recharge(name).is_none(), "{name}");
+        }
+        assert_eq!(printed_uses("Charm (1/Day; Requires Soul Bag)"), Some(1));
+        assert_eq!(printed_uses("Resist (3/Day, or 4/Day in Lair)"), Some(3));
+        assert_eq!(printed_uses("Bite (2d6)"), None);
+        assert_eq!(printed_cost("Wing Attack (Costs 2 Actions)"), Some(2));
+        assert_eq!(
+            printed_budget("Legendary Action Uses: 3 (4 in Lair)."),
+            Some(3)
+        );
+        assert_eq!(
+            printed_budget("The lich can take 3 legendary actions, choosing below."),
+            Some(3)
+        );
+        assert_eq!(printed_budget("It can take two legendary actions."), None);
+    }
+
+    #[test]
+    fn a_dms_correction_wins_over_the_printed_counters() {
+        let action: Action = serde_json::from_value(json!(
+            {"id":"a","name":"Breath (Recharge 5–6)","text":"Fire."}
+        ))
+        .unwrap();
+        let printed = Policy::printed(&action, Cost::Action);
+        assert_eq!(printed.recharge.as_ref().map(|r| r.minimum), Some(5));
+        let mut actions = Actions::default();
+        actions.policies.insert(
+            "pack:a".into(),
+            Policy {
+                recharge: None,
+                ..printed
+            },
+        );
+        let manual: Actions =
+            serde_json::from_value(serde_json::to_value(&actions).unwrap()).unwrap();
+        assert!(manual.policies["pack:a"].recharge.is_none());
+    }
+
+    #[test]
+    fn every_bundled_legendary_creature_gets_a_budget() {
+        for text in [
+            include_str!("../../content/monster-packs/srd-5.1-monsters.json"),
+            include_str!("../../content/monster-packs/srd-5.2.1-monsters.json"),
+        ] {
+            let pack: Pack = serde_json::from_str(text).unwrap();
+            let missing: Vec<_> = pack
+                .monsters
+                .iter()
+                .filter(|m| !m.stats.legendary_actions.is_empty())
+                .filter(|m| {
+                    m.stats
+                        .details
+                        .as_ref()
+                        .and_then(|d| d.legendary_preamble.as_deref())
+                        .and_then(printed_budget)
+                        .is_none()
+                })
+                .map(|m| m.name.as_str())
+                .collect();
+            assert!(missing.is_empty(), "{missing:?}");
+        }
     }
 }

@@ -225,7 +225,8 @@ const concentrationControls = (() => {
       // each target's save from the same queue as area spells.
       if (result && !proposal.map && proposal.saveTargets?.length) {
         const dice = String(roll || proposal.damage || "").match(/\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i)?.[0].replace(/\s+/g, "");
-        const amount = Number.isInteger(proposal.saveDamage) ? proposal.saveDamage : partyInitiative.templates.rollDice(dice);
+        const rollFor = (part) => sheetSettings.get("autoRollArea") ? partyInitiative.templates.rollDice(part) : null;
+        const amount = Number.isInteger(proposal.saveDamage) ? proposal.saveDamage : rollFor(dice);
         const dc = Number(String(proposal.dc || "").match(/\d+/)?.[0]);
         const [ability, branch] = (proposal.spellSave || "").split(" ");
         if (Number.isInteger(amount) && ability && dc >= 1 && dc <= 40) {
@@ -233,7 +234,7 @@ const concentrationControls = (() => {
             save: {ability, dc, on_success: branch === "half" ? "half" : "none"}};
           if (/^[a-z]{1,20}$/.test(proposal.damageType || "")) spellSend.damage_type = proposal.damageType;
           const extra = extraPart(roll || proposal.damage, proposal);
-          const extraAmount = extra && (Number.isInteger(proposal.saveExtra) ? proposal.saveExtra : partyInitiative.templates.rollDice(extra.dice));
+          const extraAmount = extra && (Number.isInteger(proposal.saveExtra) ? proposal.saveExtra : rollFor(extra.dice));
           if (spellSend.damage_type && Number.isInteger(extraAmount)) spellSend.extra = {amount: Math.min(100000, extraAmount), damage_type: extra.type};
         }
       }
@@ -406,6 +407,11 @@ const concentrationControls = (() => {
     const roll = byId("cast-roll-preview");
     roll.hidden = !preview;
     roll.textContent = preview || "";
+    // The save boxes say which dice to roll, unless the sheet rolls them.
+    const rolled = spellRoll(directCast, kind, method) || directCast.damage;
+    const auto = sheetSettings.get("autoRollArea");
+    castForm.elements.saveDamage.placeholder = auto ? "Rolled on confirm" : String(rolled || "").match(/\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i)?.[0] || "";
+    castForm.elements.saveExtra.placeholder = auto ? "Rolled on confirm" : extraPart(rolled, directCast)?.dice || "";
     const changes = directCast.buff ? effectControls.describeMods(directCast.buff.mods) + " · " : "";
     byId("cast-target-feedback").textContent = directCast.effect === "moonbeam"
       ? "Select creatures currently in the beam. Update the list as they move."
@@ -475,7 +481,8 @@ const concentrationControls = (() => {
   function openSave(proposal) {
     const [ability, branch] = (proposal.spellSave || "").split(" ");
     const targets = partyInitiative.templates.available() ? partyInitiative.templates.targets() : [];
-    saveReady = Boolean(ability && proposal.dc && proposal.damage && targets.length);
+    const unseen = partyInitiative.templates.available() && !targets.some(row => row.enemy) && partyInitiative.templates.hiddenEnemies();
+    saveReady = Boolean(ability && proposal.dc && proposal.damage && (targets.length || unseen));
     byId("cast-save-field").hidden = !saveReady;
     castForm.elements.saveDamage.value = "";
     castForm.elements.saveExtra.value = "";
@@ -487,12 +494,15 @@ const concentrationControls = (() => {
     if (!saveReady) { byId("cast-save-targets").replaceChildren(); return; }
     byId("cast-save-rule").textContent = ability.charAt(0).toUpperCase() + ability.slice(1) + " save DC " + String(proposal.dc).match(/\d+/)?.[0]
       + (branch === "half" ? ", half damage on a success" : ", no damage on a success") + (proposal.damageType ? " · " + proposal.damageType + (extra ? " + " + extra.type : "") : "");
-    byId("cast-save-targets").replaceChildren(...targets.map(row => {
+    byId("cast-save-targets").replaceChildren(...[...targets].sort((a, b) => b.enemy - a.enemy).map(row => {
       const label = document.createElement("label");
+      label.dataset.side = row.enemy ? "other" : "ally";
       const box = Object.assign(document.createElement("input"), {type: "checkbox", name: "saveTarget", value: row.id});
       label.append(box, " " + row.name);
       return label;
     }));
+    if (unseen) byId("cast-save-targets").prepend(Object.assign(document.createElement("p"),
+      {className: "hint", textContent: "Hidden enemies aren't listed. Tell the DM your damage."}));
   }
 
   function openCast(control, fromReaction = false) {
@@ -632,6 +642,16 @@ const concentrationControls = (() => {
       proposal.saveTargets = byId("cast-save-field").hidden ? [] : new FormData(castForm).getAll("saveTarget");
       proposal.saveDamage = castForm.elements.saveDamage.value === "" ? null : castForm.elements.saveDamage.valueAsNumber;
       proposal.saveExtra = castForm.elements.saveExtra.value === "" ? null : castForm.elements.saveExtra.valueAsNumber;
+      if (proposal.saveTargets.length && !sheetSettings.get("autoRollArea")) {
+        const {saveDamage, saveExtra} = castForm.elements;
+        const empty = [saveDamage, !byId("cast-save-extra").hidden && saveExtra].find((field) => field && field.value === "");
+        if (empty) {
+          empty.setCustomValidity(empty.placeholder ? "Roll " + empty.placeholder + " and type the total." : "Type the damage total.");
+          empty.reportValidity();
+          empty.setCustomValidity("");
+          return;
+        }
+      }
       proposal.targets = new FormData(castForm).getAll("target");
       proposal.summonCreate = Boolean(proposal.summon) && castForm.elements.summon.checked;
       proposal.summonForm = castForm.elements.summonForm.value || "";

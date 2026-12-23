@@ -839,7 +839,7 @@ fn monster_rows(
                     template: Some(Box::new(template.clone())),
                     timers: vec![],
                 }),
-                actions: Actions::default(),
+                actions: Actions::for_snapshot(Some(template)),
             }
         })
         .collect())
@@ -3352,7 +3352,10 @@ impl Fight {
                         matches!(r.actor, Participant::Enemy(_) | Participant::Lair(_))
                     });
                     for row in &mut saved.rows {
-                        row.actions = Actions::default();
+                        row.actions = Actions::for_snapshot(match &row.actor {
+                            Participant::Enemy(enemy) => enemy.template.as_deref(),
+                            _ => None,
+                        });
                         if let Participant::Lair(lair) = &mut row.actor {
                             lair.used.clear();
                         }
@@ -3404,6 +3407,11 @@ impl Fight {
                     SaveKind::Roster => self.position = saved,
                     SaveKind::Prepared => {
                         saved.assign_fresh_ids();
+                        for row in &mut saved.rows {
+                            if let Participant::Enemy(enemy) = &row.actor {
+                                row.actions.seed_legendary(enemy.template.as_deref());
+                            }
+                        }
                         if self.running {
                             if rows.len() + saved.rows.len() > MAX_IMPORT_ROWS {
                                 return Err(Rejection::InvalidInput);

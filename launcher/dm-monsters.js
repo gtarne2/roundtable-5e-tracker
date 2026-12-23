@@ -1,5 +1,11 @@
 const signedStat = value => (value >= 0 ? "+" : "") + value;
 const monsterPackLabel = pack => [pack.source,pack.edition,pack.source_version,pack.id].filter(Boolean).join(" · ");
+// The pack picker: no internal id, and the version only where two packs would read the same.
+const monsterPackChoices = packs => {
+  const short = info => [info.source,info.edition].filter(Boolean).join(" · ");
+  return packs.map(({info}) => new Option(packs.some(other => other.info !== info && short(other.info) === short(info))
+    ? [short(info),info.source_version || info.id].join(" · ") : short(info),info.id));
+};
 const monsterLicense = license => license && [license.name,license.url].filter(Boolean).join(" · ");
 
 function renderMonsterStatBlock(target, snapshot) {
@@ -221,6 +227,7 @@ function setupMonsterLibrary(request, addToEncounter) {
     const selectionId = selected ? source.revision + ":" + entryKey(source, selected) : "";
     if (score.dataset.template !== selectionId) {
       score.dataset.template = selectionId;
+      add.elements.count.value = 1;
       score.value = selected?.stats.details?.initiative?.score ?? 0;
       if (selected && dmSettings.get("rollMonsterInit")) score.value = rollInitiative(selected).total;
       add.elements.alias.value = "";
@@ -239,17 +246,24 @@ function setupMonsterLibrary(request, addToEncounter) {
 
   function populateMatches(selected = entry() ? entryKey(entry().source, entry().monster) : "") {
     const tokens = search.value.trim().toLowerCase().split(/\s+/);
-    const many = packIds.length > 1 && !loaded;
+    // Name the source only where the edition alone doesn't tell two packs apart.
+    const editions = new Map();
+    for (const {source} of entries) {
+      const {id, edition} = source.pack.info;
+      editions.set(edition, (editions.get(edition) || new Set()).add(id));
+    }
+    const wanted = search.value.trim().toLowerCase();
+    const rank = name => name.toLowerCase() === wanted ? 0 : name.toLowerCase().startsWith(wanted) ? 1 : 2;
     const visible = entries.filter(({monster: m}) => {
       const name = m.name.toLowerCase();
       return tokens.every(token => name.includes(token))
         && filters.every(([field, values]) => !field.value || values(m.stats).includes(field.value));
-    }).sort((a,b) => a.monster.name.localeCompare(b.monster.name) || a.source.pack.info.edition.localeCompare(b.source.pack.info.edition)
+    }).sort((a,b) => rank(a.monster.name) - rank(b.monster.name) || a.monster.name.localeCompare(b.monster.name) || a.source.pack.info.edition.localeCompare(b.source.pack.info.edition)
       || a.monster.id.localeCompare(b.monster.id));
     matches.replaceChildren(...visible.map(({source, monster: m}) => {
-      const option = new Option([m.name,source.pack.info.edition,m.stats.challenge ? "CR " + m.stats.challenge : m.stats.creature_type || "Template",many ? source.pack.info.source : ""]
+      const option = new Option([m.name,source.pack.info.edition,m.stats.challenge ? "CR " + m.stats.challenge : m.stats.creature_type || "Template",
+        editions.get(source.pack.info.edition).size > 1 ? source.pack.info.source : ""]
         .filter(Boolean).join(" · "),m.id);
-      option.title = m.id;
       option.dataset.pack = source.pack.info.id;
       return option;
     }));
@@ -281,7 +295,7 @@ function setupMonsterLibrary(request, addToEncounter) {
     const packs = await api("list");
     packIds = packs.map(({info}) => info.id);
     packChoice.replaceChildren(...(packs.length > 1 ? [new Option("All packs", ALL)] : []),
-      ...packs.map(({info}) => new Option(monsterPackLabel(info),info.id)));
+      ...monsterPackChoices(packs));
     packChoice.value = packId === ALL && packs.length > 1 ? ALL : packIds.includes(packId) ? packId
       : packs.length > 1 ? ALL : packIds[0] ?? "";
     await loadPack(selected);
@@ -309,6 +323,8 @@ function setupMonsterLibrary(request, addToEncounter) {
 
   el("dm-open-library").onclick = () => {
     library.showModal();
+    search.focus();
+    search.select();
     run(status, async () => {
       await bestiaryReport().catch(() => {});
       await reload();
@@ -316,6 +332,15 @@ function setupMonsterLibrary(request, addToEncounter) {
   };
   packChoice.onchange = () => run(status, () => loadPack());
   search.oninput = () => populateMatches();
+  // Enter walks on: search, then quantity, where Enter adds.
+  search.onkeydown = event => {
+    // A search box would spend the first Escape on clearing itself.
+    if (event.key === "Escape") { event.preventDefault(); library.close(); return; }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    add.elements.count.focus();
+    add.elements.count.select();
+  };
   for (const [field] of filters) field.onchange = () => populateMatches();
   matches.onchange = selection;
 
@@ -571,7 +596,7 @@ function setupMonsterLibrary(request, addToEncounter) {
   add.elements.target.onchange = showTarget;
   add.addEventListener("prepare-target", showTarget);
   // The next visit adds to the encounter again, unless Prepared fights opens it for one.
-  library.addEventListener("close", () => { add.elements.target.value = ""; showTarget(); });
+  library.addEventListener("close", () => { add.elements.target.value = ""; add.elements.count.value = 1; showTarget(); });
   submit(add, async () => {
     const selected = monster();
     if (!selected) return;

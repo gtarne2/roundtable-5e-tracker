@@ -57,7 +57,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   const enemy = page.locator("#dm-custom-form");
   await enemy.getByLabel("Name",{exact:true}).fill("Private Copper Weaver");
   await enemy.locator("summary").click();
-  await enemy.getByLabel("Player alias").fill("Copper silhouette");
+  await enemy.getByLabel("Players see").fill("Copper silhouette");
   await enemy.getByLabel("Initiative",{exact:true}).fill("30");
   await button("Add to encounter").click();
   await enemy.waitFor({state:"hidden"});
@@ -199,6 +199,8 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   assert.equal(beam(await row(first)).remaining,1);
   assert.equal(beam(await row(first)).spent,true);
   assert.equal(beam(await row(second)).remaining,2);
+  await panel.getByText("Orchard Beam is spent. Recharges on 5–6.",{exact:true}).waitFor();
+  await panel.locator("#dm-more-actions").evaluate(details => details.open = true);
   await panel.getByLabel("Recharge roll for next turn").fill("6");
   await clickAndWait("Queue recharge roll");
   assert.equal(beam(await row(first)).queued,6);

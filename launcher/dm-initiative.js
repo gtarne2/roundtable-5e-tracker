@@ -127,17 +127,18 @@ function setupDmInitiative(request, refresh) {
       if (enemy && !enemy.revealed) title.append(icon("invisible"));
       body.append(title);
       const sub = [];
-      if (defeated) sub.push(row.lair ? "Its creature is down · turn skipped" : "Defeated · turn skipped");
+      // A defeated enemy is struck through and dimmed, which says it.
+      if (defeated && row.lair) sub.push("Its creature is down · turn skipped");
       if (row.lair) {
         const pick = board.running && lairPick(row, board.round);
         sub.push(pick ? "This round: " + pick : "Lair action on 20, after ties");
       }
-      if (enemy && !enemy.revealed) sub.push("Hidden");
+      if (enemy && !enemy.revealed && !defeated) sub.push("Hidden");
       // The edition is only worth reading when the table mixes them.
-      if (mixedEditions && enemy?.template?.pack.edition) sub.push(enemy.template.pack.edition);
+      if (mixedEditions && !defeated && enemy?.template?.pack.edition) sub.push(enemy.template.pack.edition);
       if (row.shared?.length) sub.push("with " + row.shared.join(", "));
       if (enemy?.conditions) sub.push(enemy.conditions);
-      for (const timer of enemy?.timers || []) sub.push(timer.remaining ? timer.name + " (" + timer.remaining + ")" : timer.name + " ended");
+      for (const timer of enemy?.timers || []) sub.push(timer.remaining > 1 ? timer.name + " (" + timer.remaining + ")" : timer.remaining ? timer.name : timer.name + " ended");
       body.append(make("span", sub.join(" · "), "dm-turn-sub"));
       let hp = enemy ? {current:enemy.hp, max:enemy.max_hp} : null;
       if (!enemy && row.damage_recipient) {
@@ -283,6 +284,7 @@ function setupDmInitiative(request, refresh) {
     f.use.replaceChildren(...groupPresets.map((preset, i) => new Option(preset.label + " (" + preset.dice + " " + preset.type
       + (preset.extra ? " + " + preset.extra.dice + " " + preset.extra.type : "") + ")", String(i))), new Option("Type it in…", ""));
     f.use.value = groupPresets.length ? "0" : "";
+    f.use.closest("label").hidden = !groupPresets.length;
     groupUse();
   }
   function groupUse() {
@@ -311,7 +313,8 @@ function setupDmInitiative(request, refresh) {
   groupForm.elements.by.onchange = groupUses;
   groupForm.elements.use.onchange = groupUse;
   groupForm.addEventListener("input", event => { if (event.target.closest(".dm-group-fields")) groupSummary(); });
-  function openGroup() {
+  // `caster` and `spell` come from a Spellcasting action's spell buttons.
+  function openGroup(caster, spell) {
     if (!room?.combat || groupDialog.open) return;
     groupTargets();
     const board = room.combat;
@@ -319,14 +322,19 @@ function setupDmInitiative(request, refresh) {
     by.replaceChildren(new Option("Nobody in particular", ""), ...board.rows.map(row => new Option(shownName(row) + (board.running && row.id === board.current ? " (this turn)" : ""), row.id)));
     // Usually the creature whose turn it is; before the fight, the selected enemy.
     const picked = selected();
-    by.value = board.running && board.current ? board.current : picked?.enemy ? picked.id : "";
+    by.value = caster || (board.running && board.current ? board.current : picked?.enemy ? picked.id : "");
     groupStatus.textContent = "";
     groupUses();
+    const chosen = groupPresets.findIndex(preset => preset.label === spell);
+    if (chosen >= 0) {
+      groupForm.elements.use.value = String(chosen);
+      groupUse();
+    }
     groupDialog.showModal();
-    groupForm.elements.use.focus();
+    groupForm.elements[groupPresets.length ? "use" : "amount"].focus();
   }
-  el("dm-group-open").onclick = openGroup;
-  el("dm-ticked-damage").onclick = openGroup;
+  el("dm-group-open").onclick = () => openGroup();
+  el("dm-ticked-damage").onclick = () => openGroup();
   groupForm.onsubmit = async event => {
     event.preventDefault();
     const f = groupForm.elements;
@@ -508,8 +516,14 @@ function setupDmInitiative(request, refresh) {
     line.append(figure);
     return line;
   }
-  let cardKey;
+  let cardKey, draftRow;
   function renderEnemyCard(row) {
+    // A typed amount and damage type belong to the creature they were typed for.
+    if (row?.id !== draftRow) {
+      draftRow = row?.id;
+      Object.assign(enemyDraft, hpDraft());
+      Object.assign(playerDraft, hpDraft());
+    }
     const card = el("dm-enemy-detail");
     const enemy = row?.enemy;
     const member = row && !enemy && row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient);
@@ -583,7 +597,7 @@ function setupDmInitiative(request, refresh) {
     if (conditionList(enemy).length) {
       const tags = make("div", null, "dm-tags");
       for (const condition of conditionList(enemy)) {
-        const tag = withConditionRule(make("span", null, "dm-tag dm-condition"), condition);
+        const tag = withConditionRule(make("span", null, conditionClass(condition)), condition);
         const remove = make("button", "×", "dm-timer-remove");
         remove.type = "button";
         remove.disabled = busy;
@@ -837,18 +851,20 @@ function setupDmInitiative(request, refresh) {
   }
   // Timed conditions (R77): each counts the start or end of a chosen creature's turn, like the
   // player sheet's turn effects. Ended ones stay until the DM clears them.
+  const conditionClass = name => "dm-tag " + (/^concentrat/i.test(name) ? "dm-concentration" : "dm-condition");
   const CONDITIONS = ["Blinded","Charmed","Deafened","Frightened","Grappled","Hexed","Incapacitated","Invisible","Paralyzed","Petrified","Poisoned","Prone","Restrained","Stunned","Unconscious","Concentrating"];
   let timerDraft = {name:"", remaining:"1", ends:"end", anchor:""};
   function timerLabel(timer, rows) {
     if (!timer.remaining) return timer.name + " · ended";
-    const whose = timer.anchor ? (rows.find(r => r.id === timer.anchor) ? shownName(rows.find(r => r.id === timer.anchor)) + "'s" : "its") : "its";
-    return timer.name + " · " + timer.remaining + " × " + (timer.ends === "start" ? "start of " : "end of ") + whose + " turn";
+    if (timer.remaining > 1) return timer.name + " · " + timer.remaining + " turns";
+    const anchor = timer.anchor && rows.find(r => r.id === timer.anchor);
+    return timer.name + " · until " + (timer.ends === "start" ? "start of " : "end of ") + (anchor ? shownName(anchor) + "'s" : "its") + " turn";
   }
   function timerTags(row) {
     const rows = room.combat.rows;
     const tags = make("div", null, "dm-tags dm-timers");
     for (const timer of row.enemy.timers || []) {
-      const tag = withConditionRule(make("span", null, "dm-tag dm-condition dm-timer" + (timer.remaining ? "" : " dm-timer-ended")), timer.name);
+      const tag = withConditionRule(make("span", null, conditionClass(timer.name) + " dm-timer" + (timer.remaining ? "" : " dm-timer-ended")), timer.name);
       const mark = conditionIcon(timer.name);
       if (mark) tag.append(mark);
       tag.append(make("span", timerLabel(timer, rows)));
@@ -872,7 +888,7 @@ function setupDmInitiative(request, refresh) {
     next.conditions = list.join(", ");
     return change({kind:"enemy", id:row.id, score:row.score, enemy:next});
   }
-  const QUICK_CONDITIONS = ["Prone","Grappled","Restrained","Frightened","Poisoned","Blinded","Charmed","Incapacitated","Stunned","Paralyzed","Invisible","Unconscious"];
+  const QUICK_CONDITIONS = ["Prone","Grappled","Restrained","Frightened","Poisoned","Blinded","Charmed","Incapacitated","Stunned","Paralyzed","Invisible","Unconscious","Concentrating"];
   // How long a one-click condition lasts (playtest 5): pick it here, then click the condition.
   let lasting = "";
   function timerForm(row) {
@@ -906,7 +922,7 @@ function setupDmInitiative(request, refresh) {
       }
     }
     for (const name of QUICK_CONDITIONS) {
-      const pick = make("button", null, "dm-condition-pick");
+      const pick = make("button", null, "dm-condition-pick" + (name === "Concentrating" ? " dm-concentration-pick" : ""));
       pick.append(conditionIcon(name), name);
       pick.type = "button";
       pick.disabled = busy;
@@ -973,7 +989,7 @@ function setupDmInitiative(request, refresh) {
     && kindOf(r) === kindOf(row) && Boolean(r.enemy.revealed) === Boolean(row.enemy.revealed));
   let sceneActor;
   const actionRow = () => sceneActor ? room.combat.rows.find(row=>row.id === sceneActor) : selected();
-  const renderActions = setupMonsterActions(el, change, id => { order.value = id; controls(); });
+  const renderActions = setupMonsterActions(el, change, id => { order.value = id; controls(); }, openGroup);
 
   function controls() {
     const board = room?.combat;
@@ -1064,6 +1080,8 @@ function setupDmInitiative(request, refresh) {
   statBlockDetails.addEventListener("toggle", () => {
     try { localStorage.setItem("aurora-dm-stat-block-open", String(statBlockDetails.open)); } catch {}
   });
+  // The status line holds one line so the turn list never moves; the title has the rest.
+  new MutationObserver(() => { status.title = status.textContent; }).observe(status, {childList:true});
   // Selection sync with Owlbear (R95): picking a row selects its token on the map.
   order.onchange = () => selectRow(order.value);
   function selectRow(id) {
@@ -1560,7 +1578,10 @@ function setupDmInitiative(request, refresh) {
         const outcome = document.createElement("select");
         outcome.setAttribute("aria-label", "Outcome for " + label.get(target));
         if (!choice.outcome) outcome.append(new Option("Choose…", ""));
-        if (theirs) outcome.append(new Option("Waiting for them", "wait"));
+        if (theirs) {
+          outcome.append(new Option("Waiting for them", "wait"));
+          outcome.title = "Apply settles everyone else now; pick an outcome to answer for a player.";
+        }
         for (const [value, label] of [["failed", area.save ? "Failed" : "Hit"], ["succeeded", "Succeeded"], ["table", "At the table"]])
           if (value !== "succeeded" || area.save) outcome.append(new Option(label, value));
         outcome.value = choice.outcome;
@@ -1609,8 +1630,6 @@ function setupDmInitiative(request, refresh) {
         box.append(pick);
       }
       const ready = () => inputs.every(input => input.choice.outcome) && inputs.some(input => input.choice.outcome !== "wait");
-      const waiting = inputs.filter(input => input.choice.outcome === "wait");
-      if (waiting.length) box.append(make("p", "Waiting for " + waiting.map(input => input.name).join(", ") + " to answer on their sheet. Apply settles everyone else now; pick an outcome to answer for a player.", "dm-area-waiting"));
       const actions = make("div", null, "dm-area-actions");
       const apply = make("button", "Apply", "dm-primary");
       apply.type = "button";
@@ -1908,6 +1927,7 @@ function setupDmInitiative(request, refresh) {
     const prior = order.value;
     order.replaceChildren(...board.rows.map(row => new Option(
       (board.running && row.id === board.current ? "Current · " : "") + row.score + " · " + shownName(row) + (typeName(row) ? " (" + typeName(row) + ")" : "")
+        + (row.enemy?.hp === 0 || row.lair && lairSkipped(row) ? " · Defeated" : "")
         + (row.enemy?.template?.pack.edition ? " · " + row.enemy.template.pack.edition : "")
         + (row.shared?.length ? " with " + row.shared.join(", ") : ""),row.id)));
     const activeEnemy = board.running && board.rows.find(row => row.id === board.current && (row.enemy || row.lair));

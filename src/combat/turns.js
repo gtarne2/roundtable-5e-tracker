@@ -227,6 +227,9 @@ const encounterTracker = (() => {
     current.textContent = current.hidden ? "" : !party && rows.length === 1 ? "Solo turn"
       : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + active.name;
     current.classList.toggle("is-mine", party && mine(active));
+    // In a shared fight the turn list shows this; the text stays for screen readers.
+    current.classList.toggle("visually-hidden", party);
+    document.body.toggleAttribute("data-my-turn", Boolean(party && running && mine(active)));
     byId("encounter-owner").hidden = byId("combatant-panel").hidden = party;
     byId("end-encounter").hidden = !running || party;
     byId("next-turn").hidden = !running || party;

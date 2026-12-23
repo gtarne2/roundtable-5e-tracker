@@ -233,6 +233,17 @@ const monsterAssist = (() => {
     const left = QUIET.reduce((rest, spell) => rest.replace(new RegExp("\\b" + spell + "\\b", "g"), "#"), named);
     return left.includes("#") && !/\b[A-Z]/.test(left);
   }
+  // "casts Fear": one named spell that deals no damage and asks a saving throw, going by the
+  // loaded rules database, with the DC the stat block prints. Anything less certain stays open.
+  function castSave(cast, text, rules) {
+    const named = /^\s*([A-Z][A-Za-z'’]*(?: (?:of|[A-Z][A-Za-z'’]*))*)(?:\s+on [a-z]+)?\s*(?:\([^)]*\))?\s*(?:,?\s*(?:requiring|using)\b.*)?$/.exec(cast)?.[1];
+    const html = named && typeof rulesSearch !== "undefined" ? rulesSearch.find("spell", named)?.html : null;
+    if (!html || /\d+d\d+|spell attack/i.test(html)) return null;
+    const ability = new RegExp("(?:succeed on|makes?) an? " + ABILITY + " saving throw", "i").exec(html)?.[1];
+    const dc = [text, ...rules.filter(rule => /spellcasting/i.test(rule.name)).map(rule => rule.text)]
+      .map(block => /spell save DC\s*(\d+)/i.exec(block)?.[1]).find(Boolean);
+    return ability && dc ? {ability: ability.toLowerCase(), dc: Number(dc), on_failure: "full", on_success: "none"} : null;
+  }
   function needs(power, rules = []) {
     const text = String(power?.text || ""), name = String(power?.name || ""), mechanics = power?.mechanics || {};
     const listed = mechanics.damage || [];
@@ -273,6 +284,8 @@ const monsterAssist = (() => {
     // casts a spell") is not something this ability asks for.
     const own = text.replace(/^(?:trigger\s*:|when)[^.]*\./i, "").replace(/\buntil\b[^.]*/gi, "");
     const cast = /\bcasts?\b((?:\([^)]*\)|[^.(])*)/i.exec(own)?.[1];
+    const spell = cast && !quietSpells(cast) && !/\battacks?\b/i.test(own) && castSave(cast, text, rules);
+    if (spell) return result("save", {damage: [], save: spell});
     if (mechanics.save_dc != null || /^manual:/.test(power?.id || "") || cast && !quietSpells(cast)
       || /\bmakes (?:one|two|three|four|five|six|a|an|\d+)\b[^.]*\battacks?\b|(?<!escape |successful )\bDC\s*\d+|\bone of the following\b|\bdetailed below\b/i.test(cast ? own.replace(cast, "") : own)) return result("open");
     return result("none");

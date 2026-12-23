@@ -83,7 +83,7 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   const enemy = dashboard.locator("#dm-custom-form");
   await enemy.getByLabel("Name",{exact:true}).fill("Private Juniper Mill");
   await enemy.locator("summary").click();
-  await enemy.getByLabel("Player alias").fill("Gray silhouette");
+  await enemy.getByLabel("Players see").fill("Gray silhouette");
   await enemy.getByLabel("Initiative",{exact:true}).fill("30");
   await button("Add to encounter").click();
   await enemy.waitFor({state:"hidden",timeout:5000}).catch(async error=>{throw Error((await enemy.locator("[role=status]").textContent()) || error.message);});
@@ -217,7 +217,7 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   await context.unroute("**/offer");
   await otherTab.close();
 
-  await dashboard.getByText("Damage offers",{exact:true}).click();
+  await dashboard.getByText("Sent damage",{exact:true}).click();
   await act(dashboard,first,"Request reversal");
   await offerRow(sheet,first).getByText(/The sender requests a correction/).waitFor();
   await expect(sheet,[97,0],[[8,10]]);

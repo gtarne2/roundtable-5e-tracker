@@ -65,7 +65,7 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   const enemy = dashboard.locator("#dm-custom-form");
   await enemy.getByLabel("Name",{exact:true}).fill("Private Midnight Tern");
   await enemy.locator("summary").click();
-  await enemy.getByLabel("Player alias").fill("Concealed");
+  await enemy.getByLabel("Players see").fill("Concealed");
   await enemy.getByLabel("Initiative",{exact:true}).fill("30");
   await button("Add to encounter").click();
   await enemy.waitFor({state:"hidden"});

@@ -364,6 +364,10 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 #spell-filter-form > label, #cast-targets label, #ongoing-spell-targets label { display: block; margin-top: 4px; }
 #cast-save-targets { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 8px; }
 #cast-save-field > label { display: block; }
+#cast-save-targets p { flex-basis: 100%; margin: 0; }
+#cast-save-targets label[data-side=other] { color: #ff9d8f; }
+#cast-save-targets label[data-side=ally] { color: var(--teal); }
+:root[data-palette="light"] #cast-save-targets label[data-side=other] { color: #a7453a; }
 #cast-save-field input[name=saveDamage], #cast-save-field input[name=saveExtra] { width: 140px; margin-left: 6px; }
 #cast-target-field { max-height: 24vh; overflow: auto; border: 1px solid var(--line); }
 #cast-map-field { border: 1px solid var(--line); }
@@ -714,9 +718,7 @@ body:is(:not(.has-companions, .show-empty-roster), [data-session-page="companion
 #no-companions { color: var(--muted); }
 .companion-card { border: 1px solid var(--line); background: var(--well); padding: 4px 7px; border-radius: 3px; min-width: 0; }
 .companion-card[open] { border-color: #736448; }
-.companion-card-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 6px; }
-.companion-card-toolbar [data-companion-action="advance"],
-.companion-card-toolbar:not(:has([data-companion-action="economy"])) [data-companion-action="remove"] { grid-column: 1 / -1; }
+.companion-card-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 4px; }
 .companion-card > summary strong { color: var(--text); font-weight: 650; }
 .companion-card > summary small { display: block; color: var(--teal); font-size: 12px; margin-top: 2px; }
 .companion-card > summary .status-chips { margin: 4px 0 0; }
@@ -728,6 +730,7 @@ body:is(:not(.has-companions, .show-empty-roster), [data-session-page="companion
 .companion-card dl { margin-top: 7px; }
 .companion-card dl > div { display: grid; grid-template-columns: minmax(55px, auto) minmax(0, 2fr); gap: 5px; font-size: 12px; }
 .companion-resource-list { display: grid; gap: 4px; }
+#economy-controls > p { display: grid; grid-template-columns: minmax(0, 1fr) 110px; align-items: center; gap: 8px; margin: 0; }
 .companion-resource-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; }
 .companion-resource-list .resource-name { text-align: left; }
 .companion-resource-list strong { color: var(--text); white-space: nowrap; }
@@ -1150,7 +1153,8 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-offer-rail[hidden] { display: none; }
 .party-offer-card { background: var(--surface); box-shadow: 0 0 0 1px #efc57655; }
 .party-offer-card > p { font-size: .9em; opacity: .9; }
-.party-offer-notice { margin: 0; font-size: .85em; color: var(--muted, #b7b1a6); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.party-offer-notice { margin: 0; font-size: .85em; color: var(--muted, #b7b1a6); display: flex; align-items: center; gap: 4px; }
+.party-offer-notice > span { flex: 1; min-width: 0; }
 .party-offer-notice button { padding: 1px 8px; min-height: 0; }
 .party-card[data-earlier] { opacity: .7; }
 .party-offers-more { justify-self: start; }
@@ -1289,7 +1293,11 @@ h1, h2, h3 { text-wrap: balance; }
 .has-rule { cursor: help; }
 /* R102: the player who is up next. */
 #combat-turn-order li[data-next] { box-shadow: inset 3px 0 color-mix(in srgb, var(--gold) 45%, transparent); }
-#combat-turn-order li[data-next] .initiative-name::after { content: " · next"; white-space: pre; color: var(--muted, #a9a39a); font-size: .85em; }
+/* Read out, not shown: the marker already says it. */
+#combat-turn-order li[data-next] .initiative-name::after { content: " · next"; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Away from the Combat page, its tab says when it is your turn. */
+body[data-my-turn] #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
+body[data-my-turn] #combat-nav:not([aria-current])::after { content: " · Your turn"; white-space: pre; }
 
 /* R103: the player's own map outline colour. */
 .settings-group label.settings-choice { display: grid; gap: 4px; }

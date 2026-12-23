@@ -352,6 +352,13 @@
     byId("no-options").textContent = term ? "No matching options." : "No options to display.";
     byId("no-options").hidden = matches > 0 || (!filteringSpells && !term && (!byId("no-groups").hidden
       || shown === "pinned" || active.some((section) => section.querySelector(":scope > .empty"))));
+    // A view with nothing in it says so once, not once per empty group.
+    active.flatMap((section) => [...section.querySelectorAll(":scope > .empty")])
+      .filter((note) => note.textContent.startsWith("No options"))
+      .forEach((note, index) => {
+        if (matches === 0) note.hidden = Boolean(term) || index > 0;
+        else if (!note.closest("#bonus-action")) note.hidden = false;
+      });
     byId("no-groups").classList.toggle("view-hidden", shown === "pinned");
     const previous = sessionView.get("selection:" + shown);
     const preferred = previous && candidates.find((card) => optionKey(card) === previous);

@@ -297,8 +297,8 @@ module.exports = async function monsterLibrary({launch,pageFor,open,api}) {
 
   await el("#dm-order").selectOption(wolves[1].id);
   await button("Edit enemy").click();
-  await el("#dm-enemy-form").getByLabel("Private name").fill("Mosaic Beta");
-  await el("#dm-enemy-form").getByLabel("Player alias").fill("Copper shadow");
+  await el("#dm-enemy-form").getByLabel("Name",{exact:true}).fill("Mosaic Beta");
+  await el("#dm-enemy-form").getByLabel("Players see").fill("Copper shadow");
   await button("Save enemy").click();
   await el("#dm-enemy").waitFor({state:"hidden"});
   await button("Move up in tie").click();

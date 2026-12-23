@@ -1,4 +1,4 @@
-function setupMonsterActions(el, change, selectRow) {
+function setupMonsterActions(el, change, selectRow, areaDamage) {
   const panel = el("dm-monster-actions");
   const picker = el("dm-action-rule");
   // R134: one switch, kept as a DM setting and shown at the top of the attack window.
@@ -74,7 +74,9 @@ function setupMonsterActions(el, change, selectRow) {
   function asksOf(power, rules) {
     if (!power) return {kind:"open", bonus:null, save:null, damage:[]};
     const asks = monsterAssist.needs(power, rules);
-    return asks.kind === "none" && rules.some(other => other.id !== power.id && other.strikes.includes(power.id)) ? {...asks, kind:"open"} : asks;
+    // A full sentence with no roll, DC or damage (a Roper's Reel) asks nothing, strike or not.
+    return asks.kind === "none" && power.text.trim().split(/\s+/).length < 8
+      && rules.some(other => other.id !== power.id && other.strikes.includes(power.id)) ? {...asks, kind:"open"} : asks;
   }
   const single = power => power.strikes.length === 1 && power.strikes[0] === power.id;
   const quiet = power => single(power) && asksOf(power, row.actions.rules).kind === "none";
@@ -117,9 +119,11 @@ function setupMonsterActions(el, change, selectRow) {
       const item = make("li");
       const head = make("div");
       head.className = "dm-strike-head";
-      const times = make("span", count ? "×" + count : "•");
+      // A listed strike's alternative has no count of its own.
+      const instead = !count && (power.choices || []).flat().includes(id);
+      const times = make("span", count ? "×" + count : instead ? "or" : "•");
       times.className = "dm-strike-count";
-      times.setAttribute("aria-label", count ? count + (count === 1 ? " strike" : " strikes") : "Part of this action");
+      times.setAttribute("aria-label", count ? count + (count === 1 ? " strike" : " strikes") : instead ? "Or instead" : "Part of this action");
       head.append(times, make("strong", part?.name || id));
       item.append(head);
       if (part?.text) {
@@ -132,7 +136,7 @@ function setupMonsterActions(el, change, selectRow) {
     renderCatalog();
     el("dm-rule-counter").textContent = power ? [
       policy.uses === null ? "" : counter.remaining + " / " + policy.uses + " uses",
-      policy.recharge ? (counter.spent ? "Recharge spent" : "Recharge ready") : "",
+      policy.recharge && !counter.spent ? "Recharge ready" : "",
       counter?.queued == null ? "" : "Queued roll " + counter.queued,
       !policy.recharge || counter.last_roll == null ? "" : "Last recharge roll " + counter.last_roll,
       policy.cost === "legendary" && !state.legendary_max ? "Set a legendary budget in Correct action economy" : ""
@@ -153,6 +157,13 @@ function setupMonsterActions(el, change, selectRow) {
     el("dm-open-full").disabled = busy || !available;
     renderQuick(power, available);
     el("dm-correct-rule").disabled = busy || !power;
+    renderSpellPicks(power);
+    el("dm-spent").hidden = !(policy?.recharge && counter.spent);
+    if (!el("dm-spent").hidden) {
+      const {die, minimum} = policy.recharge;
+      el("dm-spent-line").textContent = plainName(power.name) + " is spent. Recharges on " + (minimum < die ? minimum + "–" + die : die) + ".";
+      el("dm-recharged").disabled = busy;
+    }
     recharge.hidden = !(policy?.recharge && counter.spent);
     if (!recharge.hidden) {
       recharge.elements.roll.max = policy.recharge.die;
@@ -162,6 +173,25 @@ function setupMonsterActions(el, change, selectRow) {
     }
   }
 
+  // The damaging save spells this Spellcasting block lists, each opening Damage several filled in.
+  let spellKey;
+  function renderSpellPicks(power) {
+    const box = el("dm-spell-picks");
+    const spells = power && /spellcasting/i.test(power.name) ? monsterAssist.savePresets(row.enemy?.template)
+      .filter(preset => power.text.toLowerCase().includes(preset.label.replace(/ \(level \d+\)$/, "").toLowerCase())) : [];
+    box.hidden = !spells.length;
+    const key = JSON.stringify([row?.id, spells.map(spell => spell.label), busy]);
+    if (key === spellKey) return;
+    spellKey = key;
+    const actor = row?.id;
+    box.replaceChildren(make("span", "Damage several:"), ...spells.map(spell =>
+      Object.assign(controlButton(spell.label, () => areaDamage(actor, spell.label)), {disabled:busy})));
+  }
+  el("dm-recharged").onclick = () => {
+    const power = rule();
+    if (power) change({kind:"monster_action", id:row.id, action:{kind:"correct_rule", rule:power.id, policy:power.policy,
+      remaining:power.policy.uses === null ? null : power.counter.remaining, ready:true}});
+  };
   // UX rework A: a quick strike for a table that rolls at the table and says the damage. Pick
   // who it hits, check the damage (the printed average to start), then Hit or Miss: the action
   // is recorded and the damage goes to the player's sheet. The full form stays on the Use button.
@@ -909,12 +939,14 @@ function setupMonsterActions(el, change, selectRow) {
       const freeform = single(power);
       const reading = other => everything ? {...monsterAssist.needs(other, known), kind:"open"} : asksOf(other, known);
       const main = reading(power);
+      // Players and companions first, then other enemies, the attacker last.
+      const rank = target => target.id === actor.id ? 2 : target.enemy ? 1 : 0;
       const rows = [
         ...room.combat.rows.filter(row => !row.lair),
         ...(room.members || []).filter(member => member.member_id !== room.self_id
           && !room.combat.rows.some(row => row.damage_recipient === member.member_id))
           .map(member => ({id:member.member_id, name:member.name}))
-      ];
+      ].sort((a, b) => rank(a) - rank(b));
       const choices = Object.fromEntries([["","Pick a target"], ...rows.map(target => [
         target.id, rows.some(other => other.id !== target.id && other.name === target.name)
           ? target.name + " · " + target.id.slice(0, 8) : target.name
@@ -989,7 +1021,16 @@ function setupMonsterActions(el, change, selectRow) {
             hint(target, armor == null ? "" : "AC " + armor);
             strike.update();
           };
-          target.onchange = entry.update;
+          // The first pick in a multiattack carries to later strikes the DM hasn't aimed yet.
+          entry.follows = () => entry.auto || !target.value;
+          entry.aim = value => { target.value = value; entry.auto = true; entry.update(); };
+          target.onchange = () => {
+            entry.auto = false;
+            entry.update();
+            if (!freeform || attackLike) {
+              for (const later of entries.slice(entries.indexOf(entry) + 1)) if (later.follows()) later.aim(target.value);
+            }
+          };
           entry.damage = () => {
             const amount = strike.damage();
             return amount == null ? null : {strike:strikeId, amount};
@@ -1032,6 +1073,8 @@ function setupMonsterActions(el, change, selectRow) {
       const rules = make("p", power.text);
       rules.className = "dm-rule-text";
       box.append(rules);
+      // "Uses Spellcasting to cast Fear" prints no DC of its own.
+      if (main.save && !/\bDC\s*\d/.test(power.text)) box.append(make("p", saveLine(main.save)));
       if (pooled) {
         const line = make("div");
         line.className = "dm-shared-roll";

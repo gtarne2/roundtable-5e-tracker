@@ -300,14 +300,16 @@ const companionControls = (() => {
     const controls = node("div");
     controls.className = "companion-card-actions companion-card-toolbar";
     controls.append(button("Edit", "edit", "Edit " + card.name), button("Duplicate", "duplicate", "Duplicate " + card.name));
-    if (available(card)) controls.append(button("Turn actions", "economy", "Track turn actions: " + card.name));
     const remove = button("Remove", "remove", "Remove " + card.name);
     remove.className = "danger-outline";
     controls.append(remove);
+    const turn = node("div");
+    turn.className = "companion-card-actions";
+    if (available(card)) turn.append(button("Turn actions", "economy", "Track turn actions: " + card.name));
     if (duration.unit === "rounds" && duration.amount > 0 && available(card)) {
-      controls.append(button("−1 round", "advance", "Advance one round: " + card.name));
+      turn.append(button("−1 round", "advance", "Advance one round: " + card.name));
     }
-    panel.append(summary, controls, hpControls(card));
+    panel.append(summary, hpControls(card));
 
     if (command) {
       const row = node("div");
@@ -327,8 +329,10 @@ const companionControls = (() => {
       row.append(node("dt", label), node("dd", value));
       details.append(row);
     }
+    if (card.attacks) panel.append(disclosure("Attacks", node("p", card.attacks), expanded));
+    if (turn.childElementCount) panel.append(turn);
     panel.append(details);
-    for (const [label, value] of [["Attacks", card.attacks], ["Abilities", card.abilities], ["Other stats", card.stats]]) {
+    for (const [label, value] of [["Abilities", card.abilities], ["Other stats", card.stats]]) {
       if (value) panel.append(disclosure(label, node("p", value), expanded));
     }
     panel.append(disclosure("Resources and charges", resourceControls(card), expanded));
@@ -346,6 +350,7 @@ const companionControls = (() => {
     }
     status.append(effectButtons);
     panel.append(disclosure("Conditions and effects", status, expanded));
+    panel.append(controls);
     for (const section of panel.querySelectorAll("[data-companion-section]")) {
       section.dataset.viewDisclosure = panel.dataset.viewDisclosure + ":" + section.dataset.companionSection;
       if (!old) sessionView.restoreDisclosure(section);

@@ -116,8 +116,8 @@ function initiativeWriter(request) {
   } else {
     const damageOffers = document.createElement("details");
     const heading = document.createElement("summary");
-    heading.textContent = "Damage offers";
-    offers.setAttribute("aria-label", "Damage offers");
+    heading.textContent = "Sent damage";
+    offers.setAttribute("aria-label", "Sent damage");
     damageOffers.hidden = true;
     damageOffers.append(heading, offers);
     panel.append(damageOffers);
@@ -256,9 +256,9 @@ function initiativeWriter(request) {
   const autoFailed = new Set();
   let showEarlier = false;
   let railKey;
-  function notice(text, undoState = null) {
+  function notice(text, undoState = null, expired = null) {
     // The Undo is bound to the history entry that was latest when the notice appeared (R118).
-    notices.push({id: crypto.randomUUID(), text, undoState, undoId: undoState ? previewEncounter.undoEntry()?.id : null});
+    notices.push({id: crypto.randomUUID(), text, expired, undoState, undoId: undoState ? previewEncounter.undoEntry()?.id : null});
     if (notices.length > 4) notices.shift();
     railKey = null;
   }
@@ -327,6 +327,7 @@ function initiativeWriter(request) {
     const rests = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && offer.effect.kind === "rest" && ["pending", "claimed"].includes(offer.status));
     const current = previewEncounter.current();
+    for (let i = notices.length - 1; i >= 0; i--) if (notices[i].expired?.()) notices.splice(i, 1);
     const key = JSON.stringify([incoming, rests, notices.map(n => [n.id, n.undoState === current]), busy, current.progress?.hp, current.focus?.active?.id]);
     if (key === railKey) return;
     railKey = key;
@@ -382,7 +383,7 @@ function initiativeWriter(request) {
     const lines = notices.map(item => {
       const line = document.createElement("p");
       line.className = "party-offer-notice";
-      line.append(item.text);
+      line.append(Object.assign(document.createElement("span"), {textContent: item.text}));
       if (item.undoState && item.undoState === current) {
         const undo = document.createElement("button");
         undo.type = "button";
@@ -439,7 +440,8 @@ function initiativeWriter(request) {
         const other = members.find(member => member.member_id === (incoming ? offer.sender : offer.recipient));
         const effect = {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind];
         const displayName = other && (hasSheet ? partyActions.memberLabel(other)
-          : other.name + " · " + other.member_id.slice(0, 8));
+          : members.some(member => member !== other && member.name === other.name)
+            ? other.name + " · " + other.member_id.slice(0, 8) : other.name);
         const names = displayName ? ` · ${incoming ? "From" : "To"} ${displayName}` : "";
         const heading = document.createElement("p");
         const grant = offer.effect.kind === "grant" && offer.effect.amount;
@@ -517,17 +519,24 @@ function initiativeWriter(request) {
           .then(() => {
             if (buff.effect.kind !== "inspiration") return;
             const text = "The DM gave you " + characterTrackers.inspirationName(previewEncounter.current()) + ".";
-            notice(text);
+            notice(text, null, partyInitiative.untilMyTurnEnds());
             document.getElementById("encounter-status").textContent = text;
           })
           .catch(error => { feedback.textContent = error.message; })
           .finally(() => { setBusy(false); renderRail(view, view.offers || [], view.members || []); });
       } else if (automatic) {
         setBusy(true);
-        const text = offerLine(automatic, members, state);
-        const outcome = preview(automatic);
+        let text = offerLine(automatic, members, state);
+        let outcome = preview(automatic);
+        const damage = automatic.effect.kind === "damage";
+        if (damage) {
+          // The sheet asks for the concentration save itself.
+          text = text.replace(/^DM · /, "");
+          outcome = outcome.replace(/ · Concentration save DC \d+/, "");
+        }
         decide(state.room_id, automatic, "apply")
-          .then(() => notice("Applied automatically · " + text + (outcome ? " · " + outcome : ""), previewEncounter.current()))
+          .then(() => notice((damage ? "" : "Applied automatically · ") + text + (outcome ? " · " + outcome : ""),
+            previewEncounter.current(), partyInitiative.untilMyTurnEnds()))
           .catch(error => { autoFailed.add(automatic.offer_id); feedback.textContent = error.message; })
           .finally(() => { setBusy(false); renderRail(view, view.offers || [], view.members || []); });
       } else if (saved) {

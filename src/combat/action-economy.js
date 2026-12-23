@@ -29,7 +29,7 @@ const actionEconomy = (() => {
   function reason(state, actor, kind, force = false) {
     if (!Object.hasOwn(names, kind) || !force && (state.progress?.active === false || !tracking(state, actor)) || override(state, actor, kind)) return "";
     const current = state.progress?.current || encounterTracker.turns(state)[0]?.key;
-    if (kind !== "reaction" && turnKey(state, actor) !== current) return `${names[kind]} is available on this participant's turn.`;
+    if (kind !== "reaction" && turnKey(state, actor) !== current) return actor === "owner" ? "Not your turn." : "Not its turn.";
     return state.progress?.economyUsed?.[actor]?.[kind] ? `${names[kind]} already used.` : "";
   }
 
@@ -76,31 +76,29 @@ const actionEconomy = (() => {
     const focus = document.activeElement.dataset.economyControl;
     controls.replaceChildren(...Object.entries(names).map(([kind, label]) => {
       const row = document.createElement("p");
-      const blocked = reason(state, actor, kind);
-      row.className = "focus-form";
-      const armed = override(state, actor, kind);
-      const current = document.createElement("strong");
-      current.textContent = `${label} · ${armed ? "Override ready" : blocked || "Available"}`;
-      const record = document.createElement("button");
-      record.textContent = "Record " + label;
-      record.dataset.economyControl = `record:${kind}`;
-      record.disabled = Boolean(blocked) || progress?.active === false;
-      record.onclick = () => encounterTracker.update((_, draft) => {
+      const name = document.createElement("strong");
+      name.textContent = label;
+      const used = Boolean(progress?.economyUsed?.[actor]?.[kind]);
+      const blocked = used ? "" : reason(state, actor, kind);
+      const use = document.createElement("button");
+      use.type = "button";
+      use.textContent = used ? "Use again" : "Use";
+      use.setAttribute("aria-label", used ? `Use ${label} again` : `Use ${label}`);
+      use.dataset.economyControl = kind;
+      use.disabled = Boolean(blocked) || progress?.active === false;
+      use.title = blocked;
+      // "Use again" is the table override: the spent mark comes off.
+      use.onclick = () => encounterTracker.update((_, draft) => {
+        if (used) {
+          delete draft.progress.economyUsed[actor][kind];
+          previewEncounter.log(draft, "override", `Table override · ${label} ready again`);
+          return "changing a table override";
+        }
         if (!spend(draft, actor, kind)) return false;
         previewEncounter.log(draft, "action", `Recorded ${label} · ${select.selectedOptions[0].textContent}`);
         return "recording " + label.toLowerCase();
       });
-      const allow = document.createElement("button");
-      allow.textContent = (armed ? "Cancel override for " : "Override ") + label;
-      allow.dataset.economyControl = `override:${kind}`;
-      allow.onclick = () => encounterTracker.update((current) => {
-        current.economyOverrides ||= {};
-        const overrides = current.economyOverrides[actor] ||= {};
-        if (overrides[kind]) delete overrides[kind];
-        else overrides[kind] = true;
-        return "changing a table override";
-      });
-      row.append(current, record, allow);
+      row.append(name, use);
       return row;
     }));
     if (focus) ([...controls.querySelectorAll("button:not(:disabled)")].find((button) => button.dataset.economyControl === focus) || enabled).focus();
