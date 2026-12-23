@@ -40,7 +40,7 @@ function sceneCanRequest(view, action, id, amount, detail) {
     // R125: scenes that read letters and abilities (see src/scenes/letters.js).
     case "use":
       return dm ? row?.kind === "Enemy" && Boolean(row.rules?.some(rule => rule.id === detail?.ability && rule.ready))
-        : id == null && Boolean(view.abilities?.some(item => item.id === detail?.ability && item.ok));
+        : id == null && [...(view.abilities || []), ...(view.pages || []).flatMap(page => page.uses)].some(item => item.id === detail?.ability && item.ok);
     case "answer":
       return Boolean(view.letters?.some(letter => letter.id === detail?.letter && letter.sig === detail.sig)) &&
         (detail.cancel === true || typeof detail.key === "string");

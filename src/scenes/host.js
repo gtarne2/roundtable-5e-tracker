@@ -27,7 +27,7 @@ window.roundtableScenes = (() => {
       downs:who.downs.length, spells:count(who.spells || [])
     })), key:recap.text};
   }
-  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], plain = "", abilities, checks, use, news, recap, history}) {
+  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], plain = "", abilities, pages, pools, checks, use, news, recap, history}) {
     const folio = sceneFolio();
     const current = () => registry.find(item => item.id === choice.value);
     // Only a scene that draws letters receives prompts, forms, abilities and monster rules.
@@ -107,6 +107,9 @@ window.roundtableScenes = (() => {
         letters.watch();
         view.letters = letters.project();
         view.abilities = abilities?.(refreshOption) || [];
+        // The player's ability pages and every resource (R143), read after abilities() has refreshed the rows.
+        if (pages) view.pages = pages();
+        if (pools) view.pools = pools();
         view.news = news?.() || "";
         if (checks) view.checks = checks();
         // The end-of-fight tale, once the fight is over and while its log stands.
@@ -122,7 +125,7 @@ window.roundtableScenes = (() => {
         previous = signature;
         serial++;
         // A status line, a letter or a history entry is news, not a new order: a tap made just before it still counts.
-        const {news, letters, abilities, checks, history, tale, attention, busy, ...board} = view, now = JSON.stringify(board);
+        const {news, letters, abilities, pages, pools, checks, history, tale, attention, busy, ...board} = view, now = JSON.stringify(board);
         if (now !== order) { order = now; orderSerial = serial; }
         send({type:"view", serial, view, target:selection?.id});
       }
