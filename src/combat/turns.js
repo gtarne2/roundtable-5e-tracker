@@ -88,11 +88,11 @@ const encounterTracker = (() => {
   }
 
   const slotPool = /^(Spell slot|Pact Magic slot):/;
-  // With nothing pinned the bar shows every slot level first, then other pools, up to eight.
+  // With nothing pinned the bar shows every slot level, then other pools up to eight in total.
   function barPools(progress) {
     return resourceList(progress).sort((a, b) => slotPool.test(b.key) - slotPool.test(a.key));
   }
-  const defaultPins = (pools) => pools.slice(0, 8).map((pool) => pool.key);
+  const defaultPins = (pools) => pools.filter((pool, index) => index < 8 || slotPool.test(pool.key)).map((pool) => pool.key);
 
   function initialHp(baseline = hpBaseline) {
     const match = /^(\d+)(?:\s*\/\s*(\d+)|(?:\s+max)?)$/i.exec(baseline.trim());

@@ -365,6 +365,106 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   assert.equal(roared.action,false);
   assert.deepEqual(roared.history[0].input.strikes.map(s=>[s.rule,s.target]),
     [["pack:actions.roar",targets[0]],["pack:actions.rend",targets[1]]]);
+
+  async function addBundled(pack, id) {
+    await button("Monster library").click();
+    await page.waitForFunction(()=>!document.querySelector("#monster-import").disabled);
+    await page.locator("#monster-pack").selectOption(pack);
+    await page.waitForFunction(()=>!document.querySelector("#monster-import").disabled);
+    await page.locator("#monster-search").fill("");
+    await page.locator("#monster-matches").selectOption(id);
+    await page.locator("#monster-add [name=count]").fill("1");
+    await button("Add to encounter").click();
+    await page.locator("#dm-monster-library").waitFor({state:"hidden"});
+    const added = (await board()).rows.find(r=>r.enemy?.template?.monster.id===id);
+    await order.selectOption(added.id);
+    await clickAndWait("Correct current turn");
+    return added;
+  }
+  // A swarm at half its Hit Points or less offers its smaller printed damage, in both editions.
+  for (const [pack, id, full, half, average] of [
+    ["srd-5.1-monsters","ID_SRD51_MONSTER_SWARM_OF_RATS","2d6 piercing","1d6 piercing",3],
+    ["srd-5.2.1-monsters","ID_SRD521_MONSTER_SWARM_OF_VENOMOUS_SNAKES","1d8 + 4 piercing + 3d6 poison","1d4 + 4 piercing + 3d6 poison",16]
+  ]) {
+    const swarm = await addBundled(pack,id);
+    for (const [hp, expected] of [[Math.floor(swarm.enemy.max_hp/2)+1,full],[Math.floor(swarm.enemy.max_hp/2),half]]) {
+      await page.locator("#dm-enemy-detail .dm-quick-hp input").first().fill(String(hp));
+      await clickAndWait("Set HP");
+      await page.locator("#dm-preview-action").click();
+      await modal.getByLabel("Target",{exact:true}).selectOption(targets[0]);
+      assert.equal(await modal.locator(".dm-strike-damage .dm-field-name").getAttribute("data-hint"),expected,id+" at "+hp);
+      if (expected === full) await button("Cancel").click();
+    }
+    await modal.getByLabel("Roll for me").check();
+    await modal.getByRole("button",{name:"Roll "+half.replace(/ [a-z]{3,}/g,""),exact:true}).waitFor();
+    await modal.getByLabel("Result",{exact:true}).selectOption("hit");
+    await button("Record action").click();
+    await modal.waitFor({state:"hidden"});
+    await button("Resolve damage for strike 1").click();
+    await modal.getByRole("button",{name:"Use average ("+average+")",exact:true}).waitFor();
+    await modal.getByLabel("Roll for me").uncheck();
+    await button("Cancel").click();
+  }
+
+  // A save that deals no damage has no damage to resolve, and a used reply is said once.
+  const basilisk = (await addBundled("srd-5.2.1-monsters","ID_SRD521_MONSTER_BASILISK")).id;
+  await pick("pack:bonus_actions.petrifying-gaze");
+  await page.locator("#dm-preview-action").click();
+  await modal.getByLabel("Target",{exact:true}).selectOption(targets[0]);
+  await button("Record action").click();
+  await modal.waitFor({state:"hidden"});
+  await button("Ask player for strike 1").click();
+  await button("Send question").click();
+  const asked = (await wait(()=>state(guest),s=>s.questions?.length,"Guest asked to save")).questions[0];
+  const answer = await fetch(guest.url+"/window",{method:"POST",headers:{origin:"null"},body:JSON.stringify({
+    room_id:(await state(guest)).room_id,command_id:randomUUID(),
+    command:{kind:"reply",window:asked.window,reply:{answer:"save_failure",reacted:false}}})});
+  assert.equal(answer.status,200,await answer.text());
+  await button("Use reply on strike 1").click();
+  await panel.getByText(/Failed save · Settled/).waitFor();
+  assert.equal((await panel.locator("#dm-action-history li").first().innerText()).match(/Failed save/g).length,1);
+  assert.equal(await button("Resolve damage for strike 1").count(),0);
+  assert.equal((await row(basilisk)).actions.history.length,1);
+
+  // A 2014 lycanthrope shows both of its printed ACs.
+  await addBundled("srd-5.1-monsters","ID_SRD51_MONSTER_WEREWOLF");
+  const armor = page.locator("#dm-enemy-detail .dm-ac");
+  assert.equal(await armor.locator("strong").innerText(),"11 / 12");
+  assert.equal(await armor.getAttribute("title"),"11 in humanoid form · 12 natural armor, in wolf or hybrid form");
+
+  // A 2014 caster's spells come from its Spellcasting trait and cost its action.
+  const mage = (await addBundled("srd-5.1-monsters","ID_SRD51_MONSTER_MAGE")).id;
+  await page.locator("#dm-spell-picks").getByRole("button",{name:"Fireball",exact:true}).click();
+  const group = page.locator("#dm-group-form");
+  await group.locator('[name=target][value="'+targets[0]+'"]').check();
+  await group.locator("[name=rolled]").fill("28");
+  await group.getByRole("button",{name:"Send",exact:true}).click();
+  await wait(()=>row(mage),r=>!r.actions.action,"Fireball spent the Mage's action");
+
+  // Initiative typed for a waiting player is used by Start, whether or not anyone else must be rolled for.
+  await clickAndWait("End encounter");
+  await page.locator("#recap-popup[open]").waitFor({timeout:5000}).then(()=>page.keyboard.press("Escape"),()=>{});
+  await page.evaluate(()=>dmSettings.set("autoSeat",true));
+  const scoreOf = (b, id) => b.rows.find(r=>r.id===id || r.damage_recipient===id)?.score;
+  const players = (await board()).rows.filter(r=>r.damage_recipient);
+  for (const both of [false,true]) {
+    for (const player of (await board()).rows.filter(r=>r.damage_recipient)) await command(dm,{kind:"remove",id:player.id});
+    const boxes = page.locator("#dm-waiting-list");
+    await wait(()=>boxes.locator("input").count(),n=>n===players.length,"Players wait for initiative");
+    await boxes.locator('input[data-seat="'+players[0].damage_recipient+'"]').fill("37");
+    if (both) await boxes.locator('input[data-seat="'+players[1].damage_recipient+'"]').fill("-7");
+    await button("Start encounter").click();
+    if (!both) await button("Roll for them and start").click();
+    const begun = await wait(board,b=>b.running,"Encounter started with typed initiative");
+    assert.equal(await page.locator("#dm-start-check").isVisible(),false);
+    assert.equal(scoreOf(begun,players[0].damage_recipient),37);
+    if (both) assert.equal(scoreOf(begun,players[1].damage_recipient),-7);
+    else assert.ok(Number.isInteger(scoreOf(begun,players[1].damage_recipient)));
+    if (!both) {
+      await clickAndWait("End encounter");
+      await page.locator("#recap-popup[open]").waitFor({timeout:5000}).then(()=>page.keyboard.press("Escape"),()=>{});
+    }
+  }
   const publicState = JSON.stringify(await state(guest));
   for (const token of ["Copper Weaver","Copper thread","Private target detail check","Orchard Beam",manual.input.id,
     multi.history[0].input.strikes[0].id,"last_roll","legendary_left"]) {

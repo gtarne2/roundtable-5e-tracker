@@ -727,8 +727,12 @@ impl CombatSheet {
             option.attunement = attunement(definition);
             option.detail("Attunement", option.attunement.clone());
         }
+        let casts = matches!(kind, OptionKind::Spell | OptionKind::Scroll);
+        // A summoned creature's rolls belong to the creature, not to the cast.
+        let summons = casts
+            && (option.spell_options.summon.is_some() || spell_options::uses_stat_block(&lower));
         let casting_modifier = spell_scaling::casting_modifier(character, spellcasting);
-        let preview = (kind == OptionKind::Spell)
+        let preview = (kind == OptionKind::Spell && !summons)
             .then(|| {
                 spell_scaling::preview(&text, option.spell_level, character.level, casting_modifier)
             })
@@ -745,13 +749,14 @@ impl CombatSheet {
                 option.detail(preview.label, Some(preview.roll));
             }
             option.cast_previews = preview.slots;
-        } else if damage.is_none() {
+        } else if damage.is_none() && !summons {
             let dice = dice_in(&text);
             if !dice.is_empty() {
                 option.detail("Dice in description", Some(dice.join(" · ")));
             }
         }
         option.artificer_damage = kind == OptionKind::Spell
+            && !summons
             && spellcasting.is_some_and(|casting| {
                 casting
                     .source_id
@@ -774,7 +779,7 @@ impl CombatSheet {
             None
         };
         let attack = setter(definition, "attackBonus").or_else(|| {
-            if !lower.contains("spell attack") {
+            if summons || !lower.contains("spell attack") {
                 return None;
             }
             spellcasting
@@ -783,8 +788,13 @@ impl CombatSheet {
                 .or(casting_baseline)
                 .map(|bonus| format!("{bonus:+}"))
         });
+        let asks_save = if casts {
+            !summons && spell_options::asks_save(&text)
+        } else {
+            lower.contains("saving throw")
+        };
         let dc = setter(definition, "saveDC").or_else(|| {
-            if !lower.contains("saving throw") {
+            if !asks_save {
                 return None;
             }
             written_save_dc(&lower)
@@ -794,16 +804,13 @@ impl CombatSheet {
         option.detail(
             "Attack roll",
             attack.or_else(|| {
-                (kind == OptionKind::Scroll && lower.contains("spell attack"))
+                (kind == OptionKind::Scroll && !summons && lower.contains("spell attack"))
                     .then(|| "Unavailable".into())
             }),
         );
         option.detail(
             "Save DC",
-            dc.or_else(|| {
-                (kind == OptionKind::Scroll && lower.contains("saving throw"))
-                    .then(|| "Unavailable".into())
-            }),
+            dc.or_else(|| (kind == OptionKind::Scroll && asks_save).then(|| "Unavailable".into())),
         );
 
         match kind {

@@ -143,7 +143,7 @@ const concentrationControls = (() => {
   }
 
   function finishCast(proposal, method, pool = "") {
-    let placement = null, spellSend = null, castName = null, selfHeal = 0;
+    let placement = null, spellSend = null, castName = null, selfHeal = 0, temporary = "";
     const done = previewEncounter.transact((state) => {
       if (!playbook.isPrepared(proposal.key, state) && method !== "ritual") {
         status.textContent = "This spell is unprepared. Choose a prepared spell or a ritual.";
@@ -199,6 +199,7 @@ const concentrationControls = (() => {
         const situational = proposal.advantageSelected ? "Advantage · " + proposal.advantage : "";
         previewEncounter.log(state, "cast", ["Cast " + proposal.name, proposal.attackTarget && "Target " + proposal.attackTarget, kind, roll, situational].filter(Boolean).join(" · "), source);
         castName = String(proposal.name).slice(0, 80);
+        temporary = /^Temporary HP: (.+)$/.exec(roll)?.[1] || "";
       }
       if (result && proposal.map) {
         placement = {...proposal.map, id: crypto.randomUUID(), spell: proposal.name};
@@ -244,6 +245,7 @@ const concentrationControls = (() => {
       return result;
     });
     Promise.resolve(done).then(async saved => {
+      if (temporary) consumableCards.askRoll(saved, temporary, "Temp HP");
       const entry = saved === "durable" && (placement || spellSend) ? previewEncounter.undoEntry()?.id : null;
       const record = entry ? {} : null;
       if (record) casts.set(entry, record);
@@ -439,7 +441,13 @@ const concentrationControls = (() => {
     const kind = method.includes(":") ? "slot" : method;
     const count = directCast.targetCounts[slotLevel(directCast, kind, method) - 1];
     const advantage = directCast.advantage && castForm.elements.situational.checked ? "Advantage on this attack" : "";
-    const preview = [spellRoll(directCast, kind, method), count ? "Up to " + count + (count === 1 ? " target" : " targets") : "", advantage].filter(Boolean).join(" · ");
+    // A fixed amount such as Heal's 70 needs no typing; it follows the slot until it is changed.
+    const healing = castForm.elements.healing;
+    const fixed = /^Healing: (\d+)$/.exec(spellRoll(directCast, kind, method))?.[1] || "";
+    if (healing.value === healing.defaultValue) healing.value = fixed;
+    healing.defaultValue = fixed;
+    // 100 stands for "any number of creatures".
+    const preview = [spellRoll(directCast, kind, method), count && count < 100 ? "Up to " + count + (count === 1 ? " target" : " targets") : "", advantage].filter(Boolean).join(" · ");
     const roll = byId("cast-roll-preview");
     roll.hidden = !preview;
     roll.textContent = preview || "";
@@ -591,7 +599,7 @@ const concentrationControls = (() => {
     byId("cast-advantage-condition").textContent = proposal.advantage || "";
     castForm.elements.situational.checked = false;
     byId("cast-healing-field").hidden = !proposal.healing;
-    castForm.elements.healing.value = "";
+    castForm.elements.healing.value = castForm.elements.healing.defaultValue = "";
     byId("cast-healing-targets").replaceChildren(...(proposal.healing ? [...partyActions.targets(state)] : []).map(([id, target]) => {
       const label = document.createElement("label");
       const box = document.createElement("input");

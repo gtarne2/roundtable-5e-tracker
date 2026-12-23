@@ -680,10 +680,11 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
         .or_else(|| detail("Save DC").map(|value| format!("DC {value}")));
     let damage = detail("Damage").or_else(|| detail("Dice in description"));
     let healing = detail("Healing").map(|value| format!("{value} healing"));
+    let temporary = detail("Temporary HP").map(|value| format!("{value} temp HP"));
     for (index, value) in roll
         .as_deref()
         .into_iter()
-        .chain(damage.or(healing.as_deref()))
+        .chain(damage.or(healing.as_deref()).or(temporary.as_deref()))
         .enumerate()
     {
         if index != 0 {

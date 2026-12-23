@@ -222,7 +222,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-encounter { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 1000px) { .dm-encounter { grid-template-columns: minmax(330px, 420px) minmax(0, 1fr); } }
 .dm-tracker, .dm-focus { min-width: 0; }
-.dm-focus { display: grid; gap: 12px; align-content: start; }
+.dm-focus { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 @media (min-width: 1000px) { .dm-focus { border-left: 1px solid var(--line-soft); padding-left: 18px; } }
 .dm-round {
   padding: 3px 12px; border-radius: 3px; border: 1px solid #7e6436; color: var(--gold); background: #231e14;

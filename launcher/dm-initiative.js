@@ -533,10 +533,16 @@ function setupDmInitiative(request, refresh) {
   // Start waits for players who roll their own initiative, unless the DM goes ahead.
   const startCheck = el("dm-start-check");
   el("dm-start-wait").onclick = () => { startCheck.hidden = true; };
-  el("dm-start-anyway").onclick = async () => {
+  // A number typed in a waiting player's box counts even when "Add to order" wasn't pressed.
+  const typedInit = member => {
+    const input = waitingList.querySelector(`input[data-seat="${CSS.escape(member.member_id)}"]`);
+    return input?.value && input.checkValidity() ? input.valueAsNumber : null;
+  };
+  const start = el("dm-start-anyway").onclick = async () => {
     startCheck.hidden = true;
-    for (const member of unrolled()) {
-      const score = rollFor(member);
+    const due = unrolled();
+    for (const member of (room?.members || []).filter(m => due.includes(m) || typedInit(m) !== null)) {
+      const score = typedInit(member) ?? rollFor(member);
       if (!await change({kind:"seat", member:member.member_id, score})) return;
     }
     if (await change({kind:"start"})) status.textContent = "";
@@ -692,7 +698,10 @@ function setupDmInitiative(request, refresh) {
     }
     const stats = vitalsLine(enemy.hp, enemy.max_hp);
     const armor = make("span", null, "dm-stat dm-ac");
-    armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(enemy.ac ?? "—")));
+    // A 2014 lycanthrope prints one AC for each form.
+    const forms = enemy.ac == null ? enemy.template?.monster.stats.defenses?.conditional_ac || [] : [];
+    if (forms.length) armor.title = forms.map(form => [form.ac, form.qualifier].filter(Boolean).join(" ")).join(" · ");
+    armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(enemy.ac ?? (forms.map(form => form.ac).join(" / ") || "—"))));
     const init = make("span", null, "dm-stat");
     init.append(icon("dice-twenty-faces-twenty"), make("span", "Init", "dm-stat-label"), make("strong", String(row.score)));
     stats.append(armor, quickHp(row), init, meter(enemy.hp, enemy.max_hp));
@@ -1416,8 +1425,9 @@ function setupDmInitiative(request, refresh) {
       endCheck.hidden = false;
       el("dm-end-keep").focus();
     }
-    else if (kind === "start" && unrolled().length) {
-      const names = unrolled().map(m => m.name);
+    else if (kind === "start") {
+      const names = unrolled().filter(m => typedInit(m) === null).map(m => m.name);
+      if (!names.length) return start();
       el("dm-start-check-text").textContent = (names.length === 1 ? names[0] + " hasn't" : names.slice(0, -1).join(", ") + " and " + names.at(-1) + " haven't")
         + " sent initiative yet.";
       startCheck.hidden = false;

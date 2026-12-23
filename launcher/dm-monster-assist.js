@@ -204,7 +204,9 @@ const monsterAssist = (() => {
   // it. Damage that comes later ("at the start of each of its turns", "for every 10 feet") is not
   // part of this roll. "damage of the type chosen" has no type.
   const LATER = /\b(?:at the (?:start|end) of|each time|whenever|for (?:every|each)|subtracts?)\b/i;
-  const AMOUNT = "(?:(?:(\\d+)\\s*)?\\(\\s*(\\d+d\\d+(?:\\s*[+\\u2212\\u2013-]\\s*\\d+)?)\\s*\\)|\\b(\\d+d\\d+(?:[+-]\\d+)?)|\\b(\\d+))\\s+(?:([a-z]+)\\s+)?damage\\b";
+  const AMOUNT = "(?:(?:(\\d+)\\s*)?\\(\\s*(\\d+d\\d+(?:\\s*[+\\u2212\\u2013-]\\s*\\d+)?)\\s*\\)|\\b(\\d+d\\d+(?:[+-]\\d+)?)|\\b(\\d+))\\s+(?:([a-z]+(?:\\s+or\\s+[a-z]+)?)\\s+)?damage\\b";
+  // "or 8 (1d10 + 3) … if used with two hands", up to any "plus" that comes on top of either amount.
+  const ALTERNATIVE = new RegExp("^(?:[,\\u2014]\\s*|\\s+)or\\s+" + AMOUNT + "((?:(?![,\\u2014\\s]plus\\b).)*)", "is");
   function printedDamage(text) {
     for (const sentence of String(text || "").split(/\.\s+(?=[A-Z])/)) {
       const first = new RegExp(AMOUNT, "i").exec(sentence);
@@ -212,12 +214,19 @@ const monsterAssist = (() => {
       if (LATER.test(sentence)) return [];
       const parts = [];
       let rest = sentence.slice(first.index);
-      for (let match = first; match && parts.length < 4; match = new RegExp("^,?\\s*(?:plus|and)\\s+" + AMOUNT, "i").exec(rest)) {
+      for (let match = first; match && parts.length < 4; match = new RegExp("^[,\\u2014]?\\s*(?:plus|and)\\s+" + AMOUNT, "i").exec(rest)) {
         const [, average, inBrackets, bare, flat, word] = match, dice = inBrackets || bare;
         const type = String(word || "").toLowerCase();
-        parts.push({average: average ?? flat ? Number(average ?? flat) : null, dice: dice ? minus(dice) : null,
-          damage_type: DAMAGE_TYPES.includes(type) ? type : ""});
+        const part = {average: average ?? flat ? Number(average ?? flat) : null, dice: dice ? minus(dice) : null,
+          damage_type: type.split(/\s+or\s+/).every(name => DAMAGE_TYPES.includes(name)) ? type : ""};
+        parts.push(part);
         rest = rest.slice(match[0].length);
+        const other = ALTERNATIVE.exec(rest);
+        if (!other) continue;
+        rest = rest.slice(other[0].length);
+        if (/^\s+if the swarm (?:is bloodied|has half of its hit points or fewer)/i.test(other[6])) {
+          part.bloodied = {average: Number(other[1] ?? other[4]) || null, dice: other[2] || other[3] ? minus(other[2] || other[3]) : null};
+        }
       }
       return parts;
     }

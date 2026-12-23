@@ -94,6 +94,16 @@ const consumableCards = (() => {
     dialog.close();
   };
 
+  // Dice rolled at the table, such as a healing potion's: once the use is recorded, say what to
+  // roll and wait in the HP box for the total.
+  function askRoll(recorded, dice, action) {
+    Promise.resolve(recorded).then((result) => {
+      if (result === "unchanged" || result === "failed") return;
+      status.textContent = `Roll ${dice}, then press ${action}.`;
+      document.querySelector("[data-hp-amount]")?.focus({preventScroll: true});
+    });
+  }
+
   document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-use]");
     if (!button || button.disabled) return;
@@ -104,7 +114,6 @@ const consumableCards = (() => {
       concentrationControls.cast(focus, key, button);
       return;
     }
-    // A healing potion: its dice are rolled at the table, then typed into the HP box.
     const dice = button.closest("article").querySelector(".description")?.textContent
       .match(/\bregains?\s+(\d+d\d+(?:\s*\+\s*\d+)?)\s+hit points/i)?.[1];
     const used = previewEncounter.transact((state) => {
@@ -112,15 +121,12 @@ const consumableCards = (() => {
       const amount = spend(state, key);
       status.textContent = amount === null ? `No ${name} available.` : `Used ${name}. ${amount} remaining.`;
       if (amount !== null) previewEncounter.log(state, "consumable", `Used ${name} · ${amount} remaining`, button.closest("article")?.dataset.sheetEntry);
-      if (amount !== null && dice) status.textContent = `Roll ${dice}, then press Heal.`;
       return amount !== null && "using " + name;
     });
-    if (dice) used.then((result) => {
-      if (result !== "unchanged" && result !== "failed") document.querySelector("[data-hp-amount]")?.focus({preventScroll: true});
-    });
+    if (dice) askRoll(used, dice, "Heal");
   });
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return { remaining, spend, pending, start: () => previewEncounter.transact(acceptUnchanged, {undo: false}) };
+  return { remaining, spend, pending, askRoll, start: () => previewEncounter.transact(acceptUnchanged, {undo: false}) };
 })();

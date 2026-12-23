@@ -74,10 +74,16 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
   function asksOf(power, rules) {
     if (!power) return {kind:"open", bonus:null, save:null, damage:[]};
     const asks = monsterAssist.needs(power, rules);
+    const {hp, max_hp} = row?.enemy || {};
+    // A swarm at half its Hit Points or less prints a smaller amount.
+    if (Number.isInteger(hp) && Number.isInteger(max_hp) && hp * 2 <= max_hp) {
+      asks.damage = asks.damage.map(({bloodied, ...part}) => ({...part, ...bloodied}));
+    }
     // A full sentence with no roll, DC or damage (a Roper's Reel) asks nothing, strike or not.
     return asks.kind === "none" && power.text.trim().split(/\s+/).length < 8
       && rules.some(other => other.id !== power.id && other.strikes.includes(power.id)) ? {...asks, kind:"open"} : asks;
   }
+  const dealsDamage = (asks, text) => asks.kind === "open" || asks.damage.length > 0 || asks.kind === "attack" && !/\bhit\s*:/i.test(text || "");
   const single = power => power.strikes.length === 1 && power.strikes[0] === power.id;
   const quiet = power => single(power) && asksOf(power, row.actions.rules).kind === "none";
   const plainName = name => name.replace(/\s*\((?:recharge|costs|\d+\/)[^)]*\)/i, "");
@@ -191,16 +197,21 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
   let spellKey;
   function renderSpellPicks(power) {
     const box = el("dm-spell-picks");
-    const spells = power && /spellcasting/i.test(power.name) ? monsterAssist.savePresets(row.enemy?.template)
-      .filter(preset => power.text.toLowerCase().includes(preset.label.replace(/ \(level \d+\)$/, "").toLowerCase())) : [];
+    const casts = block => /spellcasting/i.test(block.name);
+    // 2014 casters print Spellcasting as a trait, so their spells show beside every action.
+    const source = !power ? null : casts(power) ? power
+      : row.actions.rules.some(casts) ? null : row.enemy?.template?.monster.stats.traits?.find(casts);
+    const cost = power && source === power ? power.policy.cost : "action";
+    const spells = source ? monsterAssist.savePresets(row.enemy?.template)
+      .filter(preset => source.text.toLowerCase().includes(preset.label.replace(/ \(level \d+\)$/, "").toLowerCase())) : [];
     box.hidden = !spells.length;
-    const off = busy || Boolean(power && down(power));
+    const off = busy || row?.enemy?.hp === 0 && cost !== "reaction";
     const key = JSON.stringify([row?.id, spells.map(spell => spell.label), off]);
     if (key === spellKey) return;
     spellKey = key;
     const actor = row?.id;
     box.replaceChildren(make("span", "Damage several:"), ...spells.map(spell =>
-      Object.assign(controlButton(spell.label, () => areaDamage(actor, spell.label, power.policy.cost)), {disabled:off})));
+      Object.assign(controlButton(spell.label, () => areaDamage(actor, spell.label, cost)), {disabled:off})));
   }
   el("dm-recharged").onclick = () => {
     const power = rule();
@@ -213,16 +224,21 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
   const quick = el("dm-quick-strike"), quickStatus = el("dm-quick-status");
   const quickTarget = new Map(), quickAmounts = new Map();
   let quickKey = null;
-  const printedAverage = text => { const m = /Hit:\s*(\d+)/.exec(text || ""); return m ? Number(m[1]) : null; };
+  const printedAverage = strike => {
+    const printed = /Hit:\s*(\d+)/.exec(strike.text || "");
+    const {damage} = asksOf(strike, row.actions.rules);
+    return !printed ? null : damage.length && damage.every(part => Number.isInteger(part.average))
+      ? damage.reduce((sum, part) => sum + part.average, 0) : Number(printed[1]);
+  };
   document.addEventListener("dm-settings-change", () => { quickKey = null; if (row) renderRule(); });
   function renderQuick(power, available) {
     const players = (room?.combat.rows || []).filter(r => r.damage_recipient);
     const strikes = power ? power.strikes.map(id => row.actions.rules.find(r => r.id === id)) : [];
-    const show = Boolean(dmSettings.get("quickHit") && power && strikes.length && strikes.every(s => s && printedAverage(s.text) !== null) && players.length);
+    const show = Boolean(dmSettings.get("quickHit") && power && strikes.length && strikes.every(s => s && printedAverage(s) !== null) && players.length);
     quick.hidden = !show;
     el("dm-preview-action").classList.toggle("dm-primary", !show);
     if (!show) { quickKey = null; return; }
-    const key = JSON.stringify([row.id, power.id, available, busy, players.map(p => [p.id, p.name]), quickTarget.get(row.id)]);
+    const key = JSON.stringify([row.id, power.id, strikes.map(printedAverage), available, busy, players.map(p => [p.id, p.name]), quickTarget.get(row.id)]);
     if (key === quickKey) return;
     quickKey = key;
     if (!players.some(p => p.id === quickTarget.get(row.id))) {
@@ -250,7 +266,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       chip.onclick = () => { quickTarget.set(row.id, player.id); quickKey = null; renderQuick(power, available); };
       chips.append(chip);
     }
-    const damageType = text => /Hit:\s*\d+\s*(?:\([^)]*\))?\s*([a-z]+) damage/i.exec(text || "")?.[1]?.toLowerCase() || "";
+    const damageType = strike => asksOf(strike, row.actions.rules).damage.map(part => part.damage_type).filter(Boolean).join(" and ");
     const lines = strikes.map((strike, index) => {
       const amountKey = row.id + "/" + power.id + "/" + index;
       const line = make("label");
@@ -258,11 +274,11 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       const hit = Object.assign(make("input"), {type:"checkbox", checked:true, disabled:busy});
       hit.setAttribute("aria-label", strike.name + " hits");
       const amount = Object.assign(make("input"), {type:"number", min:0, max:100000, disabled:busy,
-        value:String(quickAmounts.get(amountKey) ?? printedAverage(strike.text))});
+        value:String(quickAmounts.get(amountKey) ?? printedAverage(strike))});
       amount.setAttribute("aria-label", "Damage from " + strike.name);
       amount.oninput = () => { quickAmounts.set(amountKey, amount.value); label(); };
       hit.onchange = label;
-      const kind = damageType(strike.text);
+      const kind = damageType(strike);
       if (single) line.append(make("span", "for"), amount, make("span", (kind ? kind + " " : "") + "damage"));
       else line.append(hit, Object.assign(make("span", strike.name), {className:"dm-quick-name"}), amount, make("span", (kind ? kind + " " : "") + "damage"));
       return {strike, hit, amount, amountKey};
@@ -520,8 +536,10 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
             canceled:"Question canceled", final:"Settled"
           }[phase];
           line.append(" · " + description);
-          if (window.reply) line.append(" · " + (outcomes[window.reply.answer] || "No answer")
-            + (window.reply.reacted ? " · Reaction used" : ""));
+          if (window.reply) {
+            if (phase !== "final" || window.reply.answer !== ruling) line.append(" · " + (outcomes[window.reply.answer] || "No answer"));
+            if (window.reply.reacted) line.append(" · Reaction used");
+          }
           if (window.resolution.override_note) line.append(" · " + window.resolution.override_note);
         }
         if (phase && phase !== "final") {
@@ -547,7 +565,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         } else if (result?.kind === "sent") {
           const offer = state.offers?.find(o => o.offer_id === result.offer_id);
           if (offer) line.append(" · " + offer.effect.amount + " damage · " + offer.status);
-        } else {
+        } else if (dealsDamage(asksOf(power, actions.rules), power?.text)) {
           control("Resolve damage for strike " + number, () => resolveDamage(entry, strike, power, ruling, member, target));
         }
         if (!phase && !result && !board.damage_rolls?.[strike.id]
@@ -793,7 +811,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
     rollButton.className = "dm-roll-attack";
     group.append(rollButton);
 
-    const deals = sends && (kind === "open" || asks.damage.length > 0 || kind === "attack" && !/\bhit\s*:/i.test(asks.text || ""));
+    const deals = sends && dealsDamage(asks, asks.text);
     let damage, damageRoll, diceRolled, typed = kept.damage != null && kept.damage !== "";
     if (sends) {
       damage = field(group, "Damage", number(kept.damage, 1));
@@ -991,7 +1009,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       const known = actor.actions.rules;
       const freeform = single(power);
       const seeds = everything ? [] : strikeSeeds(power, known);
-      const reading = other => everything ? {...monsterAssist.needs(other, known), kind:"open"} : asksOf(other, known);
+      const reading = other => everything ? {...asksOf(other, known), kind:"open"} : asksOf(other, known);
       const main = reading(power);
       // Players and companions first, then other enemies, the attacker last.
       const rank = target => target.id === actor.id ? 2 : target.enemy ? 1 : 0;

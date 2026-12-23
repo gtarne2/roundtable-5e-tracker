@@ -522,7 +522,7 @@ async function main(){
   await assert.rejects(launch("guest","join",encode({...different,room:parsed.room})),/identity changed/i);
   await assert.rejects(launch("fresh","join",encode({...parsed,endpoint:different.endpoint})),/identity/i);
   guestPage.on("dialog",d=>d.accept());await guestPage.getByRole("button",{name:"Leave party"}).click();
-  await guestPage.getByText("Left party",{exact:true}).waitFor();
+  await guestPage.locator("#party-controls").getByText("Left party",{exact:true}).waitFor();
   await hostPage.getByRole("button",{name:"Open invitations"}).click();
   await hostPage.getByRole("button",{name:"Copy invite"}).waitFor();
   const replacement=(await (await api(host,"invite")).json()).invite;

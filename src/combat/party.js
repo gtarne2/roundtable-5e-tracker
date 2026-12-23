@@ -45,14 +45,14 @@ function initiativeWriter(request) {
   status.className = "party-status";
   status.setAttribute("role", "status");
   panel.append(status);
-  // Connection summary for styling and the sheet's header chip: online, pending, closed or offline.
+  // Connection summary for styling and the sheet's header chip: online, pending, closed, left or offline.
   function connection(value, waiting = 0) {
     root.dataset.connection = value;
     const chip = document.getElementById("party-chip");
     if (!chip) return;
     chip.hidden = false;
     chip.dataset.connection = value;
-    chip.querySelector(".party-chip-text").textContent = {online:"Party", pending:"Connecting", closed:"Party closed", offline:"Party offline", solo:"Solo"}[value];
+    chip.querySelector(".party-chip-text").textContent = {online:"Party", pending:"Connecting", closed:"Party closed", left:"Left party", offline:"Party offline", solo:"Solo"}[value];
     const badge = chip.querySelector(".party-chip-count");
     badge.hidden = !waiting;
     badge.textContent = String(waiting);
@@ -713,7 +713,7 @@ function initiativeWriter(request) {
       }));
       const waiting = (state.offers || []).filter(offer => offer.recipient === state.self_id
         && (offer.status === "pending" || offer.status === "claimed")).length;
-      connection(state.ended ? "closed" : /^(Connecting|Reconnecting)/.test(state.state) ? "pending" : "online", hasSheet ? waiting : 0);
+      connection(state.state === "Left party" ? "left" : state.ended ? "closed" : /^(Connecting|Reconnecting)/.test(state.state) ? "pending" : "online", hasSheet ? waiting : 0);
       await initiative(state).catch(error => { feedback.textContent = error.message; });
       announcements.hidden = !state.announcements?.length;
       announcements.replaceChildren(...(state.announcements || []).map(text => {

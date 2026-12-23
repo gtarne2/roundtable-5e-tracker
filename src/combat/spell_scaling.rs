@@ -20,6 +20,53 @@ impl Dice {
     }
 }
 
+/// An amount a spell writes out in full, such as "70" or "4d8 + 15".
+#[derive(Clone, Copy)]
+struct Amount {
+    dice: Option<Dice>,
+    flat: u16,
+}
+
+impl Amount {
+    fn parse(text: &str) -> Option<Self> {
+        let text = text.replace('+', " ");
+        let mut parts = text.split_whitespace();
+        let first = parts.next()?;
+        let amount = match Dice::parse(first) {
+            Some(dice) => Self {
+                dice: Some(dice),
+                flat: parts.next().map_or(Some(0), |flat| flat.parse().ok())?,
+            },
+            None => Self {
+                dice: None,
+                flat: first.parse().ok()?,
+            },
+        };
+        parts.next().is_none().then_some(amount)
+    }
+
+    /// This amount with `step` added `times` times.
+    fn plus(self, step: Self, times: u16) -> Option<Self> {
+        let dice = match (self.dice, step.dice) {
+            (dice, None) => dice,
+            (Some(dice), Some(more)) if dice.sides == more.sides => Some(Dice {
+                count: dice.count.checked_add(more.count.checked_mul(times)?)?,
+                ..dice
+            }),
+            _ => return None,
+        };
+        let flat = self.flat.checked_add(step.flat.checked_mul(times)?)?;
+        Some(Self { dice, flat })
+    }
+
+    fn display(self) -> String {
+        match self.dice {
+            Some(dice) => format!("{}{}", dice.display(), signed(self.flat.into())),
+            None => self.flat.to_string(),
+        }
+    }
+}
+
 pub(super) struct SpellPreview {
     pub label: &'static str,
     /// Empty when the spell adds no dice at this character's level.
@@ -67,6 +114,9 @@ pub(super) fn preview(
     }
     if let Some(two) = two_parts(&text, spell_level) {
         return Some(two);
+    }
+    if let Some(written) = written_amount(&text, spell_level) {
+        return Some(written);
     }
     let (base, upcast) = upcast_split(&text)?;
     // 2014 Spiritual Weapon grows with every second slot level.
@@ -130,6 +180,68 @@ pub(super) fn preview(
         });
     }
     None
+}
+
+/// The amount between a verb and "hit points", such as "restoring 70 hit points".
+fn amount_after(text: &str, verbs: &[&str], noun: &str) -> Option<Amount> {
+    verbs.iter().find_map(|verb| {
+        text.match_indices(verb)
+            .find_map(|(at, _)| Amount::parse(text[at + verb.len()..].split_once(noun)?.0))
+    })
+}
+
+const HEALING_VERBS: [&str; 4] = [" regain ", " regains ", " restoring ", " restores "];
+
+/// True when a lowercase description heals an amount it writes out, such as Heal's 70.
+pub(super) fn written_healing(text: &str) -> bool {
+    text.contains("regains all its hit points")
+        || amount_after(text, &HEALING_VERBS, " hit points").is_some()
+        || amount_after(text, &[" restore up to "], " hit points").is_some()
+}
+
+/// Healing or temporary hit points written out in the text, without a spellcasting modifier.
+fn written_amount(text: &str, spell_level: u8) -> Option<SpellPreview> {
+    let (base, upcast) = upcast_split(text).map_or((text, None), |(base, up)| (base, Some(up)));
+    if base.contains("regains all its hit points") {
+        return at_slots(spell_level, "Healing", |_| Some("full".into()));
+    }
+    if let Some(shared) = amount_after(base, &[" restore up to "], " hit points") {
+        return at_slots(spell_level, "Healing", |_| {
+            Some(format!("up to {}", shared.display()))
+        });
+    }
+    let (label, amount) = amount_after(base, &HEALING_VERBS, " hit points")
+        .map(|amount| ("Healing", amount))
+        .or_else(|| {
+            amount_after(base, &["you gain "], " temporary hit points")
+                .filter(|amount| amount.dice.is_some())
+                .map(|amount| ("Temporary HP", amount))
+        })?;
+    let Some(upcast) = upcast else {
+        return at_slots(spell_level, label, |_| Some(amount.display()));
+    };
+    let step = upcast_step(upcast).filter(|(_, floor)| *floor == spell_level);
+    step.and_then(|(increase, _)| {
+        let step = match label {
+            "Healing" => increase.rsplit_once("healing increases by ")?.1,
+            _ => increase
+                .rsplit_once("you gain ")?
+                .1
+                .strip_suffix(" additional temporary hit points")?,
+        };
+        let step = Amount::parse(step)?;
+        at_slots(spell_level, label, |extra| {
+            Some(amount.plus(step, extra)?.display())
+        })
+    })
+    // The base amount still shows when the higher-slot text can't be read.
+    .or_else(|| {
+        Some(SpellPreview {
+            label,
+            roll: amount.display(),
+            slots: Vec::new(),
+        })
+    })
 }
 
 /// R112: a roll with two damage types, such as "2d8 bludgeoning + 4d6 cold" for Ice Storm.
@@ -633,6 +745,126 @@ mod tests {
                 pair("3d8 radiant or necrotic", "5d8 radiant or necrotic")
             );
         }
+    }
+
+    #[test]
+    fn written_healing_and_temporary_hit_points_show_their_amount() {
+        let at = |id: &str, level: u8, slot: usize| {
+            let text = bundled(id);
+            let shown = preview(&text, Some(level), Some(17), Some(5)).unwrap();
+            let healing = super::written_healing(&text.to_ascii_lowercase().replace("  ", " "));
+            (healing, shown.slots[slot - 1].clone())
+        };
+        for (id, level, slot, healing, shown) in [
+            ("srd-5.1:spell:heal", 6, 6, true, "Healing: 70"),
+            ("srd-5.2.1:spell:heal", 6, 6, true, "Healing: 70"),
+            ("srd-5.1:spell:heal", 6, 8, true, "Healing: 90"),
+            ("srd-5.2.1:spell:heal", 6, 8, true, "Healing: 90"),
+            ("srd-5.1:spell:mass-heal", 9, 9, true, "Healing: up to 700"),
+            (
+                "srd-5.2.1:spell:mass-heal",
+                9,
+                9,
+                true,
+                "Healing: up to 700",
+            ),
+            (
+                "srd-5.2.1:spell:prayer-of-healing",
+                2,
+                4,
+                true,
+                "Healing: 4d8",
+            ),
+            ("srd-5.1:spell:regenerate", 7, 7, true, "Healing: 4d8 + 15"),
+            (
+                "srd-5.2.1:spell:regenerate",
+                7,
+                9,
+                true,
+                "Healing: 4d8 + 15",
+            ),
+            (
+                "srd-5.2.1:spell:power-word-heal",
+                9,
+                9,
+                true,
+                "Healing: full",
+            ),
+            (
+                "srd-5.1:spell:false-life",
+                1,
+                3,
+                false,
+                "Temporary HP: 1d4 + 14",
+            ),
+            (
+                "srd-5.2.1:spell:false-life",
+                1,
+                3,
+                false,
+                "Temporary HP: 2d4 + 14",
+            ),
+        ] {
+            assert_eq!(at(id, level, slot), (healing, shown.to_owned()), "{id}");
+        }
+        for id in [
+            "srd-5.1:spell:chill-touch",
+            "srd-5.2.1:spell:chill-touch",
+            "srd-5.1:spell:goodberry",
+            "srd-5.2.1:spell:aura-of-life",
+            "srd-5.2.1:spell:wish",
+        ] {
+            assert!(
+                !super::written_healing(&bundled(id).to_ascii_lowercase()),
+                "{id}"
+            );
+        }
+    }
+
+    /// Spells that mention saving throws without asking anyone for one, in either edition.
+    #[test]
+    fn only_spells_that_ask_for_a_save_read_one() {
+        use super::super::spell_options::{asks_save, uses_stat_block};
+        let rules: serde_json::Value =
+            serde_json::from_str(include_str!("../../content/rules/srd-rules.json")).unwrap();
+        let mut none: Vec<_> = rules["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["kind"] == "spell")
+            .map(|entry| entry["id"].as_str().unwrap())
+            .filter(|id| {
+                let text = bundled(id);
+                let lower = text.to_ascii_lowercase();
+                lower.contains("saving throw") && (!asks_save(&text) || uses_stat_block(&lower))
+            })
+            .filter_map(|id| id.rsplit(':').next())
+            .collect();
+        none.sort_unstable();
+        none.dedup();
+        assert_eq!(
+            none,
+            [
+                "beacon-of-hope",
+                "bless",
+                "find-steed",
+                "foresight",
+                "gaseous-form",
+                "giant-insect",
+                "haste",
+                "heroes-feast",
+                "protection-from-evil-and-good",
+                "protection-from-poison",
+                "raise-dead",
+                "resistance",
+                "resurrection",
+                "shapechange",
+                "summon-dragon",
+                "warding-bond",
+                "wish"
+            ]
+        );
+        assert!(asks_save(&bundled("srd-5.1:spell:bane")));
     }
 
     #[test]

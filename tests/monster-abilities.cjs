@@ -34,8 +34,23 @@ for (const [version, monster, action, expected] of [
   ["5.2.1", "Lich", "Deathly Teleport", ["damage", null, ["2d10"], null]],
   // The DM's pick between two actions keeps every box.
   ["5.2.1", "Tarrasque", "Onslaught", ["open", null, [], null]],
-  ["5.2.1", "Badger", "Bite", ["attack", 2, [1], null]]
+  ["5.2.1", "Badger", "Bite", ["attack", 2, [1], null]],
+  // A "plus" after "or … with two hands" still belongs to the hit.
+  ["5.1", "Erinyes", "Longsword", ["attack", 8, ["1d8+4", "3d8"], null]],
+  ["5.1", "Azer", "Warhammer", ["attack", 5, ["1d8+3", "1d6"], null]],
+  ["5.1", "Salamander", "Spear", ["attack", 7, ["2d6+4", "1d6"], null]],
+  ["5.2.1", "Mimic", "Bite", ["attack", 5, ["1d8+3", "1d8"], null]],
+  ["5.2.1", "Swarm of Venomous Snakes", "Bites", ["attack", 6, ["1d8+4", "3d6"], null]],
+  ["5.1", "Djinni", "Scimitar", ["attack", 9, ["2d6+5", "1d6"], null]],
+  // An alternative with nothing after it adds nothing.
+  ["5.1", "Druid", "Quarterstaff", ["attack", 2, ["1d6"], null]]
 ]) assert.deepEqual(read(ask(version, monster, action)), expected, monster + " · " + action);
+
+assert.equal(ask("5.1", "Djinni", "Scimitar").damage[1].damage_type, "lightning or thunder");
+// Every swarm that prints a smaller amount at half Hit Points has it read; a bloodied target is not a bloodied swarm.
+for (const [version, monsters] of Object.entries(packs)) for (const monster of monsters) for (const rule of rulesOf(monster)) {
+  assert.equal(monsterAssist.needs(rule).damage.some(part => part.bloodied), /if the swarm (?:is Bloodied|has half)/.test(rule.text), version + " " + monster.name + " · " + rule.name);
+}
 
 // Text from the Custom enemy form, and hand-entered text that says too little.
 assert.deepEqual(read(monsterAssist.needs({id:"pack:a", name:"Club", text:"+4 to hit. Hit: 2d6+3 bludgeoning damage."})), ["attack", 4, ["2d6+3"], null]);
