@@ -22,7 +22,7 @@ const INK = "#f3e9d2";
 const DARK = "#1b1f27";
 
 /** Conditions with a badge, by icons/<name>.svg. Must match CONDITION_BADGES in owlbear/tokens.js. */
-const CONDITIONS = ["blinded", "charmed", "concentration", "deafened", "exhaustion", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
+const CONDITIONS = ["blinded", "charmed", "concentration", "deafened", "exhaustion", "frightened", "grappled", "hexed", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
 
 /**
  * R104: badge colours by what a condition does, so a glance says what kind of trouble it is.
@@ -35,6 +35,7 @@ const GROUPS = {
   mind: { colour: "#b388ff", fill: "#271a3d", names: ["charmed", "frightened"] },
   body: { colour: "#81c784", fill: "#17301b", names: ["exhaustion", "poisoned"] },
   focus: { colour: "#4dd0e1", fill: "#0f2f35", names: ["concentration"] },
+  curse: { colour: "#8c9eff", fill: "#1a1f3d", names: ["hexed"] },
   other: { colour: INK, fill: DARK, names: ["other"] },
 };
 function groupOf(name) {
@@ -111,7 +112,7 @@ function badgeSvg(body, name = "other") {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <circle cx="64" cy="64" r="58" fill="${fill}" stroke="#000" stroke-opacity=".6" stroke-width="8"/>
   <circle cx="64" cy="64" r="56" fill="${fill}" stroke="${colour}" stroke-width="7"/>
-  <g transform="translate(64 64) scale(3) translate(-12 -12)" fill="none" stroke="${colour}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</g>
+  <g transform="translate(64 64) scale(3.5) translate(-12 -12)" color="${colour}" fill="none" stroke="${colour}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${body}</g>
 </svg>`;
 }
 

@@ -479,6 +479,9 @@ async function main() {
     await t.syncTokens(table(art));
     const custom = conditionsOn("d1").find((i) => i.metadata[t.MARKER] === "condition:hexed by ana");
     assert(custom && custom.image.url.endsWith("/condition-other.png") && custom.metadata[t.MARKER + "/badge"] === 2, "a custom condition gets the generic badge in the next slot");
+    art[2] = { ...art[2], conditions: ["Prone", "Poisoned", "Hex"] };
+    await t.syncTokens(table(art));
+    assert(conditionsOn("d1").some((i) => i.image.url.endsWith("/condition-hexed.png")), "R135: Hex and Hexed get their own badge");
     // R104: a ring drawn by an older version over the badges is moved under them.
     await t.syncTokens({ ...table(art), encounter: { ...table(art).encounter, current: "d1" } });
     const turnRing = items().find((i) => i.metadata[t.MARKER] === t.TURN && i.attachedTo === tokenFor("d1").id);
