@@ -40,7 +40,7 @@ window.partyAvatar = (() => {
 // dmSettings.get(name) and listen for "dm-settings-change".
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, assistTicks: false, quickHit: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
+  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, critFullDice: true, quickHit: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
   const values = {...DEFAULTS};
   try { Object.assign(values, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
   const dialog = document.getElementById("dm-settings");
@@ -76,7 +76,16 @@ const dmSettings = (() => {
   }
   window.addEventListener("storage", (event) => { if (event.key === PALETTE_KEY) applyPalette(event.newValue); });
   document.getElementById("dm-settings-open").onclick = () => dialog.showModal();
-  return {get: name => Boolean(values[name] ?? DEFAULTS[name])};
+  return {
+    get: name => Boolean(values[name] ?? DEFAULTS[name]),
+    // A switch elsewhere on the page that is also a setting, such as Roll for me.
+    set(name, on) {
+      const input = inputs.find(candidate => candidate.dataset.dmSetting === name);
+      if (!input || input.checked === on) return;
+      input.checked = on;
+      input.dispatchEvent(new Event("change"));
+    }
+  };
 })();
 
 // R110: a click outside any pop-up does what its Close or Cancel button does (Escape already

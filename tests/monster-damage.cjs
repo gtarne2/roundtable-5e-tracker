@@ -96,26 +96,24 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   await button("Add action").click();
   await dialog.waitFor({state:"hidden"});
   await button("Start encounter").click();
-  if (process.argv.includes("--assist")) await dashboard.getByLabel("Action mode").selectOption("assist");
-  await button("Preview action").click();
+  await dashboard.locator("#dm-preview-action").click();
+  if (process.argv.includes("--assist")) await dialog.getByLabel("Roll for me").check();
 
   const cases = [
     {amount:8}, {amount:7}, {amount:8}, {amount:70}, {amount:70}, {amount:13,target:observerRow},
     {miss:true}, {amount:0}, {handled:true}, {amount:16}, {amount:11}, {amount:3}, {amount:4}, {amount:2}
   ];
   for (const [i, test] of cases.entries()) {
-    if (i) await dialog.getByRole("button",{name:"Add strike or target"}).click();
+    if (i) await dialog.getByRole("button",{name:"Add another attack or target"}).click();
     const strike = dialog.locator("fieldset").nth(i);
     await strike.getByLabel("Target",{exact:true}).selectOption(test.target || playerId);
     if (!i && process.argv.includes("--assist")) {
-      await strike.getByLabel("Suggest damage after ruling").check();
-      await strike.getByLabel("Enable digital attack roll").check();
       await strike.getByRole("button",{name:"Roll d20",exact:true}).click();
     }
-    await strike.getByLabel("Physical roll total").fill("68311");
+    await strike.getByLabel("Attack roll").fill("68311");
     await strike.getByLabel("Result",{exact:true}).selectOption(test.miss?"miss":"hit");
   }
-  await dialog.getByLabel("Private note or ruling override").fill("Private table note for the damage test.");
+  await dialog.getByLabel("Private note").fill("Private table note for the damage test.");
   await button("Record action").click();
   await dialog.waitFor({state:"hidden"});
   const enemyRow = view => view.combat.rows.find(r=>r.id===enemyId);

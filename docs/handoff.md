@@ -6,6 +6,8 @@ Players see revealed enemies' conditions, Down and (with the DM's setting) Blood
 
 **DM character and enemy panel (R133), based on `dev` at 3b85dba** — Larger character details, unprepared spells in their own list, an HP line modelled on the player sheet, and damage or healing from the turn list. Code is in `launcher/dm-initiative.js` (`hpAmount`, `quickHp`, `playerHp`, `openRowHp`), `launcher/dm-dashboard.js` (`dmCharacterSections`) and `launcher/dm-dashboard.css`. **Next** — Grant tries it at 1440p.
 
+**Monster attack window (R134) on `claude/project-thread-xozctv`, from `dev` 3b85dba** — The DM's attack window shows only the boxes an ability uses, in plain words. Assist mode and its checkboxes became one **Roll for me** switch. No-roll abilities take one click, and an enemy's actions can be read before the fight. Browser files only, no saved-data or protocol change. Verified on Linux with `node tests/monster-abilities.cjs`, the `--monster-actions`, `--monster-assist`, `--monster-damage` and `--strike-windows` rehearsals (the last two also with `--assist`), `--dashboard`, `--monsters`, and the DM combat scene suites for Wishing Pool, Skywell and Potion Archway. **Next** — Grant tries it at the table. The Windows build is unverified by hand.
+
 **Cloud Linux · Potion Archway R131 on `claude/project-thread-e2bupa`, stacked on R130 (`claude/project-thread-8dy2ig`, 83d82b1)**
 
 **App icon (R136, `claude/project-thread-sbjlju`)** — The launcher exe, its windows and the tray show a round table with a d20, from `launcher/icon/roundtable.ico`. Built by `tools/build-app-icon.cjs`. Browser tabs, the Mac app and the two helper exes keep their default icons.
