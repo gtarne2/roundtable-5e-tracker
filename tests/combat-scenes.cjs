@@ -78,8 +78,9 @@ async function run() {
       const port = event.ports[0];
       port.addEventListener("message", ({data}) => {
         if (data.type !== "view") return;
+        // From the first view: creatures have been hurt and healed since.
         window.sendStaleTurn = () => port.postMessage({
-          type:"request", action:"next", serial:data.serial-1, id:data.view.acting
+          type:"request", action:"next", serial:1, id:data.view.acting
         });
       });
     });
@@ -374,6 +375,8 @@ async function archwayReady(frame) {
   await frame.locator("#rtPanel").waitFor({state:"attached"});
   await until(frame, () => Boolean(window.__archway && !document.getElementById("load")), "archway ready");
 }
+// What Potion Archway pours for a character called Aster, in any fight and on any screen.
+const asterBottle = ["tiny", "#fff4b0"];
 async function archwayDm({page, scene, board, state, writes, hpWrites, errors, scratch, player}) {
   Object.assign(board, {rows:[player, {id:"001", name:"Ogre", score:14, enemy:{name:"Ogre", hp:0, max_hp:35, ac:13, conditions:"", notes:"secret-notes", revealed:false}},
     {id:"1", name:"Ogre", score:14, enemy:{name:"Ogre", hp:35, max_hp:35, ac:13, conditions:"Prone", notes:"secret-notes", revealed:false},
@@ -393,6 +396,8 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   assert.equal(await page.locator("#dm-round").textContent(), "Round 3");
   // The bottle tags say who is next.
   assert.match((await archwayApi(scene, "hud()")).tags[2][1], /Next/);
+  // A character has the same bottle on the DM's screen and the players', though its row ID differs here.
+  if (!original) assert.deepEqual((await archwayApi(scene, "looks()")).find(([id]) => id === player.id).slice(1, 3), asterBottle);
   // The DM sees shared vitals as potion fill.
   assert.equal((await archwayApi(scene, 'fill("' + player.id + '")')).known, true);
   step("target");
@@ -576,6 +581,10 @@ async function archwayPlayer(page, errors) {
   const vials = await archwayApi(frame, "vials()");
   assert.deepEqual(vials.map(([id, owner, , tag]) => [id, owner, tag]), [["pet", "owner", false], ["moth", "owner", false], ["guest/companion/0", "guest", false]]);
   assert.ok(vials.every(([, , dx]) => dx > 0), "vials stand to the right of their owners");
+  if (!original) {
+    assert.ok(await archwayApi(frame, "room()") > 0, "no bottle stands inside another");
+    assert.deepEqual((await archwayApi(frame, "looks()"))[0].slice(1, 3), asterBottle);
+  }
   // Temporary HP floats on the potion, for the player and their companion.
   await until(frame, () => window.__archway.temp("owner").tA > .5, "temp HP layer");
   assert.equal((await archwayApi(frame, 'temp("pet")')).tmp, 2);
@@ -676,6 +685,8 @@ async function archwayPlayer(page, errors) {
   assert.doesNotMatch(projection, /Private Ogre|private-member/);
   // The bell stays still while the last change is being confirmed.
   await until(frame, () => !window.__archway.pending(), "rider confirmed");
+  // A status line that changes just before the ring is no reason to refuse it.
+  await page.evaluate(() => { document.getElementById("encounter-status").textContent = "Saved."; });
   await archwayApi(frame, "bell()");
   await page.waitForFunction(() => writes === 1);
   await hudIs(frame, "acting", "DM turn", "DM turn");
