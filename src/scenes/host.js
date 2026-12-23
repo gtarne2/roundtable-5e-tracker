@@ -72,7 +72,7 @@ window.roundtableScenes = (() => {
     const dialog = document.createElement("dialog");
     dialog.id = "combat-scene";
     document.body.append(dialog);
-    let port, selection, serial = 0, previous, pending = false, available = false, timer;
+    let port, selection, serial = 0, previous, order, orderSerial = 0, pending = false, available = false, timer;
     const send = message => port?.postMessage(message);
     function dispose() {
       letters.release();
@@ -120,7 +120,11 @@ window.roundtableScenes = (() => {
       const signature = JSON.stringify(view);
       if (signature !== previous) {
         previous = signature;
-        send({type:"view", serial:++serial, view, target:selection?.id});
+        serial++;
+        // A status line, a letter or a history entry is news, not a new order: a tap made just before it still counts.
+        const {news, letters, abilities, checks, history, tale, attention, busy, ...board} = view, now = JSON.stringify(board);
+        if (now !== order) { order = now; orderSerial = serial; }
+        send({type:"view", serial, view, target:selection?.id});
       }
       return view;
     }
@@ -151,7 +155,7 @@ window.roundtableScenes = (() => {
       const reply = port;
       let error;
       const reading = data.action === "answer" || data.action === "use";
-      if (data.serial !== serial && !reading) error = "The order changed. Check the new turn and try again.";
+      if (!(data.serial >= orderSerial) && !reading) error = "The order changed. Check the new turn and try again.";
       else if (!view || !sceneCanRequest(view, data.action, data.id, data.amount, data.detail)) {
         error = data.action === "answer" ? "That letter changed. Read it again." : "Change declined. Check the dashboard and try again.";
       } else {
