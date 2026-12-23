@@ -1441,7 +1441,7 @@ fn escape_with_damage_icon(html: &mut String, text: &str) {
                 "<span class=\"ri\" data-icon=\"{name}\" role=\"img\" aria-label=\"{name}\" title=\"{name}\"></span>"
             )
             .unwrap();
-            escape(html, &text[at + name.len()..]);
+            escape_with_damage_icon(html, &text[at + name.len()..]);
         }
         None => escape(html, text),
     }

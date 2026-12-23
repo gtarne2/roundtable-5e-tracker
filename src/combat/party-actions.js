@@ -28,7 +28,7 @@ const partyActions = (() => {
       if (card.currentHp != null && companionControls.available(card)) result.set(String(card.id), {name: card.name, hp: card});
     }
     for (const member of members()) result.set(remoteKey(member.member_id), {
-      name: memberLabel(member) + (member.online ? " · Party" : " · Offline"), recipient: member.member_id});
+      name: memberLabel(member) + (member.online ? "" : " · Offline"), recipient: member.member_id});
     return result;
   }
 

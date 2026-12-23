@@ -501,11 +501,12 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         const crit = ruling === "hit" && strike.attack_roll?.natural === 20;
         // An ability with nothing to roll was simply used.
         if (!strike.target && !strike.target_note && ruling === "table" && !window && !result && asksOf(power, actions.rules).kind === "none") return;
+        // A total typed over the rolled one is the one that counted.
+        const toHit = strike.total ?? strike.attack_roll?.digital_total;
         const line = make("p", [
           "Strike " + number, power && power.name !== entry.name ? plainName(power.name) : "", target,
-          strike.attack_roll == null || crit && !strike.attack_roll.digital ? "" : "Natural " + strike.attack_roll.natural,
-          strike.attack_roll?.digital_total == null ? "" : "Digital total " + strike.attack_roll.digital_total,
-          strike.total === null ? "" : "Total " + strike.total, ruling === "table" && result ? "" : crit ? "Critical hit" : outcomes[ruling]
+          [strike.attack_roll == null || crit && !strike.attack_roll.digital ? "" : "rolled " + strike.attack_roll.natural,
+            toHit == null ? "" : toHit + " to hit"].filter(Boolean).join(", "), ruling === "table" && result ? "" : crit ? "Critical hit" : outcomes[ruling]
         ].filter(Boolean).join(" · "));
         function control(label, handler) {
           const button = Object.assign(make("button", label), {type:"button", disabled:busy});

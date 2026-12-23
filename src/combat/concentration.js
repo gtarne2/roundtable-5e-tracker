@@ -411,11 +411,15 @@ const concentrationControls = (() => {
     const condition = effectControls.buffCondition(text.split(",").find((part) => part.startsWith("condition="))?.slice(10));
     return mods || condition ? {mods, seconds: values.seconds > 0 ? values.seconds : null, ...(condition ? {condition} : {})} : null;
   }
-  function targetFields(host, state, selected = []) {
+  // You and allies come first, or enemies when the spell harms its targets.
+  function targetFields(host, state, selected = [], harms = false) {
     const hidden = effectControls.hiddenKeys(state);
+    const foes = new Set(state.progress?.partyClock ? partyInitiative.rows(state).filter(partyInitiative.isEnemy).map(row => row.key) : []);
     host.replaceChildren(...[...effectControls.spellParticipants(state)]
-      .filter(([key]) => !hidden.has(key) || selected.includes(key)).map(([key, name]) => {
+      .filter(([key]) => !hidden.has(key) || selected.includes(key))
+      .sort(([a], [b]) => (foes.has(a) - foes.has(b)) * (harms ? -1 : 1)).map(([key, name]) => {
       const label = document.createElement("label");
+      if (!key.startsWith("actor:")) label.dataset.side = foes.has(key) ? "other" : "ally";
       const input = document.createElement("input");
       Object.assign(input, {type: "checkbox", name: "target", value: key, checked: selected.includes(key)});
       label.append(input, " " + name);
@@ -597,7 +601,7 @@ const concentrationControls = (() => {
     }));
     byId("cast-target-field").hidden = !tracking();
     // A buff defaults to the caster; the player ticks anyone else it lands on.
-    if (tracking()) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : []);
+    if (tracking()) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : [], proposal.effect === "moonbeam");
     else byId("cast-targets").replaceChildren();
     const field = byId("cast-slot-field");
     field.hidden = level === 0;
@@ -737,7 +741,7 @@ const concentrationControls = (() => {
     if (!active?.trackedSpell) return;
     editingFocus = active.id;
     const chosen = effectControls.entries(state).filter((effect) => effectControls.active(effect) && effect.linkedFocus === active.id).map((effect) => effect.target);
-    targetFields(byId("ongoing-spell-targets"), state, chosen);
+    targetFields(byId("ongoing-spell-targets"), state, chosen, active.trackedSpell.kind === "moonbeam");
     byId("spell-target-feedback").textContent = active.trackedSpell.kind !== "moonbeam" ? "Choose up to " + active.trackedSpell.limit + " targets." : "";
     targetDialog.showModal();
   };

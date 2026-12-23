@@ -345,7 +345,8 @@ function initiativeWriter(request) {
       if (before === "pending" && ["accepted", "declined"].includes(offer.status)) {
         const other = members.find(member => member.member_id === offer.recipient);
         notice((other ? partyActions.memberLabel(other) : "They") + " " + offer.status + " " + offer.source + " (" + offer.effect.amount + " "
-          + {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind] + ")");
+          + {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind] + ")",
+          null, offer.status === "accepted" ? partyInitiative.untilMyTurnEnds() : null);
       }
       answered.set(offer.offer_id, offer.status);
     }

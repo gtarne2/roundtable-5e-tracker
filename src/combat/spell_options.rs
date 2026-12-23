@@ -58,7 +58,7 @@ const ABILITIES: [&str; 6] = [
     "wisdom",
     "charisma",
 ];
-const DAMAGE_TYPES: [&str; 13] = [
+pub(super) const DAMAGE_TYPES: [&str; 13] = [
     "acid",
     "bludgeoning",
     "cold",

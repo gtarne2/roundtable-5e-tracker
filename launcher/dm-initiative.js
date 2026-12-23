@@ -353,6 +353,32 @@ function setupDmInitiative(request, refresh) {
   }
   el("dm-group-open").onclick = () => openGroup();
   el("dm-ticked-damage").onclick = () => openGroup();
+  // Sending a creature's own ability uses it up, as its Use button would. A spell spends what
+  // its Spellcasting block costs, and only on the caster's turn.
+  async function spendGroupUse(by, preset) {
+    const actor = room.combat.rows.find(r => r.id === by), state = actor?.actions;
+    if (!state) return;
+    const power = preset && state.rules.find(rule => monsterAssist.useName(rule.name) === preset.label);
+    // Marked with Use first, then sent here: it's already counted.
+    if (power && state.history.some(entry => entry.input.rule === power.id && entry.round === room.combat.round)) return;
+    const cost = power ? power.policy.cost : casting?.caster === by ? casting.cost : null;
+    const {action, bonus, reaction, legendary_max, legendary_left, legendary_reset} = state;
+    const budget = {kind:"correct_budget", action, bonus, reaction, legendary_max, legendary_left, legendary_reset};
+    let spent = false;
+    if (["action", "bonus"].includes(cost) && room.combat.running && room.combat.current === by && state[cost]) {
+      budget[cost] = false;
+      spent = true;
+    } else if (power && cost === "legendary" && legendary_left >= power.policy.legendary) {
+      budget.legendary_left -= power.policy.legendary;
+      spent = true;
+    }
+    if (spent) await change({kind:"monster_action", id:by, action:budget});
+    if (!power) return;
+    const {policy, counter} = power;
+    if (counter.spent || counter.remaining === 0 || !policy.recharge && policy.uses === null) return;
+    await change({kind:"monster_action", id:by, action:{kind:"correct_rule", rule:power.id, policy,
+      remaining:policy.uses === null ? null : counter.remaining - 1, ready:!policy.recharge}});
+  }
   groupForm.onsubmit = async event => {
     event.preventDefault();
     const f = groupForm.elements;
@@ -387,17 +413,10 @@ function setupDmInitiative(request, refresh) {
     }
     if (f.by.value) request.by = f.by.value;
     if (f.nonmagical.checked) request.nonmagical = true;
+    const preset = f.use.value === "" ? null : groupPresets[Number(f.use.value)];
     await refresh();
     if (await change({kind: "queue_damage", request})) {
-      // Casting on its own turn uses up the caster's action. Reactions and legendary uses are tracked apart.
-      const actor = casting?.caster === request.by && room.combat.current === request.by
-        && room.combat.rows.find(r => r.id === request.by);
-      const spends = casting?.cost;
-      if (actor?.actions?.[spends] && ["action", "bonus"].includes(spends)) {
-        const {action, bonus, reaction, legendary_max, legendary_left, legendary_reset} = actor.actions;
-        await change({kind:"monster_action", id:actor.id, action:{kind:"correct_budget", action, bonus, reaction,
-          legendary_max, legendary_left, legendary_reset, [spends]:false}});
-      }
+      await spendGroupUse(request.by, preset);
       casting = null;
       groupDialog.close();
       ticked.clear();
@@ -543,6 +562,19 @@ function setupDmInitiative(request, refresh) {
     return line;
   }
   let cardKey, draftRow, foldTurn, initBox, redrawing;
+  // Pressing a button takes the cursor out of the Init box before the click lands. Saving right
+  // then would grey the button and lose the click, so the score waits: change() sends it ahead
+  // of the click's own edit, and anything else is followed by it.
+  let pressing = false, leaving = null;
+  document.addEventListener("mousedown", () => { pressing = true; }, true);
+  document.addEventListener("mouseup", () => { pressing = false; setTimeout(leaveInit); }, true);
+  async function leaveInit() {
+    if (!leaving) return true;
+    if (busy) { setTimeout(leaveInit, 50); return false; }
+    const send = leaving;
+    leaving = null;
+    return send();
+  }
   // A player's initiative, editable once they're seated. The same box goes back in on every
   // redraw, so a refresh leaves what is being typed and the cursor alone.
   function playerInit(row) {
@@ -553,14 +585,19 @@ function setupDmInitiative(request, refresh) {
       const member = row.damage_recipient;
       const send = async () => {
         const score = input.valueAsNumber, was = input.defaultValue;
-        if (!Number.isInteger(score) || !input.checkValidity()) { input.value = was; return; }
-        if (score === Number(was)) return;
+        if (!Number.isInteger(score) || !input.checkValidity()) { input.value = was; return true; }
+        if (score === Number(was)) return true;
         input.defaultValue = input.value;
-        if (!await change({kind:"seat", member, score})) input.value = input.defaultValue = was;
+        if (await change({kind:"seat", member, score})) return true;
+        input.value = input.defaultValue = was;
+        return false;
       };
       input.onkeydown = event => { if (event.key === "Enter") send(); };
       // Taking the card apart to redraw it also blurs the box; that is not the DM leaving it.
-      input.onblur = () => { if (!redrawing) send(); };
+      input.onblur = () => {
+        if (redrawing) return;
+        if (pressing) leaving = send; else send();
+      };
       initBox = {row:row.id, stat, input};
     }
     const {input} = initBox;
@@ -1124,6 +1161,11 @@ function setupDmInitiative(request, refresh) {
 
   async function change(edit, base = room) {
     if (busy || !base?.combat) return false;
+    if (leaving) {
+      const latest = base === room;
+      if (!await leaveInit()) return false;
+      if (latest) base = room;
+    }
     busy = true; controls();
     try {
       await send(base, edit);
@@ -1748,6 +1790,7 @@ function setupDmInitiative(request, refresh) {
   const concentrationList = el("dm-concentration");
   function watchConcentration() {
     const seen = new Set();
+    if (wasRunning && !room.combat.running) checks.length = 0;
     for (const row of room.combat.rows) {
       let hp, focus = "", name = shownName(row);
       if (row.enemy) {
@@ -1760,6 +1803,8 @@ function setupDmInitiative(request, refresh) {
       }
       if (hp == null) continue;
       seen.add(row.id);
+      // The spell a check was for has ended.
+      for (const old of checks.filter(check => check.row === row.id && check.focus !== focus)) checks.splice(checks.indexOf(old), 1);
       const before = lastHp.get(row.id);
       lastHp.set(row.id, hp);
       if (before == null || hp >= before || !focus) continue;
@@ -1772,7 +1817,7 @@ function setupDmInitiative(request, refresh) {
         roll = "Rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total
           + (total >= dc ? ". Concentration holds." : ". Concentration breaks.");
       }
-      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy),
+      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), focus,
         text: name + " took " + damage + " damage while " + focus + ".", dc, roll});
     }
     for (const id of [...lastHp.keys()]) if (!seen.has(id)) lastHp.delete(id);

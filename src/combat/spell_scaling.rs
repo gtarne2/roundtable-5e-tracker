@@ -1,3 +1,5 @@
+use std::fmt::Write;
+
 use crate::aurora::{ABILITIES, ImportedCharacter, SpellcastingStats};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,6 +22,7 @@ impl Dice {
 
 pub(super) struct SpellPreview {
     pub label: &'static str,
+    /// Empty when the spell adds no dice at this character's level.
     pub roll: String,
     pub slots: Vec<String>,
 }
@@ -52,7 +55,10 @@ pub(super) fn preview(
     let spell_level = spell_level?;
     if spell_level == 0 {
         let level = character_level?;
-        let roll = cantrip_damage(&text, level).or_else(|| beams(&text, level))?;
+        let roll = cantrip_damage(&text, level)
+            .or_else(|| beams(&text, level))
+            .or_else(|| weapon_die(&text, level))
+            .or_else(|| extra_weapon_damage(&text, level))?;
         return Some(SpellPreview {
             label: "Damage",
             roll,
@@ -63,7 +69,13 @@ pub(super) fn preview(
         return Some(two);
     }
     let (base, upcast) = upcast_split(&text)?;
-    let (increase, floor) = upcast_step(upcast)?;
+    // 2014 Spiritual Weapon grows with every second slot level.
+    let every_two = upcast.replace(
+        " for every two slot levels above ",
+        " for every slot level above ",
+    );
+    let every = if every_two == upcast { 1 } else { 2 };
+    let (increase, floor) = upcast_step(&every_two)?;
     if floor != spell_level {
         return None;
     }
@@ -78,7 +90,9 @@ pub(super) fn preview(
                 return None;
             }
             return at_slots(spell_level, label, |extra| {
-                let count = initial.count.checked_add(delta.count.checked_mul(extra)?)?;
+                let count = initial
+                    .count
+                    .checked_add(delta.count.checked_mul(extra / every)?)?;
                 Some(format!("{}{}", Dice { count, ..initial }.display(), suffix))
             });
         }
@@ -110,7 +124,7 @@ pub(super) fn preview(
         return at_slots(spell_level, "Damage", |extra| {
             Some(format!(
                 "{} {plural} · {}{suffix} per {singular}",
-                count.checked_add(extra)?,
+                count.checked_add(extra / every)?,
                 dice.display()
             ))
         });
@@ -235,23 +249,14 @@ fn cantrip_damage(text: &str, level: u32) -> Option<String> {
         .iter()
         .any(|prefix| clause.starts_with(prefix))
     })?;
-    // 2014 says "5th level (2d6), 11th level (...)"; 2024 says "levels 5 (2d6), 11 (...)".
-    let amounts: Vec<_> = [
-        ["5th level (", "levels 5 ("],
-        ["11th level (", ", 11 ("],
-        ["17th level (", " 17 ("],
-    ]
-    .into_iter()
-    .map(|patterns| {
-        let (_, tail) = patterns
-            .iter()
-            .find_map(|pattern| clause.split_once(pattern))?;
-        let (dice, _) = tail.split_once(')')?;
-        dice.split(" or ")
-            .map(Dice::parse)
-            .collect::<Option<Vec<_>>>()
-    })
-    .collect::<Option<_>>()?;
+    let amounts: Vec<_> = tier_rolls(clause)?
+        .into_iter()
+        .map(|dice| {
+            dice.split(" or ")
+                .map(Dice::parse)
+                .collect::<Option<Vec<_>>>()
+        })
+        .collect::<Option<_>>()?;
     let step = clause
         .split_once("increases by ")?
         .1
@@ -284,10 +289,7 @@ fn cantrip_damage(text: &str, level: u32) -> Option<String> {
         }
         base.push(Dice { count, ..*dice });
     }
-    let tier = [5, 11, 17]
-        .into_iter()
-        .filter(|threshold| level >= *threshold)
-        .count();
+    let tier = tier(level);
     let picks = if tier == 0 { &base } else { &amounts[tier - 1] };
     let damage_type = base_roll(text.split(clause).next()?, "Damage", None)
         .filter(|(roll, _)| base.len() == 1 && *roll == base[0])
@@ -300,6 +302,62 @@ fn cantrip_damage(text: &str, level: u32) -> Option<String> {
             .map(|roll| roll.display())
             .collect::<Vec<_>>()
             .join(" or ")
+    ))
+}
+
+/// How many of the cantrip upgrades at levels 5, 11 and 17 this character has.
+fn tier(level: u32) -> usize {
+    [5, 11, 17]
+        .into_iter()
+        .filter(|threshold| level >= *threshold)
+        .count()
+}
+
+/// The rolls a cantrip lists for levels 5, 11 and 17. 2014 says "5th level (2d6), 11th level
+/// (...)"; 2024 says "levels 5 (2d6), 11 (...)".
+fn tier_rolls(clause: &str) -> Option<Vec<&str>> {
+    [
+        ["5th level (", "levels 5 ("],
+        ["11th level (", ", 11 ("],
+        ["17th level (", " 17 ("],
+    ]
+    .into_iter()
+    .map(|patterns| {
+        let (_, tail) = patterns
+            .iter()
+            .find_map(|pattern| clause.split_once(pattern))?;
+        Some(tail.split_once(')')?.0)
+    })
+    .collect()
+}
+
+/// Shillelagh replaces the weapon's die: a d8 in 2014, growing with the character in 2024.
+fn weapon_die(text: &str, level: u32) -> Option<String> {
+    let (_, tail) = text.split_once("damage die becomes a ")?;
+    let first = tail.split(|ch: char| !ch.is_ascii_alphanumeric()).next()?;
+    let die = match (
+        tail.split_once("damage die changes when you reach "),
+        tier(level),
+    ) {
+        (Some((_, upgrades)), 1..) => tier_rolls(upgrades)?[tier(level) - 1],
+        _ => first,
+    };
+    let dice = Dice::parse(die).or_else(|| Dice::parse(&format!("1{die}")))?;
+    let noun = if dice.count == 1 { "die" } else { "dice" };
+    Some(format!("{} weapon {noun}", dice.display()))
+}
+
+/// 2024 True Strike adds dice to the weapon's own damage from level 5.
+fn extra_weapon_damage(text: &str, level: u32) -> Option<String> {
+    let (_, tail) = text.split_once("the attack deals extra ")?;
+    let (damage_type, upgrades) = tail.split_once(" damage when you reach ")?;
+    let rolls = tier_rolls(upgrades)?;
+    let Some(index) = tier(level).checked_sub(1) else {
+        return Some(String::new());
+    };
+    Some(format!(
+        "+{} {damage_type}",
+        Dice::parse(rolls[index])?.display()
     ))
 }
 
@@ -318,10 +376,7 @@ fn beams(text: &str, level: u32) -> Option<String> {
     if !tiers || !says("separate attack roll for each beam") {
         return None;
     }
-    let count = 1 + [5, 11, 17]
-        .into_iter()
-        .filter(|threshold| level >= *threshold)
-        .count();
+    let count = 1 + tier(level);
     let (dice, suffix) = base_roll(text, "Damage", None)?;
     if count == 1 {
         Some(format!("{}{suffix} per beam", dice.display()))
@@ -334,7 +389,7 @@ fn beams(text: &str, level: u32) -> Option<String> {
 }
 
 fn base_roll(text: &str, label: &str, modifier: Option<i32>) -> Option<(Dice, String)> {
-    let mut result = None;
+    let mut result: Option<(Dice, String)> = None;
     for sentence in text.split(['.', '!', '?']).filter(|sentence| {
         if label == "Healing" {
             sentence.contains("hit points equal to") || sentence.contains("hit points by")
@@ -342,16 +397,13 @@ fn base_roll(text: &str, label: &str, modifier: Option<i32>) -> Option<(Dice, St
             sentence.contains("damage")
         }
     }) {
-        for (index, word) in sentence.split_whitespace().enumerate() {
+        let words: Vec<_> = sentence.split_whitespace().collect();
+        for (index, word) in words.iter().enumerate() {
             let Some(dice) = Dice::parse(word.trim_matches(|ch: char| !ch.is_ascii_alphanumeric()))
             else {
                 continue;
             };
-            let rest = sentence
-                .split_whitespace()
-                .skip(index + 1)
-                .collect::<Vec<_>>()
-                .join(" ");
+            let rest = words[index + 1..].join(" ");
             let (modifier_text, tail) = if let Some(tail) =
                 ["+", "plus"].into_iter().find_map(|sign| {
                     rest.strip_prefix(sign)?
@@ -371,17 +423,35 @@ fn base_roll(text: &str, label: &str, modifier: Option<i32>) -> Option<(Dice, St
                 (String::new(), rest.as_str())
             };
             let damage_type = if label == "Damage" {
-                let words = super::words(tail);
-                if words.first() == Some(&"damage") {
+                let after = super::words(tail);
+                if after.first() == Some(&"damage") {
                     ""
-                } else if words.get(1) == Some(&"damage") {
-                    words[0]
+                } else if after.get(1) == Some(&"damage") {
+                    after[0]
+                } else if let [.., kind, "damage", "equal", "to"] = &words[..index]
+                    && super::spell_options::DAMAGE_TYPES.contains(kind)
+                {
+                    // Spiritual Weapon: "takes force damage equal to 1d8 plus your ...".
+                    kind
                 } else {
                     continue;
                 }
             } else {
                 ""
             };
+            // Spirit Guardians: "3d8 radiant damage (if ...) or 3d8 necrotic damage (if ...)".
+            if let Some((other, suffix)) = &mut result
+                && *other == dice
+                && !damage_type.is_empty()
+                && index > 0
+                && words[index - 1] == "or"
+                && suffix.starts_with(&modifier_text)
+            {
+                if !suffix.ends_with(damage_type) {
+                    write!(suffix, " or {damage_type}").unwrap();
+                }
+                continue;
+            }
             let suffix = if damage_type.is_empty() {
                 modifier_text
             } else {
@@ -472,6 +542,8 @@ mod tests {
             let lower = text.to_ascii_lowercase();
             if !lower.contains("damage")
                 || !lower.contains("when you reach") && !lower.contains("beams at")
+                // These change a weapon's damage; `weapon_cantrips_show_this_level` reads them.
+                || lower.contains("weapon")
             {
                 continue;
             }
@@ -489,11 +561,78 @@ mod tests {
             }
         }
         assert!(read >= 20, "{read}");
-        // These change a weapon's damage and have no roll of their own.
+        assert!(unread.is_empty(), "{unread:?}");
+    }
+
+    /// The bundled description of a spell, as plain text.
+    fn bundled(id: &str) -> String {
+        let rules: serde_json::Value =
+            serde_json::from_str(include_str!("../../content/rules/srd-rules.json")).unwrap();
+        let entries = rules["entries"].as_array().unwrap();
+        let entry = entries.iter().find(|entry| entry["id"] == id).unwrap();
+        let html = entry["html"].as_str().unwrap();
+        html.split('<')
+            .map(|part| part.split_once('>').map_or(part, |(_, text)| text))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn weapon_cantrips_show_this_level() {
+        let rolls = |id: &str| {
+            [1, 5, 11, 17].map(|level| {
+                preview(&bundled(id), Some(0), Some(level), Some(3)).map(|shown| shown.roll)
+            })
+        };
+        let shown = |rolls: [&str; 4]| rolls.map(|roll| Some(roll.to_owned()));
         assert_eq!(
-            unread,
-            ["srd-5.2.1:spell:shillelagh", "srd-5.2.1:spell:true-strike"]
+            rolls("srd-5.2.1:spell:shillelagh"),
+            shown([
+                "1d8 weapon die",
+                "1d10 weapon die",
+                "1d12 weapon die",
+                "2d6 weapon dice"
+            ])
         );
+        assert_eq!(
+            rolls("srd-5.1:spell:shillelagh"),
+            shown(["1d8 weapon die"; 4])
+        );
+        // Below level 5 True Strike adds nothing, and says so with an empty roll.
+        assert_eq!(
+            rolls("srd-5.2.1:spell:true-strike"),
+            shown(["", "+1d6 radiant", "+2d6 radiant", "+3d6 radiant"])
+        );
+        assert_eq!(rolls("srd-5.1:spell:true-strike"), [None, None, None, None]);
+    }
+
+    #[test]
+    fn spiritual_weapon_and_spirit_guardians_read_their_base_roll() {
+        let at = |id: &str, level: u8, slot: usize| {
+            let shown = preview(&bundled(id), Some(level), Some(9), Some(3)).unwrap();
+            (shown.roll, shown.slots[slot - 1].clone())
+        };
+        let pair = |roll: &str, slot: &str| (roll.to_owned(), format!("Damage: {slot}"));
+        // 2014 adds a die for every two slot levels, 2024 for every one.
+        for (slot, dice) in [(3, "1d8"), (4, "2d8"), (5, "2d8"), (6, "3d8")] {
+            assert_eq!(
+                at("srd-5.1:spell:spiritual-weapon", 2, slot),
+                pair("1d8 + 3 force", &format!("{dice} + 3 force"))
+            );
+        }
+        assert_eq!(
+            at("srd-5.2.1:spell:spiritual-weapon", 2, 4),
+            pair("1d8 + 3 force", "3d8 + 3 force")
+        );
+        for id in [
+            "srd-5.1:spell:spirit-guardians",
+            "srd-5.2.1:spell:spirit-guardians",
+        ] {
+            assert_eq!(
+                at(id, 3, 5),
+                pair("3d8 radiant or necrotic", "5d8 radiant or necrotic")
+            );
+        }
     }
 
     #[test]

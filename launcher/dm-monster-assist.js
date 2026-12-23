@@ -157,13 +157,15 @@ const monsterAssist = (() => {
       save: {ability: ability[2].toLowerCase(), dc: Number(ability[1]),
         on_success: /half as much|success:\s*half/i.test(t) ? "half" : "none"}};
   }
+  // An ability's name without "(Recharge 5–6)", "(Costs 2 Actions)" or "(3/Day)".
+  const useName = name => String(name || "").replace(/\s*\((recharge|costs|\d+\/day)[^)]*\)/ig, "").trim();
   function savePresets(template) {
     const stats = template?.monster?.stats;
     if (!stats) return [];
     const out = [];
     const blocks = ["traits", "actions", "bonus_actions", "reactions", "legendary_actions"].flatMap(key => stats[key] || []);
     for (const block of blocks) {
-      const name = String(block.name || "").replace(/\s*\((recharge|costs|\d+\/day)[^)]*\)/ig, "").trim();
+      const name = useName(block.name);
       if (/spellcasting/i.test(block.name || "")) {
         const dc = /spell save DC\s*(\d+)/i.exec(block.text || "");
         if (!dc) continue;
@@ -291,5 +293,5 @@ const monsterAssist = (() => {
     return result("none");
   }
 
-  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, saveSpellTable};
+  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, useName, saveSpellTable};
 })();

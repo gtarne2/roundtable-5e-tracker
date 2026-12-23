@@ -104,12 +104,19 @@ const consumableCards = (() => {
       concentrationControls.cast(focus, key, button);
       return;
     }
-    previewEncounter.transact((state) => {
+    // A healing potion: its dice are rolled at the table, then typed into the HP box.
+    const dice = button.closest("article").querySelector(".description")?.textContent
+      .match(/\bregains?\s+(\d+d\d+(?:\s*\+\s*\d+)?)\s+hit points/i)?.[1];
+    const used = previewEncounter.transact((state) => {
       if (!actionEconomy.spend(state, "owner", actionEconomy.timing(button))) return false;
       const amount = spend(state, key);
       status.textContent = amount === null ? `No ${name} available.` : `Used ${name}. ${amount} remaining.`;
       if (amount !== null) previewEncounter.log(state, "consumable", `Used ${name} · ${amount} remaining`, button.closest("article")?.dataset.sheetEntry);
+      if (amount !== null && dice) status.textContent = `Roll ${dice}, then press Heal.`;
       return amount !== null && "using " + name;
+    });
+    if (dice) used.then((result) => {
+      if (result !== "unchanged" && result !== "failed") document.querySelector("[data-hp-amount]")?.focus({preventScroll: true});
     });
   });
 

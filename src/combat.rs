@@ -741,7 +741,7 @@ impl CombatSheet {
                     .as_ref()
                     .is_none_or(|own| preview.roll.starts_with(own.as_str()))
         }) {
-            if damage.is_none() || preview.label != "Damage" {
+            if (damage.is_none() || preview.label != "Damage") && !preview.roll.is_empty() {
                 option.detail(preview.label, Some(preview.roll));
             }
             option.cast_previews = preview.slots;

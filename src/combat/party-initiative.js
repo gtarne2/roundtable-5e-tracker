@@ -309,6 +309,7 @@ const partyInitiative = (() => {
     return [...names];
   }
   function unable(call, used) {
+    if (encounterTracker.hp(previewEncounter.current())?.current === 0) return "down";
     if (used) return "used";
     const pattern = ANSWERS[call.trigger];
     return pattern && !sheetNames().some(name => pattern.test(name)) ? "no_reaction" : null;
@@ -320,7 +321,8 @@ const partyInitiative = (() => {
   async function autoPass(call, reason) {
     if (autoPassed.has(call.id) || answeredHere.has(call.id)) return;
     autoPassed.add(call.id);
-    try { await templateEdit({kind: "answer_call", id: call.id, answer: {reacted: false, note: "", unable: reason}}); }
+    // The DM's form remembers the other reasons for later calls. Being down passes this one only.
+    try { await templateEdit({kind: "answer_call", id: call.id, answer: {reacted: false, note: "", ...(reason === "down" ? {} : {unable: reason})}}); }
     catch (error) { autoPassed.delete(call.id); railError(error.message); }
   }
   function renderCalls(state) {
@@ -330,7 +332,7 @@ const partyInitiative = (() => {
     const used = actionEconomy.tracking(encounter, "owner") ? actionEconomy.reason(encounter, "owner", "reaction", true) : "";
     const all = board() ? state.combat.calls || [] : [];
     for (const call of all) if (!call.answer && !answeredHere.has(call.id)) { const reason = unable(call, used); if (reason) autoPass(call, reason); }
-    const calls = all.filter(call => !(call.answer ? call.answer.unable : autoPassed.has(call.id)));
+    const calls = all.filter(call => !(call.answer?.unable || autoPassed.has(call.id)));
     const options = reactionOptions();
     const key = JSON.stringify([calls, options, used, callBusy]);
     if (key === callsKey) return;
@@ -614,7 +616,7 @@ const partyInitiative = (() => {
     const fight = board()?.running ? board().id : null;
     return () => {
       watchTurn();
-      return turnsEnded >= due || Boolean(fight && board() && (!board().running || board().id !== fight));
+      return turnsEnded >= due || Boolean(fight && view && (!board()?.running || board().id !== fight));
     };
   }
   const resolved = new Map();
@@ -909,5 +911,5 @@ const partyInitiative = (() => {
   window.portraitToken?.onChange(() => document.dispatchEvent(new Event("preview-encounter-change")));
   const portraitKey = () => JSON.stringify([(view?.members || []).map(member => [member.member_id, member.look?.class, member.look?.portrait?.length]),
     window.portraitToken?.url?.()?.length]);
-  return {rows, setup, release, remember, board, players: companionsAtTable, templates, ownSave, lookFor, portraitKey, untilMyTurnEnds};
+  return {rows, setup, release, remember, board, players: companionsAtTable, templates, isEnemy, ownSave, lookFor, portraitKey, untilMyTurnEnds};
 })();

@@ -85,7 +85,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 }
 .overview {
   grid-area: overview; display: grid; align-items: stretch; gap: 8px 12px;
-  grid-template-columns: minmax(150px, 230px) minmax(335px, 400px) minmax(195px, 255px) minmax(300px, 375px) minmax(max-content, 1fr);
+  grid-template-columns: minmax(150px, 320px) minmax(335px, 400px) minmax(195px, 255px) minmax(300px, 375px) minmax(min-content, 1fr);
   grid-template-areas: "identity vitals focus abilities undo" "resources resources resources resources resources";
   padding: 10px 12px 8px;
   background: var(--surface);
@@ -227,7 +227,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 }
 @media (min-width: 1250px) {
   .compact-combat .overview {
-    grid-template-columns: minmax(150px, 215px) minmax(375px, 465px) minmax(225px, 340px) minmax(290px, 390px) minmax(max-content, 1fr);
+    grid-template-columns: minmax(150px, 320px) minmax(375px, 465px) minmax(225px, 340px) minmax(290px, 390px) minmax(min-content, 1fr);
   }
   .compact-combat .health-actions { display: flex; }
 }
@@ -361,14 +361,14 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 #cast-warning, #cast-slot-notice { color: var(--gold); margin: 6px 0; }
 #cast-roll-preview { margin-top: 5px; color: var(--teal); font-weight: 650; }
 .reaction-trigger { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 500; }
-#spell-filter-form > label, #cast-targets label, #ongoing-spell-targets label { display: block; margin-top: 4px; }
+#spell-filter-form > label, #cast-targets label, #ongoing-spell-targets label, #cast-healing-targets label { display: block; margin-top: 4px; }
 #cast-slot-field select, #cast-free-pool select { margin-left: 6px; }
 #cast-save-targets { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 8px; }
 #cast-save-field > label { display: block; }
 #cast-save-targets p { flex-basis: 100%; margin: 0; }
-#cast-save-targets label[data-side=other] { color: #ff9d8f; }
-#cast-save-targets label[data-side=ally] { color: var(--teal); }
-:root[data-palette="light"] #cast-save-targets label[data-side=other] { color: #a7453a; }
+:is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=other] { color: #ff9d8f; }
+:is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=ally] { color: var(--teal); }
+:root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=other] { color: #a7453a; }
 #cast-save-field input[name=saveDamage], #cast-save-field input[name=saveExtra] { width: 140px; margin-left: 6px; }
 #cast-target-field { max-height: 24vh; overflow: auto; border: 1px solid var(--line); }
 #cast-map-field { border: 1px solid var(--line); }
@@ -615,14 +615,19 @@ dialog::backdrop { background: #0a0906bb; }
   #inspector-divider:is(:hover, :focus-visible), .resizing #inspector-divider { background: var(--line-hover); }
   #inspector-divider:focus-visible { outline-offset: -2px; }
   .option-list, .option-inspector, .sidebar-reference, .sheet-page { overflow: auto; scrollbar-color: var(--line-strong) var(--well); }
-  .combat-sidebar #encounter { flex: none; }
-  .sidebar-reference { display: flex; flex-direction: column; }
+  /* The turn list keeps its height until the effects below are down to their minimum, which
+     still shows the concentration spell and its End button. Then it scrolls. */
+  .combat-sidebar #encounter { overflow: auto; scrollbar-color: var(--line-strong) var(--well); }
+  .combat-sidebar #combat-turn-order { flex: none; }
+  .sidebar-reference { display: flex; flex-direction: column; flex-shrink: 1000; min-height: clamp(170px, 24vh, 260px); }
+  .sidebar-reference:has(> .effects-empty) { min-height: 76px; }
   .sidebar-reference > section {
     /* No overscroll containment here: a section that can't scroll itself must pass wheel and
        touchpad scrolling on to the sidebar around it. */
     min-height: 76px; overflow: auto; scroll-padding-top: 36px;
     scrollbar-color: var(--line-strong) var(--well);
   }
+  .sidebar-reference > #effects:not(.effects-empty) { min-height: 165px; }
   .sidebar-reference > section > .rail-heading { position: sticky; top: 0; z-index: 1; background: var(--panel); }
   .sidebar-reference > .effects-empty:not(:has(#ended-effects[open]:not([hidden]))) { flex-shrink: 0; }
   .option-list, .option-inspector, .sheet-page { overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -658,7 +663,7 @@ dialog::backdrop { background: #0a0906bb; }
 }
 @media (max-width: 1249px) {
   .overview {
-    grid-template-columns: minmax(145px, 230px) minmax(335px, 400px) minmax(185px, 255px) minmax(max-content, 1fr);
+    grid-template-columns: minmax(145px, 320px) minmax(335px, 400px) minmax(185px, 255px) minmax(min-content, 1fr);
     grid-template-areas: "identity vitals focus undo" "abilities abilities abilities abilities" "resources resources resources resources";
   }
   .overview > .saves-card { max-width: 375px; }
