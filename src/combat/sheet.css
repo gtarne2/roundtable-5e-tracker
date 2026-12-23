@@ -1012,8 +1012,10 @@ body.party-encounter-active #combat-turn-order { max-height: min(46dvh, 420px); 
 .row-status, .row-rule { grid-column: 1 / -1; }
 .row-status { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 0 0 3px 27px; }
 #combat-turn-order .row-status button, #turn-order .row-status button { margin: 0; min-height: 0; padding: 1px 5px; font-size: 12px; line-height: 1.35; cursor: pointer; }
-.row-status .status-chip { font-size: 12px; }
-.row-status button[aria-expanded="true"] { border-color: currentcolor; }
+/* Quiet chips here: in this list red means the other side, gold the turn, orange Bloodied. */
+.row-status .status-chip[data-status-kind="condition"] { font-size: 12px; font-weight: 500; color: var(--text); background: transparent; border-color: var(--line-hover); }
+.row-status .status-chip .ri { color: var(--muted); }
+.row-status .status-chip[aria-expanded="true"] { border-color: var(--text); }
 .row-state { order: 1; margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .row-state[data-state="bloodied"] { color: #ffb05c; }
 .row-state:is([data-state="dying"], [data-state="dead"]) { color: var(--red); }
@@ -1021,8 +1023,9 @@ body.party-encounter-active #combat-turn-order { max-height: min(46dvh, 420px); 
 li[data-down] .initiative-name { color: var(--faint); }
 .row-rule { flex: 1 0 100%; margin: 0; padding: 0 4px 5px 27px; font-size: 13px; line-height: 1.35; color: var(--text); }
 #combat-turn-order li[data-side=you] .initiative-name { color: var(--teal); font-weight: 650; }
-#combat-turn-order li[data-side=ally] .initiative-name::after { content: " · party"; white-space: pre; color: var(--faint); font-weight: 400; font-size: 11px; }
-#combat-turn-order li[data-side=other] .initiative-score { color: #ffb4a8; }
+/* R135: the number says whose side a row is on: teal for the party, red for everyone else. */
+:is(#turn-order, #combat-turn-order) li:is([data-side=you], [data-side=ally]) .initiative-score { color: var(--teal); }
+:is(#turn-order, #combat-turn-order) li[data-side=other] .initiative-score { color: #ff9d8f; }
 #current-turn.is-mine { color: var(--gold); font-weight: 700; }
 #end-my-turn { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #22170a;
   background: var(--gold); border-color: #f6d79d; --icon: var(--gi-next); }
@@ -1664,7 +1667,9 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] #party-encounter-note[data-error] { color: var(--red); }
 :root[data-palette="light"] .party-join label { color: var(--muted); }
 :root[data-palette="light"] .party-join button { background-color: var(--gold); color: #f7f0e9; border-color: #826423; }
-:root[data-palette="light"] .row-status button[aria-expanded="true"] { border-color: currentcolor; }
+:root[data-palette="light"] .row-status .status-chip[data-status-kind="condition"] { color: var(--text); background-color: transparent; border-color: var(--line-hover); }
+:root[data-palette="light"] .row-status .status-chip .ri { color: var(--muted); }
+:root[data-palette="light"] .row-status .status-chip[aria-expanded="true"] { border-color: var(--text); }
 :root[data-palette="light"] .row-state { color: var(--muted); }
 :root[data-palette="light"] .row-state[data-state="bloodied"] { color: #955901; }
 :root[data-palette="light"] .row-state:is([data-state="dying"], [data-state="dead"]) { color: var(--red); }
@@ -1672,8 +1677,8 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] li[data-down] .initiative-name { color: var(--faint); }
 :root[data-palette="light"] .row-rule { color: var(--text); }
 :root[data-palette="light"] #combat-turn-order li[data-side=you] .initiative-name { color: var(--teal); }
-:root[data-palette="light"] #combat-turn-order li[data-side=ally] .initiative-name::after { color: var(--faint); }
-:root[data-palette="light"] #combat-turn-order li[data-side=other] .initiative-score { color: #9a5147; }
+:root[data-palette="light"] :is(#turn-order, #combat-turn-order) li:is([data-side=you], [data-side=ally]) .initiative-score { color: var(--teal); }
+:root[data-palette="light"] :is(#turn-order, #combat-turn-order) li[data-side=other] .initiative-score { color: #a7453a; }
 :root[data-palette="light"] #current-turn.is-mine { color: var(--gold); }
 :root[data-palette="light"] #end-my-turn { color: #f7f0e9; background-color: var(--gold); border-color: #826423; --icon: var(--gi-next); }
 :root[data-palette="light"] #end-my-turn::before { background-color: currentColor; }

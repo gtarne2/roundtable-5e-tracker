@@ -322,7 +322,8 @@ const encounterTracker = (() => {
       const status = party && rowStatus(row);
       if (status) item.append(status);
       if (row.down) item.dataset.down = "true";
-      if (party) item.dataset.side = mine(row) ? "you" : Array.isArray(row.shared) ? "ally" : "other";
+      if (party) item.dataset.side = mine(row) ? "you" : row.member_id || Array.isArray(row.shared) ? "ally" : "other";
+      if (item.dataset.side === "ally") score.title = "In your party";
       const compact = item.cloneNode(true);
       if (row.rank === 2) {
         const adjust = button("HP", row.name, "hp", row.id, row.hp == null);
