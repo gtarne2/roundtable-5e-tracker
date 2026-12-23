@@ -112,7 +112,7 @@ function badgeSvg(body, name = "other") {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <circle cx="64" cy="64" r="58" fill="${fill}" stroke="#000" stroke-opacity=".6" stroke-width="8"/>
   <circle cx="64" cy="64" r="56" fill="${fill}" stroke="${colour}" stroke-width="7"/>
-  <g transform="translate(64 64) scale(3) translate(-12 -12)" fill="none" stroke="${colour}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</g>
+  <g transform="translate(64 64) scale(3.5) translate(-12 -12)" color="${colour}" fill="none" stroke="${colour}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${body}</g>
 </svg>`;
 }
 

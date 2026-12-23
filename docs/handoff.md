@@ -2,7 +2,7 @@
 
 **Player turn list and Roll Bonuses (R135) on `claude/project-thread-p8b52l`, from `dev` 3b85dba**
 
-Players see revealed enemies' conditions, Down and (with the DM's setting) Bloodied in the Classic turn list, plus the conditions and downed state other players share. Roll Bonuses rows are one height. Checked with a DM and two players in the Linux harness; not yet on Windows. The 3D scenes don't show these fields to players: `src/scenes/player.js` doesn't pass them on.
+Players see revealed enemies' conditions, Down and (with the DM's setting) Bloodied in the Classic turn list, plus the conditions and downed state other players share. Roll Bonuses rows are one height. Twelve icons are redrawn and effect and damage-type icons are 16 px, with Owlbear badges rebuilt to match. Checked with a DM and two players in the Linux harness; not yet on Windows. The 3D scenes don't show these fields to players: `src/scenes/player.js` doesn't pass them on.
 
 **Cloud Linux · Potion Archway R131 on `claude/project-thread-e2bupa`, stacked on R130 (`claude/project-thread-8dy2ig`, 83d82b1)**
 
