@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # Intel for now: GitHub often cannot supply an Apple silicon runner. Both architectures are still built.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Rust targets
