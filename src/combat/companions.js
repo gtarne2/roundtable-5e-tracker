@@ -412,6 +412,9 @@ const companionControls = (() => {
       form.elements.namedItem(name).value = (name === "remaining" ? duration.amount : values[name]) ?? (name === "turn" ? "owner" : "");
     }
     turnFields();
+    // Open the fold only when something in it is already set.
+    byId("companion-more").open = ["duration", "remaining", "command", "stats"].some(name => form.elements.namedItem(name).value !== "")
+      || form.elements.turn.value === "separate" || (!isCannon(values) && form.elements.zeroHp.value === "vanish");
     editor.showModal();
   }
 

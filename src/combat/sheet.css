@@ -1973,4 +1973,5 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] #damage-hp[data-unset="true"] { color: var(--muted); }
 :root[data-palette="light"] .dm-group-second > summary { color: var(--gold); }
 :root[data-palette="light"] .party-room-menu button.dm-danger-quiet { color: var(--red); }
+:root[data-palette="light"] .companion-more > summary { color: var(--muted); }
 /* light-palette:end */

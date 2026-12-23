@@ -405,12 +405,15 @@
       <label>HP <input name="hp" type="number" min="0" max="4294967295"></label>
       <label>AC <input name="ac" type="number" min="-2147483648" max="2147483647"></label>
     </div>
-    <div class="dm-controls" id="monster-source-locator">
-      <label>Source entry ID <input name="entry_id"></label>
-      <label>Source page <input name="page" type="number" min="1" max="4294967295"></label>
-      <label>Source section <input name="section"></label>
-      <label>Source entry version <input name="entry_version"></label>
-    </div>
+    <details id="monster-source-locator">
+      <summary>Source</summary>
+      <div class="dm-controls">
+        <label>Source entry ID <input name="entry_id"></label>
+        <label>Source page <input name="page" type="number" min="1" max="4294967295"></label>
+        <label>Source section <input name="section"></label>
+        <label>Source entry version <input name="entry_version"></label>
+      </div>
+    </details>
     <details>
       <summary>Add a rule or action</summary>
       <div class="dm-controls">

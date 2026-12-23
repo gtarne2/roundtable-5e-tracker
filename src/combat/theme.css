@@ -225,3 +225,17 @@ input[type=file]::file-selector-button { margin-right: 8px; padding: 3px 10px; f
 .dm-group-second[open] > summary::before { content: "− "; }
 .party-room-menu button.dm-danger-quiet { color: var(--red); }
 
+
+/* Rarer windows: each field sits under its name, and the usual ones come first. */
+:is(#bind-charge-pool, #dawn-dialog, #feature-amount-dialog, #action-economy) label:not(:has(> input[type=checkbox])) { display: grid; gap: 4px; justify-items: start; margin-block: 8px; }
+:is(#bind-charge-pool, #feature-amount-dialog, #action-economy) select { min-width: 200px; }
+#action-economy label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 8px; margin-block: 8px; }
+#companion-editor { width: min(92vw, 620px); }
+#companion-editor .companion-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#companion-editor .companion-fields > :is(:has(> [name=name]), :has(> [name=kind]), :has(> [name=speed])) { grid-column: span 2; }
+.companion-more { margin-top: 8px; }
+.companion-more > summary { cursor: pointer; color: var(--muted); }
+/* The Companions page has room, so its cards are wide enough to read. */
+#companion-roster-body #companion-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 420px)); align-items: start; gap: 8px; }
+#companion-roster-body #companion-cards :is(.companion-card > p, dl > div, summary, button, input) { font-size: 13px; }
+#companion-roster-body #companion-cards h3 { font-size: 15px; }
