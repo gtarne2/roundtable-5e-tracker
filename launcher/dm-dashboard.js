@@ -351,12 +351,19 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   };
   const shown = value => value ?? "—";
   const sections = [];
-  function facts(title, values) {
+  // Abilities in the order printed on every sheet, whatever order they arrive in.
+  const ABILITIES = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const place = label => (ABILITIES.indexOf(label) + 1) || ABILITIES.length + 1;
+  const signed = value => Number.isInteger(value) ? (value < 0 ? "−" + -value : "+" + value) : shown(value);
+  function facts(title, values, kind = "") {
     if (!values || !Object.keys(values).length) return;
-    const list = node("dl");
-    for (const [label, value] of Object.entries(values)) {
+    const list = node("dl", null, kind && "dm-facts-" + kind);
+    const entries = Object.entries(values);
+    if (kind === "scores" || kind === "saves") entries.sort(([a], [b]) => place(a) - place(b));
+    for (const [label, value] of entries) {
       const item = node("div");
-      item.append(node("dt", label), node("dd", shown(value)));
+      item.append(node("dt", label), node("dd", kind === "saves" || kind === "skills" ? signed(value) : shown(value)));
+      if (kind === "scores" && Number.isInteger(value)) item.append(node("span", signed(Math.floor((value - 10) / 2)), "dm-fact-modifier"));
       list.append(item);
     }
     const section = node("section");
@@ -370,18 +377,22 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     ...(dmDeathSaves(vitals) ? {"Death saves": dmDeathSaves(vitals)} : {}),
   });
   if (!details) return sections;
-  facts("Ability scores", details.ability_scores);
-  facts("Saving throws", details.saves);
-  facts("Skills", details.skills);
+  facts("Ability scores", details.ability_scores, "scores");
+  facts("Saving throws", details.saves, "saves");
+  facts("Skills", details.skills, "skills");
   facts("Resources remaining", details.resources);
-  for (const [key, title] of [["attacks", "Attacks"], ["spells", "Spells"], ["features", "Features"], ["inventory", "Inventory"]]) {
-    if (!details[key]?.length) continue;
-    const section = node(folded ? "details" : "section");
-    if (folded) {
+  // R133: spells the player hasn't prepared stay in a closed list of their own.
+  const spells = details.spells || [], ready = spells.filter(spell => spell.prepared !== false);
+  for (const [title, entries, fold] of [["Attacks", details.attacks, folded], ["Spells", ready, folded],
+    ["Spells not prepared", spells.filter(spell => spell.prepared === false), true],
+    ["Features", details.features, folded], ["Inventory", details.inventory, folded]]) {
+    if (!entries?.length) continue;
+    const section = node(fold ? "details" : "section");
+    if (fold) {
       section.className = "dm-fold";
-      section.append(node("summary", title + " (" + details[key].length + ")"));
+      section.append(node("summary", title + " (" + entries.length + ")"));
     } else section.append(node("h3", title));
-    for (const {name, rules} of details[key]) {
+    for (const {name, rules} of entries) {
       const rule = node("article");
       rule.append(node("h4", name));
       if (rules) rule.append(node("p", rules));

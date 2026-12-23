@@ -77,6 +77,11 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
     await dialog.getByRole("heading",{name:attack,exact:true}).waitFor();
   }
   await dialog.getByText(/Mark where the arrow lands/).waitFor();
+  // R133: a spell that isn't prepared waits in its own closed list.
+  const unprepared = dialog.locator("details").filter({hasText:"Spells not prepared"});
+  assert.equal(await unprepared.evaluate(el=>el.open),false);
+  assert.match(await unprepared.textContent(),/Beacon Ritual/);
+  assert.doesNotMatch(await dialog.locator("section").filter({has:dmPage.getByRole("heading",{name:"Spells",exact:true})}).textContent(),/Beacon Ritual/);
 
   await closeParty(guestPage);
   await guestPage.locator("#combat-nav").click();
@@ -95,7 +100,7 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   await stats.getByRole("button",{name:"Save stat overrides"}).click();
   await guestPage.locator("#layout-dialog").getByRole("button",{name:"Close",exact:true}).click();
   await fact("AC",19);
-  await fact("Dexterity",8);
+  await fact("Dexterity","+8");
   const pools = guestPage.locator("#all-resources");
   await guestPage.getByRole("button",{name:"All pools"}).click();
   await pools.getByRole("button",{name:"Spend: Level 1 Spell slot",exact:true}).click();

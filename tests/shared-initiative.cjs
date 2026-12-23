@@ -119,6 +119,30 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   await dmButton("Group initiative by name").click();
   await eventually(board,s=>s.rows.filter(r=>r.enemy).every(r=>r.score===10),"Group initiative");
   assert.deepEqual((await board()).rows.filter(r=>r.enemy).map(r=>r.enemy.hp),[81,81,4]);
+  // R133: the card and the turn list change HP, and the amount box empties after every change.
+  {
+    await select.selectOption(monster.id);
+    const hp = async () => (await board()).rows.find(r=>r.id===monster.id).enemy.hp;
+    const start = await hp(), box = dashboard.locator("#dm-enemy-detail .dm-hp-amount");
+    for (const [name,amount,after] of [["Damage",5,start-5],["Heal",2,start-3],["Set HP",start,start]]) {
+      await box.fill(String(amount));
+      await dashboard.locator("#dm-enemy-detail").getByRole("button",{name,exact:true}).click();
+      await eventually(hp,value=>value===after,name + " from the card");
+      await dashboard.waitForFunction(()=>document.querySelector("#dm-enemy-detail .dm-hp-amount").value==="");
+    }
+    const other = (await board()).rows.find(r=>r.enemy && r.id!==monster.id);
+    const figure = dashboard.locator('#dm-turns [data-row="' + other.id + '"] button.dm-turn-hp');
+    await figure.click();
+    await dashboard.locator("#dm-row-hp .dm-hp-amount").fill("1");
+    await dashboard.locator("#dm-row-hp .dm-hp-amount").press("Enter");
+    await eventually(board,s=>s.rows.find(r=>r.id===other.id).enemy.hp===other.enemy.hp-1,"Damage from the turn list");
+    await dashboard.locator("#dm-row-hp").waitFor({state:"hidden"});
+    assert.equal(await select.inputValue(),monster.id);
+    await figure.click();
+    await dashboard.locator("#dm-row-hp .dm-hp-amount").fill("1");
+    await dashboard.locator("#dm-row-hp").getByRole("button",{name:"Heal",exact:true}).click();
+    await eventually(board,s=>s.rows.find(r=>r.id===other.id).enemy.hp===other.enemy.hp,"Healing from the turn list");
+  }
   // R122: the packaged private scene and the Classic player must agree on visibility.
   if (process.argv.includes("--scenes")) {
     await dashboard.locator("#dm-settings-open").click();
