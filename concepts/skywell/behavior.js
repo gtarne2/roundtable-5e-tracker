@@ -99,14 +99,14 @@ function foxBehavior(s){
     const stretch=calm?0:pulse(a,1.561+delay,.426,.785)*vigilance;
     // Swing the nose off the supporting paw first. On the descent the
     // chin searches across the paws before settling into the chest fur.
-    const stand=calm?0:hold(a,1.117+delay,1.684+delay,1.788+delay,2.519+delay);
-    const settleIn=calm?0:hold(a,settle-.28,settle+.496,settle+.623,settle+1.745)*(1-interest);
-    const nuzzle=calm?0:pulse(a,settle+1.453,.276,.584)*(1-interest);
+    const stand=calm?0:(1-max(0,wish))*hold(a,1.117+delay,1.684+delay,1.788+delay,2.519+delay);
+    const settleIn=calm?0:hold(a,settle-.28,settle+.496,settle+.623,settle+1.745)*(1-interest)*(1-max(0,wish));
+    const nuzzle=calm?0:pulse(a,settle+1.453,.276,.584)*(1-interest)*(1-max(0,wish));
     // Slide one paw under the jaw before the shoulders come down.
     // Leave the paw planted through a small splash or a sleepy look.
     const nap = 1-hold(a,.61+delay,1.82+delay,settle-.52,settle+.71);
     const pawAwake = hold(since,.09,.87,5.24,6.48);
-    const tuck = calm ? 0 : nap*(1-pawAwake);
+    const tuck = calm ? 0 : nap*(1-pawAwake)*(1-max(0,wish));
     // The pad lifts through the transfer and comes down at the end
     // of its arc. A tap while already standing leaves both feet planted.
     const step = 4*tuck*(1-tuck);
@@ -151,7 +151,7 @@ function foxBehavior(s){
     // stretch and the descent to the paws ahead of any incidental look.
     // Shift onto the planted paw before washing a cheek. Leave a
     // beat between strokes and drop the wrist before lifting the chin.
-    const quiet=calm||sleepy?0:ease(3.8,5.1,since)*vigilance;
+    const quiet=calm||sleepy?0:ease(3.8,5.1,since)*vigilance*(1-max(0,wish));
     const washAt=cycle===0?16.35:11.4+sequence(cycle+71)*(settle-18);
     const wash=a-washAt;
     const groom=quiet*(cycle%3===1?0:1)*hold(wash,0,.87,3.51,4.52);
@@ -162,8 +162,9 @@ function foxBehavior(s){
     // One forepaw steps out to support the bow, the other follows.
     const trail=quiet*hold(stretchAge,.48,1.84,2.94,4.51)*(1-groom);
     const relax=1-max(groom,bowStretch);
+    // Asked to keep watch, it does not wait for its own waking hours.
     const ambientWatch=calm||!subject||splashAge!=null?0:subject.weight*relax*vigilance*(1-interest)*
-      ease(7.94,9,a)*ease(settle-.22,settle-1.42,a);
+      max(max(0,wish),ease(7.94,9,a)*ease(settle-.22,settle-1.42,a));
     const watchWeight=ambientWatch+alert*relax;
     const splashEyes=splashAge==null?0:subject.weight*hold(splashAge,.09,.34,1.37,2.48)*
       (1-interest)*relax*ease(6.8,8.1,a);

@@ -2,9 +2,10 @@
 
 // The guardian keeps the table's post. A note waiting for the viewer stands on a
 // lacquer tray beside its paw with its title written on it, and the viewer's
-// abilities hang by name from the maple. The page sets `data-notes` and
-// `data-slips` on the body. Two invisible buttons (#note-spot, #slip-spot) follow
-// the papers on screen and carry their words in `data-words`.
+// abilities hang by name from the maple. Picking one of those small slips brings
+// big ones down on longer cords. The page sets `data-notes` and `data-slips` on
+// the body. Invisible buttons (#note-spot, #slip-spot and, while the big slips
+// are down, `#slips.strung button`) follow the papers on screen.
 function foxCourier(s){
   const {T,scene,view,camera,V,group,mesh,grid,line,ball,box,glow,bake,blend}=s;
   const {sin,cos,PI,min,max,exp,abs}=Math;
@@ -50,7 +51,7 @@ function foxCourier(s){
     }
   }
 
-  // A low lacquer tray on the moss, always there. Letters lean on its back rail.
+  // A low lacquer tray on the moss, set out when there is post. Letters lean on its back rail.
   const tray=group(scene,.72,.3,1.93);
   tray.rotation.y=-.17;
   box(tray,0,.055,0,1.06,.035,.42,0x5a1420,"SILK");
@@ -133,25 +134,133 @@ function foxCourier(s){
   });
   const lit=glow(scene,middle.x,middle.y,middle.z+.2,3.6,2.2,0xffc06a,0);
 
+  // The big slips: what the small ones say, lowered where it can be read. Each is a
+  // paper on a cord from a real bough, with the page's button laid over it.
+  const DEPTH=-1.9,TOP=4.34,GAP=.08;
+  const SIZE={ability:[.96,2.55],tag:[.56,1.4]};
+  const bigSheet=(kind)=>sheet(kind==="tag"?144:236,kind==="tag"?360:624,(c,w,h,name,hint,ready)=>{
+    c.fillStyle=red;c.fillRect(0,0,w,30);c.fillRect(0,h-20,w,20);
+    c.fillStyle="#2a120c";c.beginPath();c.arc(w/2,15,7,0,7);c.fill();
+    c.textAlign="center";c.textBaseline="middle";
+    const down=(words,x,most,lines,colour,width)=>{
+      c.save();c.translate(x,h/2+5);c.rotate(PI/2);
+      const text=fit(c,words,h-84,width,most,lines);
+      c.fillStyle=colour;
+      text.rows.forEach((row,i)=>c.fillText(row,0,(i-(text.rows.length-1)/2)*text.size));
+      c.restore();
+    };
+    if(!hint)down(name,w/2,kind==="tag"?62:104,2,ink,w-30);
+    else{
+      down(name,w*.63,104,2,ink,w*.62);
+      down(hint,w*.17,42,1,"#7a3e28",w*.24);
+    }
+    if(!ready){c.fillStyle="#4a3d5496";c.fillRect(0,0,w,h)}
+  });
+  const big={ability:[],tag:[]};
+  function make(kind){
+    const [w,h]=SIZE[kind];
+    const cord=group(scene);
+    line(cord,[[0,0,0],[0,-.5,0],[0,-1,0]],.0125,0xc52f2a,"SILK",2,5);
+    const knot=s.ring(scene,0,0,0,.075,.018,0xc52f2a,"SILK",18);
+    const page=bigSheet(kind);
+    const paper=group(scene);
+    // Left out of the reflection: mirrored lettering only muddies the water.
+    mesh(paper,grid(3,14,(u,v)=>[(u-.5)*w,-h*(1-v),.07*sin((1-v)*3.4)*(1-v)],0xffffff),page.material).layers.set(2);
+    const light=glow(scene,0,0,0,w*2.1,h*1.25,0xffc06a,0);
+    const item={cord,knot,paper,page,light,w,h};
+    item.show=on=>{cord.visible=knot.visible=paper.visible=on;if(!on)light.visible=false};
+    item.show(false);
+    big[kind].push(item);
+    return item;
+  }
+  // Somewhere on the maple to tie a cord: the lowest twig above the slip, or the
+  // closest one there is.
+  let twigs;
+  const q=V();
+  const onScreen=point=>{q.copy(point).project(camera);return [(q.x+1)*.5*view.innerWidth,(1-q.y)*.5*view.innerHeight]};
+  function knotFor(top){
+    twigs||=(s.boughs||[]).flatMap(({points})=>{
+      const curve=new T.CatmullRomCurve3(points);
+      return Array.from({length:41},(_,i)=>curve.getPoint(i/40));
+    }).filter(point=>point.z>-5.3&&point.z<-1.2&&point.y>top.y+.25);
+    const [x,y]=onScreen(top);
+    let best,least=1e9;
+    for(const point of twigs){
+      const [sx,sy]=onScreen(point);
+      if(sy>y-12||sy<-10)continue;
+      const cost=abs(sx-x)*6+(y-sy);
+      if(cost<least){least=cost;best=point}
+    }
+    return best||V(top.x,top.y+2.4,top.z);
+  }
+  let lowered=0,held="";
+  const down=V(0,-1,0),way=V();
+  function strung(t,dt,calm,rate){
+    const buttons=[...doc.querySelectorAll("#slips.strung:not([hidden]) button")];
+    lowered=buttons.length?lowered+(1-lowered)*rate(5.5):0;
+    const counts={ability:0,tag:0};
+    const items=buttons.map(node=>{
+      const kind=node.classList.contains("tag-slip")?"tag":"ability";
+      const item=big[kind][counts[kind]++]||make(kind);
+      return {node,item};
+    });
+    for(const kind in big)big[kind].forEach((item,i)=>{if(i>=counts[kind])item.show(false)});
+    if(!items.length){held="";return}
+    const total=items.reduce((sum,{item})=>sum+item.w+GAP,-GAP);
+    // Keep the row in the open sky, left of the fox.
+    let x=-3.78-total/2;
+    const key=view.innerWidth+"x"+view.innerHeight+":"+items.length;
+    const retie=key!==held;held=key;
+    items.forEach(({node,item},j)=>{
+      const {cord,knot,paper,page,light,w,h}=item;
+      const strong=node.querySelector("strong"),small=node.querySelector("small");
+      const ready=!node.disabled;
+      page.write(strong?.textContent||"",small?.textContent||"",ready);
+      item.show(true);
+      const cx=x+w/2;x+=w+GAP;
+      const rest=TOP+.09*sin(j*2.4)-(node.classList.contains("tag-slip")?.1:0);
+      const over=node.matches(":hover,:focus-visible")&&ready;
+      // They come down on their cords, one a little after another.
+      const k=calm?1:min(1,max(0,lowered*1.5-j*.07));
+      const top=V(cx,rest+1.3*(1-k)*(1-k)-(over?.09:0),DEPTH);
+      if(retie||!item.tie){item.tie=knotFor(V(cx,rest,DEPTH))}
+      const tie=item.tie;
+      way.copy(top).sub(tie);
+      cord.position.copy(tie);
+      cord.scale.set(1,way.length(),1);
+      cord.quaternion.setFromUnitVectors(down,way.normalize());
+      knot.position.copy(tie);
+      paper.position.copy(top);
+      paper.scale.setScalar(.55+.45*k);
+      paper.rotation.set(0,calm?0:-.04+.09*sin(t*.7+j*1.7),calm?0:.018*sin(t*1.05+j*.8)+.07*s.gust.value*sin(t*3+j));
+      light.visible=ready;
+      light.position.set(cx,top.y-h/2,DEPTH-.05);
+      light.material.opacity=over?.3:.055;
+      spot(node,cx,rest-h/2,DEPTH,w,h);
+    });
+  }
+
   const p=V();
   function spot(node,x,y,z,w,h){
     if(!node)return;
     p.set(x,y,z).applyMatrix4(camera.matrixWorldInverse);
     const unit=view.innerHeight*.5*camera.projectionMatrix.elements[5]/-p.z;
     p.applyMatrix4(camera.projectionMatrix);
-    node.style.transform="translate3d("+(p.x+1)*.5*view.innerWidth+"px,"+(1-p.y)*.5*view.innerHeight+"px,0) translate(-50%,-50%)";
-    node.style.width=max(44,w*unit)+"px";
-    node.style.height=max(44,h*unit)+"px";
+    // Whole pixels, so a button does not shimmer as the camera drifts.
+    node.style.transform="translate3d("+Math.round((p.x+1)*.5*view.innerWidth)+"px,"+Math.round((1-p.y)*.5*view.innerHeight)+"px,0) translate(-50%,-50%)";
+    node.style.width=Math.round(max(44,w*unit))+"px";
+    node.style.height=Math.round(max(44,h*unit))+"px";
   }
   const count=key=>Number(body.dataset[key]||0);
   const words=node=>{try{return JSON.parse(node?.dataset.words||"[]")}catch{return []}};
   function update(t,dt,wall,calm){
     const rate=k=>calm?1:1-exp(-dt*k);
-    const wish=body.dataset.fox==="rest"?-1:body.dataset.fox==="up"||count("notes")?1:0;
+    const wish=body.dataset.fox==="rest"?-1:body.dataset.fox==="up"||body.dataset.fight||count("notes")?1:0;
     s.mood.value+=(wish-s.mood.value)*rate(1.7);
     const dawn=Number(body.dataset.dawn||0);
     s.dawn.value+=(dawn-s.dawn.value)*rate(.85);
     const notes=wall>.45?0:count("notes");
+    strung(t,dt,calm,rate);
     const noteSpot=doc.getElementById("note-spot"),slipSpot=doc.getElementById("slip-spot");
     const over=noteSpot?.matches(":hover,:focus-visible"),titles=words(noteSpot);
     letters.forEach((letter,j)=>{
@@ -166,6 +275,7 @@ function foxCourier(s){
       note.rotation.z=-.13*j+.8*off;
       light.material.opacity=k*(.13+.035*sin(t*2.2)+(over?.2:0));
     });
+    tray.visible=tuft.visible=letters.some(letter=>letter.note.visible);
     if(notes)spot(noteSpot,.72,.7,1.93,1.15,.8);
     const list=words(slipSpot),shown=wall<.45&&count("slips")>0?min(slips.length,list.length):0;
     const near=slipSpot?.matches(":hover,:focus-visible"),first=(slips.length-shown)>>1;

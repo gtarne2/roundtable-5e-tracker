@@ -27,18 +27,23 @@ function lanternSigns(s){
   },(u,v)=>blend([.97,1.55,1.22],[.13,.85,.89],v**1.72)),"PAINT");
   const aura=glow(spirit,0,.11,.019,.86,.85,0x62ffe1,.87);
   glow(spirit,0,.066,.082,.27,.29,0xfffcce,.79);
-  const crown=group(scene);
-  ring(crown,0,.023,0,.527,.009,0xff945f,"PAINT",60).rotation.x=PI/2;
-  for(let j=0;j<12;j++){
-    const a=j*tau/12;
-    mesh(crown,grid(4,6,(u,v)=>{
-      const f=u*2-1,w=sin(v*PI)*.106*f;
-      const r=.456+(j%2?.21:.287)*v;
-      return [r*cos(a)-w*sin(a),.014+.049*v+.061*v**4+.145*Math.abs(w),r*sin(a)+w*cos(a)];
-    },(u,v)=>blend(0xd41432,[1.44,.72,.382],v**2.8+.11*Math.abs(u*2-1))),"PETAL");
+  // The lotus under an aimed lantern: red round a foe, green round a friend.
+  function lotus(rim,deep,tip,light){
+    const crown=group(scene);
+    ring(crown,0,.023,0,.527,.009,rim,"PAINT",60).rotation.x=PI/2;
+    for(let j=0;j<12;j++){
+      const a=j*tau/12;
+      mesh(crown,grid(4,6,(u,v)=>{
+        const f=u*2-1,w=sin(v*PI)*.106*f;
+        const r=.456+(j%2?.21:.287)*v;
+        return [r*cos(a)-w*sin(a),.014+.049*v+.061*v**4+.145*Math.abs(w),r*sin(a)+w*cos(a)];
+      },(u,v)=>blend(deep,tip,v**2.8+.11*Math.abs(u*2-1))),"PETAL");
+    }
+    bake(crown);
+    glow(crown,0,.029,.212,2.9,.59,light,.68);
+    return crown;
   }
-  bake(crown);
-  glow(crown,0,.029,.212,2.9,.59,0xff2d17,.68);
+  const crowns={foe:lotus(0xff945f,0xd41432,[1.44,.72,.382],0xff2d17),friend:lotus(0x8fffc0,0x0f8a58,[.62,1.42,.8],0x21e578)};
   const thread=mesh(scene,grid(64,1,(u,v)=>{
     const a=tau*u;
     return [.483*cos(a),.157+.081*sin(a*2.)+.019*v,.483*sin(a)];
@@ -51,7 +56,7 @@ function lanternSigns(s){
   });
   scene.remove(thread,bead);
   function update(t,lamps,entries,wall,waiting){
-    spirit.visible=crown.visible=false;
+    spirit.visible=crowns.foe.visible=crowns.friend.visible=false;
     for(const lamp of s.lamps)lamp.w=0;
     if(wall<.49)for(const {acting,aimed,pos,scale} of waiting){
       if(acting){
@@ -61,6 +66,7 @@ function lanternSigns(s){
         fire.rotation.y=.91*sin(t*3.12);
       }
       if(aimed){
+        const crown=crowns.foe;
         crown.visible=true;crown.scale.setScalar(scale);
         crown.position.copy(pos);crown.position.y+=.012;
         crown.rotation.y=t*.108;
@@ -87,6 +93,7 @@ function lanternSigns(s){
         aura.material.opacity=.86+.095*sin(5.1*t);
       }
       if(aimed){
+        const crown=crowns[node.dataset.side==="friend"?"friend":"foe"];
         crown.visible=true;crown.scale.setScalar(size);
         crown.position.copy(boat.position);crown.position.y+=.009;
         crown.rotation.y=t*.108;

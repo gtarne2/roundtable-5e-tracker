@@ -178,7 +178,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
   }
   const focusIn = node => { if (document.hasFocus()) node.querySelector("[data-first]")?.focus({preventScroll:true}); };
 
-  /* ---------- the cedar plaque: one combatant ---------- */
+  /* ---------- the cedar tag: one combatant ---------- */
   function drawPlaque() {
     const row = plaque && rowFor(plaque);
     if (!row || row.masked || !canInspect(row)) plaque = null;
@@ -186,50 +186,57 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     if (board.hidden) return;
     const enemy = row.kind === "Enemy", wait = view.busy || scene.pending ? "disabled" : "";
     const change = dm() ? enemy && row.hp != null || row.kind === "Player" : row.kind === "You" && row.hp != null;
-    const facts = [row.kind === "You" ? "You" : row.kind, row.ac != null && "AC " + row.ac,
+    const facts = [row.ac != null && "AC " + row.ac,
       enemy && (row.revealed ? "Players see it" : "Hidden from players")].filter(Boolean).join(" · ");
     const lines = [
       ...(row.concentration ? ["Concentrating on " + row.concentration] : []),
       ...(row.shared ? ["Shares this turn with " + row.shared] : []),
-      ...(row.budget ? [["Action", "Bonus", "Reaction"].map((name, i) => name + (row.budget[i] ? " ready" : " used")).join(" · ")] : [])
+      ...(row.budget?.some(ready => !ready) ? [["Action", "Bonus", "Reaction"].filter((name, i) => !row.budget[i]).join(" and ") + " used"] : [])
     ];
     const acts = row.kind === "You" || row.actions && row.rules?.length;
+    const cut = (sky, picture, label) => `<button data-sky="${sky}" data-k="${sky}" aria-label="${label}" title="${label}">${icon(picture)}</button>`;
     board.setAttribute("aria-label", row.name);
     board.dataset.side = side(row);
-    paint(board, `<i class="rope"></i><i class="rope"></i>
-      <button class="shut" data-sky="close-plaque" data-k="shut" aria-label="Put the plaque away">${icon("close")}</button>
+    paint(board, `<button class="shut" data-sky="close-plaque" data-k="shut" aria-label="Put the tag away">${icon("close")}</button>
       <h1>${icon(row.mark)}<span>${html(row.name)}</span></h1>
-      <p class="facts">${html(facts)}</p>
       ${row.hp == null ? (row.kind === "Player" || row.kind === "Companion" ? '<p class="facts">HP not shared</p>' : "")
-        : `<p class="health ${row.hp === 0 ? "out" : ""}"><strong>${row.hp}</strong>${row.max == null ? "" : `<span>of ${row.max}</span>`}${row.temp ? `<em>+${row.temp} temporary</em>` : ""}</p>`}
-      ${words(row.conditions).length ? `<p class="ailing">${words(row.conditions).map(word => "<span>" + html(word) + "</span>").join("")}</p>` : ""}
-      ${lines.map(line => "<p>" + html(line) + "</p>").join("")}
-      ${row.resources?.length ? `<dl>${row.resources.map(item => `<dt>${html(item.name)}</dt><dd>${item.remaining} / ${item.capacity}</dd>`).join("")}</dl>` : ""}
+        : `<p class="health ${row.hp === 0 ? "out" : ""}"><strong>${row.hp}</strong>${row.max == null ? "" : `<span>of ${row.max}</span>`}${row.temp ? `<em>+${row.temp}</em>` : ""}</p>`}
+      ${facts ? `<p class="facts">${html(facts)}</p>` : ""}
       ${change ? `<div class="carve"><button data-sky="less" data-k="less" aria-label="One less">−</button>
         <input id="amount" type="text" inputmode="numeric" autocomplete="off" maxlength="6" data-first aria-label="Amount after defenses" placeholder="0">
         <button data-sky="more" data-k="more" aria-label="One more">+</button>
         <button class="brand harm" data-sky="damage" data-k="damage" data-edit="damage" ${wait}>Damage</button>
         <button class="brand mend" data-sky="heal" data-k="heal" data-edit="heal" ${wait}>Heal</button></div>` : ""}
       <div class="cuts">
-        ${acts ? `<button data-sky="slips-of" data-k="slips-of">${icon("book")}${row.kind === "You" ? "Your actions" : "Its actions"}</button>` : ""}
-        <button data-sky="aim" data-k="aim">${icon("focus")}${scene.target === row.id ? "Clear target" : "Set target"}</button>
-        ${enemy ? `<button data-sky="reveal" data-k="reveal" ${wait}>${icon("eye")}${row.revealed ? "Hide" : "Reveal"}</button>` : ""}
-        <button class="faint" data-sky="${dm() ? "card" : "sheet"}" data-k="full">${dm() ? "Full card" : "Full sheet"}</button>
-      </div>`);
+        ${acts ? cut("slips-of", "book", row.kind === "You" ? "Your actions" : "Its actions") : ""}
+        ${cut("aim", "focus", scene.target === row.id ? "Clear target" : "Set target")}
+        ${enemy ? `<button data-sky="reveal" data-k="reveal" aria-label="${row.revealed ? "Hide from players" : "Reveal to players"}" title="${row.revealed ? "Hide from players" : "Reveal to players"}" aria-pressed="${Boolean(row.revealed)}" ${wait}>${icon("eye")}</button>` : ""}
+        ${cut(dm() ? "card" : "sheet", "arrow", dm() ? "Full card" : "Full sheet")}
+      </div>
+      ${words(row.conditions).length > 2 ? `<p class="ailing">${words(row.conditions).map(word => "<span>" + html(word) + "</span>").join("")}</p>` : ""}
+      ${lines.map(line => '<p class="aside">' + html(line) + "</p>").join("")}
+      ${row.resources?.length ? `<dl>${row.resources.map(item => `<dt>${html(item.name)}</dt><dd>${item.remaining} / ${item.capacity}</dd>`).join("")}</dl>` : ""}`);
     placePlaque();
   }
-  // Hang it beside its lantern, on whichever side has room, clear of the lantern itself.
+  // Tie it beside its lantern, on the side that hides the fewest other lanterns.
   function placePlaque() {
     if (!plaque || board.hidden) return;
-    if (compact.matches) { board.style.left = board.style.top = ""; return; }
+    if (compact.matches) { board.style.left = board.style.top = ""; delete board.dataset.tie; return; }
     const lamp = document.querySelector('.float[data-id="' + rowFor(plaque).token + '"]');
     const w = board.offsetWidth, h = board.offsetHeight, rect = lamp?.getBoundingClientRect();
     // A lantern drawn anew finds its place on the water with the next frame.
     if (rect && rect.right < 0) { cancelAnimationFrame(placing); placing = requestAnimationFrame(placePlaque); }
     const at = rect?.right >= 0 ? rect : {left:innerWidth / 2, right:innerWidth / 2, top:innerHeight * .4, height:0};
-    const right = at.right + 26, left = at.left - w - 26;
-    board.style.left = Math.max(14, Math.min(innerWidth - w - 14, right + w < innerWidth * .74 || left < 14 ? right : left)) + "px";
-    board.style.top = Math.max(64, Math.min(innerHeight - h - 18, at.top + at.height / 2 - h * .62)) + "px";
+    const middle = at.top + at.height / 2, top = Math.max(64, Math.min(innerHeight - h - 18, middle - h * .45));
+    const others = [...document.querySelectorAll(".float")].filter(node => node !== lamp).map(node => node.getBoundingClientRect());
+    const hidden = left => others.reduce((sum, other) => sum
+      + Math.max(0, Math.min(left + w, other.right) - Math.max(left, other.left)) * Math.max(0, Math.min(top + h, other.bottom) - Math.max(top, other.top)),
+    Math.max(0, 14 - left, left + w - innerWidth + 14) * h * 9);
+    const right = at.right + 28, left = at.left - w - 28, after = hidden(right) <= hidden(left);
+    board.style.left = Math.max(14, Math.min(innerWidth - w - 14, after ? right : left)) + "px";
+    board.style.top = top + "px";
+    board.dataset.tie = after ? "left" : "right";
+    board.style.setProperty("--tie", Math.max(14, Math.min(h - 14, middle - top)) + "px");
   }
   function openPlaque(row) {
     if (!row || !canInspect(row)) return;
@@ -259,32 +266,44 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       hint:[cost[rule.cost] || rule.cost, rule.uses && rule.uses[0] + " of " + rule.uses[1] + " left"].filter(Boolean).join(" · ")}));
   }
   const slipsReady = () => dm() ? Boolean(rowFor(view.acting)?.rules?.length) : Boolean(view.abilities?.length || view.checks?.abilities?.length);
+  // On a wide screen the big slips are paper in the scene, and these buttons lie over
+  // them. A narrow screen, and the reading of checks and saves, use a flat sheet.
   function drawSlips() {
     if (slips && dm() && !slipOwner()?.rules?.length) slips = null;
     curtain.hidden = !slips || !living();
     if (curtain.hidden) return;
     const checks = !dm() && slipTab === "checks" && view.checks;
+    const strung = !checks && !compact.matches;
     // What can be used now hangs first.
     const list = checks ? [] : slipList().map((item, i) => ({...item, i})).sort((a, b) => b.ok - a.ok || a.i - b.i);
     const across = compact.matches ? Math.max(2, Math.floor((innerWidth - 40) / 132)) : Math.max(4, Math.min(10, Math.floor(innerWidth * .74 / 148)));
-    const per = across * (compact.matches ? Math.max(2, Math.floor((innerHeight - 230) / 150)) : 2), pages = Math.max(1, Math.ceil(list.length / per));
+    const per = strung ? 5 : across * (compact.matches ? Math.max(2, Math.floor((innerHeight - 230) / 150)) : 2);
+    const pages = Math.max(1, Math.ceil(list.length / per));
     slipPage = Math.max(0, Math.min(pages - 1, slipPage));
     const aim = rowFor(scene.target), owner = slipOwner();
     const paper = (item, i) => `<button class="slip ${item.ok ? "" : "spent"}" style="--n:${i}" data-sky="use" data-k="use-${html(item.id)}" data-ability="${html(item.id)}" ${item.ok ? "" : "disabled"}>
         <strong>${html(item.name)}</strong><small>${html(item.hint)}</small></button>`;
     const reading = (name, first, second) => `<div class="slip told"><strong>${html(name)}</strong><small>${first}</small>${second ? `<small>${second}</small>` : ""}</div>`;
+    const tag = (sky, name, label) => `<button class="slip tag-slip" data-sky="${sky}" data-k="${sky}" data-pages="${pages}" aria-label="${label}"><strong>${name}</strong></button>`;
+    const sheets = !dm() && view.checks?.abilities?.length;
+    const shown = list.slice(slipPage * per, (slipPage + 1) * per);
+    curtain.classList.toggle("strung", strung);
     curtain.style.setProperty("--across", across);
     curtain.setAttribute("aria-label", (owner?.name || "Your") + " actions");
+    if (strung) return paint(curtain, shown.map(paper).join("")
+      + (pages > 1 ? tag("slip-on", `More ${slipPage + 1}/${pages}`, "More slips") : "")
+      + (sheets ? tag("slip-tab", "Checks", "Checks and saves") : "")
+      + (shown.length ? "" : tag("close-slips", "Nothing yet", "Nothing hangs here yet")));
     paint(curtain, `<div class="bough"><h1>${html(dm() ? owner.name : "Your actions")}</h1>
         <p>${aim ? "Aimed at <b>" + html(aim.name) + "</b>" : "No target yet. Tap a lantern to aim."}</p>
-        ${!dm() && view.checks?.abilities?.length ? `<button data-sky="slip-tab" data-k="slip-tab">${checks ? "Abilities" : "Checks &amp; saves"}</button>` : ""}
+        ${sheets ? `<button data-sky="slip-tab" data-k="slip-tab">${checks ? "Abilities" : "Checks &amp; saves"}</button>` : ""}
         ${pages > 1 && !checks ? `<button data-sky="slip-back" data-k="slip-back" ${slipPage ? "" : "disabled"} aria-label="Earlier slips">${icon("left")}</button>
           <span>${slipPage + 1} of ${pages}</span><button data-sky="slip-on" data-k="slip-on" ${slipPage < pages - 1 ? "" : "disabled"} aria-label="More slips">${icon("right")}</button>` : ""}
         <button data-sky="close-slips" data-k="close-slips" data-first aria-label="Let the slips go">${icon("close")}</button></div>
       <div class="hung ${checks ? "told-all" : ""}">${checks
         ? view.checks.abilities.map(item => reading(item.name, "Check " + html(item.check), "Save " + html(item.save))).join("")
           + view.checks.skills.map(item => reading(item.name, html(item.bonus))).join("")
-        : list.slice(slipPage * per, (slipPage + 1) * per).map(paper).join("") || '<p class="bare">Nothing hangs here yet.</p>'}</div>`);
+        : shown.map(paper).join("") || '<p class="bare">Nothing hangs here yet.</p>'}</div>`);
   }
   function openSlips(who) {
     if (!living()) return;
@@ -524,6 +543,8 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     $("#round").dataset.tablet = view.phase === "fight" ? "" : view.tale ? "The tale" : "Gathering";
     end.setAttribute("aria-label", bellLabel());
     if (living()) $("#attention").hidden = true;
+    if (view.phase === "fight") document.body.dataset.fight = "1";
+    else delete document.body.dataset.fight;
     post();
     drawPlaque();
     drawSlips();
@@ -548,7 +569,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       case "slips-of": openSlips(plaque); break;
       case "close-slips": closeSlips(); break;
       case "slip-back": slipPage--; render(); break;
-      case "slip-on": slipPage++; render(); break;
+      case "slip-on": slipPage = button.classList.contains("tag-slip") ? (slipPage + 1) % Number(button.dataset.pages) : slipPage + 1; render(); break;
       case "slip-tab": slipTab = slipTab === "checks" ? "abilities" : "checks"; render(); break;
       case "use":
         if (!scene.request("use", dm() ? slips.who : undefined, undefined, {ability:button.dataset.ability})) notify("Waiting for the room to confirm the last change.");

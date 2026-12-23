@@ -223,7 +223,7 @@ function moonRiver(s){
       const wash=(a,t)=>"rgb("+s.blend(a,dye,t).map(q=>Math.round(255*q)).join(",")+")";
       for(const [at,c] of [[0,0x782731],[.12,0xb6412b],[.34,0xffac4a],[.55,0xffce67],
         [.72,0xff9949],[.92,0xb93922],[1,0x711e2a]]){
-        const role=color==="#36162a"||color==="#91ffef"||color==="#ff442b";
+        const role=color==="#36162a"||color==="#91ffef"||color==="#ff442b"||color==="#3fe58c";
         light.addColorStop(at,wash(c,at>.15&&at<.8?(role?.85:.35):.16));
       }
       ctx.fillStyle=light;ctx.fillRect(0,0,w,h);
@@ -391,7 +391,11 @@ function moonRiver(s){
     entries=nodes.map((node,i)=>{
 
       const id=Number(node.dataset.id),phase=id*2.38;
-      const slots=[[-5.7,8.25,.88],[-3.76,7.94,.87],[-1.97,7.22,.86],[-.28,5.93,.83],[-1.05,3.55,.8],[-2.95,2.2,.82],[-3.93,-.52,.79],[-1.72,-2.85,.77]];
+      // Skywell's lanterns make one sweep round the pool in turn order: along the
+      // near water, then back up the far side. Next is always the next one along.
+      const slots=doc.body.classList.contains("skywell")
+        ?[[-5.74,8.31,.88],[-4.13,8.25,.87],[-2.58,7.69,.86],[-1,6.45,.84],[.31,3.55,.82],[-.86,1.09,.81],[-2.52,-.82,.8],[-4.1,-2.2,.79]]
+        :[[-5.7,8.25,.88],[-3.76,7.94,.87],[-1.97,7.22,.86],[-.28,5.93,.83],[-1.05,3.55,.8],[-2.95,2.2,.82],[-3.93,-.52,.79],[-1.72,-2.85,.77]];
       const [x,z,r]=slots[i];
       const base=V(x,0,z);
       const acting=node.classList.contains("active"),aimed=node.classList.contains("aimed");
@@ -460,8 +464,8 @@ function moonRiver(s){
       }else base.lerpVectors(entry.origin,entry.berth,progress);
       const motion=lamp.motion(t,dt,base,lamp.size,ripples);
       const {side}=node.dataset,veiled="veiled" in node.dataset;
-      const lanternColor=wall>.49?"#ff9a38":acting?"#91ffef":aimed?"#ff442b":side==="foe"?"#c56bff":"#ffbb63";
-      const tint=colors[i].setRGB(...s.blend(0xff922c,parseInt(lanternColor.slice(1),16),acting && wall<.49 ? .93 : .63));
+      const lanternColor=wall>.49?"#ff9a38":acting?"#91ffef":aimed?side==="friend"?"#3fe58c":"#ff442b":side==="foe"?"#c56bff":"#ffbb63";
+      const tint=colors[i].setRGB(...s.blend(0xff922c,parseInt(lanternColor.slice(1),16),(acting || aimed && side==="friend") && wall<.49 ? .93 : .63));
       const down=node.classList.contains("down")&&wall<.49;
       const ember=phase+3.1*t+.56*sin(5.73*t-phase);
       const fire=.053*sin(ember)+.032*cos(2.38*ember+phase)+.012*sin(11.52*t+id);

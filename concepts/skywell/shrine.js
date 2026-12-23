@@ -58,8 +58,10 @@ function startShrine(view){
       const age=a-splash.at;
       if(age>=0&&age<2.7)return {point:splashPoint,weight:splash.strength,splashAge:age};
     }
-    if(leaf?.weight)return leaf;
     const lamp=river.positionOf(actorId);
+    // In a fight it keeps its eyes on whoever is acting.
+    if(wall<.5&&lamp&&doc.body.dataset.fight)return {point:lamp,weight:.8};
+    if(leaf?.weight)return leaf;
     const age=a-litAt;
     if(age>=0&&age<5.2&&wall<.5&&lamp&&lamp.z>2.1){
       return {point:lamp,weight:.78*ease(.07,.5,age)*ease(5.2,3.9,age)};
