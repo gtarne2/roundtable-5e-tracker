@@ -389,13 +389,14 @@ const effectControls = (() => {
   }
 
   // R97: conditions named like the 5e ones get their icon (icons/*.svg) in the chip.
-  const CONDITION_ICONS = new Set(["blinded", "charmed", "deafened", "exhaustion", "frightened", "grappled", "incapacitated",
-    "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"]);
+  const CONDITION_ICONS = new Set(["blinded", "charmed", "deafened", "exhaustion", "frightened", "grappled", "hexed", "incapacitated",
+    "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "concentration"]);
   function chip(text, kind, iconName) {
     const result = node("span", text);
     result.className = "status-chip";
     result.dataset.statusKind = kind;
-    const key = String(iconName || "").trim().toLowerCase().split(/[\s(·]/)[0];
+    const word = String(iconName || "").trim().toLowerCase().split(/[\s(·]/)[0];
+    const key = {hex: "hexed", concentrating: "concentration"}[word] || word;
     if (CONDITION_ICONS.has(key)) {
       const mark = node("span");
       mark.className = "ri";

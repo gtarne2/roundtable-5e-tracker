@@ -22,7 +22,7 @@ const INK = "#f3e9d2";
 const DARK = "#1b1f27";
 
 /** Conditions with a badge, by icons/<name>.svg. Must match CONDITION_BADGES in owlbear/tokens.js. */
-const CONDITIONS = ["blinded", "charmed", "concentration", "deafened", "exhaustion", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
+const CONDITIONS = ["blinded", "charmed", "concentration", "deafened", "exhaustion", "frightened", "grappled", "hexed", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
 
 /**
  * R104: badge colours by what a condition does, so a glance says what kind of trouble it is.
@@ -35,6 +35,7 @@ const GROUPS = {
   mind: { colour: "#b388ff", fill: "#271a3d", names: ["charmed", "frightened"] },
   body: { colour: "#81c784", fill: "#17301b", names: ["exhaustion", "poisoned"] },
   focus: { colour: "#4dd0e1", fill: "#0f2f35", names: ["concentration"] },
+  curse: { colour: "#8c9eff", fill: "#1a1f3d", names: ["hexed"] },
   other: { colour: INK, fill: DARK, names: ["other"] },
 };
 function groupOf(name) {

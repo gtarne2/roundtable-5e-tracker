@@ -13,6 +13,7 @@ export const GROUPS = [
   { label: "Senses", colour: "#64b5f6", keys: ["blinded", "deafened", "invisible"] },
   { label: "Mind", colour: "#b388ff", keys: ["charmed", "frightened"] },
   { label: "Body", colour: "#81c784", keys: ["exhaustion", "poisoned"] },
+  { label: "Curse", colour: "#8c9eff", keys: ["hexed"] },
   { label: "Concentrating", colour: "#4dd0e1", keys: ["concentration"] },
 ];
 
@@ -23,6 +24,7 @@ export const RULES = {
   exhaustion: "2014: levels 1–6 (disadvantage on checks, speed halved, disadvantage on attacks and saves, HP max halved, speed 0, death). 2024: each level is −2 to d20 tests and −5 ft speed; level 6 is death. A long rest removes one level.",
   frightened: "Disadvantage on checks and attacks while the source of its fear is in sight. Can't willingly move closer to it.",
   grappled: "Speed 0. Ends if the grappler is incapacitated or it is moved out of reach. 2024: also disadvantage on attacks against anyone but the grappler.",
+  hexed: "Takes an extra 1d6 necrotic damage each time the caster hits it with an attack. Disadvantage on checks with one ability the caster chose. Ends with the caster's concentration.",
   incapacitated: "Can't take actions or reactions. 2024: also no bonus actions, concentration breaks, can't speak, and disadvantage on initiative.",
   invisible: "Can't be seen without magic or a special sense. Attacks against it have disadvantage; its attacks have advantage.",
   paralyzed: "Incapacitated; can't move or speak. Fails Strength and Dexterity saves. Attacks against it have advantage, and hits from within 5 ft are critical hits.",

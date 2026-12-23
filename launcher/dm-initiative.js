@@ -47,9 +47,10 @@ function setupDmInitiative(request, refresh) {
     return mark;
   };
   // R97: our own stroke icons (icons/*.svg, drawn by CSS masks) for the 5e conditions.
-  const CONDITION_ICONS = new Set(["blinded","charmed","deafened","exhaustion","frightened","grappled","incapacitated","invisible","paralyzed","petrified","poisoned","prone","restrained","stunned","unconscious","concentrating"]);
+  const CONDITION_ICONS = new Set(["blinded","charmed","deafened","exhaustion","frightened","grappled","hexed","incapacitated","invisible","paralyzed","petrified","poisoned","prone","restrained","stunned","unconscious","concentrating"]);
   const conditionIcon = name => {
     let key = String(name || "").trim().toLowerCase().split(/[\s(·]/)[0];
+    if (key === "hex") key = "hexed";
     if (key === "concentrating") key = "concentration";
     else if (key === "death-save") key = "death-save";
     else if (!CONDITION_ICONS.has(key)) return null;
@@ -746,7 +747,7 @@ function setupDmInitiative(request, refresh) {
   }
   // Timed conditions (R77): each counts the start or end of a chosen creature's turn, like the
   // player sheet's turn effects. Ended ones stay until the DM clears them.
-  const CONDITIONS = ["Blinded","Charmed","Deafened","Frightened","Grappled","Incapacitated","Invisible","Paralyzed","Petrified","Poisoned","Prone","Restrained","Stunned","Unconscious","Concentrating"];
+  const CONDITIONS = ["Blinded","Charmed","Deafened","Frightened","Grappled","Hexed","Incapacitated","Invisible","Paralyzed","Petrified","Poisoned","Prone","Restrained","Stunned","Unconscious","Concentrating"];
   let timerDraft = {name:"", remaining:"1", ends:"end", anchor:""};
   function timerLabel(timer, rows) {
     if (!timer.remaining) return timer.name + " · ended";
