@@ -42,6 +42,8 @@ jobs:
           "$app" init "$RUNNER_TEMP/party.sqlite3"
           printf '%s\n' '{"mode":"dm","profile":"dm","name":"DM","bind":"127.0.0.1"}' \
             | HOME="$RUNNER_TEMP/home" "$app" serve | head -1 | grep '"role":"dm"'
+      - name: Join a room and check the sheet has the combat scenes
+        run: node tests/mac-player-scenes.cjs "target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party"
       - name: Zip
         run: |
           cd target/macos/package
