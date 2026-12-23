@@ -54,7 +54,7 @@ function head(html) {
       '<button id="' + id + '" class="small" type="button" hidden style="display:none!important">');
   }
   top = replaceOnce(top, '<div id="hint" class="hud">You\'re seated at the table. Drag up or down to look. Your parchment lies on the table below you: tap it to hold it up and read it. Tap a bottle to target it. Space passes the turn. Turn on Sound for the room.</div>',
-    '<div id="hint" class="hud">Tap a bottle to target it. Tap the parchment for Actions and the journal for Turn order and History. Ring the bell to pass the turn. Drag up or down to look.</div>');
+    '<div id="hint" class="hud">Tap a bottle to target it. Tap the parchment for Actions and the journal for Turn order and History. Ring the bell to start the fight and pass each turn. Drag up or down to look.</div>');
   top = replaceOnce(top, '<button id="lookBtn" class="hud" type="button">Look down at your parchment</button>',
     '<button id="lookBtn" class="hud" type="button">Look down at the table</button>');
   top = replaceOnce(top, '<div id="photoBar">', '<div id="photoBar" hidden style="display:none!important">');
@@ -75,8 +75,10 @@ function body(html) {
   js = replaceSpan(js, "const F=[\n", "let N=F.length;", "const F=[];\n");
   edit("let N=F.length;let active=1,round=1,sel=1,openCards=false;", "let N=0;let active=-1,round=1,sel=-1,openCards=false;");
   edit("let PSL=Math.min(.4,rowW()/(N-1));", "let PSL=.4;");
-  edit("wTo=topOf(F[1]).add(new THREE.Vector3(.1,.35,.15))", "wTo=new THREE.Vector3(0,1.2,-1)");
+  edit("wTo=topOf(F[1]).add(new THREE.Vector3(.1,.19,.15))", "wTo=new THREE.Vector3(0,1.2,-1)");
   edit("const CINE=localStorage.getItem('pa-quality')!=='smooth';", "const CINE=PREFS.quality!=='smooth';");
+  edit("+localStorage.getItem('pa-step')|0", "PREFS.step|0");
+  edit("function saveTier(){localStorage.setItem('pa-step',tier)}", "function saveTier(){savePrefs()}");
 
   // Names keep the host's duplicate suffix (" · 2") on the tags and in banners.
   edit("const short=o=>o.side=='ally'?o.n.split(' ')[0]:o.n;", "const short=o=>shortName(o);");
@@ -129,8 +131,8 @@ function body(html) {
  pool.position.set(A.g.position.x,SY+.006,A.g.position.z+.12);pool.material.opacity=(.2+.05*Math.sin(T*1.3))*moonDim;
  {const base=A.g.position,hh=Math.max(.02,Math.min(A.H*.5,A.lvC!=null?A.lvC*A.bs-.07:99));for(let i=0;i<BB;i++){const q=bbS[i];q[1]+=dt*q[3]*.5;if(q[1]>1){q[1]=0;if(Math.random()<.03)sfx('bubble')}bbP[i*3]=base.x+q[0];bbP[i*3+1]=SY+.04+q[1]*hh;bbP[i*3+2]=base.z+q[2]}bbG.attributes.position.needsUpdate=true;bubbles.visible=A.side!='lair'&&A.hp>0}}
 `);
-  edit("  wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.35,.15));wT=0}",
-    "  if(F[active]){wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.35,.15));wT=0}}");
+  edit("  wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.19,.15));wT=0}",
+    "  if(F[active]){wFrom.copy(wisp.position);wTo=topOf(F[active]).add(new THREE.Vector3(.1,.19,.15));wT=0}}");
   edit("function frame(){\n", "function frame(){if(PAUSED){looping=false;return}\n");
   edit("nTick(dt);paperFlush();", "nTick(dt);bridgeTick(dt);paperFlush();");
 
@@ -138,7 +140,7 @@ function body(html) {
   edit("function hud(){", "function hudDemo(){");
   edit("$('dmg').onclick=()=>setHP(F[sel],-amt());\n$('heal').onclick=()=>setHP(F[sel],amt());\n$('next').onclick=nextTurn;\n", "");
   edit("VIEW=1;fillView();$('view').onchange=e=>{VIEW=+e.target.value;F.forEach(o=>label(o));hud()};\n", "");
-  edit("\nsel=1;hud();\nconst envRT", "\nconst envRT");
+  edit("\nsel=1;hud();\n// what the glass", "\n// what the glass");
   edit("function dsUI(){", "function dsUI(){return;");
 
   // Bottles target or inspect, the parchment opens Actions, the journal opens Turn order.
@@ -164,7 +166,7 @@ function body(html) {
   edit(" if(!bOpen){if(sel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(sel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[sel],sel);bookPrev=sel;bookDirty=false}else turnTo(sel,sel>bookPrev?1:-1)}",
     " if(!bOpen){if(bookSel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(bookSel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[bookSel],bookSel);bookPrev=bookSel;bookDirty=false}else turnTo(bookSel,bookSel>bookPrev?1:-1)}");
   edit(" else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[sel],sel)}}", " else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[bookSel],bookSel)}}");
-  edit("function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o)return;", "function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o){bookPrev=i;bookDirty=true;return}");
+  edit("function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o)return;", "function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o&&!(rtHistOn&&i===F.length)){bookPrev=i;bookDirty=true;return}");
   edit("if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){const n=F.length,j=(sel+(side=='L'?n-1:1))%n;sel=j;hud();return true}",
     "if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){bookStep(side=='L'?-1:1);return true}");
   edit("if(hb){sel=hb.object.userData.i;sfx('clink',F[sel]);hud()}else bookDown()}", "if(hb){bookPage(F[hb.object.userData.i]);}else bookDown()}");
@@ -192,6 +194,7 @@ function body(html) {
   edit("watch.',c,PORT?PH-108:PH-56)}\n inkify(x);dogEar(x,'Brewing notes');", "watch.',c,PORT?PH-108:PH-56)}\n inkify(x);dogEar(x,'Turn over');");
 
   // Presentation settings go through the controller (the frame has no storage).
+  edit("const bottlesIn=async()=>null;", "const bottlesIn=()=>rtBottlesIn();");
   edit("$('qBtn').onclick=e=>{e.stopPropagation();localStorage.setItem('pa-quality',CINE?'smooth':'cinematic');location.reload()};",
     "$('qBtn').onclick=e=>{e.stopPropagation();toggleQuality()};");
   edit("$('sndBtn').onclick=e=>{e.stopPropagation();", "$('sndBtn').onclick=e=>{e.stopPropagation();setTimeout(saveSound);");

@@ -33,7 +33,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
     const original = Math.random;
     Math.random = () => position < values.length ? values[position++] : original();
   }, values);
-  const chooseOutcome = (host, value) => host.getByLabel("Table outcome").selectOption(value);
+  const chooseOutcome = (host, value) => host.getByLabel("Result",{exact:true}).selectOption(value);
   const entry = async () => (await state()).combat.rows.find(row=>row.enemy).actions.history[0];
   const history = id => dashboard.locator('#dm-action-history li[data-action-id="' + id + '"]');
   async function preview(id) {
@@ -92,7 +92,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await setDice(.98);
   await rollAttack(first,-1);
   await first.getByText(/No permitted armor class/).waitFor();
-  assert.equal(await first.getByLabel("Table outcome").inputValue(),"table");
+  assert.equal(await first.getByLabel("Result",{exact:true}).inputValue(),"table");
   await first.getByLabel("Target",{exact:true}).selectOption(playerId);
   await first.getByRole("button",{name:"Use suggested outcome"}).click();
   await first.getByLabel("Suggest damage after ruling").check();
@@ -108,7 +108,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await third.getByRole("button",{name:"Use suggested outcome"}).click();
   await share.selectOption("party_name_only");
   await third.getByText(/No permitted armor class/).waitFor();
-  assert.equal(await third.getByLabel("Table outcome").inputValue(),"table");
+  assert.equal(await third.getByLabel("Result",{exact:true}).inputValue(),"table");
   await share.selectOption("vitals");
   await first.getByRole("button",{name:"Use suggested outcome"}).click();
   await third.getByRole("button",{name:"Use suggested outcome"}).click();

@@ -1048,6 +1048,7 @@ function setupDmInitiative(request, refresh) {
       "#dm-action-dialog fieldset > p", "#dm-action-dialog fieldset > div", "#dm-action-dialog details.dm-more",
       '#dm-action-dialog label:has(> input[aria-label="Physical roll total"])', "#dm-area-list tr:has(> th)"].join(", "),
     news:() => el("dm-initiative-status")?.textContent.trim() || "",
+    history:recentEvents,
     recap:() => room?.combat && !room.combat.running && typeof fightRecap === "function" ? fightRecap(room.combat.log) : null,
     // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
     use(id, ruleId, {target}) {
@@ -1115,6 +1116,13 @@ function setupDmInitiative(request, refresh) {
         return true;
       }
       if (action === "next") return board.running && board.current === id && change({kind:"next"});
+      // The scene's bell starts a fight that is set up; Classic's Start still handles missing initiative.
+      if (action === "start") {
+        if (board.running || !board.rows.length) return false;
+        const waiting = unrolled().map(member => member.name);
+        if (waiting.length) return "Waiting for initiative from " + waiting.join(", ") + ". Classic can start without them.";
+        return change({kind:"start"});
+      }
       const row = board.rows.find(item => item.id === id);
       if (!row) return false;
       if (action === "card") {

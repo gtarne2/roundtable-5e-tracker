@@ -27,7 +27,7 @@ window.roundtableScenes = (() => {
       downs:who.downs.length, spells:count(who.spells || [])
     })), key:recap.text};
   }
-  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], plain = "", abilities, checks, use, news, recap}) {
+  function connect({settings, anchor, role, project, dispatch, tools, prompts = [], plain = "", abilities, checks, use, news, recap, history}) {
     const folio = sceneFolio();
     const current = () => registry.find(item => item.id === choice.value);
     // Only a scene that draws letters receives prompts, forms, abilities and monster rules.
@@ -111,6 +111,8 @@ window.roundtableScenes = (() => {
         if (checks) view.checks = checks();
         // The end-of-fight tale, once the fight is over and while its log stands.
         if (recap && view.phase !== "fight") view.tale = sceneTale(recap());
+        // History for the grimoire (R130): the latest entries as plain round and label.
+        if (history) view.history = history().slice(-60).map(({round, label}) => ({round:Number.isInteger(round) ? round : null, label:String(label || "")}));
       } else for (const row of view.rows) delete row.rules;
       nameRows(view);
       if (selection && (selection.encounter !== view.encounter || !view.rows.some(row => row.id === selection.id && !row.masked))) selection = null;

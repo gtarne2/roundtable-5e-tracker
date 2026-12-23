@@ -11,7 +11,7 @@ function setupMonsterActions(el, change, selectRow) {
   const recharge = el("dm-recharge-form");
   const labels = {action:"Action", bonus:"Bonus action", reaction:"Reaction", legendary:"Legendary", manual:"No action slot"};
   const resetLabels = {manual:"Manual / rest", start:"Start of own turn", end:"End of own turn", round:"Round advance"};
-  const outcomes = {table:"Table ruling", hit:"Hit", miss:"Miss", save_success:"Save succeeded", save_failure:"Save failed"};
+  const outcomes = {table:"DM's call", hit:"Hit", miss:"Miss", save_success:"Save succeeded", save_failure:"Save failed"};
   const questions = {attack:"Attack hit or reaction", save:"Saving throw", magic_missile:"Magic Missile reaction"};
   const history = el("dm-action-history");
   let room, row, currentId, busy, draft;
@@ -574,7 +574,7 @@ function setupMonsterActions(el, change, selectRow) {
         useAverage.textContent = critical.checked ? "Use critical average" : "Use printed average";
         useAverage.disabled = !member || !confirmed.checked || averageAmount() == null;
         feedback.textContent = [
-          branch ? "Damage branch: " + branch : "Enter the final amount from the table ruling.",
+          branch ? "Damage branch: " + branch : "No hit or miss chosen: enter the final amount yourself.",
           rolledAmount() == null ? "" : "Rolled suggestion " + rolledAmount(),
           averageAmount() == null ? "" : "Average suggestion " + averageAmount()
         ].filter(Boolean).join(" · ");
@@ -656,7 +656,7 @@ function setupMonsterActions(el, change, selectRow) {
         die === 20 ? "Natural 20 · critical hit candidate" : die === 1 ? "Natural 1 · automatic miss candidate" : "",
         roll?.digital_total == null ? "" : "Digital total " + roll.digital_total,
         compare.checked ? proposed ? "Suggested " + proposed + " using available armor class."
-          : "No permitted armor class or comparable roll. Use a table ruling." : ""
+          : "No armor class to compare with. Choose Hit or Miss, or leave it as DM's call." : ""
       ].filter(Boolean).join(" · ");
     }
     outcome.onchange = () => { derived = null; };
@@ -674,7 +674,7 @@ function setupMonsterActions(el, change, selectRow) {
       const localMode = modeField(box, "Resolution mode", strike.attack_roll || strike.assist_damage ? "assist" : mode.value);
       if (power) box.append(make("p", power.text));
       const total = field(box, "Physical roll total", number(strike.total, -2147483648, 2147483647));
-      const outcome = field(box, "Table outcome", select(outcomes, strike.outcome));
+      const outcome = field(box, "Result", select(outcomes, strike.outcome));
       const assist = strikeFields(box, power, () => strike.target, total, outcome, localMode, strike);
       localMode.onchange = assist.update;
       const readReview = () => ({kind:"review_strike", action_id:entry.input.id, strike_id:strike.id, review:assist.read()});
@@ -806,7 +806,7 @@ function setupMonsterActions(el, change, selectRow) {
           const target = field(group, "Target", select(choices, kept.target ?? defaultTarget));
           const total = field(group, "Physical roll total", number(null, -2147483648, 2147483647));
           if (kept.total) total.value = kept.total;
-          const outcome = field(group, "Table outcome", select(outcomes));
+          const outcome = field(group, "Result", select(outcomes));
           if (kept.outcome) outcome.value = kept.outcome;
           // Rarely used fields wait under More options.
           const extra = make("details");

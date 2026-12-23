@@ -96,10 +96,12 @@ function sceneLetters({sources, plain = "", active, changed}) {
   // card carries one, otherwise the host and its heading.
   function prompts() {
     const found = [], used = new Map();
-    for (const {selector, kind, title} of sources()) {
+    for (const {selector, kind, title, open} of sources()) {
       for (const card of document.querySelectorAll(selector)) {
-        // A card with nothing left to press (a settled death save, say) is not a letter.
-        if (!shown(card, card) || card.closest("[hidden]") || ![...card.querySelectorAll("button")].some(button => shown(button, card))) continue;
+        // A card with nothing left to press (a settled death save, say) is not a letter. An `open`
+        // source also needs a button that still works: once its last choice is spent, the letter goes.
+        if (!shown(card, card) || card.closest("[hidden]")
+          || ![...card.querySelectorAll("button")].some(button => shown(button, card) && !(open && button.disabled))) continue;
         const own = card.dataset.offerId || card.dataset.id || card.dataset.call;
         const base = own || (card.parentElement?.id || selector) + ":" + hash(clean(card.querySelector("strong,h2,h3,h4,p")?.textContent || card.textContent).slice(0, 80));
         const n = (used.get(base) || 0) + 1;

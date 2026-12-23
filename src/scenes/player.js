@@ -84,11 +84,17 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
       {selector:"#party-saves > *", kind:"save"}, {selector:"#party-templates > *", kind:"save"},
       {selector:"#concentration-save", kind:"conc"},
       // At 0 HP the sheet's death-save box is a letter: the d20 they rolled, or Success / Failure.
-      {selector:"[data-death-saves]", kind:"save", title:"Death saves"}
+      {selector:"[data-death-saves]", kind:"save", title:"Death saves"},
+      // After an attack, hit riders (Sneak Attack, maneuvers) come as one short letter; it goes once
+      // nothing in it can still be used, or when the turn moves on.
+      {selector:".strike-followup", kind:"attack", title:"If it hit", open:true},
+      {selector:"#attack-riders", kind:"attack", title:"If it hit", open:true}
     ],
     // A cast letter keeps the slot, targets, healing and damage; map shape settings and hints stay on the sheet.
     plain:["#cast-map-field details", "#cast-map-field .hint", "#cast-save-field > p.hint:not(#cast-save-rule)", "#cast-roll-preview",
       "#cast-summon-preview", "[data-death-saves] .death-save-head > strong", "[data-death-saves] .death-save-label"].join(", "),
+    // The grimoire's History page: this sheet's own activity, as in the Classic panel.
+    history:() => previewEncounter.current().progress?.activity || [],
     // The end-of-fight tale on the parchment, from the same log as the sheet's recap.
     recap() {
       const order = board();

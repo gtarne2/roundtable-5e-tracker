@@ -113,7 +113,7 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
       await strike.getByRole("button",{name:"Roll d20",exact:true}).click();
     }
     await strike.getByLabel("Physical roll total").fill("68311");
-    await strike.getByLabel("Table outcome").selectOption(test.miss?"miss":"hit");
+    await strike.getByLabel("Result",{exact:true}).selectOption(test.miss?"miss":"hit");
   }
   await dialog.getByLabel("Private note or ruling override").fill("Private table note for the damage test.");
   await button("Record action").click();
