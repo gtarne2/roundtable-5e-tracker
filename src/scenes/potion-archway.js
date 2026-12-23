@@ -159,9 +159,12 @@ function rtDrop(o) {
 var rtSeats = [];
 function rtSize(o) { return o.rider != null ? .55 : (o.side === "foe" && o.max > 40 ? 1.15 : 1) * (o.shape === "jug" && o.side !== "lair" ? .86 : 1); }
 const rtReach = o => (o.side === "lair" ? .55 : Math.max(...SHAPES[o.shape].map(p => p[0]))) * (o.bs || BS * rtSize(o));
+// How far forward of the sill's middle line a bottle stands: seats alternate, and a wide one is held back
+// far enough that its glass stays behind its own name tag, which stands .26 in front of that line.
+const rtDepth = (o, s, dz) => Math.min((s % 2 ? .06 : -.06) + dz, o ? .225 - rtReach(o) : Infinity);
 function rtSlot(i) {
   const at = rtSeats[i] || {s:i, x:(i - (N - 1) / 2) * PSL, dz:0};
-  return {s:at.s, x:at.x, z:WZ - .36 + (at.s % 2 ? .06 : -.06) + at.dz};
+  return {s:at.s, x:at.x, z:WZ - .36 + rtDepth(F[i], at.s, at.dz)};
 }
 function rtLayout() {
   const here = new Map(F.map(o => [o.id, o]));
@@ -178,7 +181,7 @@ function rtLayout() {
     });
     place++;
   });
-  const depth = p => (p.s % 2 ? .06 : -.06) + p.dz;
+  const depth = p => rtDepth(p.o, p.s, p.dz);
   const need = (a, b) => {
     const apart = rtReach(a.o) + rtReach(b.o) + (b.rode ? .035 : .02), dz = depth(a) - depth(b);
     return Math.sqrt(Math.max(0, apart * apart - dz * dz));
