@@ -159,9 +159,12 @@ function rtDrop(o) {
 var rtSeats = [];
 function rtSize(o) { return o.rider != null ? .55 : (o.side === "foe" && o.max > 40 ? 1.15 : 1) * (o.shape === "jug" && o.side !== "lair" ? .86 : 1); }
 const rtReach = o => (o.side === "lair" ? .55 : Math.max(...SHAPES[o.shape].map(p => p[0]))) * (o.bs || BS * rtSize(o));
+// How far forward of the sill's middle line a bottle stands: seats alternate, and a wide one is held back
+// far enough that its glass stays behind its own name tag, which stands .26 in front of that line.
+const rtDepth = (o, s, dz) => Math.min((s % 2 ? .06 : -.06) + dz, o ? .225 - rtReach(o) : Infinity);
 function rtSlot(i) {
   const at = rtSeats[i] || {s:i, x:(i - (N - 1) / 2) * PSL, dz:0};
-  return {s:at.s, x:at.x, z:WZ - .36 + (at.s % 2 ? .06 : -.06) + at.dz};
+  return {s:at.s, x:at.x, z:WZ - .36 + rtDepth(F[i], at.s, at.dz)};
 }
 function rtLayout() {
   const here = new Map(F.map(o => [o.id, o]));
@@ -178,7 +181,7 @@ function rtLayout() {
     });
     place++;
   });
-  const depth = p => (p.s % 2 ? .06 : -.06) + p.dz;
+  const depth = p => rtDepth(p.o, p.s, p.dz);
   const need = (a, b) => {
     const apart = rtReach(a.o) + rtReach(b.o) + (b.rode ? .035 : .02), dz = depth(a) - depth(b);
     return Math.sqrt(Math.max(0, apart * apart - dz * dz));
@@ -224,7 +227,7 @@ function rtRoster(fresh, previous) {
   F.forEach((o, i) => { o.hit.userData.i = i; });
   active = F.findIndex(o => o.id === rtView.acting);
   sel = F.findIndex(o => o.id === scene.target);
-  if (rtHistOn) bookSel = F.length;
+  if (rtHistOn) bookSel = F.length; else if (rtAbOn) bookSel = F.length + 1;
 }
 
 // The first shelf usually arrives while the room is still getting ready. Waiting a moment for it lets the bottles'
@@ -413,15 +416,17 @@ function openBook() {
   if (!rtView) return;
   if (narrow()) { openLedger(); return; }
   if (bookHold) return;
+  // Opened afresh, the book shows a combatant.
+  rtHistOn = rtAbOn = false;
   if (!rtPageable(F[bookSel])) {
-    rtHistOn = false;
     const start = [scene.target, rtView.acting].map(id => F.findIndex(o => o.id === id)).find(i => rtPageable(F[i]));
     bookSel = start ?? F.findIndex(rtPageable);
   }
   bookDirty = true; bookUp();
 }
-function bookPage(o) { if (rtPageable(o)) { rtHistOn = false; bookSel = F.indexOf(o); sfx("clink", o); } }
+function bookPage(o) { if (rtPageable(o)) { rtHistOn = rtAbOn = false; bookSel = F.indexOf(o); sfx("clink", o); } }
 function bookStep(dir) {
+  if (rtAbOn) { rtAbStep(dir); return; }
   rtHistOn = false;
   for (let k = 1; k <= F.length; k++) {
     const i = (bookSel + dir * k + F.length * 2) % F.length;
@@ -451,7 +456,7 @@ var rtHistOn = false, rtHistSpread = 0, rtHistBack = -1;
 function rtHistory() {
   if (!rtView) return;
   if (narrow()) { rtRequest("history"); return; }
-  rtHistBack = rtHistOn ? rtHistBack : bookSel; rtHistOn = true; rtHistSpread = 0;
+  rtHistBack = rtHistOn ? rtHistBack : bookSel; rtHistOn = true; rtAbOn = false; rtHistSpread = 0;
   bookSel = F.length; bookDirty = true;
   if (!bookHold) bookUp();
 }
@@ -492,8 +497,143 @@ function rtHistPage(c, side) {
   }
   corner(x, side === "L", side === "L" ? "back" : "next");
 }
+// Spreads after the last combatant's page: History, and the player's abilities.
+const rtExtra = i => (rtHistOn && i === F.length) || (rtAbOn && i === F.length + 1);
+
+/* Spells and abilities (R143): the player's own, in the sheet's words. The left page lists them under
+   every slot and resource; the right page is the one being read, with what it can do from here. A small
+   open book beside a line on the parchment opens the book at that page. */
+var rtNear = 0;
+// The book comes closer while it is being read.
+function rtBookNear(dt) { rtNear += ((rtAbOn && bookHold ? 1 : 0) - rtNear) * Math.min(1, dt * 5); return rtNear * .065; }
+var rtAbOn = false, rtAbId = null, rtAbPart = 0, rtAbParts = 1, rtAbList = -1;
+const rtPages = () => rtView?.pages || [];
+const rtAbPage = () => rtPages().find(page => page.id === rtAbId) || rtPages()[0];
+const rtOrdinal = n => n + (["th", "st", "nd", "rd"][n] || "th");
+const rtPoolName = pool => pool.slot ? (pool.pact ? "Pact " : "") + rtOrdinal(pool.slot) : pool.name;
+// Read one ability; without an ID, the page last read.
+function rtRead(id) {
+  if (!rtPages().length) return;
+  if (id != null) { rtAbId = id; rtAbPart = 0; }
+  rtAbList = -1;
+  if (narrow()) { rtOpen("read"); return; }
+  rtHistOn = false; rtAbOn = true; bookSel = F.length + 1; bookDirty = true;
+  if (bookHold) sfx("paper"); else bookUp();
+}
+// The folded corners read on through a long text, then turn to the next ability.
+function rtAbStep(dir) {
+  const pages = rtPages(), at = pages.indexOf(rtAbPage());
+  if (dir > 0 && rtAbPart + 1 < rtAbParts) rtAbPart++;
+  else if (dir < 0 && rtAbPart > 0) rtAbPart--;
+  else if (pages.length) { rtAbId = pages[(at + dir + pages.length) % pages.length].id; rtAbPart = 0; rtAbList = -1; }
+  sfx("paper"); bookDirty = true;
+}
+function rtAbUse(use) {
+  if (!rtRequest("use", undefined, undefined, {ability:use.id})) return;
+  rtUsing = performance.now(); sfx("whoosh");
+  if (bookHold) bookDown(); else if (rtPanel) rtClose();
+}
+// Resources as they would be ticked off in ink: a ring for each, filled while it is left.
+function rtAbPools(x, px, y, width) {
+  const font = '26px "Alegreya Sans", sans-serif', right = px + width;
+  let cx = px, rows = 1;
+  for (const pool of rtView?.pools || []) {
+    x.font = font;
+    const name = fitName(x, rtPoolName(pool), 330), count = pool.capacity > 6 ? pool.remaining + " / " + pool.capacity : "";
+    const w = x.measureText(name).width + 10 + (count ? x.measureText(count).width : pool.capacity * 20);
+    if (cx > px && cx + w > right) { if (rows === 5) break; cx = px; y += 36; rows++; }
+    bookInk(x, name, cx, y, font, pool.remaining ? "#3e2a14" : "#8a7458");
+    let rx = cx + x.measureText(name).width + 10;
+    if (count) bookInk(x, count, rx, y, font, "#7a3a10");
+    else for (let k = 0; k < pool.capacity; k++, rx += 20) {
+      x.strokeStyle = "#7a3a10"; x.fillStyle = "#7a3a10"; x.lineWidth = 2; x.beginPath(); x.arc(rx + 8, y - 9, 7, 0, 7);
+      if (k < pool.remaining) x.fill(); x.stroke();
+    }
+    cx += w + 26;
+  }
+  return y;
+}
+function rtAbLeft(c) {
+  const x = c.getContext("2d"), L = 86, pages = rtPages(), open = rtAbPage(), own = F.find(o => o.row.kind === "You");
+  x.drawImage(baseL, 0, 0); bookText = [];
+  bookInk(x, "Spells & abilities", L, 118, '54px "IM Fell English SC", serif', "#2a1708");
+  if (own) {
+    x.font = 'italic 26px "IM Fell English", serif';
+    bookInk(x, fitName(x, "‹ " + shortName(own) + "’s page", 230), BPX - 90, 160, 'italic 26px "IM Fell English", serif', "#2c4c86", "right");
+    hitBox("L", BPX - 330, 130, BPX - 60, 176, () => bookPage(own)); bookHits.at(-1).label = "own page";
+  }
+  bookInk(x, "What you have left", L + 2, 160, 'italic 26px "IM Fell English", serif', "#6a4a28");
+  let y = rtView?.pools?.length ? rtAbPools(x, L, 206, BPX - L - 90) : 170;
+  y += 22; x.strokeStyle = "rgba(90,50,20,.45)"; x.lineWidth = 3; x.beginPath(); x.moveTo(L, y); x.quadraticCurveTo(BPX / 2, y + 10, BPX - 90, y - 2); x.stroke();
+  // The list, under its headings, as many lines to a page as fit.
+  const top = y + 44, lists = [[]];
+  let ly = top, group = null;
+  for (const page of pages) {
+    const need = page.group === group ? 40 : 86;
+    if (ly + need > BPY - 142 && lists.at(-1).length) { lists.push([]); ly = top; group = null; }
+    if (page.group !== group) { group = page.group; lists.at(-1).push({head:group, y:ly}); ly += 40; }
+    lists.at(-1).push({page, y:ly}); ly += 40;
+  }
+  const at = rtAbList >= 0 ? Math.min(rtAbList, lists.length - 1) : Math.max(0, lists.findIndex(list => list.some(line => line.page === open)));
+  for (const {head, page, y:py} of lists[at]) {
+    if (head) { bookInk(x, head, L, py, '29px "IM Fell English SC", serif', "#6a3a14"); continue; }
+    const usable = page.uses.some(use => use.ok), font = (page === open ? "600 " : "") + '28px "Alegreya Sans", sans-serif';
+    x.font = font;
+    const name = fitName(x, page.name, BPX - L - 120);
+    bookInk(x, name, L + 18, py, font, usable ? "#2a1708" : "#7a6448");
+    if (page === open) { x.strokeStyle = "rgba(40,20,8,.5)"; x.lineWidth = 2; x.beginPath(); x.moveTo(L + 18, py + 7); x.lineTo(L + 18 + x.measureText(name).width, py + 8); x.stroke(); }
+    hitBox("L", L, py - 29, BPX - 80, py + 11, () => { rtAbList = at; rtAbId = page.id; rtAbPart = 0; sfx("paper"); });
+    bookHits.at(-1).label = "read " + page.name;
+  }
+  if (at > 0) bookButton(x, "L", "‹ Earlier", 350, BPY - 82, 160, "#5a3414", () => { rtAbList = at - 1; sfx("paper"); });
+  if (at + 1 < lists.length) bookButton(x, "L", "More ›", 540, BPY - 82, 160, "#5a3414", () => { rtAbList = at + 1; sfx("paper"); });
+  corner(x, true, "back");
+}
+function rtAbRight(c) {
+  const x = c.getContext("2d"), page = rtAbPage(), L = 82, W = BPX - L - 96;
+  x.drawImage(baseR, 0, 0);
+  if (!page) { bookInk(x, "Nothing written here yet.", L, 140, 'italic 30px "IM Fell English", serif', "#5a3414"); corner(x, false, "next"); return; }
+  x.font = '50px "IM Fell English SC", serif';
+  bookInk(x, fitName(x, page.name, W), L, 118, x.font, "#2a1708");
+  x.font = 'italic 27px "IM Fell English", serif';
+  bookInk(x, fitName(x, page.hint, W), L + 2, 158, x.font, "#6a4a28");
+  x.strokeStyle = "rgba(90,50,20,.45)"; x.lineWidth = 3; x.beginPath(); x.moveTo(L, 180); x.quadraticCurveTo(BPX / 2, 190, BPX - 92, 178); x.stroke();
+  // What it can do from here stands at the foot of the page, whichever part of the text is open.
+  const why = page.uses.find(use => !use.ok && use.why)?.why || "";
+  let foot = BPY - 142 - page.uses.length * 74 - (why ? 34 : 0);
+  // The text: the numbers first, then the rules, cut into parts that fit.
+  const lines = [], put = (text, font, col, gap) => {
+    x.font = font;
+    wrap(x, text, W).forEach((line, k) => lines.push({line, font, col, gap:k ? 0 : gap}));
+  };
+  const bold = '600 25px "Alegreya Sans", sans-serif';
+  let run = "";
+  x.font = bold;
+  for (const [label, value] of page.facts) {
+    const fact = label + " " + value, joined = run ? run + "  ·  " + fact : fact;
+    if (run && x.measureText(joined).width > W) { put(run, bold, "#5a2a0a", 0); run = fact; } else run = joined;
+  }
+  if (run) put(run, bold, "#5a2a0a", 0);
+  page.text.forEach((text, k) => put(text, '26px "Alegreya Sans", sans-serif', "#2a1708", k ? 9 : page.facts.length ? 14 : 0));
+  if (!page.text.length) put("Your sheet has no description for this one.", 'italic 26px "IM Fell English", serif', "#6a4a28", 14);
+  const parts = [[]];
+  let y = 226;
+  for (const item of lines) {
+    if (y + item.gap > foot && parts.at(-1).length) { parts.push([]); y = 226; }
+    y += parts.at(-1).length ? item.gap : 0;
+    parts.at(-1).push({...item, y}); y += 32;
+  }
+  rtAbParts = parts.length; rtAbPart = Math.min(rtAbPart, parts.length - 1);
+  for (const item of parts[rtAbPart]) bookInk(x, item.line, L, item.y, item.font, item.col);
+  if (parts.length > 1) bookInk(x, rtAbPart + 1 + " of " + parts.length, BPX / 2, BPY - 58, 'italic 24px "IM Fell English", serif', "#7a5a38", "center");
+  if (why) { x.font = 'italic 25px "IM Fell English", serif'; bookInk(x, fitName(x, why, W), BPX / 2, foot + 40, x.font, "#8a3a1a", "center"); foot += 34; }
+  const free = !rtView.busy && !scene.pending;
+  page.uses.forEach((use, k) => bookButton(x, "R", use.label, BPX / 2, foot + 66 + k * 74, 380, "#2c4c86", () => rtAbUse(use), use.ok && free));
+  corner(x, false, rtAbPart + 1 < parts.length ? "read on" : "next");
+}
 function drawLeft(c, o, i) {
   if (rtHistOn && i === F.length) return rtHistPage(c, "L");
+  if (rtAbOn && i === F.length + 1) return rtAbLeft(c);
   const x = c.getContext("2d"); x.drawImage(baseL, 0, 0); bookText = [];
   const L = 86;
   if (!o || !rtView) { bookInk(x, "No one at the table yet", L, 140, 'italic 34px "IM Fell English", serif', "#5a3414"); corner(x, true, "back"); return; }
@@ -523,7 +663,8 @@ function drawLeft(c, o, i) {
     x.globalAlpha = .75; x.fillStyle = g; x.fillRect(L + 3, y + 35, (bw - 6) * f, 14); x.globalAlpha = 1;
   } else bookInk(x, o.side === "foe" ? "How hurt it is stays with the DM." : "Their health is theirs to share.", L, y, 'italic 29px "IM Fell English", serif', "#5a3414");
   y = 400;
-  if (row.resources?.length) {
+  if (row.kind === "You" && rtView.pools?.length) y = rtAbPools(x, L, y, BPX - L - 90) + 64;
+  else if (row.resources?.length) {
     for (const item of row.resources.slice(0, 4)) {
       bookInk(x, item.name, L, y, '28px "Alegreya Sans", sans-serif', "#3e2a14");
       bookInk(x, item.remaining + " / " + item.capacity, BPX - 100, y, '28px "Alegreya Sans", sans-serif', "#3e2a14", "right"); y += 40;
@@ -544,6 +685,7 @@ function drawLeft(c, o, i) {
 // Right page: what can be done from here, then the turn order.
 function drawRight(c, o, i) {
   if (rtHistOn && i === F.length) return rtHistPage(c, "R");
+  if (rtAbOn && i === F.length + 1) return rtAbRight(c);
   const x = c.getContext("2d"); x.drawImage(baseR, 0, 0);
   const M = BPX / 2 + 6, dm = rtView?.role === "dm", row = o?.row;
   let y = 110;
@@ -571,6 +713,19 @@ function drawRight(c, o, i) {
       () => { scene.setTarget(scene.target === o.id ? null : o.id); bookDirty = true; });
     if (actions) bookButton(x, "R", "Actions", M + 130, y + 40, 230, "#2c4c86", () => { bookDown(); rtPaperFor = dm ? o.id : null; rtPage = 0; pickUp(); });
     y += 96;
+  }
+  if (row?.kind === "You" && rtPages().length) { bookButton(x, "R", "Spells & abilities", M, y + 18, 490, "#5a3414", () => rtRead(null)); y += 74; }
+  // A companion's own bonus action, such as an Eldritch Cannon's, with what it does.
+  for (const page of rtPages().filter(item => row && item.companion === row.id)) {
+    bookInk(x, "What it does", M, y, '38px "IM Fell English SC", serif', "#3a220e", "center"); y += 40;
+    x.font = '25px "Alegreya Sans", sans-serif';
+    const lines = page.text.flatMap(text => wrap(x, text, BPX - 176));
+    lines.slice(0, 8).forEach((line, k) => { bookInk(x, line + (k === 7 && lines.length > 8 ? " …" : ""), 78, y, '25px "Alegreya Sans", sans-serif', "#2a1708"); y += 31; });
+    if (page.hint) { bookInk(x, page.hint, 78, y + 4, 'italic 25px "IM Fell English", serif', "#6a4a28"); y += 34; }
+    if (lines.length > 8) { bookInk(x, "Read all ›", BPX - 100, y - 30, 'italic 26px "IM Fell English", serif', "#2c4c86", "right"); hitBox("R", BPX - 260, y - 62, BPX - 80, y - 16, () => rtRead(page.id)); }
+    const use = page.uses[0];
+    if (use.why) { bookInk(x, use.why, M, y + 14, 'italic 25px "IM Fell English", serif', "#8a3a1a", "center"); y += 32; }
+    bookButton(x, "R", use.label, M, y + 46, 440, "#2c4c86", () => rtAbUse(use), use.ok && !rtView.busy && !scene.pending); y += 96;
   }
   // The order, top to bottom; the open page is underlined.
   x.strokeStyle = "rgba(90,50,20,.3)"; x.lineWidth = 1.5; x.beginPath(); x.moveTo(70, y - 20); x.lineTo(BPX - 90, y - 20); x.stroke();
@@ -630,11 +785,29 @@ function rtInspector(row) {
       <input id="rtAmount" type="number" inputmode="numeric" min="1" max="100000" required placeholder="Amount">
       <button type="button" data-rt="adjust" data-edit="damage" class="hit">Damage</button><button type="button" data-rt="adjust" data-edit="heal" class="heal">Heal</button></div>` : ""}
     <div class="rt-choices">
+      ${rtPages().filter(page => page.companion === row.id).map(page => rtUseButton(page.uses[0])).join("")}
+      ${row.kind === "You" && rtPages().length ? '<button type="button" data-rt="reads">Spells &amp; abilities</button>' : ""}
       ${(dm ? row.actions === true && enemy : row.kind === "You") ? '<button type="button" data-rt="actions-row">Actions</button>' : ""}
       <button type="button" data-rt="aim">${scene.target === row.id ? "Clear target" : "Set target"}</button>
       ${dm && enemy ? `<button type="button" data-rt="reveal" data-edit="reveal">${row.revealed ? "Hide from players" : "Reveal to players"}</button>` : ""}
     </div>
     <button type="button" class="rt-wide" data-rt="${dm ? "card" : "sheet"}">${dm ? "Full card in Classic" : "Combat sheet"} ›</button>`;
+}
+// Phones read in the drawer: every ability, then the one that was tapped.
+const rtUseButton = use => `<button type="button" data-rt="use" data-edit data-id="${rtEsc(use.id)}" ${use.ok ? "" : "data-off"}>${rtEsc(use.label)}</button>`;
+function rtReader(page) {
+  return `<header><h2>${rtEsc(page.name)}</h2><button type="button" data-rt="reads">All</button><button type="button" data-rt="close" aria-label="Close">×</button></header>
+    <p class="rt-meta">${rtEsc(page.hint || page.group)}</p>
+    ${page.uses.length ? `<div class="rt-choices">${page.uses.map(rtUseButton).join("")}</div>` : ""}
+    ${page.uses.filter(use => !use.ok && use.why).slice(0, 1).map(use => `<p class="rt-meta">${rtEsc(use.why)}</p>`).join("")}
+    <dl class="rt-res">${page.facts.map(([label, value]) => `<dt>${rtEsc(label)}</dt><dd>${rtEsc(value)}</dd>`).join("")}</dl>
+    <div class="rt-prose">${page.text.map(text => `<p>${rtEsc(text)}</p>`).join("") || "<p>Your sheet has no description for this one.</p>"}</div>`;
+}
+function rtReaderList() {
+  return `<header><h2>Spells &amp; abilities</h2><button type="button" data-rt="close" aria-label="Close">×</button></header>
+    <dl class="rt-res">${(rtView.pools || []).map(pool => `<dt>${rtEsc(pool.name)}</dt><dd>${pool.remaining} / ${pool.capacity}</dd>`).join("")}</dl>
+    <div class="rt-list">${rtPages().map(page => `<button type="button" class="rt-entry" data-rt="read" data-id="${rtEsc(page.id)}"><span class="rt-score"></span>
+      <span class="rt-name">${rtEsc(page.name)}</span><small>${rtEsc(page.hint || page.group)}</small></button>`).join("")}</div>`;
 }
 var rtPanelBack = false, rtLastPanel = "";
 function rtRender() {
@@ -644,7 +817,8 @@ function rtRender() {
   $("rtJournal").setAttribute("aria-expanded", String(rtPanel === "ledger"));
   rtBox.hidden = !rtPanel;
   document.body.classList.toggle("rt-reading", Boolean(rtPanel));
-  const html = rtPanel === "ledger" ? rtLedger() : rtPanel === "inspect" ? rtInspector(rtRow(rtInspect)) : "";
+  const html = rtPanel === "ledger" ? rtLedger() : rtPanel === "inspect" ? rtInspector(rtRow(rtInspect))
+    : rtPanel === "read" && rtAbPage() ? rtReader(rtAbPage()) : rtPanel === "reads" ? rtReaderList() : "";
   if (html === rtLastPanel) return;
   const focus = document.activeElement, amount = $("rtAmount")?.value, top = rtBox.querySelector(".rt-list")?.scrollTop;
   rtBox.innerHTML = rtLastPanel = html;
@@ -680,6 +854,13 @@ document.addEventListener("click", event => {
     case "actions-row": return rtRequest("actions", rtView.role === "player" ? undefined : rtInspect);
     case "ledger": return openLedger();
     case "history": return rtRequest("history");
+    case "reads": return rtOpen("reads");
+    case "read": return rtRead(id);
+    case "use": {
+      const use = rtPages().flatMap(page => page.uses).find(item => item.id === id);
+      if (use?.ok) rtAbUse(use); else rtNotify(use?.why || "That is not available right now.");
+      return;
+    }
     case "close": return rtClose();
     case "back": rtPanel = "ledger"; rtInspect = null; rtLastPanel = ""; return rtRender();
     case "classic": return rtRequest("classic");
@@ -725,16 +906,42 @@ function rtPaperState() {
   if (!rtView) return null;
   const player = rtView.role === "player", own = player ? rtView.rows.find(row => row.kind === "You") : null;
   const pickActions = rtActionsId(), who = player ? own : rtRow(pickActions.id);
-  const list = player ? (rtView.abilities || []).map(a => ({id:a.id, name:a.name, hint:[a.hint, a.cost].filter(Boolean).join(" · "), ok:a.ok, kind:a.kind}))
+  const read = new Set(rtPages().map(page => page.id));
+  const list = player ? (rtView.abilities || []).map(a => ({read:read.has(a.id), id:a.id, name:a.name, hint:[a.hint, a.cost].filter(Boolean).join(" · "), ok:a.ok, kind:a.kind}))
     : (who?.rules || []).map(r => ({id:r.id, name:r.name, hint:[{action:"action", bonus:"bonus", reaction:"reaction", legendary:"legendary", manual:"free"}[r.cost] || r.cost,
       r.uses && r.uses[0] + " of " + r.uses[1] + " left"].filter(Boolean).join(" · "), ok:r.ready, kind:"rule"}));
   return {player, who:who?.id ?? null, title:player ? (own ? own.name : "Your sheet") : who ? who.name : "Monster actions",
     acting:rtRow(rtView.acting)?.name || "", target:rtRow(scene.target)?.name || "", list, holding, flipped, page:rtPage,
-    resources:(own?.resources || []).slice(0, 4), budget:who?.budget || null, news:rtView.news || "", PORT, fontsDone,
+    purse:player ? rtPurse(own) : [], budget:who?.budget || null, news:rtView.news || "", PORT, fontsDone,
     checks:player ? rtView.checks || null : null, say:rtSay,
     flash:flashRow, f:flashT > 0 ? Math.round(flashT * 30) : 0};
 }
-const rtPer = () => Math.max(3, Math.floor((PH - (PORT ? 330 : 270)) / (PORT ? 66 : 56)));
+// What is left to spend, in one line or two at the head of the parchment: spell slots, then the rest.
+function rtPurse(own) {
+  const pools = rtView.pools || own?.resources || [], left = pool => rtPoolName(pool) + " " + pool.remaining + "/" + pool.capacity;
+  const slots = pools.filter(pool => pool.slot), parts = pools.filter(pool => !pool.slot).map(left);
+  if (slots.length) parts.unshift("Slots " + slots.map(left).join(", "));
+  px.save(); px.font = 'italic 24px "IM Fell English", serif';
+  const width = PW - 2 * (PORT ? 60 : 70), lines = [];
+  for (const part of parts) {
+    const joined = lines.length ? lines.at(-1) + "   ·   " + part : part;
+    if (lines.length && px.measureText(joined).width <= width) lines[lines.length - 1] = joined;
+    else if (lines.length < 2) lines.push(fitName(px, part, width));
+    else { lines[1] = fitName(px, joined, width); break; }
+  }
+  px.restore();
+  return lines;
+}
+const rtPer = (purse = 1) => Math.max(3, Math.floor((PH - (PORT ? 330 : 270) - (purse > 1 ? 26 : 0)) / (PORT ? 66 : 56)));
+// The open book beside a line: tap it to read what the ability does.
+function rtBookMark(x, cx, cy) {
+  x.save(); x.translate(cx, cy); x.strokeStyle = "rgba(110,58,20,.85)"; x.fillStyle = "rgba(255,248,226,.55)"; x.lineWidth = 2.2; x.lineJoin = "round";
+  for (const s of [-1, 1]) {
+    x.beginPath(); x.moveTo(0, -7); x.quadraticCurveTo(s * 8, -14, s * 17, -9); x.lineTo(s * 17, 9); x.quadraticCurveTo(s * 8, 4, 0, 11); x.closePath(); x.fill(); x.stroke();
+    x.lineWidth = 1.3; x.beginPath(); x.moveTo(s * 5, -4); x.lineTo(s * 13, -4.5); x.moveTo(s * 5, 1); x.lineTo(s * 13, .5); x.stroke(); x.lineWidth = 2.2;
+  }
+  x.restore();
+}
 function sigF() { return JSON.stringify(rtPaperState()); }
 function sigB() { return JSON.stringify([rtPaperState(), "back"]); }
 // One side of the parchment: a header, a page of ability lines, and a footer.
@@ -743,7 +950,7 @@ function rtPaperSide(x, st, side) {
   const hits = [];
   if (!st) return hits;
   if (side === "back" && st.player) return rtChecksSide(x, st);
-  const L = PORT ? 60 : 70, per = rtPer(), pages = Math.max(1, Math.ceil(st.list.length / per));
+  const L = PORT ? 60 : 70, per = rtPer(st.purse.length), pages = Math.max(1, Math.ceil(st.list.length / per));
   const page = Math.min(pages - 1, st.page + (side === "back" && !st.player ? 1 : 0));
   x.textAlign = "left"; x.fillStyle = "#3a220e"; x.font = (PORT ? 50 : 56) + 'px "IM Fell English SC", serif';
   x.fillText(fitName(x, st.player ? st.title.split(" ")[0] + "’s abilities" : st.title, PW - 2 * L - (PORT ? 0 : 330)), L, PORT ? 96 : 100);
@@ -751,9 +958,8 @@ function rtPaperSide(x, st, side) {
   const aim = st.target ? "Target: " + st.target : "No target yet";
   if (PORT) x.fillText(fitName(x, aim, PW - 2 * L), L, 140); else { x.textAlign = "right"; x.fillText(fitName(x, aim, 320), PW - L, 98); x.textAlign = "left"; }
   let top = PORT ? 162 : 126;
-  const extra = st.resources.length ? st.resources.map(r => r.name + " " + r.remaining + "/" + r.capacity).join("   ·   ")
-    : st.budget ? st.budget.map((ready, i) => ["Action", "Bonus", "Reaction"][i] + (ready ? " ready" : " spent")).join("   ·   ") : "";
-  if (extra) { x.font = 'italic 24px "IM Fell English", serif'; x.fillStyle = "#7a4a1a"; x.fillText(fitName(x, extra, PW - 2 * L), L, top + 6); top += 26; }
+  const extra = st.budget ? st.budget.map((ready, i) => ["Action", "Bonus", "Reaction"][i] + (ready ? " ready" : " spent")).join("   ·   ") : "";
+  for (const line of extra ? [extra] : st.purse) { x.font = 'italic 24px "IM Fell English", serif'; x.fillStyle = "#7a4a1a"; x.fillText(fitName(x, line, PW - 2 * L), L, top + 6); top += 26; }
   x.strokeStyle = "rgba(90,50,20,.45)"; x.lineWidth = 2; x.beginPath(); x.moveTo(60, top); x.lineTo(PW - 60, top); x.stroke();
   const shown = side === "back" && page === st.page ? [] : st.list.slice(page * per, page * per + per), rh = PORT ? 66 : 56;
   let y = top + 14;
@@ -763,30 +969,32 @@ function rtPaperSide(x, st, side) {
     wrap(x, say, PW - 160).forEach((line, k) => x.fillText(line, PW / 2, y + 90 + k * 40));
   }
   shown.forEach((a, k) => {
-    const y0 = y + k * rh, y1 = y0 + rh, j = page * per + k, ny = y0 + rh * .62;
+    const y0 = y + k * rh, y1 = y0 + rh, j = page * per + k, ny = y0 + rh * .62, nx = L + (a.read ? 50 : 4), nw = PW - L - nx - (PORT ? 196 : 296);
+    if (a.read) { rtBookMark(x, L + 18, y0 + rh / 2); hits.push({x0:50, x1:L + 44, y0, y1, read:a.id}); }
     if (j === flashRow && flashT > 0) { x.fillStyle = `rgba(255,190,80,${.45 * flashT})`; x.fillRect(50, y0 + 3, PW - 100, rh - 6); }
     x.textAlign = "left"; x.fillStyle = a.ok ? "#2a1708" : "rgba(70,45,20,.42)"; x.font = (PORT ? 38 : 36) + 'px "IM Fell English SC", serif';
-    x.fillText(fitName(x, a.name, PW - 2 * L - (PORT ? 200 : 300)), L + 4, ny);
+    x.fillText(fitName(x, a.name, nw), nx, ny);
     x.textAlign = "right"; x.font = 'italic 24px "IM Fell English", serif'; x.fillStyle = a.ok ? "#7a4a1a" : "rgba(90,60,30,.4)";
     x.fillText(fitName(x, a.hint || "", PORT ? 190 : 290), PW - L, ny);
     if (!a.ok) {
       x.font = (PORT ? 38 : 36) + 'px "IM Fell English SC", serif';
-      const w = Math.min(PW - 2 * L - (PORT ? 200 : 300), x.measureText(a.name).width);
-      x.strokeStyle = "rgba(110,60,30,.5)"; x.lineWidth = 2.4; x.beginPath(); x.moveTo(L, ny - 11); x.lineTo(L + 10 + w, ny - 13); x.stroke();
+      const w = Math.min(nw, x.measureText(a.name).width);
+      x.strokeStyle = "rgba(110,60,30,.5)"; x.lineWidth = 2.4; x.beginPath(); x.moveTo(nx - 4, ny - 11); x.lineTo(nx + 6 + w, ny - 13); x.stroke();
     }
     if (k < shown.length - 1) { x.strokeStyle = "rgba(90,50,20,.16)"; x.lineWidth = 1; x.beginPath(); x.moveTo(80, y1); x.lineTo(PW - 80, y1); x.stroke(); }
-    hits.push({x0:50, x1:PW - 50, y0, y1, ab:a, j});
+    hits.push({x0:a.read ? L + 44 : 50, x1:PW - 50, y0, y1, ab:a, j});
   });
   // Footer: what happened last, and the way to more pages.
   x.textAlign = "left"; x.font = 'italic 25px "IM Fell English", serif'; x.fillStyle = "#7a5a38";
-  const foot = st.news ? "“" + st.news + "”" : st.holding ? "Tap a line to use it · tap a bottle to aim" : "Tap the parchment to pick it up";
-  x.fillText(fitName(x, foot, PW - 2 * L - (st.player ? 420 : 300)), L, PH - (PORT ? 118 : 56));
+  const foot = st.news ? "“" + st.news + "”" : st.holding ? (st.player ? pages > 1 && !PORT ? "Tap to use · tap its book to read" : "Tap a line to use it · tap its book to read it" : "Tap a line to use it · tap a bottle to aim") : "Tap the parchment to pick it up";
+  x.fillText(fitName(x, foot, PW - 2 * L - (!st.player ? 300 : PORT ? 0 : pages > 1 ? 490 : 420)), L, PH - (PORT ? 118 : 56));
   if (st.player) {
     // A player's pages turn on the front; the back is kept for checks and saves.
-    const fy = PH - (PORT ? 118 : 56), hy0 = PH - (PORT ? 160 : 96), hy1 = PH - (PORT ? 96 : 30);
+    // Both words stand clear of the folded corner, whose whole foot of the sheet turns it over.
+    const fy = PH - 56, hy0 = PH - (PORT ? 98 : 96), hy1 = PH - 30, mx = PORT ? 340 : PW - 370, bx1 = mx - 110;
     x.font = 'italic 28px "IM Fell English SC", serif'; x.fillStyle = "#7a3a10"; x.textAlign = "right";
-    if (page + 1 < pages) { x.fillText("More ›", PW - L, fy); hits.push({x0:PW - 210, x1:PW - 30, y0:hy0, y1:hy1, more:1}); }
-    if (page > 0) { x.fillText("‹ Back", PW - L - 190, fy); hits.push({x0:PW - 400, x1:PW - 220, y0:hy0, y1:hy1, more:-1}); }
+    if (page + 1 < pages) { x.fillText("More ›", mx, fy); hits.push({x0:mx - 96, x1:mx + 14, y0:hy0, y1:hy1, more:1}); }
+    if (page > 0) { x.fillText("‹ Back", bx1, fy); hits.push({x0:bx1 - 110, x1:bx1 + 14, y0:hy0, y1:hy1, more:-1}); }
     x.textAlign = "left";
     return hits;
   }
@@ -895,6 +1103,7 @@ function useSkill(s, point) { rtUseHit(s?.hit, point); }
 function rtUseHit(hit, point) {
   if (!hit || !rtView) return;
   const st = rtPaperState();
+  if (hit.read != null) { rtRead(hit.read); return; }
   if (hit.check) { rtSay = {what:hit.check.what, bonus:hit.check.bonus}; sfx("scratch"); drawParch(); return; }
   if (hit.more) {
     if (st.player) { rtPage = Math.max(0, rtPage + hit.more); sfx("paper"); }
@@ -902,6 +1111,7 @@ function rtUseHit(hit, point) {
     drawParch(); return;
   }
   const a = hit.ab;
+  if (a.kind === "open") { rtRead(a.id); return; }
   if (!a.ok) { note(a.name + " is not available right now."); sfx("paper"); return; }
   const sent = st.player ? rtRequest("use", undefined, undefined, {ability:a.id}) : rtRequest("use", st.who, undefined, {ability:a.id});
   if (!sent) return;
@@ -1298,6 +1508,9 @@ window.__archway = {
   // R125 hooks: the parchment's lines, the letters on the table, and writing on them as a tap would.
   parchment:() => ({holding, flipped, page:rtPage, list:rtPaperState()?.list.map(a => [a.name, a.ok]) || [], say:rtSay?.what || null,
     checks:skillHits.map(h => h.hit?.check?.what).filter(Boolean)}),
+  read:name => { const hit = rows.find(r => r.hit?.read != null && rtPages().find(page => page.id === r.hit.read)?.name === name)?.hit; if (!hit) return false; rtUseHit(hit); return true; },
+  reader:() => ({on:rtAbOn, name:rtAbPage()?.name ?? null, part:rtAbPart, parts:rtAbParts, pages:rtPages().map(page => page.name), pools:(rtView?.pools || []).map(pool => [rtPoolName(pool), pool.remaining, pool.capacity])}),
+  turn:dir => bookStep(dir),
   flip:() => { if (holding) flip(); return flipped; },
   scroll:(id, dir) => { const L = rtLt.get(id), turn = dir > 0 ? L?.turnOn : L?.turnBack; if (!turn) return false; turn(); return L.scroll; },
   boxes:id => rtLt.get(id)?.boxes || null,
