@@ -31,6 +31,9 @@ jobs:
             target/aarch64-apple-darwin/release/aurora-party \
             target/x86_64-apple-darwin/release/aurora-party
           lipo -info target/macos/aurora-party
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Package the app
         run: |
           mkdir -p target/macos/package
