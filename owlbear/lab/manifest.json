@@ -1,6 +1,6 @@
 {
   "name": "Roundtable effects test",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "manifest_version": 1,
   "description": "A throwaway trial of an animated fire spell area. Safe to remove.",
   "author": "Roundtable",
@@ -11,6 +11,6 @@
     "icon": "https://gtarne2.github.io/roundtable-5e-tracker/icon.svg",
     "popover": "https://gtarne2.github.io/roundtable-5e-tracker/lab/panel.html",
     "width": 300,
-    "height": 260
+    "height": 300
   }
 }

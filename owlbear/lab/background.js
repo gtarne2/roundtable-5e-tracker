@@ -1,6 +1,6 @@
 // Keeps one set of flames on every fire marker and moves the shader's clock along.
 import OBR, { buildEffect } from "../obr-sdk-3.1.0.js";
-import { FIRE, FRAME_MS, flames } from "./fire.js";
+import { FIRE, FRAME_MS, flames, uniforms } from "./fire.js";
 
 const started = performance.now();
 const clock = () => (performance.now() - started) / 1000;
@@ -22,11 +22,11 @@ async function step() {
   if (stale.length) await OBR.scene.local.deleteItems(stale);
   const missing = markers.filter((m) => !keep.has(m.id));
   if (missing.length) await OBR.scene.local.addItems(missing.map((m) => flames(buildEffect, m, clock())));
-  const live = drawn.filter((effect) => !stale.includes(effect.id)).map((effect) => effect.id);
+  const live = drawn.filter((effect) => !stale.includes(effect.id));
   if (live.length) {
     const t = clock();
-    await OBR.scene.local.updateItems(live, (drafts) => {
-      for (const draft of drafts) draft.uniforms = [{ name: "t", value: t }];
+    await OBR.scene.local.updateItems(live.map((effect) => effect.id), (drafts) => {
+      for (const draft of drafts) draft.uniforms = uniforms(byMarker.get(draft.metadata[FIRE].marker), t);
     });
   }
   return markers.length > 0;
