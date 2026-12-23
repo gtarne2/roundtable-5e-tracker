@@ -375,7 +375,7 @@ function foxSculpt(s){
     g.setAttribute("tint",new T.Float32BufferAttribute(tints,3));
     g.setAttribute("uv",new T.Float32BufferAttribute(new Float32Array(vertices.length/3*2),2));
     g.setIndex(indices);
-    g.computeVertexNormals();
+    s.shadeNormals(g);
     return g;
   }
 
@@ -473,7 +473,7 @@ function foxSculpt(s){
         pos.setXYZ(p.i,s.mix(fixed.getX(p.i),x+wrist.x,p.weight),
           s.mix(fixed.getY(p.i),y+wrist.y,p.weight),s.mix(fixed.getZ(p.i),z+wrist.z,p.weight));
       }
-      pos.needsUpdate=true;skin.computeVertexNormals();
+      pos.needsUpdate=true;s.shadeNormals(skin);
     }
     return {paw,side,flex};
   }

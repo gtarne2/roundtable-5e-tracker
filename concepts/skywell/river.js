@@ -462,6 +462,8 @@ function moonRiver(s){
         if(away){base.x-=.5*progress;base.z+=.9*progress}
         else base.z-=1.1*(1-progress);
       }else base.lerpVectors(entry.origin,entry.berth,progress);
+      // Its name goes and returns with it, clear of the neighbour it passes.
+      node.style.opacity=ferry<1?ferry.toFixed(2):"";
       const motion=lamp.motion(t,dt,base,lamp.size,ripples);
       const {side}=node.dataset,veiled="veiled" in node.dataset;
       const lanternColor=wall>.49?"#ff9a38":acting?"#91ffef":aimed?side==="friend"?"#3fe58c":"#ff442b":side==="foe"?"#c56bff":"#ffbb63";

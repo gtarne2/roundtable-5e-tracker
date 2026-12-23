@@ -164,10 +164,23 @@ function foxCourier(s){
     const knot=s.ring(scene,0,0,0,.06,.014,0xc52f2a,"SILK",18);
     const page=hungSheet(kind);
     const paper=group(scene);
-    mesh(paper,grid(3,14,(u,v)=>[(u-.5)*w,-h*(1-v),.05*sin((1-v)*3.4)*(1-v)],0xffffff),page.material);
+    // Only the main camera sees the paper. In the water it broke into pale blocks.
+    const strip=grid(3,14,(u,v)=>[(u-.5)*w,-h*(1-v),.05*sin((1-v)*3.4)*(1-v)],0xffffff);
+    mesh(paper,strip,page.material).layers.set(2);
     const light=glow(scene,0,0,0,w*2.2,h*1.2,0xffc06a,0);
-    const item={cord,knot,paper,page,light,w,h,grow:0};
-    item.show=on=>{cord.visible=knot.visible=paper.visible=on;if(!on){light.visible=false;item.grow=0}};
+    const item={cord,knot,paper,page,light,w,h,grow:0,hang:0,size:1};
+    item.show=on=>{cord.visible=knot.visible=paper.visible=on;if(!on){light.visible=false;item.grow=item.hang=0}};
+    // Unrolling uncovers the words from the top. It never squeezes them.
+    const {uv}=strip.attributes,flat=uv.array.slice();
+    item.unroll=size=>{
+      const k=item.hang>.995?1:max(.02,item.hang);
+      paper.scale.set(size,size*k,size);
+      item.size=size;
+      if(item.open===k)return;
+      item.open=k;
+      for(let i=1;i<flat.length;i+=2)uv.array[i]=1-(1-flat[i])*k;
+      uv.needsUpdate=true;
+    };
     item.show(false);
     hung[kind].push(item);
     return item;
@@ -202,7 +215,14 @@ function foxCourier(s){
       const item=hung[kind][counts[kind]++]||make(kind);
       return {node,item,kind};
     });
-    for(const kind in hung)hung[kind].forEach((item,i)=>{if(i>=counts[kind])item.show(false)});
+    // Paper that is no longer wanted rolls up to its cord before it goes.
+    for(const kind in hung)hung[kind].forEach((item,i)=>{
+      if(i<counts[kind]||!item.paper.visible)return;
+      item.light.visible=false;
+      item.hang-=item.hang*rate(13);
+      item.unroll(item.size);
+      if(calm||item.hang<.03)item.show(false);
+    });
     if(!items.length){held="";return}
     let x=-2.3-items.reduce((sum,{item})=>sum+item.w+GAP,-GAP)/2;
     const key=view.innerWidth+"x"+view.innerHeight+":"+items.length;
@@ -211,7 +231,11 @@ function foxCourier(s){
       const {cord,knot,paper,page,light,w,h}=item;
       const over=node.matches(":hover,:focus-visible");
       const ready=!node.disabled,cost=node.querySelector("small")?.textContent||"";
-      page.write(node.querySelector("strong")?.textContent||"",over?cost:"",ready);
+      const name=node.querySelector("strong")?.textContent||"";
+      page.write(name,over?cost:"",ready);
+      // A new name comes on fresh paper, which unrolls.
+      if(item.name!==name){item.name=name;item.hang=0}
+      item.hang+=(1-item.hang)*(calm?1:rate(9));
       item.show(true);
       const cx=x+w/2;x+=w+GAP;
       const rest=TOP+.09*sin(j*2.4)-(kind==="tag"?.08:0);
@@ -225,7 +249,7 @@ function foxCourier(s){
       cord.quaternion.setFromUnitVectors(down,way.normalize());
       knot.position.copy(item.tie);
       paper.position.copy(top);
-      paper.scale.setScalar(size);
+      item.unroll(size);
       const still=calm?0:1-item.grow;
       paper.rotation.set(0,still*(-.05+.14*sin(t*.7+j*1.7)),still*(.022*sin(t*1.05+j*.8)+.1*s.gust.value*sin(t*3+j)));
       light.visible=ready&&over;

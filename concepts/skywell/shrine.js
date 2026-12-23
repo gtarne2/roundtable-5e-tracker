@@ -24,7 +24,7 @@ function startShrine(view){
   if(!context)return false;
   const s=moonStage(view,canvas,context);
   const {T,scene,renderer,camera,clock,ease,mix,clamp,V}=s;
-  camera.layers.enable(1);
+  camera.layers.enable(1);camera.layers.enable(2);
   const fox=moonFox(s);
   const flutter=foxMoth(s);
   const world=moonValley(s);

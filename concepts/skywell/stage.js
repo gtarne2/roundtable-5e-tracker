@@ -513,6 +513,28 @@ function moonStage(view, canvas, context) {
   function ring(p,x,y,z,r,s,c,k="METAL",n=44){
     return solid(p,new T.TorusGeometry(r,s,7,n),c,k,x,y,z);
   }
+  // The same smooth normals as computeVertexNormals, straight on the arrays. The
+  // fox's coat needs them again every frame, where the library's way costs 4 ms.
+  function shadeNormals(geo){
+    const p=geo.attributes.position.array,index=geo.index.array;
+    if(!geo.attributes.normal)geo.setAttribute("normal",new T.BufferAttribute(new Float32Array(p.length),3));
+    const n=geo.attributes.normal.array;
+    n.fill(0);
+    for(let i=0;i<index.length;i+=3){
+      const a=3*index[i],b=3*index[i+1],c=3*index[i+2];
+      const x=p[b],y=p[b+1],z=p[b+2];
+      const ux=p[c]-x,uy=p[c+1]-y,uz=p[c+2]-z,vx=p[a]-x,vy=p[a+1]-y,vz=p[a+2]-z;
+      const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+      n[a]+=nx;n[a+1]+=ny;n[a+2]+=nz;
+      n[b]+=nx;n[b+1]+=ny;n[b+2]+=nz;
+      n[c]+=nx;n[c+1]+=ny;n[c+2]+=nz;
+    }
+    for(let i=0;i<n.length;i+=3){
+      const x=n[i],y=n[i+1],z=n[i+2],k=1/(sqrt(x*x+y*y+z*z)||1);
+      n[i]=x*k;n[i+1]=y*k;n[i+2]=z*k;
+    }
+    geo.attributes.normal.needsUpdate=true;
+  }
   // Grids run around the circumference, then along the spine.
   function grid(w,h,fn,color,flip=false){
     const pos=[],uv=[],idx=[],colors=[];
@@ -527,7 +549,7 @@ function moonStage(view, canvas, context) {
     }
     const geo=new T.BufferGeometry();
     for(const [key,data,n] of [["position",pos,3],["uv",uv,2],["tint",colors,3]])geo.setAttribute(key,new T.Float32BufferAttribute(data,n));
-    geo.setIndex(idx); geo.computeVertexNormals();
+    geo.setIndex(idx); shadeNormals(geo);
     return geo;
   }
   function line(p,pts,width,c,k="SILK",s=16,around=7){
@@ -591,7 +613,7 @@ function moonStage(view, canvas, context) {
     sprite.scale.set(w,h,1);sprite.position.set(x,y,z);p.add(sprite);return sprite;
   }
   return {T,scene,camera,reflection,renderer,view,clock,gust,alert,cover,dawn,meteor,lamps,contacts,chinContact,shadows,V,rand,random,mix,ease,clamp,rgb,blend,
-    material,mesh,group,ball,box,post,ring,solid,grid,line,bake,texture,glow,lightMap};
+    material,mesh,group,ball,box,post,ring,solid,grid,line,bake,texture,glow,lightMap,shadeNormals};
 }
 
 // Retain detail on the distant shore. Only objects crossing close to the
