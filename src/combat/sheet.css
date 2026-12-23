@@ -71,7 +71,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 }
 .command-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-left: auto; }
 .command-tools button { white-space: nowrap; }
-#encounter-status { flex: 1; min-width: 0; color: var(--teal); font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
+#encounter-status { flex: 1; min-width: 0; color: var(--amber); font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
 
 .dashboard {
   --companion-rail-width: 210px;
@@ -99,7 +99,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .stat-card { position: relative; min-width: 0; background: var(--well); border: 1px solid var(--line); border-radius: 3px; padding: 5px 8px; }
 .stat-card h3, .focus-status h2 { color: var(--muted); font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .055em; }
 .stat-number { font-size: 20px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
-[data-stat="hp"] { color: var(--teal); }
+[data-stat="hp"] { color: var(--green); }
 .hp-card { border-color: #48766c; background: #25221f; }
 .hp-card .stat-number { display: inline; font-size: 25px; margin-right: 6px; }
 .temp-hp { color: #bbd8ff; font-size: 13px; font-weight: 650; white-space: nowrap; }
@@ -116,7 +116,6 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .option-roll-adjustment { color: var(--teal); font-size: 12px; align-self: center; }
 .option-row .option-roll-adjustment { display: none; }
 .option-roll-extra { color: var(--teal); font-weight: 650; }
-.health-actions [data-dialog="damage-dialog"] { border-color: #6e4e51; color: #fac9c7; }
 .stat-grid [data-stat="speed"] { font-size: 14px; line-height: 1.4; text-wrap: balance; }
 .overview > .saves-card { grid-area: abilities; }
 .saves-card { display: grid; grid-template-areas: "tiles" "rolls"; align-content: start; gap: 4px; border: 0; background: transparent; padding: 0; }
@@ -158,7 +157,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .focus-form label, dialog label { font-size: 11px; color: var(--muted); }
 .focus-form :is(label input, label select) { display: block; }
 .focus-form input[type="number"] { width: 65px; }
-#damage-hp { margin-bottom: 8px; color: var(--teal); font-weight: 650; }
+#damage-hp { margin-bottom: 8px; color: var(--green); font-weight: 650; }
 #concentration-damage { gap: 8px 12px; }
 #concentration-damage input { width: 100%; }
 .focus-save { padding: 5px; border: 1px solid #806739; background: #30271c; border-radius: 4px; }
@@ -180,7 +179,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
   display: flex; align-items: center; min-width: 0; gap: 4px; font-size: 13px; background: var(--well);
   padding: 1px 3px 1px 6px; border: 1px solid var(--line); border-radius: 4px;
 }
-.resource-count { color: var(--teal); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.resource-count { color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .resource-name { min-width: 0; overflow-wrap: anywhere; }
 .resource-label { display: grid; grid-template-columns: auto auto; gap: 2px 6px; align-items: baseline; }
 .slot-pips { display: flex; gap: 3px; grid-column: 1 / -1; padding-bottom: 2px; }
@@ -726,7 +725,7 @@ body:is(:not(.has-companions, .show-empty-roster), [data-session-page="companion
 .companion-resource-list { display: grid; gap: 4px; }
 .companion-resource-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; }
 .companion-resource-list .resource-name { text-align: left; }
-.companion-resource-list strong { color: var(--teal); white-space: nowrap; }
+.companion-resource-list strong { color: var(--text); white-space: nowrap; }
 .companion-resource-list button { padding-inline: 5px; }
 .companion-resource-list > button { justify-self: start; }
 .combat-sidebar #encounter { grid-area: auto; position: static; }
@@ -737,14 +736,14 @@ body:is(:not(.has-companions, .show-empty-roster), [data-session-page="companion
     grid-template-columns: minmax(0,1fr); grid-template-areas: "overview" "combat" "sidebar";
   }
 }
-#effect-concentration { display: grid; gap: 3px; color: var(--teal); border-left: 2px solid currentColor; background: var(--well); padding: 5px 8px; }
+#effect-concentration { display: grid; gap: 3px; color: var(--violet); border-left: 2px solid currentColor; background: var(--well); padding: 5px 8px; }
 #effect-concentration button, #effect-concentration .status-chip { justify-self: start; }
 .status-chips { display: flex; flex-wrap: wrap; gap: 3px; margin-block: 3px; }
 .status-chip { min-width: 0; border: 1px solid var(--line-hover); border-radius: 4px; padding: 0 4px; font-size: 11px; font-weight: 650; color: #e4ddd2; background: var(--raised); overflow-wrap: anywhere; }
 .status-chip[data-status-kind="condition"] { color: #ffc6c1; border-color: #89545b; background: #39272e; }
 .status-chip[data-status-kind="rounds"], .status-chip[data-status-kind="start"], .status-chip[data-status-kind="end"] { color: #ffdaa0; border-color: #866840; background: #382d20; }
 .status-chip[data-status-kind="seconds"] { color: #e3d9cb; border-color: #506d9a; background: #36322b; }
-.status-chip[data-status-kind="concentration"] { color: var(--teal); border-color: #427065; background: #19332f; }
+.status-chip[data-status-kind="concentration"] { color: var(--violet); border-color: #5b4a8c; background: #221e18; }
 
 body:not([data-session-page="combat"]) #encounter { display: none; }
 .sheet-page { grid-area: combat; min-width: 0; min-height: 0; padding: clamp(14px, 1.5vw, 24px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); }
@@ -757,7 +756,7 @@ body:not([data-session-page="combat"]) #encounter { display: none; }
 .imported-reference p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #inventory-content details { padding: 3px 9px; margin-bottom: 5px; border: 1px solid var(--line); border-radius: var(--round); background: var(--well); }
 #inventory-content summary strong { color: var(--text); overflow-wrap: anywhere; }
-.inventory-quantity { display: inline-block; margin-left: 9px; color: var(--teal); font-size: 12px; font-weight: 650; }
+.inventory-quantity { display: inline-block; margin-left: 9px; color: var(--text); font-size: 12px; font-weight: 650; }
 #inventory-content :is(.description,.option-facts) { margin-left: 13px; }
 #companion-roster-dialog.sheet-page { width: auto; }
 #companion-roster-dialog #companions { max-height: none; overflow: visible; padding: 0; }
@@ -904,21 +903,18 @@ body {
 .focus-status h2::before { width: 13px; height: 13px; margin-right: 5px; color: var(--violet); }
 .has-concentration .focus-status h2, #concentration:has(.has-concentration) .focus-status h2 { color: var(--violet); }
 
-/* HP card: colour band and meter set from the current HP */
+/* HP card: the meter follows the current HP. HP is always green; only 0 HP turns the figure red. */
 .hp-card { overflow: hidden; background: #25221f; }
 .hp-meter { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--line-soft); }
 .hp-meter > span { display: block; height: 100%; width: var(--hp-fill, 0%); background: var(--green); transition: width .3s, background-color .3s; }
-.hp-card[data-band=hurt] .hp-meter > span { background: var(--amber); }
-.hp-card[data-band=low] .hp-meter > span, .hp-card[data-band=down] .hp-meter > span { background: var(--red); }
-.hp-card[data-band=hurt] [data-stat=hp] { color: var(--amber); }
-.hp-card[data-band=low] [data-stat=hp], .hp-card[data-band=down] [data-stat=hp] { color: var(--red); }
+.hp-card[data-band=down] [data-stat=hp] { color: var(--red); }
 .hp-card[data-band=unknown] .hp-meter { display: none; }
 .health-actions button { display: inline-flex; align-items: center; }
 .health-actions button::before { width: 12px; height: 12px; margin-right: 3px; }
 .health-actions button::before { display: none; }
 .health-actions [data-dialog=damage-dialog] { --icon: var(--gi-wound); }
 .health-actions [data-dialog=damage-dialog]::before { color: var(--red); }
-.health-actions [data-dialog=heal-owner] { --icon: var(--gi-potion); border-color: #2f6a48; }
+.health-actions [data-dialog=heal-owner] { --icon: var(--gi-potion); }
 .health-actions [data-dialog=heal-owner]::before { color: var(--green); }
 .health-actions [data-dialog=rest-picker] { --icon: var(--gi-fire); }
 .health-actions [data-dialog=rest-picker]::before { color: var(--amber); }
@@ -986,13 +982,13 @@ dialog { box-shadow: 0 24px 60px rgb(0 0 0 / .55); }
 }
 
 /* Party encounter in the combat rail: who is in it, the shared order and End Turn */
-.party-encounter { margin: 0 0 8px; padding: 8px 10px; border-radius: 3px; border: 1px solid #2f5f52; background: #14302b; }
+.party-encounter { margin: 0 0 8px; padding: 8px 10px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--line)); background: color-mix(in srgb, var(--gold) 9%, var(--base)); }
 .party-encounter[hidden] { display: none; }
 .party-encounter:has(#party-join-form[hidden]) .party-encounter-title,
 .party-encounter:has(#party-join-form[hidden]):has(#party-encounter-note:empty) { display: none; }
 .party-encounter-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; font-size: 13px; color: var(--muted); }
-.party-encounter-title strong { color: var(--teal); }
-.party-encounter-title .icon { width: 16px; height: 16px; color: var(--teal); }
+.party-encounter-title strong { color: var(--gold); }
+.party-encounter-title .icon { width: 16px; height: 16px; color: var(--gold); }
 #party-encounter-note { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
 #party-encounter-note[data-error] { color: var(--red); }
 #party-encounter-note:empty { display: none; }
@@ -1037,11 +1033,10 @@ body.party-encounter-active #combat-turn-order { max-height: 220px; }
 /* HP quick box: one number, four ways to apply it */
 .hp-quick { display: flex; align-items: stretch; gap: 5px; margin-top: 5px; }
 .hp-quick [data-hp-amount] { width: 58px; flex: none; padding: 2px 6px; font-size: 17px; font-weight: 700; text-align: center;
-  font-variant-numeric: tabular-nums; border-color: #48766c; background: #0d1a1d; }
+  font-variant-numeric: tabular-nums; border-color: color-mix(in srgb, var(--green) 45%, var(--line)); background: var(--well); }
 .hp-quick [data-hp-amount]::placeholder { color: #5f7a7a; font-size: 13px; font-weight: 600; }
 .hp-quick .health-actions, .compact-combat .hp-quick .health-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; margin: 0; flex: 1; }
 .hp-quick .health-actions button { justify-content: center; padding: 1px 4px; min-height: 25px; font-size: 13px; white-space: nowrap; }
-.health-actions [data-hp-op=temp] { border-color: #3d5a80; color: #bbd8ff; }
 .health-actions [data-hp-op=set] { color: var(--text); }
 /* Rest sits in the card's title row, beside the pin, instead of on a line of its own. */
 .hp-card .rest-button { position: absolute; top: var(--title-top); right: 28px; height: 20px; display: inline-flex; align-items: center; gap: 4px;
@@ -1063,7 +1058,7 @@ body.party-encounter-active #combat-turn-order { max-height: 220px; }
 /* Turn action chips on the combat rail and the Settings dialog. */
 .economy-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-right: 6px; }
 .economy-chip { padding: 2px 9px; border-radius: 3px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
-.economy-chip[data-state=ready] { color: #8fd6a8; border-color: #2f6a48; background: #142a20; }
+.economy-chip[data-state=ready] { color: var(--text); border-color: var(--line-hover); background: var(--surface); }
 .economy-chip[data-state=spent] { color: var(--muted); background: transparent; text-decoration: line-through; }
 .economy-chip[data-state=waiting] { color: var(--muted); background: transparent; opacity: .7; }
 .economy-chip:disabled { cursor: default; }
@@ -1369,13 +1364,13 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .command-nav a, :root[data-palette="light"] .command-nav button, :root[data-palette="light"] .action-tabs a { text-decoration-color: currentcolor; border-color: transparent; background-color: transparent; color: var(--muted); }
 :root[data-palette="light"] .command-nav :is(a, button):hover, :root[data-palette="light"] .action-tabs a:hover { background-color: var(--surface); color: var(--text); }
 :root[data-palette="light"] .command-nav :is(a, button)[aria-current], :root[data-palette="light"] .action-tabs a[data-current] { color: var(--gold); border-color: #b99e7a; background-color: #e3e0de; }
-:root[data-palette="light"] #encounter-status { color: var(--teal); }
+:root[data-palette="light"] #encounter-status { color: var(--amber); }
 :root[data-palette="light"] .overview, :root[data-palette="light"] #encounter, :root[data-palette="light"] .combat-workspace, :root[data-palette="light"] .sidebar-reference > section { background-color: var(--panel); border-color: var(--line); }
 :root[data-palette="light"] .overview { background-color: var(--surface); }
 :root[data-palette="light"] .identity p { color: var(--muted); }
 :root[data-palette="light"] .stat-card { background-color: var(--well); border-color: var(--line); }
 :root[data-palette="light"] .stat-card h3, :root[data-palette="light"] .focus-status h2 { color: var(--muted); }
-:root[data-palette="light"] [data-stat="hp"] { color: var(--teal); }
+:root[data-palette="light"] [data-stat="hp"] { color: var(--green); }
 :root[data-palette="light"] .hp-card { border-color: #6a988e; background-color: #eae9e7; }
 :root[data-palette="light"] .temp-hp { color: #4e6b90; }
 :root[data-palette="light"] .hp-undo { color: var(--gold); border-color: #9e824e; background-color: #ebe7e1; }
@@ -1383,7 +1378,6 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .quick-temp-hp label { color: var(--muted); }
 :root[data-palette="light"] .option-roll-adjustment { color: var(--teal); }
 :root[data-palette="light"] .option-roll-extra { color: var(--teal); }
-:root[data-palette="light"] .health-actions [data-dialog="damage-dialog"] { border-color: #c49fa2; color: #3f1b1c; }
 :root[data-palette="light"] .saves-card { border-color: currentcolor; background-color: transparent; }
 :root[data-palette="light"] .ability-tile span { color: var(--muted); }
 :root[data-palette="light"] .ability-details div { background-color: var(--well); border-color: var(--line); }
@@ -1396,14 +1390,14 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] #concentration-duration { color: var(--text); }
 :root[data-palette="light"] .concentration-menu { border-color: #926d37; background-color: var(--panel); box-shadow: 0 6px 18px #00000036; }
 :root[data-palette="light"] .focus-form label, :root[data-palette="light"] dialog label { color: var(--muted); }
-:root[data-palette="light"] #damage-hp { color: var(--teal); }
+:root[data-palette="light"] #damage-hp { color: var(--green); }
 :root[data-palette="light"] .focus-save { border-color: #9e824e; background-color: #e8e3dd; }
 :root[data-palette="light"] .focus-feedback { color: var(--muted); }
 :root[data-palette="light"] .resource-strip { border-top-color: var(--line); }
 :root[data-palette="light"] .resource-strip h2 { color: var(--muted); }
 :root[data-palette="light"] #encounter-resources { scrollbar-color: var(--line-strong) var(--well); }
 :root[data-palette="light"] #encounter-resources li { background-color: var(--well); border-color: var(--line); }
-:root[data-palette="light"] .resource-count { color: var(--teal); }
+:root[data-palette="light"] .resource-count { color: var(--text); }
 :root[data-palette="light"] .slot-pips i { border-color: #b19e83; }
 :root[data-palette="light"] .slot-pips i.available { background-color: var(--gold); border-color: var(--gold); }
 :root[data-palette="light"] .quiet-button { background-color: transparent; color: var(--muted); }
@@ -1536,22 +1530,22 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .companion-card meter::-webkit-meter-bar { background-color: var(--line); border-color: currentcolor; }
 :root[data-palette="light"] .companion-card meter::-webkit-meter-optimum-value { background-color: #137b61; }
 :root[data-palette="light"] .companion-card details { border-top-color: var(--line); }
-:root[data-palette="light"] .companion-resource-list strong { color: var(--teal); }
+:root[data-palette="light"] .companion-resource-list strong { color: var(--text); }
 :root[data-palette="light"] #effect-list article > strong { color: var(--gold); }
 :root[data-palette="light"] #ended-effect-list article > strong { color: var(--muted); }
-:root[data-palette="light"] #effect-concentration { color: var(--teal); border-left-color: currentColor; background-color: var(--well); }
+:root[data-palette="light"] #effect-concentration { color: var(--violet); border-left-color: currentColor; background-color: var(--well); }
 :root[data-palette="light"] .status-chip { border-color: var(--line-hover); color: #28221a; background-color: var(--raised); }
 :root[data-palette="light"] .status-chip[data-status-kind="condition"] { color: #8e5854; border-color: #b0727a; background-color: #e7dde1; }
 :root[data-palette="light"] .status-chip[data-status-kind="rounds"], :root[data-palette="light"] .status-chip[data-status-kind="start"], :root[data-palette="light"] .status-chip[data-status-kind="end"] { color: #866220; border-color: #a27f52; background-color: #e2ddd6; }
 :root[data-palette="light"] .status-chip[data-status-kind="seconds"] { color: #2c2419; border-color: #6687bb; background-color: #dbd9d5; }
-:root[data-palette="light"] .status-chip[data-status-kind="concentration"] { color: var(--teal); border-color: #72a195; background-color: #d7e3e1; }
+:root[data-palette="light"] .status-chip[data-status-kind="concentration"] { color: var(--violet); border-color: #8a77c5; background-color: #eeece9; }
 :root[data-palette="light"] .sheet-page { background-color: var(--panel); border-color: var(--line); }
 :root[data-palette="light"] .sheet-page > h2 { color: var(--gold); }
 :root[data-palette="light"] .session-editor [role="status"] { color: var(--muted); }
 :root[data-palette="light"] .imported-reference { border-top-color: var(--line); }
 :root[data-palette="light"] #inventory-content details { border-color: var(--line); background-color: var(--well); }
 :root[data-palette="light"] #inventory-content summary strong { color: var(--text); }
-:root[data-palette="light"] .inventory-quantity { color: var(--teal); }
+:root[data-palette="light"] .inventory-quantity { color: var(--text); }
 :root[data-palette="light"] .companion-damage .hp-adjust-label { color: var(--muted); }
 :root[data-palette="light"] .companion-command small { color: var(--muted); }
 :root[data-palette="light"] .companion-card dl { border-top-color: var(--line); }
@@ -1612,13 +1606,10 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .hp-card { background-color: #eae9e7; }
 :root[data-palette="light"] .hp-meter { background-color: var(--line-soft); }
 :root[data-palette="light"] .hp-meter > span { background-color: var(--green); }
-:root[data-palette="light"] .hp-card[data-band=hurt] .hp-meter > span { background-color: var(--amber); }
-:root[data-palette="light"] .hp-card[data-band=low] .hp-meter > span, :root[data-palette="light"] .hp-card[data-band=down] .hp-meter > span { background-color: var(--red); }
-:root[data-palette="light"] .hp-card[data-band=hurt] [data-stat=hp] { color: var(--amber); }
-:root[data-palette="light"] .hp-card[data-band=low] [data-stat=hp], :root[data-palette="light"] .hp-card[data-band=down] [data-stat=hp] { color: var(--red); }
+:root[data-palette="light"] .hp-card[data-band=down] [data-stat=hp] { color: var(--red); }
 :root[data-palette="light"] .health-actions [data-dialog=damage-dialog] { --icon: var(--gi-wound); }
 :root[data-palette="light"] .health-actions [data-dialog=damage-dialog]::before { color: var(--red); }
-:root[data-palette="light"] .health-actions [data-dialog=heal-owner] { --icon: var(--gi-potion); border-color: #55976f; }
+:root[data-palette="light"] .health-actions [data-dialog=heal-owner] { --icon: var(--gi-potion); }
 :root[data-palette="light"] .health-actions [data-dialog=heal-owner]::before { color: var(--green); }
 :root[data-palette="light"] .health-actions [data-dialog=rest-picker] { --icon: var(--gi-fire); }
 :root[data-palette="light"] .health-actions [data-dialog=rest-picker]::before { color: var(--amber); }
@@ -1637,10 +1628,10 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] #next-turn:disabled { background-color: #e3e3e1; color: #605c4d; border-color: #cfceca; box-shadow: none; }
 :root[data-palette="light"] #turn-order [aria-current="true"], :root[data-palette="light"] #combat-turn-order li[aria-current] { box-shadow: inset 3px 0 var(--gold); }
 :root[data-palette="light"] dialog { box-shadow: 0 24px 60px #00000038; }
-:root[data-palette="light"] .party-encounter { border-color: #8ebaac; background-color: #d9e6e3; }
+:root[data-palette="light"] .party-encounter { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); background-color: color-mix(in srgb, var(--gold) 9%, var(--base)); }
 :root[data-palette="light"] .party-encounter-title { color: var(--muted); }
-:root[data-palette="light"] .party-encounter-title strong { color: var(--teal); }
-:root[data-palette="light"] .party-encounter-title .icon { color: var(--teal); }
+:root[data-palette="light"] .party-encounter-title strong { color: var(--gold); }
+:root[data-palette="light"] .party-encounter-title .icon { color: var(--gold); }
 :root[data-palette="light"] #party-encounter-note { color: var(--muted); }
 :root[data-palette="light"] #party-encounter-note[data-error] { color: var(--red); }
 :root[data-palette="light"] .party-join label { color: var(--muted); }
@@ -1659,14 +1650,13 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .portrait-hint { color: var(--muted); }
 :root[data-palette="light"] .portrait-stage { background-color: var(--base); border-color: var(--line, var(--line-soft)); }
 :root[data-palette="light"] .portrait-stage:focus-visible { outline-color: var(--gold); }
-:root[data-palette="light"] .hp-quick [data-hp-amount] { border-color: #6a988e; background-color: #edf4f6; }
+:root[data-palette="light"] .hp-quick [data-hp-amount] { border-color: color-mix(in srgb, var(--green) 45%, var(--line)); background-color: var(--well); }
 :root[data-palette="light"] .hp-quick [data-hp-amount]::placeholder { color: #6d8888; }
-:root[data-palette="light"] .health-actions [data-hp-op=temp] { border-color: #6688b5; color: #4e6b90; }
 :root[data-palette="light"] .health-actions [data-hp-op=set] { color: var(--text); }
 :root[data-palette="light"] .hp-card .rest-button { color: var(--amber); border-color: #988452; background-color: #f0ede7; --icon: var(--gi-fire); }
 :root[data-palette="light"] .hp-card .rest-button::before { background-color: currentColor; }
 :root[data-palette="light"] .economy-chip { border-color: var(--line); }
-:root[data-palette="light"] .economy-chip[data-state=ready] { color: #297b4d; border-color: #55976f; background-color: #e0eae5; }
+:root[data-palette="light"] .economy-chip[data-state=ready] { color: var(--text); border-color: var(--line-hover); background-color: var(--surface); }
 :root[data-palette="light"] .economy-chip[data-state=spent] { color: var(--muted); background-color: transparent; text-decoration-color: currentcolor; }
 :root[data-palette="light"] .economy-chip[data-state=waiting] { color: var(--muted); background-color: transparent; }
 :root[data-palette="light"] .is-my-turn #options-heading { color: var(--gold); }
@@ -1880,6 +1870,12 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .dm-primary .icon { color: var(--on-gold); }
 :root[data-palette="light"] .dm-primary:disabled .icon { color: var(--faint); }
 :root[data-palette="light"] .dm-danger .icon, :root[data-palette="light"] .dm-danger-quiet .icon { color: var(--red); }
+:root[data-palette="light"] [data-hp-op=damage] { border-color: #b98a8f; color: #3f1b1c; }
+:root[data-palette="light"] [data-hp-op=heal] { border-color: #55976f; color: #3a7853; }
+:root[data-palette="light"] [data-hp-op=temp] { border-color: #6688b5; color: #4e6b90; }
+:root[data-palette="light"] :is([data-hp-op=damage], .dm-danger, .dm-danger-quiet, .danger-outline):hover:not(:disabled) { border-color: #975158; }
+:root[data-palette="light"] [data-hp-op=heal]:hover:not(:disabled) { border-color: var(--green); }
+:root[data-palette="light"] :is([data-hp-op], .dm-danger, .dm-danger-quiet):disabled { color: var(--faint); border-color: var(--line-soft); }
 :root[data-palette="light"] .dm-round { background: none; border-color: currentcolor; }
 :root[data-palette="light"] .dm-empty, :root[data-palette="light"] .dm-turns-empty, :root[data-palette="light"] .dm-focus-empty { border-color: currentcolor; border-top-color: var(--line-soft); }
 :root[data-palette="light"] .dm-panel { background: none; box-shadow: none; border-color: currentcolor; }
@@ -1921,7 +1917,8 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .option-row:hover { background-color: var(--surface); }
 :root[data-palette="light"] .option-row.selected-option, :root[data-palette="light"] .option-row.selected-option:hover { background-color: var(--raised); }
 :root[data-palette="light"] .option-badges > span { background: none; border-color: var(--line-strong); color: var(--muted); }
-:root[data-palette="light"] .option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--teal); }
+:root[data-palette="light"] .option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--text); }
+:root[data-palette="light"] .option-badges .focus-badge { color: var(--violet); }
 :root[data-palette="light"] .option-badges .unavailable-badge, :root[data-palette="light"] .option-unavailable .row-quantity { background: none; border-color: var(--red); color: var(--red); }
 :root[data-palette="light"] .reference-card { background: none; border-color: var(--line-strong); }
 :root[data-palette="light"] #combat-turn-order li[aria-current] { background-color: color-mix(in srgb, var(--gold) 16%, var(--panel)); }

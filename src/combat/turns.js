@@ -52,6 +52,8 @@ const encounterTracker = (() => {
     const heal = html("button", "Heal");
     damage.value = "damage";
     heal.value = "heal";
+    damage.dataset.hpOp = "damage";
+    heal.dataset.hpOp = "heal";
     amount.disabled = damage.disabled = heal.disabled = !available;
     form.append(label, damage, heal);
     form.onsubmit = (event) => {
