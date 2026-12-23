@@ -58,7 +58,7 @@ internal sealed class TrackerLauncher : Form
     private readonly Stopwatch lifecycleTick = Stopwatch.StartNew();
     private readonly Stopwatch hostProbe = new Stopwatch();
     private bool checkingHost;
-    private readonly NotifyIcon tray = new NotifyIcon { Text = "Roundtable: 5e Tracker", Icon = SystemIcons.Application };
+    private readonly NotifyIcon tray = new NotifyIcon { Text = "Roundtable: 5e Tracker" };
     private string SettingsPath { get { return Path.Combine(appData, "last-import.txt"); } }
     private string BestiaryPath { get { return Path.Combine(appData, "bestiary-sources.txt"); } }
 
@@ -93,6 +93,10 @@ internal sealed class TrackerLauncher : Form
     private TrackerLauncher(EventWaitHandle activate)
     {
         Text = "Roundtable: 5e Tracker";
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("roundtable.ico"))
+            Icon = new Icon(stream);
+        // The tray takes the drawing made for its own size rather than a shrunken large one.
+        tray.Icon = new Icon(Icon, SystemInformation.SmallIconSize);
         ClientSize = new Size(640, 491);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);

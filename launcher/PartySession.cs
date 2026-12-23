@@ -173,7 +173,7 @@ internal sealed class PartySession : IDisposable
     {
         bool dm = mode == "dm" || mode == "resume-dm";
         if (!dm && String.IsNullOrEmpty(character)) throw new IOException("Select a character first.");
-        using (var form = new Form {Text="Party",ClientSize=new Size(470,218),FormBorderStyle=FormBorderStyle.FixedDialog,
+        using (var form = new Form {Text="Party",Icon=parent.Icon,ClientSize=new Size(470,218),FormBorderStyle=FormBorderStyle.FixedDialog,
             MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}) {
             bool resuming = mode.StartsWith("resume");
             var name = new TextBox { Text = dm ? "DM" : Path.GetFileNameWithoutExtension(character), MaxLength = 120 };
