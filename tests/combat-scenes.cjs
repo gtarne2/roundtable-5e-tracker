@@ -620,6 +620,37 @@ async function archwayPlayer(page, errors) {
   // R125: the parchment lists the sheet's own abilities; a spell's cast form comes to hand as a letter.
   await archwayApi(frame, "paper()");
   await until(frame, () => window.__archway.parchment().holding && window.__archway.parchment().list.some(([name]) => name === "Starfall"), "player parchment");
+  // R143: a small open book beside a line opens the grimoire at what that ability does; every resource is listed there.
+  if (!original) {
+    assert.equal(await archwayApi(frame, 'read("Starfall")'), true);
+    await bookHas(frame, "A private spell description.", "ability text");
+    const reader = await archwayApi(frame, "reader()");
+    assert.equal(reader.name, "Starfall");
+    assert.equal(reader.pages.includes("Water Walk"), false);
+    assert.deepEqual(reader.pools, [["1st", 3, 4], ["Rage", 2, 2]]);
+    assert.equal((await archwayApi(frame, "parchment()")).holding, false);
+    // A long text reads on through the corner, then turns to the next ability.
+    await press(frame, "read Eldritch Cannon");
+    await bookHas(frame, "• One at a time.", "list kept");
+    assert.ok((await archwayApi(frame, "book()")).text.includes("Range 60 feet"));
+    assert.doesNotMatch((await archwayApi(frame, "book()")).text.join("|"), /Test book/);
+    assert.ok((await archwayApi(frame, "reader()")).parts > 1);
+    await archwayApi(frame, "turn(1)");
+    const on = await archwayApi(frame, "reader()");
+    assert.deepEqual([on.name, on.part], ["Eldritch Cannon", 1]);
+    await press(frame, "Create Protector");
+    await page.waitForFunction(() => created.join() === "P");
+    // The cannon on the table: its own page says what it does and fires it, once a turn.
+    await until(frame, () => !window.__archway.pending(), "creation confirmed");
+    await archwayApi(frame, 'tap("pet")');
+    await bookHas(frame, "gain temporary hit points", "cannon page");
+    await press(frame, "Activate Protector");
+    await page.waitForFunction(() => fired.join() === "cannon:8");
+    await until(frame, () => window.__archway.parchment().list.some(([name, ok]) => name === "Activate Protector" && !ok), "cannon used");
+    if (await archwayApi(frame, "book().open")) await archwayApi(frame, "closeBook()");
+    await archwayApi(frame, "paper()");
+    await until(frame, () => window.__archway.parchment().holding, "parchment again");
+  }
   // Unprepared spells stay off the parchment.
   assert.equal((await archwayApi(frame, "parchment()")).list.some(([name]) => name === "Water Walk"), false);
   // The back holds saves, checks and skills; a tap inks what to roll.
@@ -837,7 +868,10 @@ async function skywellPlayer(page, errors) {
   await spot.waitFor({state:"hidden"});
   assert.equal(await page.locator("#party-saves").evaluate(node => node.hidden), true);
   assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
-  assert.doesNotMatch(await scene.locator("body").evaluate(() => JSON.stringify(view)), /private spell|Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+  const seen = await scene.locator("body").evaluate(() => view);
+  assert.doesNotMatch(JSON.stringify(seen), /Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+  // Their own ability text travels only on the pages a scene can read (R143).
+  assert.doesNotMatch(JSON.stringify({...seen, pages:undefined}), /private spell/);
   const bell = scene.locator('[data-action="end"]');
   await bell.evaluate(node => { node.click(); node.click(); });
   await scene.locator('.float.active[aria-label^="DM turn"]').waitFor({state:"attached"});
@@ -887,7 +921,11 @@ async function runPlayer() {
         <span class="option-title">${name}</span><span class="spell-level">Level 1</span>
         <div class="option-execute" data-turn-cost="${name === "Shield" ? "reaction" : "action"}" ${attrs}><button data-cast-spell data-cast-level="1" aria-label="Cast ${name}">Cast</button></div>
         <div class="option-body"><p data-kind="Spell">Spell</p><div class="description">A private spell description.</div></div>
-        </article>`).join("")}</div>
+        </article>`).join("")}
+        <article class="option-row" data-pin="cannon"><span class="option-title">Eldritch Cannon</span>
+          <div class="option-execute" data-turn-cost="action"><select data-summon-variant><option value="P">Protector</option></select><button data-summon-create>Create cannon</button><button data-feature-use hidden>Activate</button></div>
+          <div class="option-body"><p data-kind="Feature">Feature</p><dl><div><dt>Range</dt><dd>60 feet</dd></div><div><dt>Source</dt><dd>Test book</dd></div></dl>
+            <div class="description"><p>You can summon a cannon.</p><ul><li>One at a time.</li></ul>${"<p>It obeys you and takes its turn with yours, as long as you stay near.</p>".repeat(16)}</div></div></article></div>
       <ul class="ability-score-list">${["Strength","Dexterity"].map((name, i) => `<li><button type="button"><span>${name}</span><span><b>12</b><small>+${i}</small></span></button>
         <button type="button" class="ability-save"><span>Save</span><strong data-glance-save="${name.slice(0,3).toLowerCase()}">+${i + 2}</strong></button></li>`).join("")}</ul>
       <div data-hp-quick><input type="number" data-hp-amount>${["damage","heal"].map(op => `<button type="button" data-hp-op="${op}" onclick="(window.hpOps||=[]).push(['${op}',this.parentNode.querySelector('input').value])">${op}</button>`).join("")}</div>
@@ -915,13 +953,17 @@ async function runPlayer() {
       snapshot.companions = {sequence:8,seen:[],cards:[{id:7,currentHp:3,maxHp:3,notes:"private-notes"},{id:8,name:"Pip",currentHp:4,maxHp:6,temporary:2}]};
       localStorage.setItem("aurora-combat-encounter-v1:scene-test", JSON.stringify(snapshot));
       const encounterTracker = {ownerName:"Aster",hp:state=>({current:state.progress.hp?.current ?? 21,max:26,temporary:3}),
-        damageOwner:(state,amount)=>state.progress.hp={current:21-amount,changed:true},resources:()=>[{key:"Spell slot:1",name:"Level 1 slots",capacity:4}],
+        damageOwner:(state,amount)=>state.progress.hp={current:21-amount,changed:true},resources:()=>[{key:"Rage",name:"Rage",capacity:2},{key:"Spell slot:1",name:"Level 1 slots",capacity:4}],
         spendResource:(state,key)=>++state.progress.used[key]<=4};
       const deathSaves = {damaged:()=>""};
       const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
       const sheetSettings = {get:key=>key==="trackActions"};
       const partyInitiative = {templates:{available:()=>true,mapLinked:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),logCast:async()=>{},logHp:()=>{}}};
-      const playbook = {isPrepared:key=>key!=="Water Walk"}, companionControls={available:()=>true};
+      const fired = [], created = [];
+      const playbook = {isPrepared:key=>key!=="Water Walk", followupReason:()=>fired.length?"Used this turn":"",
+        followups:()=>[{key:"cannon:8",name:"Eldritch Cannon: Protector",companion:8,variant:"protector",roll:"1d8",detail:"Allies within 10 feet gain temporary hit points."}],
+        followupButton:action=>Object.assign(document.createElement("button"),{onclick:()=>{fired.push(action.key);document.dispatchEvent(new Event("preview-encounter-change"));}})};
+      const companionControls={available:()=>true,createCannon:id=>created.push(id)};
       const effectControls = {entries:()=>[],recordShield:state=>state.progress.shield=true};
       ${read("src/combat/concentration.js")}
       ${read("src/combat/party-windows.js")}
@@ -1025,7 +1067,8 @@ async function runPlayer() {
     const projection = await pool.locator("body").evaluate(() => JSON.stringify(view));
     // Skywell hangs the player's own abilities on the maple (R141).
     if (sceneId !== "skywell") assert.doesNotMatch(projection, /Mending Light/);
-    assert.doesNotMatch(projection, /private spell|Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+    assert.doesNotMatch(projection, /Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
+    assert.doesNotMatch(JSON.stringify({...JSON.parse(projection), pages:undefined}), /private spell/);
     await pool.locator("body").evaluate(()=>window.resumeMarker = "same frame");
     await action("sheet").click();
     await page.waitForFunction(() => opened === 1);
