@@ -163,6 +163,10 @@ async fn open(directory: PathBuf, job: Service) -> Result<(), Error> {
         save,
         sources,
         previews: directory.join("Previews"),
+        scenes: party_url
+            .as_ref()
+            .map(|_| combat_scenes())
+            .unwrap_or_default(),
         party_url,
         state: Mutex::new(BridgeState {
             preview: None,
@@ -217,6 +221,7 @@ struct Bridge {
     save: PathBuf,
     sources: Vec<PathBuf>,
     previews: PathBuf,
+    scenes: String,
     party_url: Option<String>,
     state: Mutex<BridgeState>,
 }
@@ -245,6 +250,7 @@ impl Bridge {
             ),
             1,
         );
+        let html = html.replacen("</head>", &format!("{}</head>", self.scenes), 1);
         let destination = self.previews.join(format!("{}.html", built.profile));
         let mut state = self.state.lock().unwrap();
         if state.preview.as_ref().is_some_and(|p| p != &destination) {
@@ -274,6 +280,16 @@ impl Bridge {
         state.seen = Instant::now();
         Ok(preview)
     }
+}
+
+/// The combat scenes that `tools/package-macos.sh` puts in the app bundle's Resources, for a
+/// party sheet's head as in `RefreshBridge.cs`. A bare binary has none, and the sheet still works.
+fn combat_scenes() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources/combat-scenes.html")))
+        .and_then(|file| fs::read_to_string(file).ok())
+        .unwrap_or_default()
 }
 
 /// The file sheet's refresh and check-in calls, as `RefreshBridge.Handle` serves them.
