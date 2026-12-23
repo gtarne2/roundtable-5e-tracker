@@ -306,6 +306,9 @@ pub struct DeathSaves {
 pub struct RuleEntry {
     pub name: String,
     pub rules: String,
+    /// R133: `false` for a spell the player hasn't prepared. Left out for everything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared: Option<bool>,
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]

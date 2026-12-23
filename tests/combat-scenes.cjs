@@ -78,8 +78,9 @@ async function run() {
       const port = event.ports[0];
       port.addEventListener("message", ({data}) => {
         if (data.type !== "view") return;
+        // From the first view: creatures have been hurt and healed since.
         window.sendStaleTurn = () => port.postMessage({
-          type:"request", action:"next", serial:data.serial-1, id:data.view.acting
+          type:"request", action:"next", serial:1, id:data.view.acting
         });
       });
     });
@@ -225,7 +226,7 @@ async function run() {
     assert.equal(await page.locator("#dm-round").textContent(), "Round 4");
     const ogre = board.rows[2];
     ogre.actions = {action:true,bonus:true,reaction:true,history:[],rules:[
-      {id:"test",name:"Thunder",text:"Test action",strikes:["test"],policy:{cost:"action",uses:null},counter:{remaining:null}}
+      {id:"test",name:"Thunder",text:"Melee Attack Roll: +5, reach 5 ft. Hit: 9 (2d6 + 2) Thunder damage.",strikes:["test"],policy:{cost:"action",uses:null},counter:{remaining:null}}
     ]};
     board.log = [{round:4,kind:"heal",amount:4,to:{name:"Ogre"},what:"A private entry"}];
     board.revision++;
@@ -374,10 +375,12 @@ async function archwayReady(frame) {
   await frame.locator("#rtPanel").waitFor({state:"attached"});
   await until(frame, () => Boolean(window.__archway && !document.getElementById("load")), "archway ready");
 }
+// What Potion Archway pours for a character called Aster, in any fight and on any screen.
+const asterBottle = ["tiny", "#fff4b0"];
 async function archwayDm({page, scene, board, state, writes, hpWrites, errors, scratch, player}) {
   Object.assign(board, {rows:[player, {id:"001", name:"Ogre", score:14, enemy:{name:"Ogre", hp:0, max_hp:35, ac:13, conditions:"", notes:"secret-notes", revealed:false}},
     {id:"1", name:"Ogre", score:14, enemy:{name:"Ogre", hp:35, max_hp:35, ac:13, conditions:"Prone", notes:"secret-notes", revealed:false},
-      actions:{action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder", text:"Test action", strikes:["test"],
+      actions:{action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder", text:"Melee Attack Roll: +5, reach 5 ft. Hit: 9 (2d6 + 2) Thunder damage.", strikes:["test"],
         policy:{cost:"action", uses:null}, counter:{remaining:null}}]}},
     {id:"lair", name:"Hollow", score:10, lair:{owner:"001", actions:[]}}], revision:1, running:true, current:player.id, next:"1", round:3});
   state.members = [{name:"Aster", member_id:"guest", online:true, inspection:{vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}}];
@@ -393,6 +396,8 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   assert.equal(await page.locator("#dm-round").textContent(), "Round 3");
   // The bottle tags say who is next.
   assert.match((await archwayApi(scene, "hud()")).tags[2][1], /Next/);
+  // A character has the same bottle on the DM's screen and the players', though its row ID differs here.
+  if (!original) assert.deepEqual((await archwayApi(scene, "looks()")).find(([id]) => id === player.id).slice(1, 3), asterBottle);
   // The DM sees shared vitals as potion fill.
   assert.equal((await archwayApi(scene, 'fill("' + player.id + '")')).known, true);
   step("target");
@@ -532,7 +537,7 @@ async function archwayLettersDm({page, scene, writes, scratch, player}) {
   const labels = form.items.map(item => item[1]);
   assert.ok(labels.includes("Target") && labels.includes("Result") && labels.includes("Record action"), labels.join("|"));
   // The letter asks only what the turn needs: no mode, roll totals, rules text or private notes.
-  assert.ok(!labels.some(label => /Resolution mode|Physical roll total|More options|Private note|Test action/.test(label || "")), labels.join("|"));
+  assert.ok(!labels.some(label => /Roll for me|Attack roll|Roll d20|More options|Private note|reach 5 ft/.test(label || "")), labels.join("|"));
   if (drawn) await page.screenshot({path:path.join(scratch, "archway-form.png")});
   await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Target", ${JSON.stringify(player.id)})`);
   await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Target" && item[2] === "owner:one"), "target written");
@@ -576,6 +581,10 @@ async function archwayPlayer(page, errors) {
   const vials = await archwayApi(frame, "vials()");
   assert.deepEqual(vials.map(([id, owner, , tag]) => [id, owner, tag]), [["pet", "owner", false], ["moth", "owner", false], ["guest/companion/0", "guest", false]]);
   assert.ok(vials.every(([, , dx]) => dx > 0), "vials stand to the right of their owners");
+  if (!original) {
+    assert.ok(await archwayApi(frame, "room()") > 0, "no bottle stands inside another");
+    assert.deepEqual((await archwayApi(frame, "looks()"))[0].slice(1, 3), asterBottle);
+  }
   // Temporary HP floats on the potion, for the player and their companion.
   await until(frame, () => window.__archway.temp("owner").tA > .5, "temp HP layer");
   assert.equal((await archwayApi(frame, 'temp("pet")')).tmp, 2);
@@ -676,6 +685,8 @@ async function archwayPlayer(page, errors) {
   assert.doesNotMatch(projection, /Private Ogre|private-member/);
   // The bell stays still while the last change is being confirmed.
   await until(frame, () => !window.__archway.pending(), "rider confirmed");
+  // A status line that changes just before the ring is no reason to refuse it.
+  await page.evaluate(() => { document.getElementById("encounter-status").textContent = "Saved."; });
   await archwayApi(frame, "bell()");
   await page.waitForFunction(() => writes === 1);
   await hudIs(frame, "acting", "DM turn", "DM turn");

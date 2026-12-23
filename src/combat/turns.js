@@ -52,6 +52,8 @@ const encounterTracker = (() => {
     const heal = html("button", "Heal");
     damage.value = "damage";
     heal.value = "heal";
+    damage.dataset.hpOp = "damage";
+    heal.dataset.hpOp = "heal";
     amount.disabled = damage.disabled = heal.disabled = !available;
     form.append(label, damage, heal);
     form.onsubmit = (event) => {
@@ -142,6 +144,53 @@ const encounterTracker = (() => {
     for (const node of document.querySelectorAll("[data-temp-hp]")) {
       node.hidden = false;
       node.textContent = hp?.temporary > 0 ? `+${hp.temporary} temp HP` : "0 temp HP";
+    }
+  }
+
+  // R135: what the map shows on a token, for players without Owlbear open: Down or Bloodied, then
+  // the row's conditions. The room sends only what this player may see.
+  let openRule = null;
+  function rowState(row) {
+    const enemy = !Array.isArray(row.shared);
+    const state = row.down ? (enemy ? "Down" : row.dead ? "Dead" : row.stable ? "Stable" : "Dying") : row.bloodied ? "Bloodied" : "";
+    if (!state) return null;
+    const mark = html("span", state);
+    mark.className = "row-state";
+    mark.dataset.state = state.toLowerCase();
+    if (state === "Bloodied") mark.title = "At half its hit points or less";
+    return mark;
+  }
+  function rowStatus(row) {
+    if (!row.conditions?.length) return null;
+    const line = html("div");
+    line.className = "row-status";
+    for (const name of row.conditions) {
+      const chip = effectControls.chip(name, "condition", name);
+      const rule = conditionRule(name);
+      if (!rule) { line.append(chip); continue; }
+      const control = html("button");
+      control.type = "button";
+      control.className = chip.className;
+      control.dataset.statusKind = "condition";
+      control.dataset.condition = row.id + "|" + name;
+      control.title = rule;
+      control.setAttribute("aria-expanded", "false");
+      control.append(...chip.childNodes);
+      line.append(control);
+    }
+    return line;
+  }
+  function showRule(list) {
+    for (const old of list.querySelectorAll(".row-rule")) old.remove();
+    for (const control of list.querySelectorAll("[data-condition]")) {
+      const open = control.dataset.condition === openRule;
+      control.setAttribute("aria-expanded", String(open));
+      if (!open) continue;
+      const name = control.textContent;
+      const text = html("p");
+      text.className = "row-rule";
+      text.append(html("strong", name + ". "), conditionRule(name));
+      control.closest("li").append(text);
     }
   }
 
@@ -270,7 +319,13 @@ const encounterTracker = (() => {
       }
       if (row.key === active?.key) item.setAttribute("aria-current", "true");
       else if (next && row.id === next.id) item.dataset.next = "true";
-      if (party) item.dataset.side = mine(row) ? "you" : Array.isArray(row.shared) ? "ally" : "other";
+      const mark = party && rowState(row);
+      if (mark) name.append(mark);
+      const status = party && rowStatus(row);
+      if (status) item.append(status);
+      if (row.down) item.dataset.down = "true";
+      if (party) item.dataset.side = mine(row) ? "you" : row.member_id || Array.isArray(row.shared) ? "ally" : "other";
+      if (item.dataset.side === "ally") score.title = "In your party";
       const compact = item.cloneNode(true);
       if (row.rank === 2) {
         const adjust = button("HP", row.name, "hp", row.id, row.hp == null);
@@ -292,6 +347,8 @@ const encounterTracker = (() => {
       }
       order.append(item);
     }
+    showRule(order);
+    showRule(compactOrder);
     compactOrder.hidden = rows.length <= 1 && !party;
     const focused = document.activeElement;
     const focusList = allResources.contains(focused) ? allResources : resources.contains(focused) ? resources : null;
@@ -622,6 +679,14 @@ const encounterTracker = (() => {
     byId("heal-owner").close();
     Promise.resolve(healing).then(() => partyInitiative.templates.logHp(true, healed));
   };
+  // R135: a click on a condition reads its rule under the row, in either turn list.
+  for (const list of [order, byId("combat-turn-order")]) list.addEventListener("click", (event) => {
+    const control = event.target.closest("[data-condition]");
+    if (!control) return;
+    openRule = openRule === control.dataset.condition ? null : control.dataset.condition;
+    showRule(order);
+    showRule(byId("combat-turn-order"));
+  });
   byId("combat-turn-order").onclick = (event) => {
     const control = event.target.closest("[data-action=hp]");
     if (!control) return;

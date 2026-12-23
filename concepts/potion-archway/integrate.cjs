@@ -84,7 +84,7 @@ function body(html) {
   edit("const short=o=>o.side=='ally'?o.n.split(' ')[0]:o.n;", "const short=o=>shortName(o);");
   edit("const me=F.indexOf(o)===VIEW;", "const me=!!o.mine&&o.known;");
   edit("let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?'Resting':'Corked';else if(me)s='You · '+o.hp+' / '+o.max;",
-    "let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?downWord(o):'Defeated';else if(me)s=o.hp+' / '+o.max+' HP'+(o.tmp?' +'+o.tmp:'');s=tagStatus(o,s);");
+    "let s='';if(o.hp<=0&&o.side!='lair')s=o.side=='ally'?downWord(o):'Defeated';else if(me)s=o.hp+' / '+o.max+' HP'+(o.tmp?' +'+o.tmp+' temp':'');s=tagStatus(o,s);");
   // A creature at 0 HP stays standing in its place (dim and frosted), so it never falls across its neighbours.
   edit("const tp=down&&o.side=='ally'?1:0;", "const tp=0;");
   // The quill stands in the ink: its shaft passes through the middle of the inkwell's neck (the old
@@ -98,15 +98,15 @@ function body(html) {
   edit("if(s){x.font='italic 40px \"IM Fell English\", serif';x.fillStyle=me?'#8a3a10':'#5a4228';",
     "if(s){x.font='italic 40px \"IM Fell English\", serif';x.fillStyle=tagInk(o,me);while(x.measureText(s).width>w-60&&parseInt(x.font)>24)x.font='italic '+(parseInt(x.font)-2)+'px \"IM Fell English\", serif';");
 
-  // Temporary HP: a layer of warm gold floats on top of the potion, over a bright seam where
-  // the potion's own HP ends. With temp HP the bottle holds HP + temp, so a full potion has room.
+  // Temporary HP: a layer of warm gold floats on top of the potion, and bleeds a little into it
+  // where the potion's own HP ends. With temp HP the bottle holds HP + temp, so a full potion has room.
   edit("dk:{value:0},hl:{value:0}};o.u=u;", "dk:{value:0},hl:{value:0},tw:{value:99},tA:{value:0}};o.u=u;");
   edit("uniform float t,glow,down,seed,star,fill,conc,ftop,lv,dk,hl,sl;", "uniform float t,glow,down,seed,star,fill,conc,ftop,lv,dk,hl,sl,tw,tA;");
-  edit(" // a wound: a dark cloud billows", ` float tz=smoothstep(tw-.003,tw+.003,vP.y)*tA,tg=fbmP(9.,vec2(t*.15+seed,vP.y*14.-t*.35));
- col=mix(col,vec3(.62,.44,.16)*(.34+.22*tg)*(.6+.6*core),tz*.88)+vec3(1.,.82,.45)*smoothstep(.006,.0,abs(vP.y-tw))*tA*.22;
+  edit(" // a wound: a dark cloud billows", ` float tg=fbmP(5.,vec2(t*.05+seed,vP.y*5.-t*.07)),tz=smoothstep(tw-.035,tw+.045,vP.y+(fbmP(4.,vec2(seed+7.,vP.y*3.+t*.06))-.5)*.16)*tA;
+ col=mix(col,mix(col*vec3(1.1,.8,.4),mix(vec3(.20,.085,.012),vec3(.60,.36,.085),clamp(tg*1.5-.22,0.,1.)),.8)*(.35+.95*core),tz)+vec3(.9,.55,.16)*pow(max(tg,0.),4.)*tz*.35;
  // a wound: a dark cloud billows`);
   edit("uniform float t,glow,down,seed,star,conc,dk,hl,rS;", "uniform float t,glow,down,seed,star,conc,dk,hl,rS,tA;");
-  edit(" col=mix(col,col*vec3(.28,.24,.34),dk*.6);col+=vec3(1.,.78,.4)*hl*.08;", " col=mix(col,vec3(.62,.44,.16)*(.3+.2*sw),tA*.85);\n col=mix(col,col*vec3(.28,.24,.34),dk*.6);col+=vec3(1.,.78,.4)*hl*.08;");
+  edit(" col=mix(col,col*vec3(.28,.24,.34),dk*.6);col+=vec3(1.,.78,.4)*hl*.08;", " col=mix(col,mix(vec3(.24,.11,.02),vec3(.58,.36,.10),sw),tA*.85);\n col=mix(col,col*vec3(.28,.24,.34),dk*.6);col+=vec3(1.,.78,.4)*hl*.08;");
   edit("dk:u.dk,hl:u.hl,rS:o.su.rS}", "dk:u.dk,hl:u.hl,tA:u.tA,rS:o.su.rS}");
   edit("const v0=volAt(o,o.lvF),f=o.hp>0?Math.max(.03,hf):-.04;tl=lvAt(o,Math.max(0,v0+f*(1-v0)))}",
     "const tp=o.hp>0?o.tmp||0:0,D=Math.max(o.max,Math.max(0,o.hp)+tp),v0=volAt(o,o.lvF),f=o.hp>0?Math.max(.03,o.hp/D):-.04;tl=lvAt(o,Math.max(0,v0+(tp?Math.min(1,(o.hp+tp)/D):f)*(1-v0)));tw=tp?lvAt(o,Math.max(0,v0+f*(1-v0))):tl+.05}");
@@ -115,7 +115,7 @@ function body(html) {
 
   // R127: a companion is a small vial leaning on its owner's bottle, in the owner's place on the sill.
   edit("const slotX=i=>(i-(N-1)/2)*PSL,slotZ=i=>WZ-.36+(i%2?.06:-.06);", "const slotX=i=>rtSlot(i).x,slotZ=i=>rtSlot(i).z;");
-  edit("const bs=BS*(o.side=='foe'&&o.max>40?1.15:1);", "const bs=BS*(o.rider?.55:o.side=='foe'&&o.max>40?1.15:1);");
+  edit("const bs=BS*(o.side=='foe'&&o.max>40?1.15:1)*(o.shape=='jug'?.86:1);", "const bs=BS*rtSize(o);");
   edit("o.g.rotation.set(0,0,0);liftO=null", "o.g.rotation.set(0,0,o.lean||0);liftO=null");
 
   // Potion fill shows health only where the projection includes HP.

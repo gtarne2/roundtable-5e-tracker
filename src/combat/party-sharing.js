@@ -71,7 +71,7 @@ function setupPartySharing(panel, request) {
         [pool.name, Math.max(0, pool.capacity - (state.progress?.used[pool.key] || 0))])),
     };
     const seen = new Set();
-    function add(category, id, name, body, overrides = {}) {
+    function add(category, id, name, body, overrides = {}, extra = {}) {
       if (!name || seen.has(category + ":" + id)) return;
       seen.add(category + ":" + id);
       const facts = [...body.querySelectorAll(":scope > .option-facts > div")].flatMap(fact => {
@@ -84,7 +84,7 @@ function setupPartySharing(panel, request) {
         facts.unshift("Quantity " + overrides.Quantity);
       }
       const rules = body.querySelector(".description")?.textContent.trim();
-      details[category].push({name, rules: [...facts, rules].filter(Boolean).join("\n")});
+      details[category].push({name, rules: [...facts, rules].filter(Boolean).join("\n"), ...extra});
     }
     for (const [index, row] of [...document.querySelectorAll("#action-groups .option-row")].entries()) {
       const body = row.querySelector(".option-body");
@@ -101,7 +101,9 @@ function setupPartySharing(panel, request) {
       if (kind === "Attack" || kind === "Spell") {
         const roll = attackModifiers.forOption(row, state);
         add(kind === "Attack" ? "attacks" : "spells", id, name, body,
-          {"Attack roll": roll.attackRoll, Damage: roll.damageRoll});
+          {"Attack roll": roll.attackRoll, Damage: roll.damageRoll},
+          // R133: the DM's view lists spells that aren't prepared apart from the rest.
+          kind === "Spell" && row.dataset.pin && !playbook.isPrepared(row.dataset.pin, state) ? {prepared: false} : {});
       }
     }
     for (const row of document.querySelectorAll("#ability-imported-references > article")) {

@@ -48,11 +48,12 @@
       <legend>Assists</legend>
       <label><input type="checkbox" data-dm-setting="autoSaves"> Roll saves for area spells with Assist</label>
       <p class="dm-waiting-hint">When off, each area spell has a Roll saves button, or you can choose outcomes from the table's rolls.</p>
-      <label><input type="checkbox" data-dm-setting="assistDefault"> Start monster actions in Assist mode</label>
-      <label><input type="checkbox" data-dm-setting="assistTicks"> Tick Assist's checks for me</label>
-      <p class="dm-waiting-hint">Starts Assist's digital d20, AC comparison, printed attack bonus and "I checked resistance" boxes ticked, so Roll d20 and Use rolled damage work in one click.</p>
+      <label><input type="checkbox" data-dm-setting="assistDefault"> Roll monster attacks for me</label>
+      <p class="dm-waiting-hint">Adds dice buttons to the attack window: one rolls the d20 with the printed bonus and picks Hit or Miss when the target's AC is known, one rolls the damage. The same switch, <strong>Roll for me</strong>, is at the top of that window.</p>
+      <label><input type="checkbox" data-dm-setting="critFullDice"> Crits deal full dice plus a roll</label>
+      <p class="dm-waiting-hint">For a 2d6 + 4 attack, a crit is 12 + 2d6 + 4. When off, crits follow the rulebook: roll the dice twice (4d6 + 4). The bonus is added once either way.</p>
       <label><input type="checkbox" data-dm-setting="quickHit"> Show Quick hit for enemy attacks</label>
-      <p class="dm-waiting-hint">For tables that use printed damage: pick the player, then one click sends the printed average to their sheet. Leave off if you roll attacks and ask for AC; Preview action stays the main button.</p>
+      <p class="dm-waiting-hint">For tables that use printed damage: pick the player, then one click sends the printed average to their sheet. Leave off if you roll attacks and ask for AC; the Use button stays the main button.</p>
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Players</legend>
@@ -62,10 +63,10 @@
       <p class="dm-waiting-hint">When on, each player is seated with a d20 plus their initiative bonus, and can replace it with their own roll. When off, players roll and send it from their sheet, and Start asks before going ahead without them.</p>
     </fieldset>
     <fieldset class="dm-settings-group">
-      <legend>Owlbear tokens</legend>
-      <label><input type="checkbox" data-dm-setting="tokenBloodied"> Bloodied ring on enemies at half HP or less</label>
+      <legend>Owlbear tokens and players' turn lists</legend>
+      <label><input type="checkbox" data-dm-setting="tokenBloodied"> Show Bloodied on enemies at half HP or less (Owlbear ring and players' turn lists)</label>
       <label><input type="checkbox" data-dm-setting="tokenHpBars"> HP bars under player tokens (players who share vitals)</label>
-      <p class="dm-waiting-hint">Off by default, so HP stays secret. Neither shows numbers. Owlbear follows these while it is linked.</p>
+      <p class="dm-waiting-hint">Off by default, so HP stays secret. Neither shows numbers. Owlbear follows these while it is linked; players' sheets need no link.</p>
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Moments on the map</legend>
@@ -148,7 +149,8 @@
       </div>
       <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>
-      <div id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><button type="button" id="dm-ticked-damage" class="dm-primary">Damage them…</button><button type="button" id="dm-ticked-clear">Clear ticks</button></div>
+      <div id="dm-row-hp" class="dm-row-hp" role="group" aria-label="Damage or heal from the turn list" hidden></div>
+      <div id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><button type="button" id="dm-ticked-damage" data-hp-op="damage">Damage them…</button><button type="button" id="dm-ticked-clear">Clear ticks</button></div>
       <p class="dm-turns-empty" id="dm-turns-empty">No combatants yet. Players appear here when they join the room. Add enemies from the Monster library, or make a Custom enemy with just a name and HP.</p>
       <section class="dm-waiting" id="dm-waiting" aria-labelledby="dm-waiting-title" hidden>
         <h3 id="dm-waiting-title">Not in the order yet</h3>
@@ -161,7 +163,7 @@
         <button type="button" id="dm-custom-open" title="A creature the library doesn't have: a name and HP is enough"><svg class="icon" aria-hidden="true"><use href="#gi-wolf-head"/></svg><span>Custom enemy</span></button>
         <button data-edit="edit"><svg class="icon" aria-hidden="true"><use href="#gi-quill-ink"/></svg><span>Edit enemy</span></button>
         <button data-edit="reveal"><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal</span></button>
-        <button type="button" id="dm-group-open" title="One damage roll for several creatures, such as a fireball or a dragon's breath. Tick them in the turn list or in the form."><span class="icon ri" data-icon="fire" aria-hidden="true"></span><span>Damage several</span></button>
+        <button type="button" id="dm-group-open" data-hp-op="damage" title="One damage roll for several creatures, such as a fireball or a dragon's breath. Tick them in the turn list or in the form."><span class="icon ri" data-icon="fire" aria-hidden="true"></span><span>Damage several</span></button>
         <button data-edit="reveal_group" hidden><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal all</span></button>
       </div>
       <details id="dm-difficulty" class="dm-difficulty" hidden>
@@ -245,9 +247,6 @@
         <p id="dm-no-actions" class="dm-waiting-hint" hidden>No actions on this creature. Add one with <strong>Add hand-entered action</strong> under More action options, or just type damage where it lands.</p>
         <div class="dm-action-pick">
           <label>Action <select id="dm-action-rule" aria-label="Action"></select></label>
-          <label>Action mode <select id="dm-action-mode" aria-label="Action mode">
-            <option value="manual">Manual</option><option value="assist">Assist</option>
-          </select></label>
         </div>
         <article class="dm-rule-detail" id="dm-action-detail" aria-live="polite">
           <header><h4 id="dm-action-name"></h4><span id="dm-action-cost" class="dm-cost"></span></header>
@@ -258,7 +257,8 @@
         <div id="dm-quick-strike" class="dm-quick-strike" aria-label="Quick strike" hidden></div>
         <p id="dm-quick-status" class="dm-quick-status" role="status"></p>
         <div class="dm-controls">
-          <button id="dm-preview-action" type="button" class="dm-primary"><svg class="icon" aria-hidden="true"><use href="#gi-sword-brandish"/></svg><span>Preview action</span></button>
+          <button id="dm-preview-action" type="button" class="dm-primary"><svg class="icon" aria-hidden="true"><use href="#gi-sword-brandish"/></svg><span>Use action</span></button>
+          <span id="dm-use-hint" class="dm-waiting-hint"></span>
         </div>
         <form id="dm-recharge-form" class="dm-controls dm-recharge" hidden>
           <label>Recharge roll for next turn <input name="roll" type="number" min="1" required></label>
@@ -272,6 +272,7 @@
         <details class="dm-more" id="dm-more-actions">
           <summary>More action options</summary>
           <div class="dm-controls dm-quiet-row">
+            <button id="dm-open-full" type="button">Open with every box</button>
             <button id="dm-add-rule" type="button">Add hand-entered action</button>
             <button id="dm-correct-budget" type="button">Correct action economy</button>
             <button id="dm-correct-rule" type="button">Correct power counters</button>
@@ -288,7 +289,10 @@
 <footer class="dm-footer">Icons by Lorc and Delapouite from <a href="https://game-icons.net" target="_blank" rel="noreferrer">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.<br>Roundtable: 5e Tracker is an unofficial fan tool, not affiliated with or endorsed by Wizards of the Coast. Includes material from the System Reference Documents 5.1 and 5.2.1 by Wizards of the Coast LLC, under <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noreferrer">CC BY 4.0</a> (monsters: see Pack credits; rules search: SRD-RULES-NOTICES.txt).</footer>
 <dialog id="dm-action-dialog" aria-labelledby="dm-action-dialog-title">
   <form id="dm-action-form" class="dm-library-body">
-    <h2 id="dm-action-dialog-title"></h2>
+    <div class="dm-action-dialog-head">
+      <h2 id="dm-action-dialog-title"></h2>
+      <label id="dm-roll-for-me" class="dm-check" hidden><input type="checkbox" aria-label="Roll for me"> Roll for me</label>
+    </div>
     <div id="dm-action-fields"></div>
     <div class="dm-controls dm-dialog-actions">
       <button id="dm-action-submit" class="dm-primary">Record action</button><button type="button" id="dm-action-cancel">Cancel</button>

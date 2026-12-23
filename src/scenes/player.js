@@ -2,7 +2,8 @@
 // get room capabilities, other sheets, private enemy data or action options.
 function projectPlayerScene(board, ready, busy, attention, ownStats, companions) {
   const rows = board.rows.map(row => {
-    const base = {id:row.id, name:row.name, score:row.score};
+    // look: whose bottle it is. It outlasts the row, whose ID is new in every fight.
+    const base = {id:row.id, name:row.name, score:row.score, ...(row.key === "owner" || Array.isArray(row.shared) ? {look:row.name} : {})};
     if (row.key === "owner") return {...base, kind:"You", ...ownStats};
     if (row.key?.startsWith("companion:")) {
       const card = companions.find(card => card.id === Number(row.key.slice("companion:".length)));

@@ -111,12 +111,29 @@ function rtSync(o, row) {
   for (const node of [o.g, o.cs, o.caus]) if (node) node.visible = !o.masked;
   if (o.rider != null) for (const node of [o.lab, o.str]) if (node) node.visible = false;
 }
+// Every screen works a bottle out for itself from what the room already shares, so scenes never talk to
+// each other. A character's comes from their name and is the same on every screen in every fight; other
+// creatures go by row ID, which every screen has too. Two characters who land on the very same shape and
+// colour are told apart in name order, which every screen agrees on.
+var rtPeople = new Map();
+function rtDress() {
+  const taken = new Set();
+  rtPeople = new Map();
+  for (const row of rtView.shelf.filter(row => row.look).sort((a, b) => a.look < b.look ? -1 : a.look > b.look ? 1 : a.id < b.id ? -1 : 1)) {
+    let seed = rtHash(row.look.trim().toLowerCase());
+    const key = () => seed % rtLooks.length + "/" + (seed >>> 8) % rtInks.length;
+    for (let n = 0; taken.has(key()) && n < 50; n++) seed = rtHash(seed);
+    taken.add(key()); rtPeople.set(row.id, seed);
+  }
+}
+const rtLookOf = id => rtPeople.get(id) ?? rtHash(id);
 function rtBottle(row) {
-  const seed = rtHash(row.id), [shape, frac] = rtLooks[seed % rtLooks.length];
+  const seed = rtLookOf(row.id), [shape, frac] = rtLooks[seed % rtLooks.length], own = rtHash(row.id);
   // A companion: a stoppered vial in its owner's colours.
   const rider = row.owner != null && rtView.rows.some(item => item.id === row.owner) ? row.owner : null;
-  const o = rider != null ? {id:row.id, rider, side:"ally", fl:rtInks[(rtHash(rider) >>> 8) % rtInks.length], shape:"vial", frac:.72, c:[], ds:[0, 0], ab:[], ap:1}
+  const o = rider != null ? {id:row.id, rider, side:"ally", fl:rtInks[(rtLookOf(rider) >>> 8) % rtInks.length], shape:"vial", frac:.72, c:[], ds:[0, 0], ab:[], ap:1}
     : {id:row.id, side:rtSide(row), fl:rtInks[(seed >>> 8) % rtInks.length], shape, frac, c:[], ds:[0, 0], ab:[], ap:1};
+  o.dress = rtLookOf(rider ?? row.id); o.turn = (own % 81 - 40) / 100; o.tilt = ((own >>> 8) % 101 - 50) / 1000;
   rtSync(o, row);
   return o;
 }
@@ -136,30 +153,43 @@ function rtDrop(o) {
   [o.g, o.caus, o.cs, o.lab, ...(o.seals || [])].forEach(kill);
 }
 
-// R127: places on the sill. A companion vial stands just right of its owner's bottle, in half a
-// place of its own, leaning toward the owner; everyone else has a whole place.
-var rtSeats = [], rtSeatN = 0;
+// R127: places on the sill, left to right. A companion vial stands just right of its owner's bottle, leaning
+// toward it. PSL is the usual step between neighbours; wide bottles get as much more as they need, so glass
+// never runs into glass.
+var rtSeats = [];
+function rtSize(o) { return o.rider != null ? .55 : (o.side === "foe" && o.max > 40 ? 1.15 : 1) * (o.shape === "jug" && o.side !== "lair" ? .86 : 1); }
+const rtReach = o => (o.side === "lair" ? .55 : Math.max(...SHAPES[o.shape].map(p => p[0]))) * (o.bs || BS * rtSize(o));
 function rtSlot(i) {
-  const at = rtSeats[i], s = at ? at.s : i, top = at ? rtSeatN : N - 1;
-  return {s:Math.floor(s), x:(s - top / 2) * PSL, z:WZ - .36 + (Math.floor(s) % 2 ? .06 : -.06) + (at?.dz || 0)};
+  const at = rtSeats[i] || {s:i, x:(i - (N - 1) / 2) * PSL, dz:0};
+  return {s:at.s, x:at.x, z:WZ - .36 + (at.s % 2 ? .06 : -.06) + at.dz};
 }
 function rtLayout() {
-  rtSeats = [];
   const here = new Map(F.map(o => [o.id, o]));
   const rides = o => o.rider != null && here.has(o.rider) && here.get(o.rider).rider == null;
-  let at = 0;
+  const line = [];
+  let place = 0;
   F.forEach((o, i) => {
     if (rides(o)) return;
-    rtSeats[i] = {s:at, dz:0}; o.lean = 0;
-    let rode = false;
+    o.lean = 0; line.push({o, i, s:place, dz:0, step:line.at(-1)?.rode ? .95 : 1});
     F.forEach((r, k) => {
       if (r.rider !== o.id || !rides(r)) return;
-      at += rode ? .45 : .58; rode = true; rtSeats[k] = {s:at, dz:.05}; r.lean = .11;
+      line.push({o:r, i:k, s:place, dz:.05, step:line.at(-1).rode ? .45 : .58, rode:true}); r.lean = .11;
       if (r.g && r !== liftO) r.g.rotation.z = r.lean;
     });
-    at += rode ? .95 : 1;
+    place++;
   });
-  rtSeatN = Math.max(0, at - 1);
+  const depth = p => (p.s % 2 ? .06 : -.06) + p.dz;
+  const need = (a, b) => {
+    const apart = rtReach(a.o) + rtReach(b.o) + (b.rode ? .035 : .02), dz = depth(a) - depth(b);
+    return Math.sqrt(Math.max(0, apart * apart - dz * dz));
+  };
+  const span = step => { let x = 0; line.forEach((p, n) => { if (n) x += Math.max(step * p.step, need(line[n - 1], p)); p.x = x; }); return x; };
+  // Name tags are cut to PSL, so it stops shrinking while they are still easy to read; a sill fuller than that closes up.
+  PSL = .4;
+  while (span(PSL) > rowW() && PSL > .29) PSL -= .005;
+  const wide = span(PSL), fit = Math.min(1, rowW() / (wide || 1));
+  rtSeats = [];
+  for (const p of line) rtSeats[p.i] = {s:p.s, x:(p.x - wide / 2) * fit, dz:p.dz};
 }
 const rtRiderRows = o => (rtView?.shelf || []).filter(row => row.owner === o.id && row.id !== o.id);
 
@@ -168,6 +198,9 @@ function rtRoster(fresh, previous) {
   const shown = rtView.shelf, keep = new Set(shown.map(row => row.id));
   for (const [id, o] of rtById) if (!keep.has(id)) { rtDrop(o); rtById.delete(id); }
   const known = new Set(previous?.rows.map(row => row.id));
+  rtDress();
+  // Someone joining can, rarely, change who has which bottle; that one is made again.
+  for (const [id, o] of rtById) if (o.dress !== rtLookOf(o.rider ?? id)) { rtDrop(o); rtById.delete(id); }
   F.length = 0;
   const added = [];
   for (const row of shown) {
@@ -177,7 +210,6 @@ function rtRoster(fresh, previous) {
   }
   N = F.length;
   rtLayout();
-  PSL = rtSeatN > 0 ? Math.min(.4, rowW() / rtSeatN) : .4;
   for (const o of added) {
     makeBottle(o, F.indexOf(o)); makeSeals(o); rtSync(o, o.row);
     // A vial is small and leans on its owner; its own tag and string stay hidden (the owner's tag speaks for it).
@@ -1282,6 +1314,8 @@ window.__archway = {
     return true;
   },
   looks:() => F.map(o => [o.id, o.shape, o.fl[0], o.u.c1.value.getHexString()]),
+  // The least room between any two bottles where they stand, glass to glass.
+  room:() => Math.min(...F.flatMap((a, i) => F.slice(i + 1).map((b, k) => { const p = rtSlot(i), q = rtSlot(i + 1 + k); return Math.hypot(p.x - q.x, p.z - q.z) - rtReach(a) - rtReach(b); }))),
   // The tale on the parchment (written out at once with done), rests, companions and temp HP.
   tale:done => { if (done && taleOn) { taleW = taleL.length; taleD = -1; drawFront(); } return {on:taleOn, rolling:rollK > 0, lines:taleL.map(line => line[1] + ": " + line[2])}; },
   rest:() => ({phase:restPh, kind:restKind}),

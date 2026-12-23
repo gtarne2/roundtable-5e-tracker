@@ -592,12 +592,13 @@ async function syncNames(tokens, rows, room) {
 const CONDITION = "condition:";
 
 export function conditionKey(name) {
-  return String(name || "").trim().toLowerCase().replace(/\s*\(.*\)\s*$/, "").replace(/\s+\d+$/, "");
+  const key = String(name || "").trim().toLowerCase().replace(/\s*\(.*\)\s*$/, "").replace(/\s+\d+$/, "");
+  return key === "hex" ? "hexed" : key;
 }
 
 /** R98: conditions with a bundled badge (owlbear/condition-<key>.png, from
  * tools/build-token-markers.cjs). Any other condition gets condition-other.png. */
-export const CONDITION_BADGES = ["blinded", "charmed", "concentration", "deafened", "exhaustion", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
+export const CONDITION_BADGES = ["blinded", "charmed", "concentration", "deafened", "exhaustion", "frightened", "grappled", "hexed", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
 // R104: sized to read on a projector across the room.
 const BADGE_SIZE = 0.5; // of one cell
 // Badges sit on the token's rim, 60 degrees apart so the bigger badges don't overlap: top right,

@@ -40,7 +40,7 @@ window.partyAvatar = (() => {
 // dmSettings.get(name) and listen for "dm-settings-change".
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, assistTicks: false, quickHit: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
+  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, critFullDice: true, quickHit: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
   const values = {...DEFAULTS};
   try { Object.assign(values, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
   const dialog = document.getElementById("dm-settings");
@@ -76,7 +76,16 @@ const dmSettings = (() => {
   }
   window.addEventListener("storage", (event) => { if (event.key === PALETTE_KEY) applyPalette(event.newValue); });
   document.getElementById("dm-settings-open").onclick = () => dialog.showModal();
-  return {get: name => Boolean(values[name] ?? DEFAULTS[name])};
+  return {
+    get: name => Boolean(values[name] ?? DEFAULTS[name]),
+    // A switch elsewhere on the page that is also a setting, such as Roll for me.
+    set(name, on) {
+      const input = inputs.find(candidate => candidate.dataset.dmSetting === name);
+      if (!input || input.checked === on) return;
+      input.checked = on;
+      input.dispatchEvent(new Event("change"));
+    }
+  };
 })();
 
 // R110: a click outside any pop-up does what its Close or Cancel button does (Escape already
@@ -187,7 +196,7 @@ const renderDmParty = (() => {
       if (dialog.open) dialog.close();
       return;
     }
-    const next = JSON.stringify([member.member_id, member.name, member.online, member.inspection]);
+    const next = JSON.stringify([member.member_id, member.name, member.online, member.inspection, dmInspiring(lastState), lastState?.ended]);
     if (next === inspectorSignature) return;
     inspectorSignature = next;
     document.getElementById("dm-inspector-title").textContent = member.name;
@@ -195,6 +204,8 @@ const renderDmParty = (() => {
     content.replaceChildren();
 
     const {vitals, details} = member.inspection;
+    // A player outside the turn order has no card in the middle panel, so the award is here too.
+    if (!vitals?.inspiration && !lastState?.ended) content.append(dmInspireButton(lastState, member.member_id));
     content.append(...dmCharacterSections(vitals, details));
   }
 
@@ -202,7 +213,7 @@ const renderDmParty = (() => {
     lastState = state;
     const members = (state?.members || []).filter(member => member.member_id !== state.self_id);
     if (inspector) renderInspector(members.find(member => member.member_id === inspector));
-    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members, dmInspiring(state)]);
+    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members]);
     if (next === signature) return;
     signature = next;
     const focused = document.activeElement.dataset.inspectMember;
@@ -279,7 +290,6 @@ const renderDmParty = (() => {
         stats.append(foot);
         if (tags.childElementCount) card.append(tags);
       }
-      if (!vitals?.inspiration && !state.ended) foot.append(dmInspireButton(state, member.member_id));
       if (member.inspection) {
         const button = node("button");
         button.type = "button";
@@ -351,12 +361,19 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   };
   const shown = value => value ?? "—";
   const sections = [];
-  function facts(title, values) {
+  // Abilities in the order printed on every sheet, whatever order they arrive in.
+  const ABILITIES = ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"];
+  const place = label => (ABILITIES.indexOf(label) + 1) || ABILITIES.length + 1;
+  const signed = value => Number.isInteger(value) ? (value < 0 ? "−" + -value : "+" + value) : shown(value);
+  function facts(title, values, kind = "") {
     if (!values || !Object.keys(values).length) return;
-    const list = node("dl");
-    for (const [label, value] of Object.entries(values)) {
+    const list = node("dl", null, kind && "dm-facts-" + kind);
+    const entries = Object.entries(values);
+    if (kind === "scores" || kind === "saves") entries.sort(([a], [b]) => place(a) - place(b));
+    for (const [label, value] of entries) {
       const item = node("div");
-      item.append(node("dt", label), node("dd", shown(value)));
+      item.append(node("dt", label), node("dd", kind === "saves" || kind === "skills" ? signed(value) : shown(value)));
+      if (kind === "scores" && Number.isInteger(value)) item.append(node("span", signed(Math.floor((value - 10) / 2)), "dm-fact-modifier"));
       list.append(item);
     }
     const section = node("section");
@@ -370,18 +387,22 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     ...(dmDeathSaves(vitals) ? {"Death saves": dmDeathSaves(vitals)} : {}),
   });
   if (!details) return sections;
-  facts("Ability scores", details.ability_scores);
-  facts("Saving throws", details.saves);
-  facts("Skills", details.skills);
+  facts("Ability scores", details.ability_scores, "scores");
+  facts("Saving throws", details.saves, "saves");
+  facts("Skills", details.skills, "skills");
   facts("Resources remaining", details.resources);
-  for (const [key, title] of [["attacks", "Attacks"], ["spells", "Spells"], ["features", "Features"], ["inventory", "Inventory"]]) {
-    if (!details[key]?.length) continue;
-    const section = node(folded ? "details" : "section");
-    if (folded) {
+  // R133: spells the player hasn't prepared stay in a closed list of their own.
+  const spells = details.spells || [], ready = spells.filter(spell => spell.prepared !== false);
+  for (const [title, entries, fold] of [["Attacks", details.attacks, folded], ["Spells", ready, folded],
+    ["Spells not prepared", spells.filter(spell => spell.prepared === false), true],
+    ["Features", details.features, folded], ["Inventory", details.inventory, folded]]) {
+    if (!entries?.length) continue;
+    const section = node(fold ? "details" : "section");
+    if (fold) {
       section.className = "dm-fold";
-      section.append(node("summary", title + " (" + details[key].length + ")"));
+      section.append(node("summary", title + " (" + entries.length + ")"));
     } else section.append(node("h3", title));
-    for (const {name, rules} of details[key]) {
+    for (const {name, rules} of entries) {
       const rule = node("article");
       rule.append(node("h4", name));
       if (rules) rule.append(node("p", rules));

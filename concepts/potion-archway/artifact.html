@@ -1243,7 +1243,7 @@ function rimShell(src,o){const m=new THREE.Mesh(src.geometry,new THREE.ShaderMat
 function makeBottle(o,i){
  o.g=new THREE.Group();o.g.position.set(slotX(i),SY,slotZ(i));S.add(o.g);if(o.tilt==null)o.tilt=rnd(-.05,.05);
  const hit=new THREE.Mesh(new THREE.CylinderGeometry(.22,.22,.8,8),new THREE.MeshBasicMaterial({visible:false}));hit.position.y=.35;hit.userData.i=i;o.g.add(hit);pick.push(hit);o.hit=hit;
- const b=new THREE.Group();o.g.add(b);o.b=b;b.rotation.y=rnd(-.4,.4);
+ const b=new THREE.Group();o.g.add(b);o.b=b;b.rotation.y=o.turn??rnd(-.4,.4);
  const u={nT:noiseU,c1:{value:new THREE.Color(o.side=='lair'?'#9fd8ff':o.fl[0])},c2:{value:new THREE.Color(o.side=='lair'?'#5a3ab8':o.fl[1])},t:{value:0},glow:{value:.5},down:{value:0},seed:{value:Math.random()*30},star:{value:o.side=='foe'?1:.3},fill:{value:99},conc:{value:0},ftop:{value:99},sl:{value:0},lv:{value:99},dk:{value:0},hl:{value:0}};o.u=u;
  const liqM=new THREE.ShaderMaterial({uniforms:u,vertexShader:liqVS,fragmentShader:liqFS,side:THREE.DoubleSide});o.liqM=liqM;
  o.clip=new THREE.Plane(new THREE.Vector3(0,-1,0),99);
@@ -1278,10 +1278,12 @@ function makeBottle(o,i){
   const cork=new THREE.Mesh(new THREE.CylinderGeometry(top[0]*.95,top[0]*.8,.24,40,2),corkM);cork.position.y=top[1]+.06;cork.castShadow=true;b.add(cork);o.cork=cork;o.corkY=cork.position.y;
   const neck=P.find(p=>p[1]>.5&&p[0]<.2)||P[P.length-3];
   const rib=new THREE.Mesh(new THREE.TorusGeometry(neck[0]+.02,.028,14,80),new THREE.MeshPhysicalMaterial({color:o.fl[1],roughness:.55,sheen:1,sheenColor:new THREE.Color(o.fl[0]),sheenRoughness:.35}));rib.rotation.x=Math.PI/2;rib.position.y=neck[1]+.04;b.add(rib);o.rib=rib;
-  if(shape=='jug'){const hd=new THREE.Mesh(new THREE.TorusGeometry(.3,.05,20,56,Math.PI*1.1),glassM);hd.position.set(.62,.95,0);hd.rotation.z=-1.4;b.add(hd)}
+  if(shape=='jug'){o.gr=.36;glassM.specularIntensity=.16; // its broad flat shoulder would hold the whole moon, so this glass is duller
+   // a pulled glass ear, both ends run into the wall: one under the collar, one on the shoulder
+   const hd=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[.17,1.33],[.27,1.40],[.45,1.42],[.64,1.31],[.745,1.11],[.755,.91],[.69,.76]].map(([x,y])=>new THREE.Vector3(x,y,0))),56,.042,18,false),glassM);b.add(hd)}
   H+=.25;
  }
- o.Hl=H;const bs=BS*(o.side=='foe'&&o.max>40?1.15:1);b.scale.setScalar(bs);o.bs=bs;o.H=H*bs;
+ o.Hl=H;const bs=BS*(o.side=='foe'&&o.max>40?1.15:1)*(o.shape=='jug'?.86:1);b.scale.setScalar(bs);o.bs=bs;o.H=H*bs;
  o.caus=new THREE.Mesh(new THREE.PlaneGeometry(.42,.5),new THREE.ShaderMaterial({uniforms:{c:{value:u.c1.value},k:{value:.5},t:{value:0},seed:{value:Math.random()*9}},
   vertexShader:'varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:causFS,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
  o.caus.rotation.x=-Math.PI/2;S.add(o.caus);
@@ -1931,7 +1933,7 @@ function frame(){
   o.u.t.value=T;o.sl=Math.max(0,(o.sl||0)-dt*.8);o.u.sl.value=o.sl*o.sl*.22;lvTick(o,i,dt);sealTick(o,dt);
   const gl=(down?.05:.32+.06*Math.sin(T*1.2+i*1.9))+(isA?.55:0)+(o.ap<1?.5:0)+(i==sel&&!isA?.15:0)+o.flick*.5+(o.side=='lair'?surge*.9:0);o.u.glow.value+=(gl-o.u.glow.value)*Math.min(1,dt*3);
   const dn=down&&o.side=='foe'?1:down?.65:0;o.u.down.value+=(dn-o.u.down.value)*Math.min(1,dt*1.5);o.gu.frost.value=o.u.down.value*(o.side=='foe'?1:.3);
-  o.glassM.roughness=GLASS_R+o.gu.frost.value*.3;o.tR.value=.012+o.gu.frost.value*.4;if(o.rim)o.rim.material.uniforms.k.value=(.14+o.u.glow.value*.12)*(1-o.gu.frost.value*.5);o.u.conc.value+=((o.concT||0)-o.u.conc.value)*Math.min(1,dt*2);
+  o.glassM.roughness=(o.gr||GLASS_R)+o.gu.frost.value*.3;o.tR.value=.012+o.gu.frost.value*.4;if(o.rim)o.rim.material.uniforms.k.value=(.14+o.u.glow.value*.12)*(1-o.gu.frost.value*.5);o.u.conc.value+=((o.concT||0)-o.u.conc.value)*Math.min(1,dt*2);
   const tp=down&&o.side=='ally'?1:0;o.tip+=(tp-o.tip)*Math.min(1,dt*2);
   const le=o===liftO?ease(liftK):0;o.b.position.set(o.tip*.1*(1-le),o.tip*.1*o.bs/BS*(1-le),0);
   // tapped: the bottle rocks on its base and settles
