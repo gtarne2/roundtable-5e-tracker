@@ -492,30 +492,29 @@ async function orderMarkers(tokens) {
   });
 }
 
-/** Name label size in scene units, so it reads the same on any grid. */
+// R139: names shrink with the map down to this many screen pixels, which a projector still shows.
+const NAME_MIN_PX = 14;
+// Bump when the look or place of names or HP bars changes, so ones already on a map are redrawn.
+const LOOK = 2;
+
+/**
+ * Name label size in scene units, so it reads the same on any grid. Without a minimum view scale
+ * Owlbear never draws a label below its 100% zoom size, so on a zoomed-out map names dwarf tokens.
+ */
 function labelMetrics(dpi) {
-  // R104: big enough to read on a projector.
-  const fontSize = dpi * 0.21;
-  const padding = dpi * 0.04;
-  return { fontSize, padding, height: fontSize * 1.5 + padding * 2 };
+  const fontSize = dpi * 0.18;
+  return { fontSize, padding: dpi * 0.03, minViewScale: Math.min(1, NAME_MIN_PX / fontSize) };
 }
 
 /**
  * R104: a long name wraps onto more lines rather than spreading over the next token. Returns
- * the label width to set (null for one line) and how many lines it takes, roughly.
+ * the label width to set, or null for one line.
  */
 function labelWrap(text, size, dpi) {
   const m = labelMetrics(dpi);
   const width = Math.max(size, dpi) * 1.6;
   const perLine = Math.max(6, Math.floor((width - m.padding * 2) / (m.fontSize * 0.56)));
-  if (String(text).length <= perLine) return { width: null, lines: 1 };
-  let lines = 1;
-  let used = 0;
-  for (const word of String(text).split(/\s+/)) {
-    const need = (used ? 1 : 0) + word.length;
-    if (used && used + need > perLine) { lines += 1; used = word.length; } else used += need;
-  }
-  return { width, lines };
+  return String(text).length <= perLine ? null : width;
 }
 
 /** The name a linked token shows: the tracker's for tokens we placed, the token's own otherwise. */
@@ -527,28 +526,31 @@ function nameFor(token, row, room) {
 function buildName(token, text, dpi) {
   const { centre, size } = tokenFrame(token, dpi);
   const m = labelMetrics(dpi);
-  const wrap = labelWrap(text, size, dpi);
+  const width = labelWrap(text, size, dpi);
   let label = buildLabel();
-  if (wrap.width) label = label.width(wrap.width);
+  if (width) label = label.width(width);
   return label
     .plainText(text)
     .fontSize(m.fontSize)
     .padding(m.padding)
+    .lineHeight(1.25)
     .fontWeight(700)
     .backgroundColor("#1b1f27")
     .backgroundOpacity(0.85)
-    // The pointer points up at the token, so the label hangs down across its bottom edge.
+    .minViewScale(m.minViewScale)
+    // The pointer points up at the token, so the label hangs down from its bottom edge and grows
+    // away from the token (and its HP bar) when the map is zoomed out.
     .pointerDirection("UP")
     .pointerWidth(0)
     .pointerHeight(0)
-    .position({ x: centre.x, y: centre.y + size / 2 - m.height / 2 })
+    .position({ x: centre.x, y: centre.y + size / 2 })
     .attachedTo(token.id)
     .layer("TEXT")
     .locked(true)
     .disableHit(true)
     .name(text)
     .visible(token.visible)
-    .metadata({ [MARKER]: NAME, [MARKER + "/text"]: text })
+    .metadata({ [MARKER]: NAME, [MARKER + "/text"]: text, [MARKER + "/look"]: LOOK })
     .build();
 }
 
@@ -577,7 +579,7 @@ async function syncNames(tokens, rows, room) {
   for (const token of tokens) {
     const text = nameFor(token, rows.get(linkOf(token, room).row), room);
     const mine = markers.filter((m) => m.attachedTo === token.id);
-    const keep = mine.length === 1 && mine[0].metadata[MARKER + "/text"] === text && mine[0].visible === token.visible;
+    const keep = mine.length === 1 && mine[0].metadata[MARKER + "/text"] === text && mine[0].metadata[MARKER + "/look"] === LOOK && mine[0].visible === token.visible;
     if (keep) continue;
     remove.push(...mine.map((m) => m.id));
     if (text) add.push(buildName(token, text, dpi));
@@ -882,7 +884,7 @@ async function syncVeils(tokens, rows, room) {
 function hpColour(fraction) {
   return fraction > 0.5 ? "#4cc26a" : fraction > 0.25 ? "#f0b429" : "#ff4d4d";
 }
-function buildHpBar(token, fraction, part, dpi, name = "") {
+function buildHpBar(token, fraction, part, dpi) {
   const dpiScale = dpi / (token.grid?.dpi || dpi);
   const width = (token.image?.width || dpi) * dpiScale;
   const height = (token.image?.height || dpi) * dpiScale;
@@ -893,14 +895,11 @@ function buildHpBar(token, fraction, part, dpi, name = "") {
   const barWidth = size * 0.8;
   const barHeight = Math.max(8, size * 0.12);
   const fill = part === "fill";
-  // R104: below the name label, which hangs across the token's bottom edge, so neither hides the other.
-  const m = labelMetrics(dpi);
-  const lines = labelWrap(name, size, dpi).lines;
-  const below = m.height / 2 + (lines - 1) * m.fontSize * 1.5 + barHeight * 0.3;
+  // R139: across the token's bottom rim, just above the name, which can grow downwards when zoomed out.
   return buildShape()
     .width(fill ? Math.max(1, barWidth * fraction) : barWidth)
     .height(barHeight)
-    .position({ x: centre.x - barWidth / 2, y: centre.y + size / 2 + below })
+    .position({ x: centre.x - barWidth / 2, y: centre.y + size / 2 - barHeight * 1.15 })
     .fillColor(fill ? hpColour(fraction) : "#1b1f27")
     .fillOpacity(fill ? 1 : 0.85)
     .strokeColor("#000000")
@@ -910,7 +909,7 @@ function buildHpBar(token, fraction, part, dpi, name = "") {
     .attachedTo(token.id)
     .locked(true)
     .name(fill ? "HP" : "HP track")
-    .metadata({ [MARKER]: HP_BAR + ":" + part, [MARKER + "/fraction"]: fraction })
+    .metadata({ [MARKER]: HP_BAR + ":" + part, [MARKER + "/fraction"]: fraction, [MARKER + "/look"]: LOOK })
     .layer("ATTACHMENT")
     .zIndex(fill ? Z.fill : Z.track)
     .disableHit(true)
@@ -928,11 +927,10 @@ async function syncHpBars(tokens, rows, room, settings) {
     const fraction = settings.hpBars && row.kind === "player" && typeof row.hp_fraction === "number"
       ? Math.max(0, Math.min(1, row.hp_fraction)) : null;
     const mine = markers.filter((m) => m.attachedTo === token.id);
-    const current = mine.length === 2 && mine.every((m) => m.metadata[MARKER + "/fraction"] === fraction && m.visible === token.visible);
+    const current = mine.length === 2 && mine.every((m) => m.metadata[MARKER + "/fraction"] === fraction && m.metadata[MARKER + "/look"] === LOOK && m.visible === token.visible);
     if (current) continue;
     remove.push(...mine.map((m) => m.id));
-    const name = nameFor(token, row, room);
-    if (fraction !== null) add.push(buildHpBar(token, fraction, "track", dpi, name), buildHpBar(token, fraction, "fill", dpi, name));
+    if (fraction !== null) add.push(buildHpBar(token, fraction, "track", dpi), buildHpBar(token, fraction, "fill", dpi));
   }
   if (remove.length) await OBR.scene.items.deleteItems(remove);
   if (add.length) await OBR.scene.items.addItems(add);
