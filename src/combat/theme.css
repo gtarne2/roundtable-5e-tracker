@@ -212,3 +212,16 @@ input[type=file]::file-selector-button { margin-right: 8px; padding: 3px 10px; f
   position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 #dm-monster-actions { position: relative; }
+
+/* Pop-ups and fold-outs inside other screens. */
+/* A tick box sits beside its words, not under them. */
+#dm-action-dialog label:has(> input[type=checkbox]) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 8px; }
+/* Spell filters read as two straight columns. */
+#spell-filter-form label:has(> select) { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 8px; }
+/* Inside Damage details, the second type is an add link rather than a second fold. */
+.dm-group-second > summary { list-style: none; color: var(--gold); }
+.dm-group-second > summary::-webkit-details-marker { display: none; }
+.dm-group-second > summary::before { content: "+ "; }
+.dm-group-second[open] > summary::before { content: "− "; }
+.party-room-menu button.dm-danger-quiet { color: var(--red); }
+
