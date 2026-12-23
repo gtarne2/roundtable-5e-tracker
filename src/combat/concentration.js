@@ -445,7 +445,9 @@ const concentrationControls = (() => {
     castForm.elements.mapPlace.checked = false;
     if (field.hidden) return;
     const form = castForm.elements;
-    form.mapPlace.checked = Boolean(shape);
+    // R140: without a linked map, an instant save spell goes to the DM from the targets here,
+    // which a template would hide. Lasting areas keep it so the DM can follow them.
+    form.mapPlace.checked = Boolean(shape) && (focus || !saveReady || partyInitiative.templates.mapLinked());
     form.mapShape.value = shape || "sphere";
     form.mapSize.value = size || "";
     form.mapWidth.value = width || "5";
