@@ -1,5 +1,7 @@
 # Current development handoff
 
+**R133, R134, R135 and R137 are together on `dev`** (PRs #59, #60, #62 and #63, merged 2026-12-23). The branch names below are history; start new work from `dev`. The combined build passed the Rust tests, the DM, player and scene browser suites, and the Owlbear checks on Linux. **Next** — Grant tries them in one Windows build. The Mac app is unverified: GitHub had no free Mac machine for the last builds. Next free requirement: R138.
+
 **Player turn list and Roll Bonuses (R135) on `claude/project-thread-p8b52l`, from `dev` 3b85dba**
 
 Players see revealed enemies' conditions, Down and (with the DM's setting) Bloodied in the Classic turn list, plus the conditions and downed state other players share. Roll Bonuses rows are one height. Twelve icons are redrawn and effect and damage-type icons are 16 px, with Owlbear badges rebuilt to match. Checked with a DM and two players in the Linux harness; not yet on Windows. The 3D scenes don't show these fields to players: `src/scenes/player.js` doesn't pass them on.
