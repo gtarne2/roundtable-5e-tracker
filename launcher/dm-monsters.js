@@ -222,6 +222,7 @@ function setupMonsterLibrary(request, addToEncounter) {
     if (score.dataset.template !== selectionId) {
       score.dataset.template = selectionId;
       score.value = selected?.stats.details?.initiative?.score ?? 0;
+      if (selected && dmSettings.get("rollMonsterInit")) score.value = rollInitiative(selected).total;
       add.elements.alias.value = "";
       add.elements.alias.placeholder = selected?.name || "Same as name";
       // R111: a monster with lair actions is in its lair unless the DM says otherwise.
@@ -551,12 +552,16 @@ function setupMonsterLibrary(request, addToEncounter) {
     const dex = Object.entries(selected?.stats.abilities || {}).find(([name]) => name.slice(0, 3).toLowerCase() === "dex")?.[1];
     return Number.isFinite(dex) ? Math.floor((dex - 10) / 2) : 0;
   }
+  function rollInitiative(selected) {
+    const die = monsterAssist.die(20), bonus = initiativeBonus(selected);
+    return {die, bonus, total: die + bonus};
+  }
   el("monster-roll-init").onclick = () => {
     const selected = monster();
     if (!selected) return;
-    const die = monsterAssist.die(20), bonus = initiativeBonus(selected);
-    add.elements.score.value = die + bonus;
-    status.textContent = "Initiative " + (die + bonus) + " (d20 " + die + (bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : "") + ").";
+    const {die, bonus, total} = rollInitiative(selected);
+    add.elements.score.value = total;
+    status.textContent = "Initiative " + total + " (d20 " + die + (bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : "") + ").";
   };
   function showTarget() {
     const target = add.elements.target;

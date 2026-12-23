@@ -413,6 +413,10 @@ async function main(){
     await require("./monster-assist.cjs")({launch,pageFor,api});
     return;
   }
+  if (process.argv.includes("--profiles")) {
+    await require("./settings-profiles.cjs")({launch,pageFor,open,api});
+    return;
+  }
   if (process.argv.includes("--strike-windows")) {
     await require("./strike-windows.cjs")({launch,pageFor,open,api,lanPath});
     return;
