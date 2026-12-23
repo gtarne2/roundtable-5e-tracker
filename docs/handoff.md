@@ -1,6 +1,10 @@
 # Current development handoff
 
-**R133, R134, R135 and R137 are together on `dev`** (PRs #59, #60, #62 and #63, merged 2026-12-23). The branch names below are history; start new work from `dev`. The combined build passed the Rust tests, the DM, player and scene browser suites, and the Owlbear checks on Linux. **Next** — Grant tries them in one Windows build. The Mac app is unverified: GitHub had no free Mac machine for the last builds. Next free requirement: R138.
+**Smaller Owlbear names (R139) on `claude/project-thread-ul7186`, from `dev` 9328893** — Token names scale with the map down to 14 screen pixels (`labelMetrics` in `owlbear/tokens.js`, through the label's `minViewScale`). Checked with `node tests/owlbear-tokens.cjs` and a drawn preview. **Next** — Grant checks the size in real Owlbear once it is on `dev`, which publishes the extension.
+
+**R133, R134, R135 and R137 are together on `dev`** (PRs #59, #60, #62 and #63, merged 2026-12-23). The branch names below are history; start new work from `dev`. The combined build passed the Rust tests, the DM, player and scene browser suites, and the Owlbear checks on Linux. **Next** — Grant tries them in one Windows build. The Mac app is unverified: GitHub had no free Mac machine for the last builds. Next free requirement: R140.
+
+**Settings profiles (R138) on `claude/project-thread-9e0dx1`, from `dev` 9328893** — Default, Our table, Manual, Automatic and a remembered Custom mix on the DM dashboard; Default, Manual, Automatic and Custom on the player sheet. Code is in `launcher/dm-dashboard.js` (`dmSettings`) and `src/combat/settings.js`. Browser settings only, no saved-file or protocol change. Verified on Linux with `--profiles`, `--monster-assist`, `--monster-actions`, `--monsters`, `--initiative` and `--dashboard`. **Next** — Grant tries it on Windows; that build is unverified by hand.
 
 **Player turn list and Roll Bonuses (R135) on `claude/project-thread-p8b52l`, from `dev` 3b85dba**
 

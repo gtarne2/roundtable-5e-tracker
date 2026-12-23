@@ -112,7 +112,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await wait(()=>result(third),value=>value==="hit","Hit again once AC is shared");
   assert.equal(await result(first),"crit");
   assert.equal(await third.getByText(/a crit/).count(),0);
-  // Full-dice crits are the default; the rulebook's doubled dice are checked first.
+  // These settings were saved before profiles, so full-dice crits stay on. The rulebook's doubled dice are checked first.
   assert.equal(await dashboard.evaluate(()=>dmSettings.get("critFullDice")),true);
   await dashboard.evaluate(()=>dmSettings.set("critFullDice",false));
   // A typed total that a natural 20 would give is pointed out, never applied. The dice stay the

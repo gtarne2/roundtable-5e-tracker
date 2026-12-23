@@ -1677,9 +1677,17 @@ function setupDmInitiative(request, refresh) {
       const before = lastHp.get(row.id);
       lastHp.set(row.id, hp);
       if (before == null || hp >= before || !focus) continue;
-      const damage = before - hp;
+      const damage = before - hp, dc = Math.max(10, Math.floor(damage / 2));
+      // R138: with the setting on, a monster's save is rolled here when its bonus is known.
+      const bonus = row.enemy && hp > 0 && dmSettings.get("rollMonsterConcentration") ? saveBonus(row, "constitution") : null;
+      let roll = "";
+      if (bonus !== null) {
+        const die = monsterAssist.die(20), total = die + bonus;
+        roll = "Rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total
+          + (total >= dc ? ". Concentration holds." : ". Concentration breaks: clear it on their card.");
+      }
       checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy),
-        text: name + " took " + damage + " damage while " + focus + ".", dc: Math.max(10, Math.floor(damage / 2))});
+        text: name + " took " + damage + " damage while " + focus + ".", dc, roll});
     }
     for (const id of [...lastHp.keys()]) if (!seen.has(id)) lastHp.delete(id);
     while (checks.length > 6) checks.shift();
@@ -1690,7 +1698,7 @@ function setupDmInitiative(request, refresh) {
     concentrationList.replaceChildren(...checks.map(check => {
       const item = make("li", null, "dm-concentration-check");
       const text = make("span");
-      text.append(make("strong", "Concentration check · CON save DC " + check.dc), make("small", check.text + (check.enemy ? " Roll for it." : " Their sheet asks them to roll.")));
+      text.append(make("strong", "Concentration check · CON save DC " + check.dc), make("small", check.text + (check.roll ? " " + check.roll : check.enemy ? " Roll for it." : " Their sheet asks them to roll.")));
       const dismiss = make("button", "Done");
       dismiss.type = "button";
       dismiss.setAttribute("aria-label", "Dismiss: " + check.text);

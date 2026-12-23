@@ -38,21 +38,64 @@ window.partyAvatar = (() => {
 
 // DM settings: assists and layout choices, kept in this browser. Other scripts read them with
 // dmSettings.get(name) and listen for "dm-settings-change".
+// R138: a profile sets the switches about rules and rolling together. Screen, map, colour and
+// layout choices are outside it. The current profile is whichever one the switches match, and any
+// other mix is Custom, so nothing can claim a profile it no longer follows.
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, critFullDice: true, quickHit: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
+  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
+  const BASE = {autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
+  const PROFILES = {
+    default: BASE,
+    table: {...BASE, critFullDice: true},
+    manual: {...BASE, autoSaves: false},
+    automatic: {...BASE, assistDefault: true, autoRoll: true, rollHp: true, rollMonsterInit: true, rollMonsterConcentration: true},
+  };
   const values = {...DEFAULTS};
-  try { Object.assign(values, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
+  try {
+    const stored = JSON.parse(localStorage.getItem(KEY));
+    // Settings saved before profiles had full-dice crits on; those tables keep them.
+    if (stored) Object.assign(values, stored.profiles ? {} : {critFullDice: true}, stored);
+  } catch {}
+  values.profiles = true;
   const dialog = document.getElementById("dm-settings");
   const inputs = [...dialog.querySelectorAll("[data-dm-setting]")];
   const more = () => document.querySelectorAll("details.dm-more");
-  for (const input of inputs) {
-    input.checked = Boolean(values[input.dataset.dmSetting]);
+  const profileInputs = [...dialog.querySelectorAll("[data-dm-profile]")];
+  const mix = () => Object.fromEntries(Object.keys(BASE).map(name => [name, Boolean(values[name])]));
+  const profile = () => Object.keys(PROFILES).find(key => Object.entries(PROFILES[key]).every(([name, on]) => Boolean(values[name]) === on)) || "custom";
+  function render() {
+    for (const input of inputs) input.checked = Boolean(values[input.dataset.dmSetting]);
+    const current = profile();
+    for (const input of profileInputs) {
+      input.checked = input.value === current;
+      // Custom has nothing to offer until the DM has made a mix.
+      if (input.value === "custom") input.closest("label").hidden = current !== "custom" && !values.custom;
+    }
+  }
+  function commit() {
+    try { localStorage.setItem(KEY, JSON.stringify(values)); } catch {}
+    render();
+    document.dispatchEvent(new Event("dm-settings-change"));
+  }
+  function change(name, on, fromSettings) {
+    const wasCustom = profile() === "custom";
+    values[name] = on;
+    // The last mix is kept, so Custom brings it back after trying a profile. A switch flipped
+    // elsewhere mid-fight, such as Roll for me, doesn't replace a mix that isn't in use.
+    if (name in BASE && profile() === "custom" && (fromSettings || wasCustom || !values.custom)) values.custom = mix();
+    if (name === "openMore") for (const details of more()) details.open = on;
+    commit();
+  }
+  if (profile() === "custom" && !values.custom) values.custom = mix();
+  render();
+  for (const input of inputs) input.addEventListener("change", () => change(input.dataset.dmSetting, input.checked, true));
+  for (const input of profileInputs) {
     input.addEventListener("change", () => {
-      values[input.dataset.dmSetting] = input.checked;
-      try { localStorage.setItem(KEY, JSON.stringify(values)); } catch {}
-      if (input.dataset.dmSetting === "openMore") for (const details of more()) details.open = input.checked;
-      document.dispatchEvent(new Event("dm-settings-change"));
+      const chosen = input.value === "custom" ? values.custom : PROFILES[input.value];
+      if (!input.checked || !chosen) return;
+      for (const name of Object.keys(BASE)) values[name] = Boolean(chosen[name]);
+      commit();
     });
   }
   if (values.openMore) for (const details of more()) details.open = true;
@@ -80,10 +123,7 @@ const dmSettings = (() => {
     get: name => Boolean(values[name] ?? DEFAULTS[name]),
     // A switch elsewhere on the page that is also a setting, such as Roll for me.
     set(name, on) {
-      const input = inputs.find(candidate => candidate.dataset.dmSetting === name);
-      if (!input || input.checked === on) return;
-      input.checked = on;
-      input.dispatchEvent(new Event("change"));
+      if (name in DEFAULTS && Boolean(values[name]) !== on) change(name, on, false);
     }
   };
 })();
