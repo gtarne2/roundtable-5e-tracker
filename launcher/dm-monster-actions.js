@@ -1,8 +1,9 @@
 function setupMonsterActions(el, change, selectRow) {
   const panel = el("dm-monster-actions");
   const picker = el("dm-action-rule");
-  const mode = el("dm-action-mode");
-  if (dmSettings.get("assistDefault")) mode.value = "assist";
+  // R134: one switch, kept as a DM setting and shown at the top of the attack window.
+  const rolling = () => dmSettings.get("assistDefault");
+  const rollSwitch = el("dm-roll-for-me"), rollInput = rollSwitch.querySelector("input");
   const dialog = el("dm-action-dialog");
   const form = el("dm-action-form");
   const fields = el("dm-action-fields");
@@ -11,7 +12,10 @@ function setupMonsterActions(el, change, selectRow) {
   const recharge = el("dm-recharge-form");
   const labels = {action:"Action", bonus:"Bonus action", reaction:"Reaction", legendary:"Legendary", manual:"No action slot"};
   const resetLabels = {manual:"Manual / rest", start:"Start of own turn", end:"End of own turn", round:"Round advance"};
-  const outcomes = {table:"DM's call", hit:"Hit", miss:"Miss", save_success:"Save succeeded", save_failure:"Save failed"};
+  const outcomes = {table:"Not decided yet", hit:"Hit", miss:"Miss", save_success:"Saved", save_failure:"Failed save"};
+  // The results each kind of ability can have (monsterAssist.needs).
+  const results = {attack:["table","hit","miss"], save:["table","save_failure","save_success"], damage:["table"], none:["table"],
+    open:["table","hit","miss","save_failure","save_success"]};
   const questions = {attack:"Attack hit or reaction", save:"Saving throw", magic_missile:"Magic Missile reaction"};
   const history = el("dm-action-history");
   let room, row, currentId, busy, draft;
@@ -44,9 +48,11 @@ function setupMonsterActions(el, change, selectRow) {
     return input;
   };
   function field(container, name, input) {
-    const label = make("label", name);
+    const label = make("label");
+    const title = make("span", name);
+    title.className = "dm-field-name";
     input.setAttribute("aria-label", name);
-    label.append(input);
+    label.append(title, input);
     container.append(label);
     return input;
   }
@@ -54,9 +60,26 @@ function setupMonsterActions(el, change, selectRow) {
   const read = input => input.value === "" ? null : input.valueAsNumber;
   const controlButton = (label, onclick) => Object.assign(make("button", label), {type:"button", onclick});
 
-  function modeField(box, label, initial = mode.value) {
-    return field(box, label, select({manual:"Manual", assist:"Assist"}, initial));
+  // A quiet detail beside a field's name, such as "AC 16" or "2d6+4 slashing".
+  function hint(input, detail) {
+    const title = input.closest("label").querySelector(".dm-field-name");
+    if (detail) title.dataset.hint = detail; else delete title.dataset.hint;
+    if (detail) input.setAttribute("aria-description", detail); else input.removeAttribute("aria-description");
   }
+  // What an ability asks for. One listed as a strike of a Multiattack is an attack even when its
+  // text is too short to say so.
+  function asksOf(power, rules) {
+    if (!power) return {kind:"open", bonus:null, save:null, damage:[]};
+    const asks = monsterAssist.needs(power, rules);
+    return asks.kind === "none" && rules.some(other => other.id !== power.id && other.strikes.includes(power.id)) ? {...asks, kind:"open"} : asks;
+  }
+  const single = power => power.strikes.length === 1 && power.strikes[0] === power.id;
+  const quiet = power => single(power) && asksOf(power, row.actions.rules).kind === "none";
+  const plainName = name => name.replace(/\s*\((?:recharge|costs|\d+\/)[^)]*\)/i, "");
+  const signed = value => (value < 0 ? "− " : "+ ") + Math.abs(value);
+  const spaced = dice => dice.replace(/([+-])/, " $1 ").replace("-", "−");
+  const diceText = damage => damage.map(part => spaced(part.dice || String(part.average ?? ""))).filter(Boolean).join(" + ");
+  const damageText = damage => damage.map(part => [spaced(part.dice || String(part.average ?? "")), part.damage_type].filter(Boolean).join(" ")).join(" + ");
 
   function renderRule() {
     const power = rule(), state = row?.actions;
@@ -105,6 +128,11 @@ function setupMonsterActions(el, change, selectRow) {
         || current && ["action", "bonus"].includes(policy.cost) && state[policy.cost];
     }
     el("dm-preview-action").disabled = busy || !available;
+    const noRoll = power && quiet(power);
+    el("dm-preview-action").querySelector("span").textContent = power ? "Use " + plainName(power.name) : "Use action";
+    el("dm-use-hint").textContent = noRoll && available
+      ? "Nothing to roll. One click marks it used" + (policy.cost === "manual" ? "." : " and spends the " + labels[policy.cost].toLowerCase() + (policy.cost === "legendary" ? " use." : ".")) : "";
+    el("dm-open-full").disabled = busy || !available;
     renderQuick(power, available);
     el("dm-correct-rule").disabled = busy || !power;
     recharge.hidden = !(policy?.recharge && counter.spent);
@@ -118,7 +146,7 @@ function setupMonsterActions(el, change, selectRow) {
 
   // UX rework A: a quick strike for a table that rolls at the table and says the damage. Pick
   // who it hits, check the damage (the printed average to start), then Hit or Miss: the action
-  // is recorded and the damage goes to the player's sheet. The full form stays on Preview action.
+  // is recorded and the damage goes to the player's sheet. The full form stays on the Use button.
   const quick = el("dm-quick-strike"), quickStatus = el("dm-quick-status");
   const quickTarget = new Map(), quickAmounts = new Map();
   let quickKey = null;
@@ -216,7 +244,7 @@ function setupMonsterActions(el, change, selectRow) {
         : single ? "Hit " + player.name + " for " + total
         : count ? "Hit " + player.name + " " + count + (count === 1 ? " time" : " times") + " for " + total : "Record hits";
       hint.textContent = !player ? "Pick who it targets, then Hit or Miss."
-        : (single ? "" : "Untick any that missed. ") + "The damage goes straight onto " + player.name + "'s sheet. For saves, crits or rolling here, use Preview action.";
+        : (single ? "" : "Untick any that missed. ") + "The damage goes straight onto " + player.name + "'s sheet. For saves, crits or rolling here, use the button below.";
     }
     label();
     const focused = quick.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
@@ -320,8 +348,7 @@ function setupMonsterActions(el, change, selectRow) {
     if (newEncounter && dialog.open) dialog.close();
     if (!actions) return;
     el("dm-current-actions").hidden = !current?.enemy || row.id === current.id;
-    el("dm-actions-actor").textContent = row.name + (row.id === current?.id ? " · Current turn" : "") + " · "
-      + (mode.value === "assist" ? "Assist" : "Manual");
+    el("dm-actions-actor").textContent = row.name + (row.id === current?.id ? " · Current turn" : "");
     // Each pill is a quick table override: click to mark it spent or ready again.
     const pills = ["action", "bonus", "reaction"].map(key => {
       const pill = Object.assign(make("button", labels[key] + " " + (actions[key] ? "ready" : "spent")),
@@ -376,11 +403,14 @@ function setupMonsterActions(el, change, selectRow) {
         const window = board.windows?.[strike.id];
         const phase = window?.resolution.kind;
         const ruling = phase === "final" ? window.resolution.outcome : strike.outcome;
+        const result = board.damage?.[strike.id]?.result;
+        // An ability with nothing to roll was simply used.
+        if (!strike.target && !strike.target_note && ruling === "table" && !window && !result && asksOf(power, actions.rules).kind === "none") return;
         const line = make("p", [
           "Strike " + number, target,
           strike.attack_roll == null ? "" : "Natural " + strike.attack_roll.natural,
           strike.attack_roll?.digital_total == null ? "" : "Digital total " + strike.attack_roll.digital_total,
-          strike.total === null ? "" : "Total " + strike.total, outcomes[ruling]
+          strike.total === null ? "" : "Total " + strike.total, ruling === "table" && result ? "" : outcomes[ruling]
         ].filter(Boolean).join(" · "));
         function control(label, handler) {
           const button = Object.assign(make("button", label), {type:"button", disabled:busy});
@@ -398,7 +428,6 @@ function setupMonsterActions(el, change, selectRow) {
             + (window.reply.reacted ? " · Reaction used" : ""));
           if (window.resolution.override_note) line.append(" · " + window.resolution.override_note);
         }
-        const result = board.damage?.[strike.id]?.result;
         if (phase && phase !== "final") {
           if (phase === "answered" && window.reply.answer !== "pass") {
             control("Use reply on strike " + number, () => change(windowEdit({kind:"resume", window:window.reference})));
@@ -422,7 +451,7 @@ function setupMonsterActions(el, change, selectRow) {
           control("Resolve damage for strike " + number, () => resolveDamage(entry, strike, power, ruling, member, target));
         }
         if (!phase && !result && !board.damage_rolls?.[strike.id]
-            && (mode.value === "assist" || strike.attack_roll || strike.assist_damage)) {
+            && (rolling() || strike.attack_roll || strike.assist_damage)) {
           control("Review strike " + number, () => reviewStrike(entry, strike, power, target));
         }
         if (!result && member && (!phase || ["stale","canceled"].includes(phase))
@@ -445,7 +474,11 @@ function setupMonsterActions(el, change, selectRow) {
   }
   el("dm-current-actions").onclick = () => selectRow(currentId);
   picker.onchange = () => { recharge.reset(); renderRule(); };
-  mode.onchange = () => render(room, row, busy);
+  rollInput.onchange = () => {
+    dmSettings.set("assistDefault", rollInput.checked);
+    draft?.read.refresh?.();
+  };
+  document.addEventListener("dm-settings-change", () => { if (room && row) render(room, row, busy); });
 
   function open(title, button, build, initiativeEdit = false) {
     if (!row || busy || dialog.open) return;
@@ -453,8 +486,12 @@ function setupMonsterActions(el, change, selectRow) {
     el("dm-action-dialog-title").textContent = title;
     fields.replaceChildren();
     submit.textContent = button;
+    submit.className = "dm-primary";
     status.textContent = "";
+    rollSwitch.hidden = true;
+    rollInput.checked = rolling();
     draft = {base, id, read:build(fields, row), initiativeEdit};
+    rollSwitch.hidden = !draft.read.dice;
     dialog.showModal();
   }
   el("dm-action-cancel").onclick = () => dialog.close();
@@ -495,59 +532,30 @@ function setupMonsterActions(el, change, selectRow) {
       const amount = field(box, member ? "Final damage amount" : "Zero damage (no player sheet target)",
         number(member ? null : 0, 0, member ? 4294967295 : 0));
       amount.required = true;
-      const assist = modeField(box, "Damage mode", strike.assist_damage ? "assist" : "manual");
-      const guide = make("div");
-      box.append(guide);
-      const mechanics = power?.mechanics;
-      const components = mechanics?.damage || [];
-      const save = mechanics?.save;
-      const branch = !save && mechanics?.save_dc != null ? null : monsterAssist.branch(save, ruling);
+      const asks = asksOf(power, row.actions.rules);
+      const {save, damage:components} = asks, mechanics = power?.mechanics;
+      // An undecided attack takes full damage: typing an amount here means it hit.
+      const branch = save ? monsterAssist.branch(save, ruling) : mechanics?.save_dc != null ? null : ruling === "miss" ? "none" : "full";
       const terms = monsterAssist.damageTerms(components);
       const naturalCritical = ruling === "hit" && !save && strike.attack_roll?.natural === 20;
       const averages = components.length && components.every(component => Number.isInteger(component.average))
         ? components.reduce((total, component) => total + component.average, 0) : null;
       const matching = save ? entry.input.strikes.filter(other => other.rule === strike.rule).map(other => other.id) : [strikeId];
       const saved = () => matching.map(id => room?.combat.damage_rolls?.[id]).find(Boolean);
+      if (components.length) hint(amount, damageText(components));
       if (power) {
         const rules = make("p", power.text);
         rules.className = "dm-rule-text";
-        guide.append(rules);
+        box.prepend(rules);
       }
-      appendMechanics(guide, mechanics);
-      if (components.length) guide.append(make("p", components.map(component =>
-        [component.damage_type, component.dice, component.average == null ? "" : "printed average " + component.average]
-          .filter(Boolean).join(" · ")).join(" / ")));
-      const confirmed = field(guide, "I checked resistance, other modifiers and conditional riders", toggle(dmSettings.get("assistTicks")));
-      const critical = field(guide, "Apply critical dice", toggle(naturalCritical));
+      appendMechanics(box, asks, mechanics);
+      const guide = make("div");
+      guide.className = "dm-dice-row";
+      box.append(guide);
+      const critical = field(guide, "Critical hit: double the dice", toggle(naturalCritical));
       critical.closest("label").hidden = !naturalCritical;
       const feedback = make("p");
-      guide.append(feedback);
-      const controls = make("div");
-      controls.className = "dm-controls";
-      guide.append(controls);
-      let rolled, rolling = false, selectedAmount;
-      const rollButton = controlButton("Roll damage", async () => {
-        if (!terms || busy || rolling || saved()) return;
-        rolled ||= monsterAssist.rollDamage(terms, naturalCritical);
-        const pending = draft;
-        rolling = true;
-        update();
-        const stored = await change({kind:"store_damage_roll", action_id:actionId, strike_id:strikeId, roll:rolled}, pending.base);
-        rolling = false;
-        if (draft !== pending) return;
-        if (room?.combat.id === pending.base.combat.id) pending.base = room;
-        if (stored || saved()) {
-          status.textContent = "";
-        } else {
-          status.textContent = el("dm-initiative-status").textContent + " Retry to keep the same damage dice.";
-        }
-        update();
-      });
-      const pickAmount = value => {
-        if (value == null || value > Number(amount.max)) return;
-        selectedAmount = value;
-        amount.value = value;
-      };
+      let rolled, storing = false, selectedAmount;
       const criticalAverage = () => !critical.checked ? averages : terms && averages != null
         ? terms.reduce((sum, term) => sum + Math.max(0, Math.floor(term.count * (term.sides + 1) + term.modifier)), 0) : null;
       const rolledAmount = () => {
@@ -555,130 +563,213 @@ function setupMonsterActions(el, change, selectRow) {
         return roll ? monsterAssist.amount(critical.checked ? roll.critical : roll.normal, branch) : null;
       };
       const averageAmount = () => monsterAssist.amount(criticalAverage(), branch);
-      const useRoll = controlButton("Use rolled damage", () => pickAmount(rolledAmount()));
-      const useAverage = controlButton("Use printed average", () => pickAmount(averageAmount()));
-      controls.append(rollButton, useRoll, useAverage);
+      const pickAmount = (value, from) => {
+        if (value == null || value > Number(amount.max)) return;
+        selectedAmount = from;
+        amount.value = value;
+      };
+      // The room keeps the roll, so a retry or another target of the same save uses the same dice.
+      const rollButton = controlButton("Roll damage", async () => {
+        if (saved()) { pickAmount(rolledAmount(), rolledAmount); return; }
+        if (!terms || busy || storing) return;
+        rolled ||= monsterAssist.rollDamage(terms, naturalCritical);
+        const pending = draft;
+        storing = true;
+        update();
+        const stored = await change({kind:"store_damage_roll", action_id:actionId, strike_id:strikeId, roll:rolled}, pending.base);
+        storing = false;
+        if (draft !== pending) return;
+        if (room?.combat.id === pending.base.combat.id) pending.base = room;
+        if (stored || saved()) {
+          status.textContent = "";
+          pickAmount(rolledAmount(), rolledAmount);
+        } else {
+          status.textContent = el("dm-initiative-status").textContent + " Retry to keep the same damage dice.";
+        }
+        update();
+      });
+      const useAverage = controlButton("Use average", () => pickAmount(averageAmount(), averageAmount));
+      guide.append(rollButton, useAverage, feedback);
       amount.oninput = () => { selectedAmount = undefined; };
       function update() {
         amount.disabled = decision.value === "handled";
         amount.closest("label").hidden = amount.disabled;
-        guide.hidden = amount.disabled || assist.value !== "assist";
-        if (!confirmed.checked && selectedAmount !== undefined) {
-          amount.value = "";
-          selectedAmount = undefined;
-        }
-        const roll = saved();
-        rollButton.textContent = rolled && !roll ? "Retry storing damage roll" : "Roll damage";
-        rollButton.disabled = busy || rolling || !terms || !branch || branch === "none" || !!roll || !member;
-        useRoll.disabled = !member || !confirmed.checked || rolledAmount() == null;
-        useAverage.textContent = critical.checked ? "Use critical average" : "Use printed average";
-        useAverage.disabled = !member || !confirmed.checked || averageAmount() == null;
-        feedback.textContent = [
-          branch ? "Damage branch: " + branch : "No hit or miss chosen: enter the final amount yourself.",
-          rolledAmount() == null ? "" : "Rolled suggestion " + rolledAmount(),
-          averageAmount() == null ? "" : "Average suggestion " + averageAmount()
-        ].filter(Boolean).join(" · ");
+        guide.hidden = amount.disabled || !rolling() || !member;
+        rollButton.hidden = !terms;
+        rollButton.textContent = saved() ? "Use the roll" + (rolledAmount() == null ? "" : " (" + rolledAmount() + ")")
+          : rolled ? "Retry storing damage roll" : "Roll " + (terms ? diceText(components) : "damage");
+        rollButton.disabled = busy || storing || !branch || branch === "none";
+        useAverage.hidden = averages == null;
+        useAverage.textContent = "Use average" + (averageAmount() == null ? "" : " (" + averageAmount() + ")");
+        useAverage.disabled = busy || averageAmount() == null;
+        feedback.textContent = !branch ? "Decide the save first, or type the final amount."
+          : branch === "half" ? "Saved: half damage." : branch === "none" ? "No damage on this result." : "";
       }
       critical.onchange = () => {
-        if (selectedAmount !== undefined) amount.value = "";
-        selectedAmount = undefined;
+        if (selectedAmount) pickAmount(selectedAmount(), selectedAmount);
         update();
       };
-      for (const input of [decision, assist, confirmed]) input.onchange = update;
+      decision.onchange = update;
       update();
       const readDecision = () => ({kind:"finalize_damage", action_id:actionId, strike_id:strikeId,
         decision:amount.disabled ? {kind:"handled"} : {kind:"final", amount:read(amount)}});
       readDecision.refresh = update;
+      readDecision.dice = Boolean(member && (terms || averages != null));
       return readDecision;
     }, true);
   }
 
-  function appendMechanics(host, mechanics) {
-    const save = mechanics?.save;
-    if (save) host.append(make("p", save.ability + " save DC " + save.dc
-      + " · Success: " + save.on_success + " damage · Failure: " + save.on_failure + " damage"));
-    else if (mechanics?.save_dc != null) host.append(make("p", "Save DC " + mechanics.save_dc + " · Resolve the branches at the table."));
+  const titled = word => word.charAt(0).toUpperCase() + word.slice(1);
+  function saveLine(save) {
+    return "DC " + save.dc + " " + titled(save.ability) + " save";
+  }
+  function appendMechanics(host, asks, mechanics) {
+    if (asks.save) host.append(make("p", saveLine(asks.save)
+      + (asks.damage.length ? " · " + (asks.save.on_success === "half" ? "Half damage if they save" : asks.save.on_success === "full" ? "Full damage either way" : "No damage if they save") : "")));
+    else if (mechanics?.save_dc != null) host.append(make("p", "Save DC " + mechanics.save_dc + "."));
     if (mechanics?.manual_note) host.append(make("p", mechanics.manual_note));
   }
 
-  function strikeFields(host, power, target, total, outcome, localMode, prior = {}) {
-    const guide = make("div");
-    host.append(guide);
-    const mechanics = power?.mechanics;
-    appendMechanics(guide, mechanics);
-    // The "Tick Assist's checks" setting (R93) starts these ticked.
-    const ticked = dmSettings.get("assistTicks");
-    const digital = field(guide, "Enable digital attack roll", toggle(ticked));
-    const compare = field(guide, "Compare with available AC", toggle(ticked));
-    const suggest = field(guide, "Suggest damage after ruling", toggle(Boolean(prior.assist_damage)));
-    const natural = field(guide, "Natural d20", number(prior.attack_roll?.natural, 1, 20));
-    const printed = mechanics?.attack_bonus;
-    const adjustment = field(guide, "Situational attack adjustment", number(0, -1000, 1000));
-    const useBonus = field(guide, "Confirm printed attack bonus and adjustment", toggle(ticked));
-    const printedText = make("p", Number.isInteger(printed) ? "Printed attack bonus " + (printed >= 0 ? "+" : "") + printed : "Use your table total if an attack modifier is unavailable.");
-    guide.append(printedText);
-    let roll = prior.attack_roll?.digital ? prior.attack_roll : null, derived;
-    const rollButton = controlButton("Roll d20", () => {
-      if (roll || !digital.checked || !adjustment.reportValidity()) return;
+  // The result as two buttons. The labelled select underneath stays the keyboard, assistive and
+  // scene-letter control, the way the turn list drives #dm-order. An unclear ability shows the select.
+  function resultField(box, kind, value = "table") {
+    const keys = [...new Set([...results[kind], value])];
+    const input = field(box, "Result", select(Object.fromEntries(keys.map(key => [key, outcomes[key]])), value));
+    const label = input.closest("label");
+    label.classList.add("dm-result");
+    label.hidden = keys.length < 2;
+    const picks = make("div");
+    picks.className = "dm-result-pick";
+    picks.setAttribute("aria-hidden", "true");
+    picks.hidden = keys.length !== 3;
+    label.classList.toggle("dm-result-buttons", !picks.hidden);
+    for (const key of keys.filter(key => key !== "table")) {
+      const button = controlButton(outcomes[key], () => {
+        input.value = input.value === key ? "table" : key;
+        input.dispatchEvent(new Event("change", {bubbles:true}));
+      });
+      button.tabIndex = -1;
+      button.dataset.result = key;
+      picks.append(button);
+    }
+    box.append(picks);
+    const show = () => { for (const button of picks.children) button.dataset.on = String(button.dataset.result === input.value); };
+    show();
+    input.addEventListener("change", show);
+    return {input, set(next) { if (input.value !== next) { input.value = next; show(); } }};
+  }
+
+  // The boxes one strike needs, and the dice when Roll for me is on. `sends` adds the damage box,
+  // `shared` is the one damage roll every target of a save uses.
+  function strikeFields(group, asks, {target, prior = {}, kept = {}, extra, sends, shared, changed = () => {}}) {
+    const {kind, bonus, save} = asks;
+    const terms = monsterAssist.damageTerms(asks.damage);
+    const attacks = kind === "attack" || kind === "open";
+    group.dataset.asks = kind;
+    const total = field(group, "Attack roll", number(kept.total ?? prior.total, -2147483648, 2147483647));
+    total.closest("label").classList.add("dm-attack-roll");
+    total.closest("label").hidden = !attacks;
+    total.placeholder = "Optional";
+    if (attacks) hint(total, Number.isInteger(bonus) ? "d20 " + signed(bonus) : "total");
+    const outcome = resultField(group, kind, kept.outcome && results[kind].includes(kept.outcome) ? kept.outcome : prior.outcome);
+    let byHand = outcome.input.value !== "table";
+    let roll = kept.roll ?? prior.attack_roll ?? null;
+    const adjustment = field(extra, "Bonus or penalty to the d20", number(0, -1000, 1000));
+    const rollButton = controlButton("Roll d20" + (Number.isInteger(bonus) ? " " + signed(bonus) : ""), () => {
+      if (roll?.digital || !adjustment.reportValidity()) return;
       const die = monsterAssist.die(20);
-      const sum = useBonus.checked && Number.isInteger(printed) ? die + printed + (read(adjustment) || 0) : null;
+      const sum = Number.isInteger(bonus) ? die + bonus + (read(adjustment) || 0) : null;
       const digitalTotal = sum != null && sum >= -2147483648 && sum <= 2147483647 ? sum : null;
       roll = {natural:die, digital:true, digital_total:digitalTotal};
-      natural.value = die;
       if (digitalTotal != null) total.value = digitalTotal;
       update();
     });
+    rollButton.className = "dm-roll-attack";
+    group.append(rollButton);
+
+    const deals = sends && (kind === "open" || asks.damage.length > 0 || kind === "attack" && !/\bhit\s*:/i.test(asks.text || ""));
+    let damage, damageRoll, typed = kept.damage != null && kept.damage !== "";
+    if (sends) {
+      damage = field(group, "Damage", number(kept.damage, 1));
+      damage.closest("label").classList.add("dm-strike-damage");
+      hint(damage, shared ? "" : damageText(asks.damage));
+      damage.addEventListener("input", () => {
+        typed = damage.value !== "";
+        // An amount for an undecided attack means it hit.
+        if (typed && kind === "attack" && outcome.input.value === "table") { outcome.set("hit"); byHand = true; }
+        update();
+      });
+      damageRoll = controlButton("Roll " + diceText(asks.damage), () => {
+        const rolled = monsterAssist.rollDamage(terms, attacks && roll?.natural === 20);
+        damage.value = roll?.natural === 20 && attacks ? rolled.critical : rolled.normal;
+        damage.dispatchEvent(new Event("input"));
+      });
+      damageRoll.className = "dm-roll-damage";
+      group.append(damageRoll);
+    }
     const advice = make("p");
-    const suggestion = () => compare.checked ? monsterAssist.compare(read(natural), read(total), monsterAssist.armor(room, target())) : null;
-    const choose = controlButton("Use suggested outcome", () => {
-      derived = suggestion();
-      if (derived) outcome.value = derived;
-    });
-    guide.append(rollButton, advice, choose);
-    if (mechanics?.save) {
-      for (const field of [digital,compare,natural,adjustment,useBonus]) field.closest("label").hidden = true;
-      printedText.hidden = rollButton.hidden = true;
-    }
+    advice.className = "dm-strike-advice";
+    group.append(advice);
+
     function update() {
-      guide.hidden = localMode.value !== "assist";
-      natural.readOnly = !!roll;
-      rollButton.disabled = !digital.checked || !!roll;
-      adjustment.disabled = !digital.checked || !!roll || !Number.isInteger(printed);
-      useBonus.disabled = adjustment.disabled;
-      const proposed = suggestion();
-      if (derived && derived !== proposed) {
-        outcome.value = "table";
-        derived = null;
+      const armor = target() ? monsterAssist.armor(room, target()) : null;
+      const dice = rolling();
+      rollButton.hidden = !dice || !attacks;
+      rollButton.disabled = Boolean(roll?.digital);
+      adjustment.closest("label").hidden = rollButton.hidden || !Number.isInteger(bonus);
+      adjustment.disabled = Boolean(roll?.digital);
+      if (dice && attacks && !byHand) outcome.set(monsterAssist.compare(roll?.natural, read(total), armor) || "table");
+      const result = outcome.input.value;
+      if (damage) {
+        const goes = sends(), none = result === "miss" || result === "save_success" && save?.on_success === "none";
+        damage.closest("label").hidden = !deals;
+        damage.disabled = !deals || goes !== "player" || none;
+        damage.placeholder = none ? "None" : goes === "nobody" ? "Pick a target" : goes === "other" ? "Use its HP box" : "";
+        if (shared && !typed) damage.value = monsterAssist.amount(shared(), monsterAssist.branch(save, result)) || "";
+        damageRoll.hidden = !dice || !terms || Boolean(shared) || damage.disabled;
       }
-      choose.hidden = !proposed;
-      const die = read(natural);
-      advice.textContent = [
-        die === 20 ? "Natural 20 · critical hit candidate" : die === 1 ? "Natural 1 · automatic miss candidate" : "",
-        roll?.digital_total == null ? "" : "Digital total " + roll.digital_total,
-        compare.checked ? proposed ? "Suggested " + proposed + " using available armor class."
-          : "No armor class to compare with. Choose Hit or Miss, or leave it as DM's call." : ""
-      ].filter(Boolean).join(" · ");
+      const natural = roll?.natural, against = armor == null ? "" : " against AC " + armor;
+      advice.textContent = !attacks || !dice ? "" : [
+        !roll?.digital ? "" : "Rolled " + natural + (roll.digital_total == null ? ". Add the attack bonus." : " for " + roll.digital_total + against + "."),
+        natural === 20 ? "Natural 20: a critical hit." + (damageRoll && !damageRoll.hidden ? " The damage button doubles the dice." : "") : natural === 1 ? "Natural 1: a miss." : "",
+        armor == null && result === "table" && (roll || total.value !== "") ? "Their AC isn't shared, so pick Hit or Miss." : ""
+      ].filter(Boolean).join(" ");
+      advice.hidden = !advice.textContent;
+      changed();
     }
-    outcome.onchange = () => { derived = null; };
-    for (const input of [digital,compare,natural,total]) input.addEventListener("input",update);
-    update();
-    return {update, read:() => {
-      update();
-      const actual = roll || (natural.value === "" ? null : {natural:read(natural), digital:false, digital_total:null});
-      return {total:read(total), outcome:outcome.value, attack_roll:actual, assist_damage:suggest.checked};
-    }};
+    outcome.input.addEventListener("change", () => { byHand = outcome.input.value !== "table"; update(); });
+    total.addEventListener("input", update);
+    return {update, total, outcome:outcome.input,
+      dice:attacks || Boolean(terms && sends),
+      kept:() => ({total:total.value, outcome:outcome.input.value, damage:typed ? damage?.value : "", roll}),
+      damage:() => !damage || damage.disabled || damage.value === "" ? null : read(damage),
+      read:() => {
+        update();
+        return {total:attacks ? read(total) : null, outcome:outcome.input.value, attack_roll:attacks ? roll : null,
+          assist_damage:rolling() && asks.damage.length > 0};
+      }};
+  }
+
+  function moreOptions() {
+    // Rarely used fields wait under More options.
+    const extra = make("details");
+    extra.className = "dm-more";
+    extra.open = dmSettings.get("openMore");
+    extra.append(make("summary", "More options"));
+    return extra;
   }
 
   function reviewStrike(entry, strike, power, target) {
-    open("Review strike · " + target, "Save strike ruling", box => {
-      const localMode = modeField(box, "Resolution mode", strike.attack_roll || strike.assist_damage ? "assist" : mode.value);
-      if (power) box.append(make("p", power.text));
-      const total = field(box, "Physical roll total", number(strike.total, -2147483648, 2147483647));
-      const outcome = field(box, "Result", select(outcomes, strike.outcome));
-      const assist = strikeFields(box, power, () => strike.target, total, outcome, localMode, strike);
-      localMode.onchange = assist.update;
+    open("Review strike · " + target, "Save", box => {
+      if (power) box.append(Object.assign(make("p", power.text), {className:"dm-rule-text"}));
+      const group = make("fieldset"), extra = moreOptions();
+      box.append(group);
+      const assist = strikeFields(group, asksOf(power, row.actions.rules), {target:() => strike.target, prior:strike, extra});
+      group.append(extra);
+      assist.update();
       const readReview = () => ({kind:"review_strike", action_id:entry.input.id, strike_id:strike.id, review:assist.read()});
       readReview.refresh = assist.update;
+      readReview.dice = assist.dice;
       return readReview;
     }, true);
   }
@@ -752,22 +843,42 @@ function setupMonsterActions(el, change, selectRow) {
   // Keep the Classic quick-strike draft independent.
   let poolAim;
   render.aim = get => { poolAim = get; };
+  // Charge, Teleport and other abilities with nothing to roll are used in one click. A combat
+  // scene still asks first, because a tap there is easy to make by accident.
+  async function useNow(power) {
+    const actor = row;
+    if (busy) return;
+    const strike = {id:crypto.randomUUID(), rule:power.id, target:null, target_note:"", total:null, outcome:"table", attack_roll:null, assist_damage:false};
+    const done = await change({kind:"monster_action", id:actor.id,
+      action:{kind:"record", action:{id:crypto.randomUUID(), rule:power.id, note:"", strikes:[strike]}}});
+    quickStatus.textContent = done ? actor.name + " used " + plainName(power.name) + "." : el("dm-initiative-status").textContent;
+  }
   el("dm-preview-action").onclick = () => {
     const power = rule();
     if (!power) return;
-    open((mode.value === "assist" ? "Assist · " : "Manual · ") + power.name, "Record action", (box, actor) => {
+    if (quiet(power) && !poolAim) useNow(power);
+    else openAction(power);
+  };
+  // For a text the reader misjudged, or a target to note on a no-roll ability.
+  el("dm-open-full").onclick = () => { const power = rule(); if (power) openAction(power, true); };
+
+  function openAction(power, everything = false) {
+    quickStatus.textContent = "";
+    open(plainName(power.name), "Record action", (box, actor) => {
       const id = crypto.randomUUID();
-      const localMode = modeField(box, "Resolution mode");
       const strikeBox = make("div");
       const entries = [];
-      const freeform = power.strikes.length === 1 && power.strikes[0] === power.id;
+      const known = actor.actions.rules;
+      const freeform = single(power);
+      const reading = other => everything ? {...monsterAssist.needs(other, known), kind:"open"} : asksOf(other, known);
+      const main = reading(power);
       const rows = [
         ...room.combat.rows.filter(row => !row.lair),
         ...(room.members || []).filter(member => member.member_id !== room.self_id
           && !room.combat.rows.some(row => row.damage_recipient === member.member_id))
           .map(member => ({id:member.member_id, name:member.name}))
       ];
-      const choices = Object.fromEntries([["","No listed target"], ...rows.map(target => [
+      const choices = Object.fromEntries([["","Pick a target"], ...rows.map(target => [
         target.id, rows.some(other => other.id !== target.id && other.name === target.name)
           ? target.name + " · " + target.id.slice(0, 8) : target.name
       ])]);
@@ -778,72 +889,92 @@ function setupMonsterActions(el, change, selectRow) {
       const aim = poolAim?.();
       const poolTarget = rows.find(candidate => candidate.id === aim)?.id;
       const defaultTarget = poolTarget || recent || (players.length === 1 ? players[0].id : "");
-      const add = Object.assign(make("button", "Add strike or target"), {type:"button"});
-      const remove = Object.assign(make("button", "Remove last strike"), {type:"button"});
-      // R121: a strike with alternatives has an Attack picker; changing it rebuilds the row's
-      // rules and Assist fields for the chosen attack and keeps the target, roll and outcome.
-      function addStrike(ruleId, options = [ruleId]) {
+      // Everyone in the area shares one damage roll: type or roll it once, and each target's
+      // Failed or Saved decides what they take.
+      const pooled = freeform && main.kind === "save" && main.damage.length > 0;
+      const attackLike = main.kind === "attack" || main.kind === "open";
+      const add = controlButton(attackLike ? "Add another attack or target" : "Add another target", () => {
+        const used = entries.map(entry => entry.target());
+        addStrike(power.id, undefined, attackLike ? undefined : players.find(player => !used.includes(player.id))?.id ?? "");
+        relabel();
+        refresh();
+      });
+      const remove = controlButton("Remove last", () => { entries.pop().group.remove(); relabel(); refresh(); });
+      let sharedDamage;
+      // R121: a strike with alternatives has an Attack picker; changing it rebuilds the row for the
+      // chosen attack and keeps the target, roll and outcome.
+      function addStrike(ruleId, options = [ruleId], startTarget = defaultTarget) {
         const strikeId = crypto.randomUUID();
         const group = make("fieldset");
         const entry = {group};
-        const index = entries.length;
         function fill(chosen, kept = {}) {
           group.replaceChildren();
-          const rule = actor.actions.rules.find(r => r.id === chosen);
-          group.append(make("legend", "Strike " + (index + 1) + " · " + rule.name));
+          const rule = known.find(r => r.id === chosen), asks = {...reading(rule), text:rule.text};
+          const legend = make("legend");
+          entry.relabel = () => {
+            const alone = freeform && entries.length === 1;
+            legend.textContent = (attackLike || !freeform ? "Strike " : "Target ") + (entries.indexOf(entry) + 1) + (freeform && !attackLike ? "" : " · " + plainName(rule.name));
+            group.classList.toggle("dm-alone", alone);
+            // Three Rends print Rend's text once.
+            if (entry.text) entry.text.hidden = entries.find(other => other.rule === entry.rule) !== entry;
+          };
+          group.append(legend);
           if (options.length > 1) {
             const picker = field(group, "Attack", select(Object.fromEntries(options.map(id =>
-              [id, actor.actions.rules.find(r => r.id === id)?.name || id])), chosen));
+              [id, known.find(r => r.id === id)?.name || id])), chosen));
+            picker.closest("label").classList.add("dm-strike-pick");
             picker.onchange = () => {
-              fill(picker.value, {target:target.value, total:total.value, outcome:outcome.value, damage:damage.value});
+              fill(picker.value, {target:target.value, ...strike.kept()});
+              relabel();
+              refresh();
               group.querySelector("select")?.focus();
               checkLimits();
             };
           }
-          if (chosen !== power.id) group.append(make("p", rule.text));
+          entry.text = chosen === power.id ? null : Object.assign(make("p", rule.text), {className:"dm-strike-rule"});
+          if (entry.text) group.append(entry.text);
           // Start from the last creature this monster struck, or the only player, so damage can
           // reach a player without picking the target every time.
-          const target = field(group, "Target", select(choices, kept.target ?? defaultTarget));
-          const total = field(group, "Physical roll total", number(null, -2147483648, 2147483647));
-          if (kept.total) total.value = kept.total;
-          const outcome = field(group, "Result", select(outcomes));
-          if (kept.outcome) outcome.value = kept.outcome;
-          // Rarely used fields wait under More options.
-          const extra = make("details");
-          extra.className = "dm-more";
-          extra.open = dmSettings.get("openMore");
-          extra.append(make("summary", "More options"));
+          const target = field(group, "Target", select(choices, kept.target ?? startTarget));
+          target.closest("label").classList.add("dm-strike-target");
+          target.closest("label").hidden = asks.kind === "none";
+          const extra = moreOptions();
           const targetNote = field(extra, "Private target detail", text(120));
-          // The amount the table already rolled. Typed here, it goes to the player with the record,
-          // without a separate Resolve damage step. Left empty, Resolve damage works as before.
-          const damage = field(group, "Damage to send", number(null, 1));
-          damage.placeholder = "Optional";
-          if (kept.damage) damage.value = kept.damage;
-          const damageLabel = damage.closest("label");
-          damageLabel.className = "dm-strike-damage";
-          const showDamage = () => {
-            const on = players.some(p => p.id === target.value) && outcome.value !== "miss";
-            damageLabel.hidden = !on;
-            damage.disabled = !on;
-          };
-          outcome.addEventListener("change", showDamage);
-          const assist = strikeFields(group, rule, () => target.value, total, outcome, localMode);
+          const strike = strikeFields(group, asks, {target:() => target.value, kept, extra, changed:relabelSubmit,
+            shared:pooled ? () => sharedDamage?.value ? read(sharedDamage) : null : null,
+            sends:() => players.some(p => p.id === target.value) ? "player" : target.value ? "other" : "nobody"});
           group.append(extra);
-          target.onchange = () => { assist.update(); showDamage(); };
-          showDamage();
           entry.rule = chosen;
-          entry.update = assist.update;
-          entry.damage = () => damage.disabled || damage.value === "" ? null : {strike:strikeId, amount:read(damage)};
+          entry.dice = strike.dice;
+          entry.target = () => target.value;
+          entry.update = () => {
+            const armor = asks.kind !== "save" && target.value ? monsterAssist.armor(room, target.value) : null;
+            hint(target, armor == null ? "" : "AC " + armor);
+            strike.update();
+          };
+          target.onchange = entry.update;
+          entry.damage = () => {
+            const amount = strike.damage();
+            return amount == null ? null : {strike:strikeId, amount};
+          };
           entry.read = () => ({
-            id:strikeId, rule:chosen, target:target.value || null,
-            target_note:targetNote.value.trim(), ...assist.read()
+            id:strikeId, rule:chosen, target:asks.kind === "none" ? null : target.value || null,
+            target_note:targetNote.value.trim(), ...strike.read()
           });
         }
+        entries.push(entry);
         fill(ruleId);
         strikeBox.append(group);
-        entries.push(entry);
+      }
+      const relabel = () => {
         add.disabled = entries.length >= 32;
-        remove.disabled = entries.length <= 1;
+        remove.hidden = entries.length <= 1;
+        for (const entry of entries) entry.relabel();
+      };
+      // The button says what it is about to send to players' sheets.
+      function relabelSubmit() {
+        const amount = entries.reduce((sum, entry) => sum + (entry.damage?.()?.amount || 0), 0);
+        submit.textContent = amount > 0 ? "Record and send " + amount + " damage" : "Record action";
       }
       // "It can replace one attack with …": say so before the room refuses the record.
       const limitNote = make("p");
@@ -853,7 +984,7 @@ function setupMonsterActions(el, change, selectRow) {
         const swaps = power.swaps;
         if (!swaps) return "";
         const used = entries.filter((entry, i) => entry.rule !== power.strikes[i] && swaps.rules.includes(entry.rule)).length;
-        const names = swaps.rules.map(id => actor.actions.rules.find(r => r.id === id)?.name || id);
+        const names = swaps.rules.map(id => known.find(r => r.id === id)?.name || id);
         return used > swaps.max ? names.join(" or ") + " can replace only " + swaps.max
           + (swaps.max === 1 ? " strike." : " strikes.") : "";
       }
@@ -863,16 +994,37 @@ function setupMonsterActions(el, change, selectRow) {
       }
       const rules = make("p", power.text);
       rules.className = "dm-rule-text";
-      box.append(rules, strikeBox, limitNote);
+      box.append(rules);
+      if (pooled) {
+        const line = make("div");
+        line.className = "dm-shared-roll";
+        sharedDamage = field(line, "Damage rolled", number(null, 0));
+        hint(sharedDamage, damageText(main.damage) + " · " + (main.save.on_success === "half" ? "half if they save" : "none if they save"));
+        sharedDamage.addEventListener("input", refresh);
+        const terms = monsterAssist.damageTerms(main.damage);
+        const button = controlButton("Roll " + diceText(main.damage), () => {
+          sharedDamage.value = monsterAssist.rollDamage(terms, false).normal;
+          refresh();
+        });
+        line.append(button);
+        line.refresh = () => { button.hidden = !rolling() || !terms; };
+        box.append(line);
+        sharedDamage.line = line;
+      }
+      box.append(strikeBox, limitNote);
+      function refresh() {
+        sharedDamage?.line.refresh();
+        for (const entry of entries) entry.update();
+      }
+      if (main.kind === "none" && freeform) {
+        box.append(make("p", "Nothing to roll."));
+        strikeBox.hidden = true;
+      }
       power.strikes.forEach((ruleId, i) => addStrike(ruleId, freeform ? [ruleId] : power.choices?.[i] || [ruleId]));
+      relabel();
+      refresh();
       checkLimits();
-      if (freeform) {
-        add.onclick = () => addStrike(power.id);
-        remove.onclick = () => {
-          entries.pop().group.remove();
-          add.disabled = false;
-          remove.disabled = entries.length <= 1;
-        };
+      if (freeform && main.kind !== "none") {
         const controls = make("div");
         controls.className = "dm-controls";
         controls.append(add, remove);
@@ -881,23 +1033,21 @@ function setupMonsterActions(el, change, selectRow) {
       const noteBox = make("details");
       noteBox.className = "dm-more";
       noteBox.open = dmSettings.get("openMore");
-      noteBox.append(make("summary", "Private note or ruling override"));
+      noteBox.append(make("summary", "Private note"));
       box.append(noteBox);
-      const note = field(noteBox, "Private note or ruling override", text(1000, true));
-      const update = () => entries.forEach(strike => strike.update());
-      localMode.onchange = update;
+      const note = field(noteBox, "Private note", text(1000, true));
       const readAction = () => {
         if (overLimit()) throw Error(overLimit());
-        const sends = entries.map(strike => strike.damage()).filter(Boolean);
-        if (sends.some(send => !Number.isInteger(send.amount) || send.amount < 1)) throw Error("Damage to send must be a whole number of 1 or more.");
+        const strikes = entries.map(strike => strike.read());
+        const sends = entries.map(strike => strike.damage()).filter(send => send && send.amount !== 0);
+        if (sends.some(send => !Number.isInteger(send.amount) || send.amount < 1)) throw Error("Damage must be a whole number of 1 or more.");
         readAction.followUps = sends.map(send => ({kind:"finalize_damage", action_id:id, strike_id:send.strike, decision:{kind:"final", amount:send.amount}}));
-        return {kind:"record", action:{
-          id, rule:power.id, strikes:entries.map(strike => strike.read()), note:note.value.trim()
-        }};
+        return {kind:"record", action:{id, rule:power.id, strikes, note:note.value.trim()}};
       };
-      readAction.refresh = update;
+      readAction.refresh = refresh;
+      readAction.dice = pooled ? Boolean(monsterAssist.damageTerms(main.damage)) : entries.some(entry => entry.dice);
       return readAction;
     });
-  };
+  }
   return render;
 }

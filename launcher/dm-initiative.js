@@ -1043,10 +1043,10 @@ function setupDmInitiative(request, refresh) {
     prompts:[{selector:"#dm-call-list > *", kind:"attack"}, {selector:"#dm-area-list > *", kind:"save"},
       {selector:"#dm-zone-list > *", kind:"save"}, {selector:"#dm-concentration > li", kind:"conc"}],
     // A monster's action letter asks only for the target, the table's outcome and the damage:
-    // the mode, the rules text, roll totals, Assist checks and private notes stay on the dashboard.
-    plain:['#dm-action-dialog label:has(> select[aria-label="Resolution mode"])', "#dm-action-dialog .dm-rule-text:not([role=status])",
+    // the Roll for me switch, the rules text, roll totals, dice and private notes stay on the dashboard.
+    plain:["#dm-roll-for-me", ".dm-shared-roll > button", "#dm-action-dialog .dm-rule-text:not([role=status])",
       "#dm-action-dialog fieldset > p", "#dm-action-dialog fieldset > div", "#dm-action-dialog details.dm-more",
-      '#dm-action-dialog label:has(> input[aria-label="Physical roll total"])', "#dm-area-list tr:has(> th)"].join(", "),
+      '#dm-action-dialog label:has(> input[aria-label="Attack roll"])', "#dm-area-list tr:has(> th)"].join(", "),
     news:() => el("dm-initiative-status")?.textContent.trim() || "",
     history:recentEvents,
     recap:() => room?.combat && !room.combat.running && typeof fightRecap === "function" ? fightRecap(room.combat.log) : null,

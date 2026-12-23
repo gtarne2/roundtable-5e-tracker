@@ -225,7 +225,7 @@ async function run() {
     assert.equal(await page.locator("#dm-round").textContent(), "Round 4");
     const ogre = board.rows[2];
     ogre.actions = {action:true,bonus:true,reaction:true,history:[],rules:[
-      {id:"test",name:"Thunder",text:"Test action",strikes:["test"],policy:{cost:"action",uses:null},counter:{remaining:null}}
+      {id:"test",name:"Thunder",text:"Melee Attack Roll: +5, reach 5 ft. Hit: 9 (2d6 + 2) Thunder damage.",strikes:["test"],policy:{cost:"action",uses:null},counter:{remaining:null}}
     ]};
     board.log = [{round:4,kind:"heal",amount:4,to:{name:"Ogre"},what:"A private entry"}];
     board.revision++;
@@ -377,7 +377,7 @@ async function archwayReady(frame) {
 async function archwayDm({page, scene, board, state, writes, hpWrites, errors, scratch, player}) {
   Object.assign(board, {rows:[player, {id:"001", name:"Ogre", score:14, enemy:{name:"Ogre", hp:0, max_hp:35, ac:13, conditions:"", notes:"secret-notes", revealed:false}},
     {id:"1", name:"Ogre", score:14, enemy:{name:"Ogre", hp:35, max_hp:35, ac:13, conditions:"Prone", notes:"secret-notes", revealed:false},
-      actions:{action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder", text:"Test action", strikes:["test"],
+      actions:{action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder", text:"Melee Attack Roll: +5, reach 5 ft. Hit: 9 (2d6 + 2) Thunder damage.", strikes:["test"],
         policy:{cost:"action", uses:null}, counter:{remaining:null}}]}},
     {id:"lair", name:"Hollow", score:10, lair:{owner:"001", actions:[]}}], revision:1, running:true, current:player.id, next:"1", round:3});
   state.members = [{name:"Aster", member_id:"guest", online:true, inspection:{vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}}];
@@ -532,7 +532,7 @@ async function archwayLettersDm({page, scene, writes, scratch, player}) {
   const labels = form.items.map(item => item[1]);
   assert.ok(labels.includes("Target") && labels.includes("Result") && labels.includes("Record action"), labels.join("|"));
   // The letter asks only what the turn needs: no mode, roll totals, rules text or private notes.
-  assert.ok(!labels.some(label => /Resolution mode|Physical roll total|More options|Private note|Test action/.test(label || "")), labels.join("|"));
+  assert.ok(!labels.some(label => /Roll for me|Attack roll|Roll d20|More options|Private note|reach 5 ft/.test(label || "")), labels.join("|"));
   if (drawn) await page.screenshot({path:path.join(scratch, "archway-form.png")});
   await archwayApi(scene, `ink(${JSON.stringify(form.id)}, "Target", ${JSON.stringify(player.id)})`);
   await until(scene, () => window.__archway.letters()[0]?.items.some(item => item[1] === "Target" && item[2] === "owner:one"), "target written");

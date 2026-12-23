@@ -69,22 +69,22 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await button("Add action").click();
   await modal.waitFor({state:"hidden"});
   await clickAndWait("Start encounter");
-  await button("Preview action").click();
+  await page.locator("#dm-preview-action").click();
   await modal.getByLabel("Target",{exact:true}).selectOption(targets[0]);
-  await modal.getByLabel("Physical roll total").fill("16");
+  await modal.getByLabel("Attack roll").fill("16");
   await modal.getByLabel("Result",{exact:true}).selectOption("miss");
   await modal.getByLabel("Private target detail").fill("Private target detail check");
-  await modal.getByLabel("Private note or ruling override").fill("Does a 16 hit? The answer was no.");
+  await modal.getByLabel("Private note").fill("Does a 16 hit? The answer was no.");
   await button("Cancel").click();
   assert.equal((await row(hand)).actions.action,true);
   assert.equal((await row(hand)).actions.history.length,0);
 
-  await button("Preview action").click();
+  await page.locator("#dm-preview-action").click();
   await modal.getByLabel("Target",{exact:true}).selectOption(targets[0]);
-  await modal.getByLabel("Physical roll total").fill("16");
+  await modal.getByLabel("Attack roll").fill("16");
   await modal.getByLabel("Result",{exact:true}).selectOption("miss");
   await modal.getByLabel("Private target detail").fill("Private target detail check");
-  await modal.getByLabel("Private note or ruling override").fill("Does a 16 hit? The answer was no.");
+  await modal.getByLabel("Private note").fill("Does a 16 hit? The answer was no.");
   await button("Record action").click();
   await modal.waitFor({state:"hidden"});
   const manual = (await row(hand)).actions.history[0];
@@ -125,17 +125,17 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await page.locator("#dm-monster-library").waitFor({state:"hidden"});
   await clickAndWait("Next Turn");
   assert.equal((await board()).current,first);
-  await panel.getByText("Orchard beetle 1 · Current turn · Manual",{exact:true}).waitFor();
+  await panel.getByText("Orchard beetle 1 · Current turn",{exact:true}).waitFor();
   await pick("pack:rush");
   await panel.getByText("Makes exactly two Foil Nip strikes.",{exact:true}).waitFor();
 
   const bounds = await Promise.all([order.boundingBox(),panel.locator("#dm-action-text").boundingBox(),
-    button("Preview action").boundingBox()]);
+    page.locator("#dm-preview-action").boundingBox()]);
   for (const box of bounds) assert.ok(box && box.x >= 0 && box.y >= 0 && box.x+box.width <= 1920 && box.y+box.height <= 1080,JSON.stringify(box));
   assert.ok(bounds[0].x+bounds[0].width < bounds[1].x,"Initiative and the rules are side-by-side.");
   await page.screenshot({path:path.join(pkg,"p09a-1920x1080.png")});
 
-  await button("Preview action").click();
+  await page.locator("#dm-preview-action").click();
   const targetPicker = modal.locator("fieldset").first().getByLabel("Target",{exact:true});
   const targetLabels = await targetPicker.locator("option").evaluateAll(
     (options, ids) => options.filter(option => ids.includes(option.value)).map(option => option.label), targets);
@@ -143,7 +143,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   for (const [i, target] of targets.entries()) {
     const strike = modal.locator("fieldset").nth(i);
     await strike.getByLabel("Target",{exact:true}).selectOption(target);
-    await strike.getByLabel("Physical roll total").fill(String(18-i));
+    await strike.getByLabel("Attack roll").fill(String(18-i));
     await strike.getByLabel("Result",{exact:true}).selectOption(i===0?"hit":"save_success");
   }
   let dropped, attempts = 0;
@@ -174,16 +174,17 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   assert.equal(new Set([multi.history[0].input.id,...multi.history[0].input.strikes.map(s=>s.id)]).size,3);
   assert.equal((await row(second)).actions.action,true);
 
+  // R134: an ability with nothing to roll is used in one click, without the window.
   await pick("pack:shield");
-  await button("Preview action").click();
-  await button("Record action").click();
-  await modal.waitFor({state:"hidden"});
+  await page.locator("#dm-preview-action").click();
+  await panel.getByText("Orchard beetle 1 used Turn Foil.",{exact:true}).waitFor();
+  assert.equal(await modal.isVisible(),false);
   assert.equal((await row(first)).actions.reaction,false);
   await clickAndWait("Next Turn");
   assert.equal((await board()).current,second);
   await pick("pack:words");
-  await button("Preview action").click();
-  await button("Add strike or target").click();
+  await button("Open with every box").click();
+  await button("Add another attack or target").click();
   await modal.locator("fieldset").nth(1).getByLabel("Target",{exact:true}).selectOption(targets[1]);
   await button("Record action").click();
   await modal.waitFor({state:"hidden"});
@@ -192,9 +193,8 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   assert.equal((await board()).current,first);
   assert.equal((await row(first)).actions.reaction,true);
   await pick("pack:beam");
-  await button("Preview action").click();
-  await button("Record action").click();
-  await modal.waitFor({state:"hidden"});
+  await page.locator("#dm-preview-action").click();
+  await panel.getByText("Orchard beetle 1 used Orchard Beam.",{exact:true}).waitFor();
   const beam = r => r.actions.rules.find(rule=>rule.id==="pack:beam").counter;
   assert.equal(beam(await row(first)).remaining,1);
   assert.equal(beam(await row(first)).spent,true);
@@ -209,9 +209,8 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await button("Save correction").click();
   await modal.waitFor({state:"hidden"});
   await pick("pack:hum");
-  await button("Preview action").click();
-  await button("Record action").click();
-  await modal.waitFor({state:"hidden"});
+  await page.locator("#dm-preview-action").click();
+  await panel.getByText("Orchard beetle 1 used Hum.",{exact:true}).waitFor();
   assert.equal((await row(first)).actions.legendary_left,1);
   assert.equal((await row(first)).actions.history[0].source.legendary,2);
 
@@ -267,7 +266,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   assert.equal(replay.status,200,await replay.text());
   assert.equal((await board()).revision,revision);
   assert.equal(beam(await row(first)).last_roll,6);
-  await panel.getByText("Orchard beetle 1 · Current turn · Manual",{exact:true}).waitFor();
+  await panel.getByText("Orchard beetle 1 · Current turn",{exact:true}).waitFor();
   for (let i = 0; i < 4; i++) await clickAndWait("Next Turn");
   assert.equal(beam(await row(first)).remaining,2);
   await wait(()=>state(guest),s=>s.combat?.revision===(revision+4),"Guest received the final projection");
@@ -290,12 +289,12 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await clickAndWait("Correct current turn");
   assert.equal((await board()).current,bear);
   await pick("pack:actions.multiattack");
-  await button("Preview action").click();
+  await page.locator("#dm-preview-action").click();
   assert.deepEqual(await modal.locator("fieldset legend").allTextContents(),["Strike 1 · Bite","Strike 2 · Claws"]);
   for (const [i, outcome] of ["hit","miss"].entries()) {
     const strike = modal.locator("fieldset").nth(i);
     await strike.getByLabel("Target",{exact:true}).selectOption(targets[i]);
-    await strike.getByLabel("Physical roll total").fill(String(15-i*6));
+    await strike.getByLabel("Attack roll").fill(String(15-i*6));
     await strike.getByLabel("Result",{exact:true}).selectOption(outcome);
   }
   await button("Record action").click();
@@ -307,7 +306,7 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   assert.deepEqual(mauled.history[0].input.strikes.map(s=>[s.rule,s.outcome]),
     [["pack:actions.bite","hit"],["pack:actions.claws","miss"]]);
   await pick("pack:actions.bite");
-  assert.equal(await button("Preview action").isDisabled(),true);
+  assert.equal(await page.locator("#dm-preview-action").isDisabled(),true);
 
   // R121: the 2024 Lion's Multiattack is two Rends, and one of them may be Roar instead.
   await button("Monster library").click();
@@ -335,16 +334,16 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   await order.selectOption(lion);
   await clickAndWait("Correct current turn");
   await pick("pack:actions.multiattack");
-  await button("Preview action").click();
+  await page.locator("#dm-preview-action").click();
   const lionStrikes = modal.locator("fieldset");
   assert.deepEqual(await lionStrikes.locator("legend").allTextContents(),["Strike 1 · Rend","Strike 2 · Rend"]);
   await lionStrikes.nth(0).getByLabel("Target",{exact:true}).selectOption(targets[0]);
-  await lionStrikes.nth(0).getByLabel("Physical roll total").fill("17");
+  await lionStrikes.nth(0).getByLabel("Attack roll").fill("17");
   await lionStrikes.nth(0).getByLabel("Attack",{exact:true}).selectOption("pack:actions.roar");
   // Changing the attack keeps the row's target and roll.
   await expectLegend(0,"Strike 1 · Roar");
   assert.equal(await lionStrikes.nth(0).getByLabel("Target",{exact:true}).inputValue(),targets[0]);
-  assert.equal(await lionStrikes.nth(0).getByLabel("Physical roll total").inputValue(),"17");
+  assert.equal(await lionStrikes.nth(0).getByLabel("Attack roll").inputValue(),"17");
   await lionStrikes.nth(1).getByLabel("Attack",{exact:true}).selectOption("pack:actions.roar");
   await modal.getByText("Roar can replace only 1 strike.",{exact:true}).waitFor();
   await button("Record action").click();

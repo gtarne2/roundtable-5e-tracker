@@ -81,20 +81,19 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   const tied = (await wait(host,s=>s.combat.rows.filter(r=>r.enemy).length===2,"Tied enemy added"))
     .combat.rows.find(row=>row.enemy && row.id!==source).id;
   await button("Start encounter").click();
-  if (process.argv.includes("--assist")) await dashboard.getByLabel("Action mode").selectOption("assist");
-  await button("Preview action").click();
+  await dashboard.locator("#dm-preview-action").click();
+  if (process.argv.includes("--assist")) await dialog.getByLabel("Roll for me").check();
   for (const [index, target] of [owner,owner,second,owner,second,owner,owner].entries()) {
-    if (index) await dialog.getByRole("button",{name:"Add strike or target"}).click();
+    if (index) await dialog.getByRole("button",{name:"Add another attack or target"}).click();
     const strike = dialog.locator("fieldset").nth(index);
     await strike.getByLabel("Target",{exact:true}).selectOption(target);
     if (!index && process.argv.includes("--assist")) {
-      await strike.getByLabel("Enable digital attack roll").check();
       await strike.getByRole("button",{name:"Roll d20",exact:true}).click();
     }
-    await strike.getByLabel("Physical roll total").fill("69333");
+    await strike.getByLabel("Attack roll").fill("69333");
     await strike.getByLabel("Result",{exact:true}).selectOption("hit");
   }
-  await dialog.getByLabel("Private note or ruling override").fill("Private adjudication marker");
+  await dialog.getByLabel("Private note").fill("Private adjudication marker");
   await button("Record action").click();
   await dialog.waitFor({state:"hidden"});
   const entry = (await host()).combat.rows.find(r=>r.id===source).actions.history[0];

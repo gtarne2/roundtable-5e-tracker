@@ -188,5 +188,93 @@ const monsterAssist = (() => {
     return out;
   }
 
-  return {die, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, saveSpellTable};
+  // R134: what one stat block ability asks of the table, so the attack window shows only the
+  // boxes that ability uses. Imported mechanics win; otherwise the 2014, 2024 and 5etools printed
+  // wordings are read. `kind` is:
+  //   attack  a roll against AC: result Hit or Miss, then damage
+  //   save    targets save against a DC: Failed or Saved, then damage if it deals any
+  //   damage  damage with no roll printed
+  //   none    nothing to roll or send (Charge, Teleport): use it and move on
+  //   open    hand-entered or unclear text, or a spell list: every box stays available
+  // The damage a hit or failed save deals: the first printed amount and any "plus" amounts after
+  // it. Damage that comes later ("at the start of each of its turns", "for every 10 feet") is not
+  // part of this roll. "damage of the type chosen" has no type.
+  const LATER = /\b(?:at the (?:start|end) of|each time|whenever|for (?:every|each)|subtracts?)\b/i;
+  const AMOUNT = "(?:(?:(\\d+)\\s*)?\\(\\s*(\\d+d\\d+(?:\\s*[+\\u2212\\u2013-]\\s*\\d+)?)\\s*\\)|\\b(\\d+d\\d+(?:[+-]\\d+)?)|\\b(\\d+))\\s+(?:([a-z]+)\\s+)?damage\\b";
+  function printedDamage(text) {
+    for (const sentence of String(text || "").split(/\.\s+(?=[A-Z])/)) {
+      const first = new RegExp(AMOUNT, "i").exec(sentence);
+      if (!first) continue;
+      if (LATER.test(sentence)) return [];
+      const parts = [];
+      let rest = sentence.slice(first.index);
+      for (let match = first; match && parts.length < 4; match = new RegExp("^,?\\s*(?:plus|and)\\s+" + AMOUNT, "i").exec(rest)) {
+        const [, average, inBrackets, bare, flat, word] = match, dice = inBrackets || bare;
+        const type = String(word || "").toLowerCase();
+        parts.push({average: average ?? flat ? Number(average ?? flat) : null, dice: dice ? minus(dice) : null,
+          damage_type: DAMAGE_TYPES.includes(type) ? type : ""});
+        rest = rest.slice(match[0].length);
+      }
+      return parts;
+    }
+    return [];
+  }
+  const minus = value => String(value).replace(/[\u2212\u2013]/g, "-").replace(/\s+/g, "");
+  // Spells a stat block casts that ask for no attack, save or damage. "casts Cure Wounds or Lesser
+  // Restoration, using …" is quiet only when every spell it names is on this list.
+  const QUIET = ["Aid","Animate Dead","Bless","Counterspell","Create Undead","Cure Wounds","Darkness","Dancing Lights","Detect Evil and Good",
+    "Detect Magic","Detect Thoughts","Disguise Self","Dispel Magic","Etherealness","Fly","Fog Cloud","Greater Invisibility","Healing Word",
+    "Invisibility","Lesser Restoration","Light","Mage Armor","Mass Cure Wounds","Mirror Image","Misty Step","Plane Shift","Remove Curse",
+    "Sanctuary","Scrying","Shield","Speak with Dead","Teleport"];
+  function quietSpells(list) {
+    const named = list.split(/,?\s+(?:using|requiring|in response)\b/i)[0];
+    const left = QUIET.reduce((rest, spell) => rest.replace(new RegExp("\\b" + spell + "\\b", "g"), "#"), named);
+    return left.includes("#") && !/\b[A-Z]/.test(left);
+  }
+  function needs(power, rules = []) {
+    const text = String(power?.text || ""), name = String(power?.name || ""), mechanics = power?.mechanics || {};
+    const listed = mechanics.damage || [];
+    const result = (kind, more = {}) => ({kind, bonus: null, save: null, damage: listed, ...more});
+    if (/\b(?:spellcasting|multiattack)\b/i.test(name)) return result("open");
+    if (Number.isInteger(mechanics.attack_bonus) || /\b(?:weapon|spell) attack\s*:|\battack roll\s*:|[+\u2212-]\s*\d+ to hit\b|\bhit\s*:/i.test(text)) {
+      const printed = /(?:attack(?: roll)?\s*:\s*|\s|^)([+\u2212\u2013-]\s*\d+)(?= to hit|,|\s|\.|$)/i.exec(text);
+      const hit = /\bhit(?: or miss)?\s*:\s*/i.exec(text);
+      return result("attack", {bonus: mechanics.attack_bonus ?? (printed ? Number(minus(printed[1])) : null),
+        damage: listed.length ? listed : hit ? printedDamage(text.slice(hit.index + hit[0].length)) : []});
+    }
+    const old = new RegExp("(?<!with a successful )DC\\s*(\\d+)\\s+" + ABILITY + "(?:\\s+or\\s+[a-z]+)?\\s+(?:saving throw|save)", "i").exec(text);
+    const now = new RegExp(ABILITY + "\\s+saving throw\\s*:\\s*DC\\s*(\\d+)", "i").exec(text);
+    // "The dragon makes one Rend attack": ask what Rend asks. A save printed first comes first.
+    if (!mechanics.save && !listed.length && rules.length) {
+      const made = /\b(?:makes?|uses)\b[^.]*/i.exec(text);
+      const others = !made || Math.min(old?.index ?? Infinity, now?.index ?? Infinity) < made.index ? [] : rules.filter(rule => rule.id !== power.id
+        && !/multiattack|spellcasting/i.test(rule.name)
+        && new RegExp("\\b" + rule.name.replace(/\s*\(.*$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "s?\\b", "i").test(made[0]));
+      // "one Claw or Tail attack" is the DM's pick, so every box stays.
+      if (others.length && /\bor\b/i.test(made[0])) return result("open");
+      const borrowed = others.length && needs(others[0]);
+      if (borrowed && borrowed.kind !== "none") return {...borrowed, via: others[0].name};
+    }
+    if (mechanics.save || old || now) {
+      const failed = /\bfailure\s*:\s*/i.exec(text);
+      const start = failed ? failed.index + failed[0].length : old ? old.index : 0;
+      const damage = listed.length ? listed : printedDamage(text.slice(start));
+      return result("save", {damage, save: mechanics.save || {ability: (now ? now[1] : old[2]).toLowerCase(), dc: Number(now ? now[2] : old[1]),
+        on_failure: "full", on_success: damage.length && /half as much|half (?:the |of the )?(?:[a-z]+ )?damage/i.test(text) ? "half" : "none"}});
+    }
+    if (listed.length) return result("damage");
+    if (/\b(?:takes?|taking|deals?|dealing)\b[^.]*\bdamage\b/i.test(text)) {
+      const damage = printedDamage(text);
+      if (damage.length) return result("damage", {damage});
+    }
+    // What it does to others' rolls ("hit by a melee attack roll") or what ends it ("until it
+    // casts a spell") is not something this ability asks for.
+    const own = text.replace(/^(?:trigger\s*:|when)[^.]*\./i, "").replace(/\buntil\b[^.]*/gi, "");
+    const cast = /\bcasts?\b((?:\([^)]*\)|[^.(])*)/i.exec(own)?.[1];
+    if (mechanics.save_dc != null || /^manual:/.test(power?.id || "") || cast && !quietSpells(cast)
+      || /\bmakes (?:one|two|three|four|five|six|a|an|\d+)\b[^.]*\battacks?\b|(?<!escape |successful )\bDC\s*\d+|\bone of the following\b|\bdetailed below\b/i.test(cast ? own.replace(cast, "") : own)) return result("open");
+    return result("none");
+  }
+
+  return {needs, die, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, saveSpellTable};
 })();

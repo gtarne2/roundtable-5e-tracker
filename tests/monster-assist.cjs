@@ -38,7 +38,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   const history = id => dashboard.locator('#dm-action-history li[data-action-id="' + id + '"]');
   async function preview(id) {
     await dashboard.locator("#dm-action-rule").selectOption("pack:"+id);
-    await button("Preview action").click();
+    await dashboard.locator("#dm-preview-action").click();
   }
   async function damage(record, index) {
     await history(record.input.id).getByRole("button",{name:"Resolve damage for strike "+index,exact:true}).click();
@@ -58,10 +58,8 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
     return calls;
   }
   async function rollAttack(box, adjustment) {
-    await box.getByLabel("Enable digital attack roll").check();
-    await box.getByLabel("Confirm printed attack bonus and adjustment").check();
-    await box.getByLabel("Situational attack adjustment").fill(String(adjustment));
-    await box.getByRole("button",{name:"Roll d20",exact:true}).click();
+    await box.getByLabel("Bonus or penalty to the d20").fill(String(adjustment));
+    await box.getByRole("button",{name:/^Roll d20/}).click();
   }
   const pack = {schema_version:2,info:{id:"assist-test",edition:"Fixture",source:"Paper Rules",attribution:"Synthetic validation rules"},monsters:[{
     id:"paper-tower",name:"Private Paper Tower",stats:{hp:120,defenses:{ac:13},actions:[
@@ -74,7 +72,6 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
         resolution:{save:{ability:"dexterity",dc:14,on_success:"half",on_failure:"full"}}}
     ]}
   }]};
-  assert.equal(await dashboard.getByLabel("Action mode").inputValue(),"manual");
   await button("Monster library").click();
   await dashboard.waitForFunction(()=>!document.querySelector("#monster-import").disabled);
   await dashboard.locator("#monster-import").setInputFiles({name:"assist.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(pack))});
@@ -84,36 +81,42 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await button("Add to encounter").click();
   await dashboard.locator("#dm-monster-library").waitFor({state:"hidden"});
   await button("Start encounter").click();
-  await dashboard.getByLabel("Action mode").selectOption("assist");
   await preview("triple");
   const [first, second, third] = [0,1,2].map(i=>dialog.locator("fieldset").nth(i));
+  const result = box => box.getByLabel("Result",{exact:true}).inputValue();
+  // Off by default: no dice in the window. One switch adds them, and is remembered as a setting.
+  assert.equal(await dialog.getByRole("button",{name:/^Roll /}).count(),0);
+  await dialog.getByLabel("Roll for me").check();
+  assert.equal(await dashboard.evaluate(()=>dmSettings.get("assistDefault")),true);
+  assert.equal(await dialog.getByRole("checkbox").count(),1);
   await first.getByLabel("Target",{exact:true}).selectOption(observerId);
-  await first.getByLabel("Compare with available AC").check();
   await setDice(.98);
   await rollAttack(first,-1);
-  await first.getByText(/No permitted armor class/).waitFor();
-  assert.equal(await first.getByLabel("Result",{exact:true}).inputValue(),"table");
+  await first.getByText(/Natural 20: a critical hit.*Their AC isn't shared/).waitFor();
+  assert.equal(await result(first),"table");
   await first.getByLabel("Target",{exact:true}).selectOption(playerId);
-  await first.getByRole("button",{name:"Use suggested outcome"}).click();
-  await first.getByLabel("Suggest damage after ruling").check();
-  await dialog.getByLabel("Resolution mode").selectOption("manual");
-  assert.equal(await first.getByLabel("Physical roll total").inputValue(),"23");
-  await dialog.getByLabel("Resolution mode").selectOption("assist");
-  assert.equal(await first.getByLabel("Natural d20").inputValue(),"20");
-  assert.ok(await first.getByRole("button",{name:"Roll d20",exact:true}).isDisabled());
+  assert.equal(await result(first),"hit");
+  await dialog.getByLabel("Roll for me").uncheck();
+  assert.equal(await first.getByLabel("Attack roll").inputValue(),"23");
+  await dialog.getByLabel("Roll for me").check();
+  assert.ok(await first.getByRole("button",{name:/^Roll d20/}).isDisabled());
   await second.getByLabel("Target",{exact:true}).selectOption(playerId);
   await third.getByLabel("Target",{exact:true}).selectOption(playerId);
-  await third.getByLabel("Physical roll total").fill("20");
-  await third.getByLabel("Compare with available AC").check();
-  await third.getByRole("button",{name:"Use suggested outcome"}).click();
+  await third.getByLabel("Attack roll").fill("20");
+  assert.equal(await result(third),"hit");
   await share.selectOption("party_name_only");
-  await third.getByText(/No permitted armor class/).waitFor();
-  assert.equal(await third.getByLabel("Result",{exact:true}).inputValue(),"table");
+  await third.getByText(/Their AC isn't shared/).waitFor();
+  assert.equal(await result(third),"table");
   await share.selectOption("vitals");
-  await first.getByRole("button",{name:"Use suggested outcome"}).click();
-  await third.getByRole("button",{name:"Use suggested outcome"}).click();
-  assert.equal(await third.getByLabel("Natural d20").inputValue(),"");
-  assert.equal(await third.getByText(/critical hit candidate/).count(),0);
+  await wait(()=>result(third),value=>value==="hit","Hit again once AC is shared");
+  assert.equal(await result(first),"hit");
+  assert.equal(await third.getByText(/critical hit/).count(),0);
+  // The buttons drive the same labelled select.
+  await second.locator('[data-result="miss"]').click();
+  assert.equal(await result(second),"miss");
+  assert.ok(await second.getByLabel("Damage",{exact:true}).isDisabled());
+  await second.locator('[data-result="miss"]').click();
+  assert.equal(await result(second),"table");
 
   const records = await loseResponse("record");
   await button("Record action").click();
@@ -135,12 +138,11 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await history(multi.input.id).getByText(/Waiting for reply/).waitFor();
   assert.equal(await history(multi.input.id).getByRole("button",{name:"Resolve damage for strike 1",exact:true}).count(),0);
   await history(multi.input.id).getByRole("button",{name:"Review strike 2",exact:true}).click();
-  await dialog.getByLabel("Compare with available AC").check();
   await setDice(.01);
   await rollAttack(dialog,50);
-  await dialog.getByText(/Natural 1.*Suggested miss/).waitFor();
-  await dialog.getByRole("button",{name:"Use suggested outcome"}).click();
-  await button("Save strike ruling").click();
+  await dialog.getByText(/Natural 1: a miss/).waitFor();
+  assert.equal(await result(dialog),"miss");
+  await button("Save").click();
   await dialog.waitFor({state:"hidden"});
   const reviewed = await entry();
   assert.equal(reviewed.input.id,multi.input.id);
@@ -154,21 +156,18 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await history(multi.input.id).getByRole("button",{name:"Use reply on strike 1"}).click();
   await damage(multi,1);
   await dialog.getByText("Conditional varnish resistance requires a table ruling.",{exact:true}).waitFor();
-  assert.ok(await button("Use critical average").isDisabled());
+  assert.ok(await dialog.getByLabel("Critical hit: double the dice").isChecked());
   assert.equal(await dialog.getByLabel("Final damage amount").inputValue(),"");
   const rolls = await loseResponse("store_damage_roll");
   await setDice(.2,.8);
-  await button("Roll damage").click();
-  await dialog.getByText(/Rolled suggestion 9/).waitFor();
+  await button("Roll 1d6 + 2").click();
+  await wait(()=>dialog.getByLabel("Final damage amount").inputValue(),value=>value==="9","Critical damage");
   assert.equal(rolls.length,1);
-  assert.ok(await button("Use rolled damage").isDisabled());
   await dashboard.unroute("**/initiative");
-  await dialog.getByLabel("I checked resistance, other modifiers and conditional riders").check();
-  await button("Use rolled damage").click();
-  await dialog.getByLabel("Damage mode").selectOption("manual");
-  await dialog.getByLabel("Damage mode").selectOption("assist");
-  assert.equal(await dialog.getByLabel("Final damage amount").inputValue(),"9");
-  assert.ok(await button("Roll damage").isDisabled());
+  await dialog.getByLabel("Critical hit: double the dice").uncheck();
+  assert.equal(await dialog.getByLabel("Final damage amount").inputValue(),"4");
+  await dialog.getByLabel("Critical hit: double the dice").check();
+  await button("Use the roll (9)").waitFor();
   const sends = await loseResponse("finalize_damage");
   await button("Confirm damage result").click();
   await dialog.getByText(/Retry the same entry/).waitFor();
@@ -183,7 +182,6 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   assert.equal(beforeArea.offers[0].action_id,multi.input.strikes[0].id);
 
   await damage(multi,3);
-  assert.equal(await dialog.getByLabel("Damage mode").inputValue(),"manual");
   await dialog.getByLabel("Final damage amount").fill("2");
   await button("Confirm damage result").click();
   await dialog.waitFor({state:"hidden"});
@@ -192,37 +190,24 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
 
   await button("Next Turn").click();
   await preview("wind");
-  await dialog.getByRole("button",{name:"Add strike or target"}).click();
+  await dialog.getByRole("button",{name:"Add another target"}).click();
   const [passed, failed] = [0,1].map(i=>dialog.locator("fieldset").nth(i));
   await passed.getByLabel("Target",{exact:true}).selectOption(playerId);
   await failed.getByLabel("Target",{exact:true}).selectOption(observerId);
-  await passed.getByText(/dexterity save DC 14.*Success: half damage.*Failure: full damage/).waitFor();
+  // A save has no attack roll. Its one damage roll is shared, and each result sets the amount.
+  assert.equal(await passed.getByLabel("Attack roll").isVisible(),false);
   await chooseOutcome(passed,"save_success");
   await chooseOutcome(failed,"save_failure");
-  for (const target of [passed,failed]) await target.getByLabel("Suggest damage after ruling").check();
-  await button("Record action").click();
+  await setDice(.4,.8);
+  await dialog.getByRole("button",{name:"Roll 2d6 + 1",exact:true}).click();
+  assert.equal(await dialog.getByLabel("Damage rolled").inputValue(),"9");
+  assert.deepEqual(await Promise.all([passed,failed].map(box=>box.getByLabel("Damage",{exact:true}).inputValue())),["4","9"]);
+  await button("Record and send 13 damage").click();
   await dialog.waitFor({state:"hidden"});
   const area = await entry();
-  for (const [index, amount] of [[1,"4"],[2,"9"]]) {
-    await damage(area,index);
-    if (index===1) {
-      await setDice(.4,.8);
-      await button("Roll damage").click();
-    }
-    await dialog.getByText(new RegExp("Rolled suggestion "+amount)).waitFor();
-    assert.ok(await button("Roll damage").isDisabled());
-    await dialog.getByLabel("I checked resistance, other modifiers and conditional riders").check();
-    if (index===1) {
-      await button("Use printed average").click();
-      assert.equal(await dialog.getByLabel("Final damage amount").inputValue(),"3");
-    }
-    await button("Use rolled damage").click();
-    assert.equal(await dialog.getByLabel("Final damage amount").inputValue(),amount);
-    await button("Confirm damage result").click();
-    await dialog.waitFor({state:"hidden"});
-  }
+  await wait(state,s=>area.input.strikes.every(strike=>s.offers.some(o=>o.action_id===strike.id)),"Both offers");
   const finished = await state();
-  assert.equal(Object.keys(finished.combat.damage_rolls).length,2);
+  assert.equal(Object.keys(finished.combat.damage_rolls).length,1);
   const delivered = area.input.strikes.map(s=>finished.offers.find(o=>o.action_id===s.id));
   assert.deepEqual(delivered.map(o=>[o.recipient,o.effect.amount]),[[playerId,4],[observerId,9]]);
   assert.doesNotMatch(JSON.stringify(await state(guest)),/damage_rolls|digital_total|Private Paper Tower|Conditional varnish resistance/);
