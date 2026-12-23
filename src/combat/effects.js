@@ -607,5 +607,5 @@ const effectControls = (() => {
   render();
   return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
     view, entries, active, spellParticipants, setSpellTargets, recordShield, applyBuff, cleanMods, describeMods, modsFor,
-    wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
+    chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

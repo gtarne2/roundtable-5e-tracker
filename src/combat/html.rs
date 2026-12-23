@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use crate::aurora::{
     ABILITIES, AuroraCurrency, CharacterProfile, ContentNode, CurrencyPart, DENOMINATIONS,
-    KeyStats, ProfileSection, RollModifier, SKILLS,
+    KeyStats, ProfileSection, RollModifier, RollProficiency, SKILLS,
 };
 
 use super::{ActionGroup, CombatOption, CombatSheet, ConsumableAmount, OptionKind, moxie};
@@ -1108,7 +1108,14 @@ fn signed_roll(value: Option<i32>) -> String {
 fn render_modifier(html: &mut String, name: &str, index: usize, roll: RollModifier, save: bool) {
     let ability = ABILITIES[index];
     let short = SAVE_KEYS[index].to_ascii_uppercase();
-    let training = roll.training.label();
+    // R135: the short label keeps the row to one line; the rounding rule is in its tooltip.
+    let (training, hint) = match roll.training {
+        RollProficiency::HalfRoundedUp => (
+            RollProficiency::Half.label(),
+            " title=\"Half proficiency (rounded up)\"",
+        ),
+        training => (training.label(), ""),
+    };
     let total = signed_roll(roll.total());
     write!(
         html,
@@ -1118,7 +1125,7 @@ fn render_modifier(html: &mut String, name: &str, index: usize, roll: RollModifi
     if save {
         write!(html, " data-roll-save=\"{}\"", SAVE_KEYS[index]).unwrap();
     }
-    writeln!(html, "><summary><span>{name} <abbr title=\"{ability}\">{short}</abbr><small>{training}</small></span><strong>{total}</strong></summary><dl class=\"roll-breakdown\">").unwrap();
+    writeln!(html, "><summary><span>{name} <abbr title=\"{ability}\">{short}</abbr><small{hint}>{training}</small></span><strong>{total}</strong></summary><dl class=\"roll-breakdown\">").unwrap();
     let modifier = format!("{ability} modifier");
     for (label, value) in [
         (modifier.as_str(), roll.ability),

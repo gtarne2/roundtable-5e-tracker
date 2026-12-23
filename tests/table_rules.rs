@@ -731,3 +731,82 @@ fn the_map_feed_says_who_felled_an_enemy() {
         Some(json!({"by":"Wren","what":null}))
     );
 }
+
+#[test]
+fn players_see_conditions_and_bloodied_on_revealed_enemies_only() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    let (wolves, wren) = room_with_wolves(&mut service, room);
+    let seen = |service: &RoomService, id: &Value| -> Value {
+        service.poll(PLAYER, room, 0).unwrap().combat.unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == *id)
+            .unwrap()
+            .clone()
+    };
+    let set = |service: &mut RoomService, revealed: bool, hp: u32| {
+        edit(
+            service,
+            room,
+            HOST,
+            json!({"kind":"enemy","id":wolves[0],"score":10,"enemy":{"name":"Wolf 1","alias":"Grey wolf",
+                "revealed":revealed,"hp":hp,"max_hp":11,"ac":13,"conditions":"Prone, Marked","notes":"secret"}}),
+        );
+    };
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"add_timer","id":wolves[0],"timer":{"id":Uuid::new_v4(),"name":"Poisoned","remaining":2,"ends":"end"}}),
+    );
+    // Hidden: nothing beyond the DM turn, even with Bloodied on.
+    service.show_bloodied(room, true);
+    set(&mut service, false, 5);
+    let hidden = seen(&service, &wolves[0]);
+    assert_eq!(hidden["name"], "DM turn");
+    for key in ["conditions", "bloodied", "down"] {
+        assert!(hidden.get(key).is_none(), "{key} leaked");
+    }
+    // Revealed: conditions and timed ones by name, and Bloodied at half HP. No numbers.
+    set(&mut service, true, 5);
+    let row = seen(&service, &wolves[0]);
+    assert_eq!(row["conditions"], json!(["Prone", "Marked", "Poisoned"]));
+    assert_eq!(row["bloodied"], true);
+    for key in ["enemy", "hp", "hp_fraction", "down"] {
+        assert!(row.get(key).is_none(), "{key} leaked");
+    }
+    // Bloodied follows the DM's setting; Down does not need it.
+    service.show_bloodied(room, false);
+    assert!(seen(&service, &wolves[0]).get("bloodied").is_none());
+    set(&mut service, true, 6);
+    service.show_bloodied(room, true);
+    assert!(seen(&service, &wolves[0]).get("bloodied").is_none());
+    set(&mut service, true, 0);
+    let row = seen(&service, &wolves[0]);
+    assert_eq!(row["down"], true);
+    assert!(row.get("bloodied").is_none());
+
+    // Another player's shared conditions show, their HP does not; a private sheet shows nothing.
+    assert!(seen(&service, &wren).get("conditions").is_none());
+    service
+        .publish(
+            ALLY,
+            room,
+            Publication::Vitals {
+                vitals: Vitals {
+                    current_hp: Some(0),
+                    max_hp: Some(20),
+                    conditions: vec!["Unconscious".into()],
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+    let row = seen(&service, &wren);
+    assert_eq!(row["conditions"], json!(["Unconscious"]));
+    assert_eq!(row["down"], true);
+    assert_eq!(row["stable"], false);
+    assert!(row.get("hp_fraction").is_none());
+}

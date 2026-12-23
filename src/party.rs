@@ -10,7 +10,11 @@ pub mod wire;
 use model::{ConnectionChange, Connections, Presence, Room};
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fmt, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    path::Path,
+};
 use uuid::Uuid;
 use wire::*;
 
@@ -67,6 +71,9 @@ pub struct RoomService {
     /// Where each enemy's token stands on the DM's tabletop, by room and row (R109). Like
     /// `inside`, memory only; the dashboard sends them along when it saves a prepared fight.
     spots: BTreeMap<Uuid, BTreeMap<Uuid, initiative::MapSpot>>,
+    /// Rooms whose DM shows Bloodied (R135). The dashboard sends the choice again after a
+    /// restart, so it stays in memory; until then nobody sees it.
+    bloodied: BTreeSet<Uuid>,
 }
 
 /// One linked token's spot, from the DM's tabletop extension.
@@ -90,6 +97,23 @@ pub const MAX_INSIDE_REPORTS: usize = 64;
 /// Most token spots one report may carry.
 pub const MAX_SPOT_REPORTS: usize = 500;
 
+/// The downed state and conditions a player's shared vitals put on their row, for the map and
+/// for other players' turn lists.
+fn add_sheet_status(row: &mut serde_json::Value, vitals: &Vitals) {
+    // R104: a player at 0 HP is down, dying until stable or dead.
+    if vitals.current_hp == Some(0) {
+        let saves = vitals.death_saves.clone().unwrap_or_default();
+        row["down"] = serde_json::json!(true);
+        row["stable"] = serde_json::json!(saves.stable && !saves.dead);
+        row["dead"] = serde_json::json!(saves.dead);
+    }
+    // R104: the conditions the sheet shows. Invisibility cast on a player reaches their sheet
+    // as an Invisible condition, so it shows here.
+    if !vitals.conditions.is_empty() {
+        row["conditions"] = serde_json::json!(vitals.conditions);
+    }
+}
+
 impl RoomService {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PartyError> {
         Ok(Self {
@@ -97,6 +121,7 @@ impl RoomService {
             live: Connections::new(),
             inside: BTreeMap::new(),
             spots: BTreeMap::new(),
+            bloodied: BTreeSet::new(),
         })
     }
 
@@ -256,7 +281,13 @@ impl RoomService {
             .iter()
             .filter(|(_, m)| m.active)
             .filter_map(|(&id, _)| {
-                let url = self.live.get(&(room_id, id))?.token.as_ref()?.portrait.clone()?;
+                let url = self
+                    .live
+                    .get(&(room_id, id))?
+                    .token
+                    .as_ref()?
+                    .portrait
+                    .clone()?;
                 Some((id, url))
             })
             .collect())
@@ -291,10 +322,12 @@ impl RoomService {
                     } else {
                         None
                     },
-                    look: presence.and_then(|p| p.token.as_ref()).map(|look| TokenLook {
-                        class: look.class.clone(),
-                        portrait: if dm { look.portrait.clone() } else { None },
-                    }),
+                    look: presence
+                        .and_then(|p| p.token.as_ref())
+                        .map(|look| TokenLook {
+                            class: look.class.clone(),
+                            portrait: if dm { look.portrait.clone() } else { None },
+                        }),
                     portrait_tag: presence
                         .and_then(|p| p.token.as_ref())
                         .and_then(TokenLook::portrait_tag),
@@ -318,6 +351,9 @@ impl RoomService {
                 .then(|| self.live[&(room_id, id)].publication_session),
             combat: (room.mode == HostMode::Dm).then(|| {
                 let mut combat = room.combat(id, dm);
+                if !dm {
+                    self.add_statuses(&room, room_id, id, &mut combat);
+                }
                 self.add_inside(&room, room_id, dm, &mut combat);
                 if dm {
                     let spots = self.spots.get(&room_id);
@@ -359,15 +395,7 @@ impl RoomService {
                     row["look"] = serde_json::json!(look);
                 }
                 // R91: a shared HP fraction (rounded to a twentieth) for the optional ally HP bar.
-                let vitals = row["member_id"]
-                    .as_str()
-                    .and_then(|id| id.parse::<Uuid>().ok())
-                    .and_then(|member| self.live.get(&(room_id, member)))
-                    .and_then(|presence| match presence.inspection.as_ref()? {
-                        Publication::Vitals { vitals } => Some(vitals),
-                        Publication::CharacterDetails { vitals, .. } => Some(vitals),
-                        Publication::PartyNameOnly => None,
-                    });
+                let vitals = self.row_vitals(room_id, row);
                 if let Some((current, max)) =
                     vitals.and_then(|v| Some((v.current_hp?, v.max_hp.filter(|m| *m > 0)?)))
                 {
@@ -376,22 +404,60 @@ impl RoomService {
                     row["hp_fraction"] = serde_json::json!(fraction);
                 }
                 if let Some(vitals) = vitals {
-                    // R104: a player at 0 HP is down on the map, dying until stable or dead.
-                    if vitals.current_hp == Some(0) {
-                        let saves = vitals.death_saves.clone().unwrap_or_default();
-                        row["down"] = serde_json::json!(true);
-                        row["stable"] = serde_json::json!(saves.stable && !saves.dead);
-                        row["dead"] = serde_json::json!(saves.dead);
-                    }
-                    // R104: the conditions the sheet shows, as token badges. Invisibility cast on
-                    // a player reaches their sheet as an Invisible condition, so it shows here.
-                    if !vitals.conditions.is_empty() {
-                        row["conditions"] = serde_json::json!(vitals.conditions);
-                    }
+                    add_sheet_status(row, vitals);
                 }
             }
         }
         Ok(serde_json::json!({"room_id": room_id, "encounter": encounter}))
+    }
+
+    /// The vitals the player in this row shares, if any.
+    fn row_vitals(&self, room_id: Uuid, row: &serde_json::Value) -> Option<&Vitals> {
+        let member = row["member_id"].as_str()?.parse::<Uuid>().ok()?;
+        match self.live.get(&(room_id, member))?.inspection.as_ref()? {
+            Publication::Vitals { vitals } | Publication::CharacterDetails { vitals, .. } => {
+                Some(vitals)
+            }
+            Publication::PartyNameOnly => None,
+        }
+    }
+
+    /// The DM's Bloodied setting (R91), which also covers the players' turn lists (R135).
+    pub fn show_bloodied(&mut self, room_id: Uuid, show: bool) {
+        if show {
+            self.bloodied.insert(room_id);
+        } else {
+            self.bloodied.remove(&room_id);
+        }
+    }
+
+    /// R135: what the map shows on a token, for a player's turn list. A revealed enemy gets its
+    /// conditions, whether it is down, and Bloodied when the DM shows that. Another player gets
+    /// the conditions and downed state their sheet shares. Hidden enemies get nothing.
+    fn add_statuses(
+        &self,
+        room: &Room,
+        room_id: Uuid,
+        viewer: Uuid,
+        combat: &mut serde_json::Value,
+    ) {
+        let statuses = room.fight.enemy_statuses(self.bloodied.contains(&room_id));
+        let Some(rows) = combat["rows"].as_array_mut() else {
+            return;
+        };
+        for row in rows {
+            let id = row["id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
+            if let Some(status) = id.and_then(|id| statuses.get(&id)) {
+                for (key, value) in status {
+                    row[key] = value.clone();
+                }
+            } else if row["shared"].is_array()
+                && row["member_id"] != serde_json::json!(viewer)
+                && let Some(vitals) = self.row_vitals(room_id, row)
+            {
+                add_sheet_status(row, vitals);
+            }
+        }
     }
 
     /// The command for damage or healing the DM gives a linked token on the map (R95): an

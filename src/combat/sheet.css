@@ -550,6 +550,11 @@ dialog::backdrop { background: #0a0906bb; }
 .roll-results strong { color: var(--gold); font-variant-numeric: tabular-nums; }
 .roll-results small { display: block; color: var(--muted); line-height: 1.25; }
 .roll-results small:empty { display: none; }
+/* R135: training sits on the row, beside the total, so every roll is one line of one height. */
+.roll-grid :is(.roll-entry > summary, .roll-tool) { min-height: 34px; align-items: center; }
+.roll-grid :is(.roll-entry > summary, .roll-tool) > span { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 5px; }
+.roll-grid :is(.roll-entry > summary, .roll-tool) small { margin-left: auto; color: var(--teal); text-align: right; }
+.roll-grid :is(.roll-entry > summary, .roll-tool) > strong { flex: none; min-width: 2.2em; margin-left: 0; text-align: right; }
 .roll-breakdown { margin: 0 8px 5px 20px; padding-top: 4px; border-top: 1px solid var(--line); }
 .roll-breakdown > div { display: flex; justify-content: space-between; gap: 8px; }
 .roll-breakdown > div:last-child { color: var(--gold); }
@@ -1001,9 +1006,22 @@ dialog { box-shadow: 0 24px 60px rgb(0 0 0 / .55); }
 .party-join label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
 .party-join input { width: 80px; }
 .party-join button { background: var(--gold); color: #22170a; border-color: #f6d79d; font-weight: 650; }
-body.party-encounter-active #combat-turn-order { max-height: 220px; }
+body.party-encounter-active #combat-turn-order { max-height: min(46dvh, 420px); }
+/* R135: conditions, Bloodied and Down under a name in the turn list. */
+#turn-order li, #combat-turn-order li { flex-wrap: wrap; }
+.row-status, .row-rule { grid-column: 1 / -1; }
+.row-status { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 0 0 3px 27px; }
+#combat-turn-order .row-status button, #turn-order .row-status button { margin: 0; min-height: 0; padding: 1px 5px; font-size: 12px; line-height: 1.35; cursor: pointer; }
+.row-status .status-chip { font-size: 12px; }
+.row-status button[aria-expanded="true"] { border-color: currentcolor; }
+.row-state { order: 1; margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.row-state[data-state="bloodied"] { color: #ffb05c; }
+.row-state:is([data-state="dying"], [data-state="dead"]) { color: var(--red); }
+.row-state[data-state="stable"] { color: var(--teal); }
+li[data-down] .initiative-name { color: var(--faint); }
+.row-rule { flex: 1 0 100%; margin: 0; padding: 0 4px 5px 27px; font-size: 13px; line-height: 1.35; color: var(--text); }
 #combat-turn-order li[data-side=you] .initiative-name { color: var(--teal); font-weight: 650; }
-#combat-turn-order li[data-side=ally] .initiative-name::after { content: " · party"; color: var(--faint); font-weight: 400; font-size: 11px; }
+#combat-turn-order li[data-side=ally] .initiative-name::after { content: " · party"; white-space: pre; color: var(--faint); font-weight: 400; font-size: 11px; }
 #combat-turn-order li[data-side=other] .initiative-score { color: #ffb4a8; }
 #current-turn.is-mine { color: var(--gold); font-weight: 700; }
 #end-my-turn { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; color: #22170a;
@@ -1271,7 +1289,7 @@ h1, h2, h3 { text-wrap: balance; }
 .has-rule { cursor: help; }
 /* R102: the player who is up next. */
 #combat-turn-order li[data-next] { box-shadow: inset 3px 0 color-mix(in srgb, var(--gold) 45%, transparent); }
-#combat-turn-order li[data-next] .initiative-name::after { content: " · next"; color: var(--muted, #a9a39a); font-size: .85em; }
+#combat-turn-order li[data-next] .initiative-name::after { content: " · next"; white-space: pre; color: var(--muted, #a9a39a); font-size: .85em; }
 
 /* R103: the player's own map outline colour. */
 .settings-group label.settings-choice { display: grid; gap: 4px; }
@@ -1512,6 +1530,7 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .roll-entry abbr { color: var(--muted); text-decoration-color: currentcolor; }
 :root[data-palette="light"] .roll-results strong { color: var(--gold); }
 :root[data-palette="light"] .roll-results small { color: var(--muted); }
+:root[data-palette="light"] .roll-grid :is(.roll-entry > summary, .roll-tool) small { color: var(--teal); }
 :root[data-palette="light"] .roll-breakdown { border-top-color: var(--line); }
 :root[data-palette="light"] .roll-breakdown > div:last-child { color: var(--gold); }
 :root[data-palette="light"] .roll-note { color: var(--muted); }
@@ -1645,6 +1664,13 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] #party-encounter-note[data-error] { color: var(--red); }
 :root[data-palette="light"] .party-join label { color: var(--muted); }
 :root[data-palette="light"] .party-join button { background-color: var(--gold); color: #f7f0e9; border-color: #826423; }
+:root[data-palette="light"] .row-status button[aria-expanded="true"] { border-color: currentcolor; }
+:root[data-palette="light"] .row-state { color: var(--muted); }
+:root[data-palette="light"] .row-state[data-state="bloodied"] { color: #955901; }
+:root[data-palette="light"] .row-state:is([data-state="dying"], [data-state="dead"]) { color: var(--red); }
+:root[data-palette="light"] .row-state[data-state="stable"] { color: var(--teal); }
+:root[data-palette="light"] li[data-down] .initiative-name { color: var(--faint); }
+:root[data-palette="light"] .row-rule { color: var(--text); }
 :root[data-palette="light"] #combat-turn-order li[data-side=you] .initiative-name { color: var(--teal); }
 :root[data-palette="light"] #combat-turn-order li[data-side=ally] .initiative-name::after { color: var(--faint); }
 :root[data-palette="light"] #combat-turn-order li[data-side=other] .initiative-score { color: #9a5147; }

@@ -33,6 +33,12 @@ pub struct Enemy {
 }
 
 impl Enemy {
+    /// At or below half HP and still up.
+    fn bloodied(&self) -> bool {
+        matches!((self.hp, self.max_hp),
+            (Some(hp), Some(max)) if hp > 0 && u64::from(hp) * 2 <= u64::from(max))
+    }
+
     /// Condition names for map markers: the free-text list (split on commas, semicolons and
     /// new lines) and the timers still running, without duplicates, in that order.
     pub fn marker_conditions(&self) -> Vec<String> {
@@ -1792,6 +1798,32 @@ impl Fight {
         Some(json!({"by": name, "what": what}))
     }
 
+    /// R135: what players may see on each revealed enemy, by row: conditions, down and, when the
+    /// DM shows it, bloodied. Only what applies is present, and never a number.
+    pub fn enemy_statuses(&self, bloodied: bool) -> BTreeMap<Uuid, serde_json::Map<String, Value>> {
+        self.position
+            .rows
+            .iter()
+            .filter_map(|row| match &row.actor {
+                Participant::Enemy(enemy) if enemy.revealed => {
+                    let mut status = serde_json::Map::new();
+                    let conditions = enemy.marker_conditions();
+                    if !conditions.is_empty() {
+                        status.insert("conditions".into(), json!(conditions));
+                    }
+                    if enemy.hp == Some(0) {
+                        status.insert("down".into(), json!(true));
+                    }
+                    if bloodied && enemy.bloodied() {
+                        status.insert("bloodied".into(), json!(true));
+                    }
+                    Some((row.id, status))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Map-facing projection for the DM's virtual tabletop link (Owlbear Rodeo): row IDs,
     /// kinds, revealed names, the turn pointer, and for enemies whether they are down plus the
     /// monster template's key, name and size for token art, and whether it is bloodied. No HP
@@ -1811,10 +1843,8 @@ impl Fight {
                         // show hidden items to players.
                         "name": &enemy.alias,
                         "down": enemy.hp == Some(0),
-                        // At or below half HP and still up. The extension shows it only when the
-                        // DM turns Bloodied on (R91); never a number.
-                        "bloodied": matches!((enemy.hp, enemy.max_hp),
-                            (Some(hp), Some(max)) if hp > 0 && u64::from(hp) * 2 <= u64::from(max)),
+                        // The extension shows it only when the DM turns Bloodied on (R91); never a number.
+                        "bloodied": enemy.bloodied(),
                         // Markers on the token, for conditions applied during the fight.
                         "conditions": enemy.marker_conditions(),
                     });
