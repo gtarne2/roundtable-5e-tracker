@@ -126,6 +126,15 @@ async function main() {
     const nameOf = (id) => items().filter((i) => i.metadata[t.MARKER] === "name" && i.attachedTo === tokenFor(id).id);
     assert(nameOf("w1").length === 1 && nameOf("w1")[0].type === "LABEL" && nameOf("w1")[0].layer === "TEXT" && nameOf("w1")[0].text.plainText === "Wolf A"
       && nameOf("w1")[0].visible && nameOf("w1")[0].disableHit && nameOf("w1")[0].pointerDirection === "UP", "the name label sits on the Text layer");
+    // R139: names shrink with a zoomed-out map, and ones drawn by an older version are redrawn once.
+    const drawn = nameOf("w1")[0];
+    assert(drawn.minViewScale > 0 && drawn.minViewScale < 1, "names may shrink below their 100% zoom size");
+    scene.get(drawn.id).metadata[t.MARKER + "/look"] = undefined;
+    await t.syncTokens(table(rows));
+    const redrawn = nameOf("w1");
+    assert(redrawn.length === 1 && redrawn[0].id !== drawn.id, "an older name label is redrawn");
+    await t.syncTokens(table(rows));
+    assert(nameOf("w1")[0].id === redrawn[0].id, "a current name label is left alone");
     assert(nameOf("p1")[0].text.plainText === "Lark" && nameOf("c1")[0].text.plainText === "Steel Defender", "players and companions get name labels");
     const markersOf = () => items().filter((i) => i.metadata[t.MARKER] && i.metadata[t.MARKER] !== "name");
     const down = items().filter((i) => i.metadata[t.MARKER] === t.DOWN);
@@ -170,8 +179,7 @@ async function main() {
     const fill = bars.find((i) => i.metadata[t.MARKER] === "hp-bar:fill");
     assert(bars.length === 2 && fill && fill.shapeType === "RECTANGLE" && fill.fillColor === "#f0b429" && Math.abs(fill.width - 48) < 1e-9, "a player sharing vitals gets an amber bar at 40%");
     const label = nameOf("p1")[0];
-    const labelBottom = label.position.y + (150 * 0.21 * 1.5 + 150 * 0.04 * 2);
-    assert(fill.position.y >= labelBottom && fill.zIndex > bars.find((i) => i !== fill).zIndex, "R104: the bar sits below the name label, fill over track");
+    assert(fill.position.y + fill.height <= label.position.y && fill.zIndex > bars.find((i) => i !== fill).zIndex, "R139: the bar sits above the name label, fill over track");
     assert(!bars.some((i) => /\d/.test(i.name)), "the bar shows no numbers");
     await t.syncTokens(table(rows));
     assert(ringsOn("p1").length === 2, "the bar sync is idempotent");
