@@ -536,12 +536,12 @@ function setupDmInitiative(request, refresh) {
       const vitals = row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
       if (vitals) {
         const stats = vitalsLine(vitals.current_hp, vitals.max_hp, vitals.temporary_hp);
-        if (row.damage_recipient) stats.append(playerHp(row));
         if (vitals.effective_ac != null) {
           const armor = make("span", null, "dm-stat dm-ac");
           armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(vitals.effective_ac)));
           stats.append(armor);
         }
+        if (row.damage_recipient) stats.append(playerHp(row));
         stats.append(meter(vitals.current_hp, vitals.max_hp));
         card.append(stats);
         const tags = make("div", null, "dm-tags");
@@ -572,7 +572,7 @@ function setupDmInitiative(request, refresh) {
     armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(enemy.ac ?? "—")));
     const init = make("span", null, "dm-stat");
     init.append(icon("dice-twenty-faces-twenty"), make("span", "Init", "dm-stat-label"), make("strong", String(row.score)));
-    stats.append(quickHp(row), armor, init, meter(enemy.hp, enemy.max_hp));
+    stats.append(armor, quickHp(row), init, meter(enemy.hp, enemy.max_hp));
     card.append(stats);
     if (conditionList(enemy).length) {
       const tags = make("div", null, "dm-tags");

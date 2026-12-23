@@ -971,8 +971,10 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .dm-vitals > .dm-hp-meter { flex: 1 0 100%; height: 6px; }
 .dm-vitals > .dm-stat { font-size: 17px; padding-block: 6px; }
 .dm-vitals > .dm-stat .dm-stat-label { font-size: 15px; }
+/* AC sits between the HP figure and the damage box, where the DM is already looking. */
+.dm-vitals > .dm-ac { align-self: stretch; font-size: 21px; border-right: 1px solid var(--line); padding-inline: 14px; }
 .dm-vitals > .dm-quick-hp + .dm-stat { margin-left: auto; }
-.dm-hp-figure { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; gap: 0 10px; min-width: 128px; }
+.dm-hp-figure { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; gap: 0 10px; min-width: 104px; }
 .dm-hp-figure > .dm-hp-text { grid-column: 1 / -1; font-size: 15px; }
 .dm-hp-figure > strong { font: 700 30px/1.1 var(--serif); color: var(--teal); white-space: nowrap; }
 .dm-hp-figure[data-band=hurt] > strong { color: var(--amber); }
@@ -1030,6 +1032,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
   .dm-hp-figure > :is(.dm-hp-text, .dm-temp) { font-size: 18px; }
   .dm-vitals .dm-hp-actions button, .dm-vitals .dm-hp-types { font-size: 18px; }
   .dm-vitals > .dm-stat { font-size: 21px; }
+  .dm-vitals > .dm-ac { font-size: 28px; }
   .dm-vitals > .dm-stat .dm-stat-label { font-size: 18px; }
   .dm-vitals .dm-hp-amount { width: 108px; min-height: 72px; font-size: 28px; }
 }
@@ -1352,6 +1355,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-tag.dm-inspired { border-color: #9c7a4b; color: var(--gold); background-color: #e9e4de; }
 :root[data-palette="light"] .dm-inspire { color: var(--gold); border-color: #bea582; background-color: transparent; }
 :root[data-palette="light"] .dm-inspire:hover:not(:disabled) { border-color: var(--gold); background-color: #e9e4de; }
+:root[data-palette="light"] .dm-vitals > .dm-ac { border-right-color: var(--line); }
 :root[data-palette="light"] .dm-hp-figure > strong { color: var(--teal); }
 :root[data-palette="light"] .dm-hp-figure[data-band=hurt] > strong { color: var(--amber); }
 :root[data-palette="light"] .dm-hp-figure:is([data-band=low], [data-band=down]) > strong { color: var(--red); }
