@@ -252,10 +252,10 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
 
   /* ---------- paper slips: what this creature can do ---------- */
   const slipOwner = () => dm() ? rowFor(slips?.who) : view.rows.find(row => row.kind === "You");
-  function slipList() {
+  function slipList(owner = slipOwner()) {
     if (!dm()) return (view.abilities || []).map(item => ({id:item.id, name:item.name, hint:[item.hint, item.cost].filter(Boolean).join(" · "), ok:item.ok}));
     const cost = {action:"Action", bonus:"Bonus", reaction:"Reaction", legendary:"Legendary", manual:"Free"};
-    return (slipOwner()?.rules || []).map(rule => ({id:rule.id, name:rule.name, ok:rule.ready,
+    return (owner?.rules || []).map(rule => ({id:rule.id, name:rule.name, ok:rule.ready,
       hint:[cost[rule.cost] || rule.cost, rule.uses && rule.uses[0] + " of " + rule.uses[1] + " left"].filter(Boolean).join(" · ")}));
   }
   const slipsReady = () => dm() ? Boolean(rowFor(view.acting)?.rules?.length) : Boolean(view.abilities?.length || view.checks?.abilities?.length);
@@ -381,7 +381,14 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       ${noteError ? `<p class="blot" role="alert">${html(noteError)}</p>` : ""}`);
     note.classList.toggle("sending", queue.length > 0);
   }
+  // Paper unfolds from where it was picked up.
+  function pickedFrom(node) {
+    const rect = node && !node.hidden && node.getBoundingClientRect();
+    note.style.setProperty("--from-x", (rect ? rect.left + rect.width / 2 - innerWidth / 2 : 0) + "px");
+    note.style.setProperty("--from-y", (rect ? rect.top + rect.height / 2 - innerHeight / 2 : innerHeight * -.3) + "px");
+  }
   function readNote(id) {
+    pickedFrom(noteSpot);
     openNote = id;
     noteError = "";
     slips = plaque = null;
@@ -404,7 +411,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
       // A form opened by the reader's own slip comes straight to hand.
-      if (item.kind === "form") { openNote = item.id; slips = plaque = null; noteError = ""; requestAnimationFrame(() => focusIn(note)); }
+      if (item.kind === "form") { pickedFrom(null); openNote = item.id; slips = plaque = null; noteError = ""; requestAnimationFrame(() => focusIn(note)); }
       else if (spoken) chime("spell");
     }
     const waiting = now.filter(item => item.kind !== "form" && item.id !== openNote);
@@ -412,6 +419,8 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     noteSpot.hidden = !living() || !waiting.length;
     const label = waiting.length > 1 ? waiting.length + " notes" : waiting[0]?.title || "A note for you";
     noteSpot.dataset.note = waiting[0]?.id || "";
+    // The letter in the scene has its title written on it.
+    noteSpot.dataset.words = JSON.stringify(waiting.slice(0, 3).map(item => item.title || "For you"));
     if (noteSpot.textContent !== label) noteSpot.innerHTML = "<span>" + html(label) + "</span>";
     noteSpot.setAttribute("aria-label", "Read " + label);
   }
@@ -524,6 +533,8 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     slipSpot.hidden = !ready || Boolean(slips);
     const label = dm() ? "Actions of " + (rowFor(view.acting)?.name || "") : "Your actions";
     if (slipSpot.dataset.label !== label) { slipSpot.innerHTML = "<span>Actions</span>"; slipSpot.dataset.label = label; slipSpot.setAttribute("aria-label", label); }
+    // The slips on the maple carry the abilities' own names, what can be used now first.
+    slipSpot.dataset.words = JSON.stringify((ready ? slipList(dm() ? rowFor(view.acting) : null) : []).sort((a, b) => b.ok - a.ok).slice(0, 7).map(item => [item.name, item.ok]));
     document.dispatchEvent(new Event("skywell-refresh"));
   }
   function click(event) {

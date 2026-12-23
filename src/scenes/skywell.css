@@ -33,6 +33,8 @@ body.skywell.moonlit footer > [data-action=inspect-actor] { display:none; }
 .spot { position:absolute; left:0; top:0; z-index:2; border-radius:1rem; }
 .spot span { position:absolute; left:50%; top:100%; transform:translateX(-50%); width:max-content; max-width:22em; padding:.1em .9em .25em; font-size:max(15px,2.1rem); font-weight:600; color:#ffe9bf; background:radial-gradient(ellipse,#0e0a26c9,transparent 72%); text-shadow:0 1px 3px #08051e,0 0 8px #08051e; }
 #note-spot span { top:auto; bottom:calc(100% + .1em); }
+/* The words are on the paper itself. A label only helps when the pointer asks, or on a small screen. */
+@media (min-aspect-ratio:5/4) { .spot:not(:hover,:focus-visible) span { opacity:0; } }
 .spot:is(:hover,:focus-visible) span { color:#fff6db; text-decoration:underline; text-underline-offset:.15em; }
 
 .aloft { position:absolute; z-index:4; overflow-wrap:anywhere; }
@@ -106,9 +108,11 @@ button.slip:hover:not(:disabled) { background-color:#fff; filter:brightness(1.08
 @keyframes sway { from { rotate:-.75deg; } to { rotate:.75deg; } }
 
 /* A note, unfolded */
-.washi { left:50%; top:50%; transform:translate(-50%,-50%); width:min(94vw,max(380px,54rem)); max-height:min(88vh,96rem); display:flex; flex-direction:column; padding:max(24px,3.2rem) max(24px,4rem) max(20px,2.6rem); color:var(--brown); font-size:max(16px,2.25rem); font-weight:550; line-height:1.3;
-  background:linear-gradient(90deg,transparent 49.7%,#7a4a2a30 50%,#fff5 50.4%,transparent 51.4%),linear-gradient(transparent 32.9%,#7a4a2a2b 33.2%,#fff5 33.6%,transparent 34.6%,transparent 66.1%,#7a4a2a2b 66.4%,#fff5 66.8%,transparent 67.8%),radial-gradient(ellipse at 50% 45%,transparent 60%,#8a552e4d),var(--washi);
-  box-shadow:0 2rem 5rem #04020fd0,0 0 0 1px #fff3; clip-path:polygon(0 .6%,3% 0,22% .5%,41% 0,63% .6%,82% .1%,99.4% .5%,100% 14%,99.5% 38%,100% 61%,99.4% 84%,100% 99.4%,78% 100%,57% 99.4%,34% 100%,12% 99.5%,.3% 100%,.6% 71%,0 44%,.5% 21%); animation:open .42s cubic-bezier(.2,.8,.3,1); }
+.washi { left:50%; top:50%; transform:translate(-50%,-50%) perspective(150rem) rotateX(5deg) rotateY(-3.5deg) rotateZ(-.5deg); width:min(94vw,max(380px,54rem)); max-height:min(88vh,96rem); display:flex; flex-direction:column; padding:max(24px,3.2rem) max(24px,4rem) max(20px,2.6rem); color:var(--brown); font-size:max(16px,2.25rem); font-weight:550; line-height:1.3;
+    filter:drop-shadow(-1.2rem 2.2rem 1.6rem #04020fb0) drop-shadow(0 .2rem .3rem #1a0a1690); animation:open .62s cubic-bezier(.2,.75,.25,1); }
+.washi::after { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,transparent 49.7%,#7a4a2a30 50%,#fff5 50.4%,transparent 51.4%),linear-gradient(transparent 32.9%,#7a4a2a2b 33.2%,#fff5 33.6%,transparent 34.6%,transparent 66.1%,#7a4a2a2b 66.4%,#fff5 66.8%,transparent 67.8%),radial-gradient(ellipse at 50% 45%,transparent 60%,#8a552e4d),var(--washi); clip-path:polygon(0 .6%,3% 0,22% .5%,41% 0,63% .6%,82% .1%,99.4% .5%,100% 14%,99.5% 38%,100% 61%,99.4% 84%,100% 99.4%,78% 100%,57% 99.4%,34% 100%,12% 99.5%,.3% 100%,.6% 71%,0 44%,.5% 21%); }
+/* The same light as the pool: violet dusk from above, the low sun on the right, lanterns below. */
+.washi::before { content:""; position:absolute; inset:0; clip-path:polygon(0 .6%,3% 0,22% .5%,41% 0,63% .6%,82% .1%,99.4% .5%,100% 14%,99.5% 38%,100% 61%,99.4% 84%,100% 99.4%,78% 100%,57% 99.4%,34% 100%,12% 99.5%,.3% 100%,.6% 71%,0 44%,.5% 21%); z-index:1; pointer-events:none; mix-blend-mode:multiply; background:linear-gradient(98deg,#a99ac8 0,#e2d2d8 30%,#fff2dc 66%,#f3cfa8),linear-gradient(#cfc3e6,#fff 45%,#ffe3bd); background-blend-mode:multiply; }
 .washi h1 { font-size:max(22px,3.5rem); padding-right:1.2em; }
 .washi h1::after { content:""; display:block; height:max(5px,.7rem); margin-top:.18em; background:linear-gradient(90deg,var(--vermilion),#a81f24b0 38%,transparent 92%); clip-path:polygon(0 35%,14% 0,60% 22%,100% 48%,62% 66%,20% 100%,1% 78%); }
 .washi .run { overflow:auto; min-height:0; margin-top:.5em; padding:.1em .2em .3em; scrollbar-color:#a5653f80 transparent; display:grid; gap:.6em; }
@@ -138,7 +142,7 @@ button.slip:hover:not(:disabled) { background-color:#fff; filter:brightness(1.08
 .seal-stamp:hover:not(:disabled) { filter:brightness(1.12); }
 .seal-stamp:disabled { filter:saturate(.35); opacity:.7; }
 .blot { color:#8f1518; font-weight:700; margin-top:.5em; }
-@keyframes open { from { opacity:0; transform:translate(-20%,-10%) rotate(5deg) scale(.4,.2); } to { opacity:1; transform:translate(-50%,-50%); } }
+@keyframes open { from { opacity:.3; transform:translate(calc(-50% + var(--from-x,0px)),calc(-50% + var(--from-y,0px))) perspective(150rem) rotateX(64deg) rotateY(-14deg) rotateZ(7deg) scale(.16); } 45% { opacity:1; } }
 
 /* Silk scroll: order, deeds and the tale */
 .silk-tabs { display:flex; justify-content:center; gap:.3em 1.4em; margin:.3rem 0 .7rem; }

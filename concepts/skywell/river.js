@@ -342,6 +342,7 @@ function moonRiver(s){
     const flame=glow(boat,0,.49,.05,2.02,1.92,0xff8535);
     const halo=glow(boat,0,.038,.18,1.66,.27,0xff8535,.4);
     const lamp={boat,panel,flame,halo,kind:-1,lit:-1,fill:1,tilt:0};
+    lamp.smoke=[0,1,2].map(()=>{const puff=glow(scene,0,0,0,.2,.3,0xaab4d8,0);puff.visible=false;return puff});
     // Two lanterns can share a paper, so each sets its own level as it is drawn.
     panel.onBeforeRender=(_r,_s,_c,_g,mat)=>{
       if(!mat.uniforms?.fill)return;
@@ -436,6 +437,7 @@ function moonRiver(s){
     lamps.forEach(({boat,panel,flame,halo},i)=>{
       const entry=entries[i];
       boat.visible=!!entry;sources[i].w=0;
+      if(!entry)for(const puff of lamps[i].smoke)puff.visible=false;
       if(!entry)return;
       const {node,id,phase,base,size,acting,aimed}=entry;
       const lamp=lamps[i];
@@ -472,7 +474,7 @@ function moonRiver(s){
       const climb=t-rising-i*.27;
       const up=reduceMotion.matches||down?0:ease(0,4.6,climb)*ease(11.5,8.2,climb);
       node.classList.toggle("rising",up>.02);
-      const power=(down?.095+.12*pulse:1)*(1+fire)*gutter*ferry*(veiled?.55:1)*(1-up);
+      const power=(1-lamp.tilt)*(1+fire)*gutter*ferry*(veiled?.55:1)*(1-up);
       const mark=wall>.49?"":node.dataset.crest;
       const kind=lanternStyle(mark);
       if(kind!==lamp.kind){
@@ -488,30 +490,40 @@ function moonRiver(s){
       boat.scale.setScalar(targetScale);
       boat.position.set(base.x+motion.x+.018*sin(phase+t*.64),motion.y-targetScale*.023,
         base.z+motion.z+.022*cos(phase+t*.573));
+      // A fallen lantern goes out, takes on water and floats low on its side. It
+      // rights itself a little after each wave and turns slowly with the current.
+      const heel=id%2?1:-1,swell=reduceMotion.matches?0:1;
+      const list=lamp.tilt*-heel*(.6+swell*(.075*sin(t*.93+phase)+.04*sin(t*1.71+phase*2)+1.4*Math.abs(motion.sx)));
       // Tilt in world axes before turning the crest on its own axis.
       lamp.tilt+=((down?1:0)-lamp.tilt)*(reduceMotion.matches?1:1-exp(-dt*2.6));
-      boat.rotation.set(-motion.sz,-.061*(base.x+2.92)+.083*sin(phase+t*.61),motion.sx-1.17*lamp.tilt,"ZXY");
-      boat.position.y+=.17*targetScale*lamp.tilt+up*(5.4+.5*sin(phase));
+      boat.rotation.set(-motion.sz+lamp.tilt*(.16+swell*.05*sin(t*.77+phase)),-.061*(base.x+2.92)+.083*sin(phase+t*.61)+lamp.tilt*swell*.3*sin(t*.17+phase),motion.sx+list,"ZXY");
+      boat.position.y+=lamp.tilt*targetScale*(-.2+swell*.032*sin(t*1.13+phase))+up*(5.4+.5*sin(phase));
+      boat.position.x-=heel*.2*targetScale*lamp.tilt;
       boat.position.x+=up*(1.1*sin(phase)+.35*sin(t*.7+phase));
       boat.position.z-=up*3.4;
       contact[i].set(motion.sx,motion.y,motion.sz);
       drift[i].set(motion.vx+(base.x-startX)*.84,motion.vz+(base.z-startZ)*.84);
       flame.position.x=.042*sin(ember);
-      flame.position.y=down?.18+.035*pulse:.479+.066*cos(.71*ember);
-      flame.scale.set(down?.94:2.02,down?.71:1.92,1);
+      flame.position.y=.479+.066*cos(.71*ember);
+      flame.scale.set(2.02,1.92,1);
       const age=t-lamp.lit;
       const flash=reduceMotion.matches?0:.63*ease(0,.153,age)*ease(.64,.16,age);
       const emphasis=(node.matches(":focus-visible,:hover")?.31:0)+flash+
         (passing&&node.dataset.next ? .33+.14*pulse : 0);
       for(const sprite of [flame,halo]){
-        if(down)sprite.material.color.setRGB(1,.24,.045);
-        else sprite.material.color.copy(tint);
+        sprite.material.color.copy(tint);
         sprite.material.opacity=((sprite===halo?.33:.61)+.061*sin(phase+4*t)+emphasis)*power;
       }
       sources[i].set(boat.position.x,boat.position.z,targetScale,power);
-      if(down){
-        flame.material.opacity=.49+.42*pulse;
-      }
+      // A last thread of smoke climbs from the drowned wick.
+      lamp.smoke.forEach((puff,j)=>{
+        const rise=(t*.19+j/3+phase)%1;
+        puff.visible=lamp.tilt>.5&&!reduceMotion.matches;
+        puff.position.set(boat.position.x+targetScale*(heel*.42+.16*rise*sin(t*.8+j*2)),
+          .5*targetScale+rise*1.05*targetScale,boat.position.z);
+        puff.scale.set((.16+.34*rise)*targetScale,(.3+.42*rise)*targetScale,1);
+        puff.material.opacity=.15*sin(Math.PI*rise)*lamp.tilt;
+      });
     });
     leaves(t,dt,sources);
     signs(t,lamps,entries,wall,distant.update(t,dt,wall,ripples));

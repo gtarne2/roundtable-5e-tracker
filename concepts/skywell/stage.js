@@ -300,6 +300,17 @@ function moonStage(view, canvas, context) {
         float level=fill+.012*sin(time*2.3+pos.x*9.);
         c*=mix(vec3(1.),vec3(.43,.36,.58),hurt*smoothstep(level-.035,level+.03,st.y));
         c+=hurt*vec3(1.,.66,.26)*.5*exp(-pow((st.y-level)*34.,2.));
+      #elif defined(WASHI)
+        // Handmade paper: dusk on the shaded side, the low sun showing through it.
+        vec3 sheet=texture2D(art,st,-.6).rgb*dye;
+        float facing=gl_FrontFacing?l:-l;
+        float shade=occlusion(n);
+        c=sheet*mix(vec3(.5,.49,.71),vec3(.98,.87,.77),smoothstep(-.5,.75,facing))*(.66+.34*shade);
+        c+=sheet*sheet*vec3(.3,.13,.05)*smoothstep(.2,1.,dot(v,normalize(vec3(-.1,.12,1.))));
+        for(int i=0;i<2;i++){
+          vec3 toLamp=lightBoat[i].xyz-pos;
+          c+=sheet*lightBoat[i].w*vec3(.5,.28,.1)/(1.+1.1*dot(toLamp,toLamp));
+        }
       #elif defined(RIDGE)
         float depth=length(pos.xz-vec2(0.,4.));
         // Project across the curved horizon so the stone stays fixed

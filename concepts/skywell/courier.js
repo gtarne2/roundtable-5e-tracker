@@ -1,55 +1,137 @@
 "use strict";
 
-// The guardian keeps the table's post. Notes waiting for the viewer lie folded
-// at its paws, and the viewer's paper slips hang from the maple. The page sets
-// `data-notes` and `data-slips` on the body; both props stay away without them.
-// Their invisible buttons (#note-spot, #slip-spot) follow them on screen.
+// The guardian keeps the table's post. A note waiting for the viewer stands on a
+// lacquer tray beside its paw with its title written on it, and the viewer's
+// abilities hang by name from the maple. The page sets `data-notes` and
+// `data-slips` on the body. Two invisible buttons (#note-spot, #slip-spot) follow
+// the papers on screen and carry their words in `data-words`.
 function foxCourier(s){
-  const {T,scene,view,camera,V,group,mesh,grid,line,ball,glow,blend,bake,ease,mix}=s;
-  const {sin,cos,PI,min,max,exp}=Math;
+  const {T,scene,view,camera,V,group,mesh,grid,line,ball,box,glow,bake,blend}=s;
+  const {sin,cos,PI,min,max,exp,abs}=Math;
   const doc=view.document,body=doc.body;
   const reader=V(-3.4,2.1,15);
+  const ink="#33180f",red="#a5231f";
 
-  // Three folded sheets with a wax seal, fanned on the moss before the paws.
-  const sheets=[0,1,2].map(j=>{
-    const note=group(scene,.55+.3*j,.5,3.02-.05*j);
-    const fold=(sign)=>mesh(note,grid(6,4,(u,v)=>[(u-.5)*.86,(v-.5)*.56+(sign>0?.012:0),.02*sin(PI*u)+sign*.012],
-      (u,v)=>blend(0xd9b98c,[1.08,1.02,.87],.45+.55*sin(PI*min(1,max(0,v))))),"PAINT");
-    fold(-1);
-    // The flap, a shade darker, points down to the seal.
-    mesh(note,grid(10,5,(u,v)=>[(u-.5)*.86*(1-v),.28-.33*v,.035],(u,v)=>blend([.98,.88,.7],0xc79a68,v)),"PAINT");
-    ball(note,0,-.05,.05,.078,.078,.022,0xb01d28,"PAINT",16);
-    ball(note,0,-.05,.066,.044,.044,.014,0xe0525a,"PAINT",12);
-    bake(note);
-    note.rotation.set(-.62,-.22+.13*j,.1-.15*j,"YXZ");
-    const light=glow(scene,note.position.x,.62,3.1,1.7,1.25,0xffcf73,0);
-    return {note,light,home:note.position.clone(),shown:0};
-  });
-
-  // A cluster of narrow papers on red cord, tied to a low branch.
-  const knot=group(scene,-.28,4.42,-1.6);
-  line(knot,[[.9,.62,-.3],[.45,.12,-.1],[0,0,0],[-.52,.09,.05],[-1.02,.5,-.15]],.026,0xb22a24,"SILK",22,6);
-  // Brushed columns on washi. One small picture serves every slip.
-  const writing=s.texture(96,512,(c,w,h)=>{
-    c.fillStyle="#f6e8c9";c.fillRect(0,0,w,h);
-    c.fillStyle="#b3262a";c.fillRect(0,0,w,30);c.fillRect(0,h-22,w,22);
-    c.strokeStyle="#4a2a24";c.lineCap="round";
-    for(let y=62;y<h-58;y+=38)for(let k=0;k<4;k++){
-      const a=y*3.1+k*2.3;
-      c.lineWidth=3+2*sin(a);
-      c.beginPath();c.moveTo(w*.5+17*sin(a),y+k*7);
-      c.quadraticCurveTo(w*.5+8*cos(a*2),y+k*6-6,w*.5+19*cos(a),y+k*7+5);c.stroke();
+  // A sheet of washi with its own picture. Only a change of words redraws it.
+  function sheet(w,h,paint){
+    const canvas=doc.createElement("canvas");
+    canvas.width=w;canvas.height=h;
+    const map=new T.CanvasTexture(canvas);
+    map.anisotropy=min(8,s.renderer.capabilities.getMaxAnisotropy());
+    const material=s.material("WASHI",map);
+    let shown;
+    return {material,write(words,...rest){
+      const key=JSON.stringify([words,rest,doc.fonts?.status]);
+      if(shown===key)return;
+      shown=key;
+      const c=canvas.getContext("2d");
+      c.setTransform(1,0,0,1,0,0);
+      c.fillStyle="#f3e3c2";c.fillRect(0,0,w,h);
+      for(let i=0;i<w*h/900;i++){
+        const x=(i*197.3)%w,y=(i*91.7+i*i*.37)%h,a=i*2.4;
+        c.strokeStyle=i%3?"#fff8e455":"#99683a30";c.lineWidth=1;
+        c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+9*cos(a)+3,y+9*sin(a),x+17*cos(a+.5),y+17*sin(a+.5));c.stroke();
+      }
+      paint(c,w,h,words,...rest);
+      map.needsUpdate=true;
+    }};
+  }
+  // The largest size at which the words fit, on as many lines as allowed.
+  function fit(c,words,width,height,most,lines=1){
+    for(let size=most;;size-=2){
+      c.font="700 "+size+"px Garamond, Georgia, serif";
+      const rows=[""];
+      for(const word of words.split(/\s+/)){
+        const longer=(rows.at(-1)+" "+word).trim();
+        if(rows.at(-1)&&c.measureText(longer).width>width)rows.push(word);
+        else rows[rows.length-1]=longer;
+      }
+      if(size<=20||rows.length<=lines&&rows.length*size*1.02<=height&&rows.every(row=>c.measureText(row).width<=width))return {rows,size};
     }
+  }
+
+  // A low lacquer tray on the moss, always there. Letters lean on its back rail.
+  const tray=group(scene,.72,.3,1.93);
+  tray.rotation.y=-.17;
+  box(tray,0,.055,0,1.06,.035,.42,0x5a1420,"SILK");
+  for(const z of [-.205,.205])box(tray,0,.09,z,1.08,.055,.022,0x7a1a24,"SILK");
+  for(const x of [-.53,.53])box(tray,x,.09,0,.022,.055,.42,0x7a1a24,"SILK");
+  for(const z of [-.205,.205])box(tray,0,.122,z,1.1,.012,.03,0xe0a44e,"METAL");
+  for(const x of [-.53,.53])box(tray,x,.122,0,.03,.012,.44,0xe0a44e,"METAL");
+  for(const x of [-.42,.42])for(const z of [-.13,.13])box(tray,x,.0,z,.09,.12,.06,0x3a0f1a,"SILK");
+  bake(tray);
+  // Moss and grass close over its feet.
+  const tuft=group(scene,.72,.25,1.93);
+  for(let i=0;i<34;i++){
+    const side=i%3,x=side===0?-.62+.05*sin(i):side===1?.62+.05*cos(i):-.6+1.2*((i*.37)%1),z=side<2?-.2+.45*((i*.61)%1):.27+.05*sin(i*3);
+    const tall=.13+.1*((i*.73)%1),lean=.08*sin(i*2.1);
+    mesh(tuft,grid(1,4,(u,v)=>[x+(u-.5)*.035*(1-v)+lean*v*v,tall*v,z+.05*v*cos(i)],
+      (u,v)=>blend(0x174b3c,i%4?0x6fae62:0xb9b45a,v)),"HERB");
+  }
+  bake(tuft);
+
+  const letters=[0,1,2].map(j=>{
+    const note=group(scene,.72+.1*j,.4+.03*j,1.95-.075*j),page=sheet(512,300,(c,w,h,words)=>{
+      const edge=c.createLinearGradient(0,0,w,0);
+      for(const [at,shade] of [[0,"#8a552e55"],[.05,"#8a552e00"],[.331,"#8a552e00"],[.334,"#7a4a2a66"],[.34,"#fff6"],[.36,"#fff0"],[.664,"#8a552e00"],[.667,"#7a4a2a66"],[.673,"#fff6"],[.7,"#fff0"],[.95,"#8a552e00"],[1,"#8a552e66"]])edge.addColorStop(at,shade);
+      const text=fit(c,words,w-88,h-104,104,2);
+      c.fillStyle=ink;c.textAlign="center";c.textBaseline="middle";
+      text.rows.forEach((row,i)=>c.fillText(row,w/2,h*.45+(i-(text.rows.length-1)/2)*text.size));
+      // One brush stroke under the words, and the sender's seal.
+      c.fillStyle=red;c.beginPath();c.moveTo(70,h-52);c.quadraticCurveTo(w*.45,h-66,w-150,h-50);c.quadraticCurveTo(w*.4,h-52,70,h-45);c.fill();
+      c.beginPath();c.arc(w-72,h-52,27,0,7);c.fill();
+      c.strokeStyle="#f0b79c";c.lineWidth=4;c.beginPath();c.arc(w-72,h-52,16,.5,5.6);c.stroke();
+      c.fillStyle=edge;c.fillRect(0,0,w,h);
+    });
+    // Folded in three, so it stands with a slight zigzag.
+    mesh(note,grid(12,6,(u,v)=>[(u-.5)*.96,v*.56,.03*abs(((u*3)%2)-1)-.012*sin(PI*v)],0xffffff),page.material);
+    note.rotation.set(-.3,-.19+.07*j,-.13*j,"YXZ");
+    const light=glow(scene,.6,.62,2.05,1.5,1.05,0xffb75e,0);
+    return {note,light,page,home:note.position.clone(),shown:0};
   });
-  const script=new T.MeshBasicMaterial({map:writing,side:T.DoubleSide});
-  const papers=Array.from({length:7},(_,j)=>{
-    const x=-.75+.25*j,hang=group(knot,x,.24*x*x-.01,.03*(j%2));
-    const long=.92+.16*sin(j*2.4);
-    line(hang,[[0,.02,0],[.004,-.07,0],[0,-.15,0]],.011,0xcf3527,"SILK",5,4);
-    mesh(hang,grid(3,12,(u,v)=>[(u-.5)*.185,-.14-long*(1-v),.045*sin((1-v)*4+j)],0xffffff),script);
-    return hang;
+
+  // Seven slips, each on its own cord, knotted round the lowest bough above it.
+  const slipMaterial=()=>sheet(112,512,(c,w,h,words,ready)=>{
+    c.fillStyle=red;c.fillRect(0,0,w,26);c.fillRect(0,h-18,w,18);
+    c.fillStyle="#2a120c";c.beginPath();c.arc(w/2,13,6,0,7);c.fill();
+    c.save();c.translate(w/2+2,h/2+4);c.rotate(PI/2);
+    const text=fit(c,words,h-78,w-12,74,1);
+    c.textAlign="center";c.textBaseline="middle";c.fillStyle=ink;
+    text.rows.forEach((row,i)=>c.fillText(row,0,(i-(text.rows.length-1)/2)*text.size));
+    c.restore();
+    if(!ready){c.fillStyle="#4a3d5490";c.fillRect(0,0,w,h)}
   });
-  const lit=glow(knot,0,-.62,.12,2.5,2,0xffc06a,.16);
+  function hold(x){
+    let best;
+    for(const {points,r} of s.boughs||[]){
+      const curve=new T.CatmullRomCurve3(points);
+      for(let u=0;u<=1;u+=.005){
+        const p=curve.getPoint(u);
+        if(abs(p.x-x)<.015&&p.z>-3&&p.z<-2&&p.y>4.5&&(!best||p.y<best.p.y))best={p,r:r*(1-.66*u),along:curve.getTangent(u)};
+      }
+    }
+    return best;
+  }
+  const middle=V(-1.58,3.95,-2.6);
+  const slips=Array.from({length:7},(_,j)=>{
+    const x=middle.x+(j-3)*.392,bough=hold(x)||{p:V(x,5.1,-2.6),r:.05,along:V(1,0,0)};
+    const cord=group(scene,bough.p.x,bough.p.y,bough.p.z);
+    // Three turns of cord round the bark, and the loose ends of the knot.
+    for(let k=-1;k<2;k++){
+      const turn=s.ring(cord,bough.along.x*.03*k,bough.along.y*.03*k,bough.along.z*.03*k,bough.r+.014,.014,0xc52f2a,"SILK",18);
+      turn.quaternion.setFromUnitVectors(V(0,0,1),bough.along.clone().normalize());
+    }
+    line(cord,[[0,-bough.r,bough.r*.5],[-.05,-bough.r-.07,.05],[-.07,-bough.r-.17,.04]],.01,0xc52f2a,"SILK",5,4);
+    line(cord,[[0,-bough.r,bough.r*.5],[.05,-bough.r-.05,.05],[.09,-bough.r-.13,.04]],.01,0xc52f2a,"SILK",5,4);
+    const swing=group(cord,0,-bough.r,0);
+    const top=4.62+.1*sin(j*2.4),drop=max(.12,bough.p.y-bough.r-top);
+    line(swing,[[0,0,0],[.006,-drop*.5,.004],[0,-drop-.03,0]],.0105,0xc52f2a,"SILK",8,5);
+    const page=slipMaterial();
+    const paper=group(swing,0,-drop,0);
+    mesh(paper,grid(3,14,(u,v)=>[(u-.5)*.33,-1.5*(1-v),.05*sin((1-v)*3.4+j)*(1-v)],0xffffff),page.material);
+    return {cord,swing,paper,page,drop};
+  });
+  const lit=glow(scene,middle.x,middle.y,middle.z+.2,3.6,2.2,0xffc06a,0);
 
   const p=V();
   function spot(node,x,y,z,w,h){
@@ -62,6 +144,7 @@ function foxCourier(s){
     node.style.height=max(44,h*unit)+"px";
   }
   const count=key=>Number(body.dataset[key]||0);
+  const words=node=>{try{return JSON.parse(node?.dataset.words||"[]")}catch{return []}};
   function update(t,dt,wall,calm){
     const rate=k=>calm?1:1-exp(-dt*k);
     const wish=body.dataset.fox==="rest"?-1:body.dataset.fox==="up"||count("notes")?1:0;
@@ -70,28 +153,36 @@ function foxCourier(s){
     s.dawn.value+=(dawn-s.dawn.value)*rate(.85);
     const notes=wall>.45?0:count("notes");
     const noteSpot=doc.getElementById("note-spot"),slipSpot=doc.getElementById("slip-spot");
-    const over=noteSpot?.matches(":hover,:focus-visible");
-    sheets.forEach((sheet,j)=>{
-      const {note,light,home}=sheet;
-      sheet.shown+=((j<notes?1:0)-sheet.shown)*rate(3.6);
-      const k=sheet.shown;
-      note.visible=light.visible=k>.02;
-      // It comes down on the air and settles, then stirs with the breeze.
-      note.position.set(home.x-1.3*(1-k)*(1-k),home.y+2.2*(1-k)+.02*sin(t*1.9+j)+(over?.05:0),home.z);
-      note.rotation.z=.1-.15*j+.9*(1-k)+.03*sin(t*1.4+j*2);
-      light.material.opacity=k*((j?0:.3)+.07*sin(t*2.6)+(over?.22:0));
+    const over=noteSpot?.matches(":hover,:focus-visible"),titles=words(noteSpot);
+    letters.forEach((letter,j)=>{
+      const {note,light,home,page}=letter;
+      if(j<notes&&titles[j])page.write(titles[j]);
+      letter.shown+=((j<notes?1:0)-letter.shown)*rate(3.2);
+      const k=letter.shown,off=1-k;
+      note.visible=k>.02;light.visible=note.visible&&!j;
+      // It comes down on the air, tips upright and settles against the rail.
+      note.position.set(home.x-1.5*off*off,home.y+2.3*off+(over&&!j?.035:0),home.z+.5*off);
+      note.rotation.x=-.3-1.1*off+.012*sin(t*1.3+j)*(calm?0:1);
+      note.rotation.z=-.13*j+.8*off;
+      light.material.opacity=k*(.13+.035*sin(t*2.2)+(over?.2:0));
     });
-    if(notes)spot(noteSpot,.55+.15*(min(3,notes)-1),.55,3.05,1.05+.3*(min(3,notes)-1),.72);
-    knot.visible=wall<.45&&count("slips")>0;
-    if(knot.visible){
-      const near=slipSpot?.matches(":hover,:focus-visible");
-      papers.forEach((hang,j)=>{
-        hang.rotation.z=.07*sin(t*1.25+j*.8)+.32*s.gust.value*(1+.3*sin(t*5+j));
-        hang.rotation.y=.35*sin(t*.8+j*1.7);
-      });
-      lit.material.opacity=(near?.42:.16)+.03*sin(t*2);
-      spot(slipSpot,knot.position.x,knot.position.y-.55,knot.position.z,2,1.5);
-    }
+    if(notes)spot(noteSpot,.72,.7,1.93,1.15,.8);
+    const list=words(slipSpot),shown=wall<.45&&count("slips")>0?min(slips.length,list.length):0;
+    const near=slipSpot?.matches(":hover,:focus-visible"),first=(slips.length-shown)>>1;
+    slips.forEach(({cord,swing,paper,page},j)=>{
+      const item=list[j-first];
+      cord.visible=!!item&&j-first<shown;
+      if(!cord.visible)return;
+      page.write(item[0],item[1]);
+      if(calm)return;
+      swing.rotation.z=.03*sin(t*1.05+j*.8)+.2*s.gust.value*(1+.3*sin(t*4+j));
+      swing.rotation.x=.03*sin(t*.83+j*1.9);
+      paper.rotation.z=.025*sin(t*1.6+j*1.3);
+      paper.rotation.y=-.08+.2*sin(t*.7+j*1.7);
+    });
+    lit.visible=shown>0;
+    lit.material.opacity=near?.17:0;
+    if(shown)spot(slipSpot,middle.x+(shown%2?0:-.2),middle.y-.08,middle.z,shown*.392+.1,1.75);
   }
   return {update,reader,waiting:()=>count("notes")>0};
 }
