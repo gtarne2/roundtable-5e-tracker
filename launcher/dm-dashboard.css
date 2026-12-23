@@ -261,7 +261,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-turn[data-defeated=true] .dm-turn-name > span:first-child { text-decoration: line-through; text-decoration-color: var(--faint); }
 .dm-turn-body { display: grid; min-width: 0; }
 .dm-turn-name { display: flex; align-items: center; gap: 6px; font-weight: 650; overflow-wrap: anywhere; }
-.dm-turn-name .icon { color: var(--faint); width: 14px; height: 14px; }
+.dm-turn-name .icon { color: var(--text); width: 17px; height: 17px; }
 .dm-turn-type { font-size: .78em; font-weight: 500; color: var(--muted, var(--faint)); margin-left: 2px; }
 .dm-turn-sub { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-turn-sub:empty { display: none; }
@@ -960,7 +960,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .dm-inspire { padding: 2px 9px; font-size: 13px; color: var(--gold); border-color: #6b5434; background: transparent; }
 .dm-inspire:hover:not(:disabled) { border-color: var(--gold); background: #2e261a; }
 .dm-player-hp + .dm-inspire { justify-self: start; margin-top: 6px; }
-.dm-member-foot { gap: 6px; }
+#dm-inspector-content > .dm-inspire { margin-top: 14px; }
 
 /* R133: the selected creature's HP line, laid out like the player sheet's HP section but across
    the wide middle column: figure, amount box with its buttons, damage type, AC, bar. */
@@ -1125,7 +1125,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-turn[data-current=true] .dm-turn-score { background-color: var(--gold); color: #f7f0e9; border-color: #826423; }
 :root[data-palette="light"] .dm-turn[data-next=true] { border-color: #86620e66; }
 :root[data-palette="light"] .dm-turn[data-defeated=true] .dm-turn-name > span:first-child { text-decoration-color: currentcolor; text-decoration-color: var(--faint); }
-:root[data-palette="light"] .dm-turn-name .icon { color: var(--faint); }
+:root[data-palette="light"] .dm-turn-name .icon { color: var(--text); }
 :root[data-palette="light"] .dm-turn-type { color: var(--muted, var(--faint)); }
 :root[data-palette="light"] .dm-turn-sub { color: var(--faint); }
 :root[data-palette="light"] .dm-turn-hp { color: var(--muted); }

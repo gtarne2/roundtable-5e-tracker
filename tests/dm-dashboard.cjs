@@ -67,6 +67,9 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   await inspect(otherId).click();
   await dialog.getByRole("heading",{name:"Vitals"}).waitFor();
   assert.equal(await dialog.getByRole("heading",{name:"Inventory"}).count(),0);
+  // R133: the overview keeps to Inspect; a player with no turn order row gets Inspire in the pop-up.
+  await dialog.getByRole("button",{name:/Inspire/}).waitFor();
+  assert.equal(await row(otherId).getByRole("button",{name:/Inspire/}).count(),0);
   await dialog.getByRole("button",{name:"Close"}).click();
 
   await inspect(id).click();

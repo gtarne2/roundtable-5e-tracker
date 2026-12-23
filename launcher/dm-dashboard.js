@@ -187,7 +187,7 @@ const renderDmParty = (() => {
       if (dialog.open) dialog.close();
       return;
     }
-    const next = JSON.stringify([member.member_id, member.name, member.online, member.inspection]);
+    const next = JSON.stringify([member.member_id, member.name, member.online, member.inspection, dmInspiring(lastState), lastState?.ended]);
     if (next === inspectorSignature) return;
     inspectorSignature = next;
     document.getElementById("dm-inspector-title").textContent = member.name;
@@ -195,6 +195,8 @@ const renderDmParty = (() => {
     content.replaceChildren();
 
     const {vitals, details} = member.inspection;
+    // A player outside the turn order has no card in the middle panel, so the award is here too.
+    if (!vitals?.inspiration && !lastState?.ended) content.append(dmInspireButton(lastState, member.member_id));
     content.append(...dmCharacterSections(vitals, details));
   }
 
@@ -202,7 +204,7 @@ const renderDmParty = (() => {
     lastState = state;
     const members = (state?.members || []).filter(member => member.member_id !== state.self_id);
     if (inspector) renderInspector(members.find(member => member.member_id === inspector));
-    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members, dmInspiring(state)]);
+    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members]);
     if (next === signature) return;
     signature = next;
     const focused = document.activeElement.dataset.inspectMember;
@@ -279,7 +281,6 @@ const renderDmParty = (() => {
         stats.append(foot);
         if (tags.childElementCount) card.append(tags);
       }
-      if (!vitals?.inspiration && !state.ended) foot.append(dmInspireButton(state, member.member_id));
       if (member.inspection) {
         const button = node("button");
         button.type = "button";

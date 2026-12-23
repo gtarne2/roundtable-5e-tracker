@@ -101,7 +101,11 @@ function setupDmInitiative(request, refresh) {
       item.dataset.row = row.id;
       const enemy = row.enemy;
       item.dataset.kind = enemy ? "enemy" : row.lair ? "lair" : row.damage_recipient ? "player" : "companion";
-      if (board.running && row.id === board.current) item.dataset.current = "true";
+      // The gold row is the current turn and the next one follows it, so neither is spelled out.
+      if (board.running && row.id === board.current) {
+        item.dataset.current = "true";
+        item.setAttribute("aria-current", "true");
+      }
       // R102: an enemy at 0 HP keeps its row but Next Turn skips it.
       const defeated = enemy ? enemy.hp === 0 : Boolean(row.lair && lairSkipped(row));
       if (defeated) item.dataset.defeated = "true";
@@ -117,17 +121,16 @@ function setupDmInitiative(request, refresh) {
       }
       title.append(make("span", shownName(row)));
       if (typeName(row)) title.append(make("small", typeName(row), "dm-turn-type"));
-      if (enemy) title.append(icon(enemy.revealed ? "eyeball" : "invisible"));
+      // Only hidden enemies are marked: a revealed one is the ordinary case.
+      if (enemy && !enemy.revealed) title.append(icon("invisible"));
       body.append(title);
       const sub = [];
-      if (board.running && row.id === board.current) sub.push("Current turn");
-      else if (board.running && row.id === board.next && board.next !== board.current) sub.push("Up next");
       if (defeated) sub.push(row.lair ? "Its creature is down · turn skipped" : "Defeated · turn skipped");
       if (row.lair) {
         const pick = board.running && lairPick(row, board.round);
         sub.push(pick ? "This round: " + pick : "Lair action on 20, after ties");
       }
-      if (enemy) sub.push(enemy.revealed ? "Revealed" : "Hidden from players");
+      if (enemy && !enemy.revealed) sub.push("Hidden");
       if (enemy?.template?.pack.edition) sub.push(enemy.template.pack.edition);
       if (row.shared?.length) sub.push("with " + row.shared.join(", "));
       if (enemy?.conditions) sub.push(enemy.conditions);
@@ -1723,7 +1726,7 @@ function setupDmInitiative(request, refresh) {
     if (rest) restBox.querySelector("[data-party-rest=" + rest + "]")?.click();
   });
   document.addEventListener("dm-settings-change", () => controls());
-  // R117: Heroic Inspiration for one player, from their card here or in the party list.
+  // R117: Heroic Inspiration for one player, from their card here or from Inspect.
   // Their sheet marks it without asking; their card shows a star once it has.
   let inspiring = false;
   document.addEventListener("dm-award-inspiration", async event => {

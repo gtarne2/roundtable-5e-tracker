@@ -313,7 +313,7 @@ async function reviewSavedFights() {
   assert.match(await page.locator("#dm-difficulty-line").innerText(), /Unrated/);
   await button("Start encounter").click();
   await button("Next Turn").click();
-  await page.locator("#dm-turns li").nth(1).getByText(/Current turn/).waitFor();
+  await page.locator("#dm-turns li").nth(1).and(page.locator("[aria-current=true]")).waitFor();
   const original = await board();
   assert.equal(original.current,original.rows[1].id);
   await save("Bridge","Save roster");
