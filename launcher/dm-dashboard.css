@@ -158,7 +158,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 }
 .dm-status:empty { display: none; }
 .dm-status { color: var(--amber); margin: 8px 0; }
-#dm-initiative-status { display: block; height: 1.5em; line-height: 1.5em; margin: 4px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#dm-initiative-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; height: 3em; line-height: 1.5em; margin: 4px 0; overflow: hidden; }
 .dm-group-label { color: var(--faint); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-right: 2px; }
 .dm-muted { color: var(--muted); }
 
@@ -303,6 +303,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-stat-details { border-radius: var(--round); border: 1px solid var(--line-soft); background: var(--well); }
 .dm-stat-details > summary { display: flex; align-items: center; gap: 7px; padding: 9px 12px; color: var(--muted); font-weight: 600; }
 .dm-stat-details > summary .icon { color: var(--gold); }
+#dm-stat-traits { flex: 1; min-width: 0; margin-left: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--faint); font-weight: 400; }
 .dm-stat-details[open] > summary { border-bottom: 1px solid var(--line-soft); }
 .dm-stat-details .monster-stat-block { margin: 10px; max-height: 62vh; overflow-y: auto; }
 
@@ -423,6 +424,7 @@ dialog header p { margin: 4px 0 0; color: var(--muted); }
 dialog h2 { margin-bottom: 4px; }
 .dm-library-body { padding: 16px 20px; }
 .dm-library-body select, .dm-library-body input { max-width: 100%; }
+#dm-encounter-seats label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; padding: 4px 0; }
 .dm-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 dialog [role=status]:not(:empty) { margin-top: 8px; color: var(--amber); }
 dialog form > button, #monster-confirm button { margin-top: 10px; margin-right: 6px; }
@@ -897,6 +899,8 @@ h1, h2, h3, h4 { text-wrap: balance; }
 #dm-group-form label > input:not([type=checkbox]), #dm-group-form label > select { width: 100%; min-width: 0; box-sizing: border-box; }
 #dm-group-form .dm-check { display: flex; align-items: center; gap: 8px; align-self: end; padding-bottom: 6px; }
 #dm-group-form .dm-dialog-actions { margin-top: 0; }
+#dm-group-form .dm-group-rolled { display: flex; flex-wrap: wrap; gap: 12px; }
+#dm-group-form .dm-group-rolled:not(:has(> label:not([hidden]))) { display: none; }
 #dm-group-form [hidden] { display: none; }
 .dm-group-summary { margin: -4px 0 0; color: var(--gold); font-weight: 650; }
 .dm-group-summary:empty { display: none; }

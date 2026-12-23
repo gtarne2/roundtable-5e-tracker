@@ -299,7 +299,7 @@
           <summary><svg class="icon" aria-hidden="true"><use href="#gi-conversation"/></svg>Recorded actions (DM only)</summary><ol></ol>
         </details>
       </section>
-      <details id="dm-instance-stat-block" class="dm-stat-details" hidden><summary><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>Stat block</summary><div class="monster-stat-block"></div></details>
+      <details id="dm-instance-stat-block" class="dm-stat-details" hidden><summary><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>Stat block<span id="dm-stat-traits"></span></summary><div class="monster-stat-block"></div></details>
     </div>
   </section>
 </main>
@@ -440,10 +440,10 @@
   <form id="dm-encounter-import-form" class="dm-library-body">
     <h2 id="dm-encounter-import-title">Review encounter import</h2>
     <p id="dm-encounter-import-summary"></p>
-    <p>Pair each exported player seat with a player in this room, or leave it out. A left-out seat and its companions leave the turn order. Players keep their own sheets and backups.</p>
+    <p>Choose who plays each character. Anyone left out, and their companions, leaves the turn order.</p>
     <div id="dm-encounter-seats"></div>
-    <div class="dm-controls">
-      <button id="dm-encounter-import-confirm">Replace current encounter</button><button type="button" id="dm-encounter-import-cancel">Cancel</button>
+    <div class="dm-dialog-actions">
+      <button id="dm-encounter-import-confirm" class="dm-primary">Replace current encounter</button><button type="button" id="dm-encounter-import-cancel">Cancel</button>
     </div>
     <p role="status"></p>
   </form>
@@ -486,6 +486,10 @@
   <label>Who's using it <select name="by"></select></label>
   <label class="dm-group-use">Use <select name="use"></select></label>
   <p class="dm-group-summary" id="dm-group-summary"></p>
+  <div class="dm-group-rolled">
+    <label hidden>Damage rolled <input type="number" name="rolled" min="0" max="100000" inputmode="numeric"></label>
+    <label hidden>Second damage rolled <input type="number" name="extraRolled" min="0" max="100000" inputmode="numeric"></label>
+  </div>
   <fieldset class="dm-group-targets"><legend>Who it hits</legend>
     <div class="dm-group-quick"><button type="button" id="dm-group-enemies">All enemies</button><button type="button" id="dm-group-players">All players</button><button type="button" id="dm-group-none">None</button></div>
     <div id="dm-group-list" class="dm-group-list"></div>
@@ -493,7 +497,7 @@
   <details id="dm-group-details" class="dm-group-details"><summary>Damage details</summary>
     <div class="dm-group-fields">
       <label class="dm-group-what">What it is <input name="label" maxlength="80" autocomplete="off" placeholder="Fireball"></label>
-      <label>Damage <input name="amount" required autocomplete="off" placeholder="28 or 8d6" title="A number, or dice such as 8d6 or 2d10+4 to roll it here"></label>
+      <label>Damage <input name="amount" required autocomplete="off" placeholder="28 or 8d6" title="A number, or dice such as 8d6 or 2d10+4"></label>
       <label>Type <select name="type"></select></label>
       <details class="dm-group-second" id="dm-group-second"><summary>Second damage type</summary><div><label>Second damage <input name="extraAmount" autocomplete="off" placeholder="4d6" title="Only for two damage types, such as Ice Storm's cold or Flame Strike's radiant. A number or dice."></label><label>Second type <select name="extraType"></select></label></div></details>
       <label>Save <select name="ability"><option value="">No save</option><option value="strength">Strength</option><option value="dexterity">Dexterity</option><option value="constitution">Constitution</option><option value="intelligence">Intelligence</option><option value="wisdom">Wisdom</option><option value="charisma">Charisma</option></select></label>

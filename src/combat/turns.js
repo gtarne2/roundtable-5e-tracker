@@ -250,8 +250,8 @@ const encounterTracker = (() => {
       const joined = sharedClock || sharedBoard?.joined;
       const join = byId("party-join-form");
       join.hidden = Boolean(joined);
-      if (!joined && document.activeElement !== join.elements.score && join.elements.score.value === "")
-        join.elements.score.value = state.companions?.owner ?? "";
+      // The last fight's roll is no use for the next one.
+      if (joined) join.elements.score.value = "";
       const note = byId("party-encounter-note");
       if (!note.dataset.error) note.textContent = !joined ? "Roll initiative to join. The DM can also add you."
         : !running ? "You're in. The DM starts the encounter."

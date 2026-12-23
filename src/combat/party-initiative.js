@@ -228,7 +228,7 @@ const partyInitiative = (() => {
       const next = JSON.stringify([cards.map(c => [c.id,c.name,c.turn,c.initiative]),mine]);
       if (next !== choices) {
         choices = next;
-        form.elements.score.value = mine?.score ?? sheet.companions?.owner ?? "";
+        form.elements.score.value = mine?.score ?? "";
         const target = form.querySelector(".party-companions");
         target.replaceChildren();
         for (const card of cards) {
@@ -611,7 +611,11 @@ const partyInitiative = (() => {
   function untilMyTurnEnds() {
     watchTurn();
     const due = turnsEnded + (onTurn ? 2 : 1);
-    return () => { watchTurn(); return turnsEnded >= due; };
+    const fight = board()?.running ? board().id : null;
+    return () => {
+      watchTurn();
+      return turnsEnded >= due || Boolean(fight && board() && (!board().running || board().id !== fight));
+    };
   }
   const resolved = new Map();
   function cleared(area) {
@@ -861,10 +865,16 @@ const partyInitiative = (() => {
     mapLinked: () => Boolean(board()?.map_linked),
     // Rows a cone or line can point at. Hidden enemies are left out.
     targets: () => (board()?.rows || []).filter(row => row.key !== "owner" && row.score !== null && !row.lair_turn)
-      .map(row => ({id:row.id, name:row.name, enemy:isEnemy(row)})),
+      .map(row => {
+        // The sheet's own key for this creature: another player is listed by member, not by turn.
+        const member = Array.isArray(row.shared) && partyActions.members().find(m => m.member_id === row.member_id);
+        return {id:row.id, key:member ? partyActions.memberKey(member) : row.key, name:row.name, enemy:isEnemy(row)};
+      }),
     // Unrevealed enemies reach this sheet as rows with no score.
     hiddenEnemies: () => (board()?.rows || []).some(row => row.score === null && !row.lair_turn && isEnemy(row)),
     place: template => templateEdit({kind:"place_template", template}),
+    clear: id => templateEdit({kind:"clear_template", id}),
+    sentFrom: id => lastAreas.filter(area => area.template === id).map(area => area.amount + (area.extra?.amount || 0)),
     // A save spell aimed from the cast dialog without a template (R76).
     sendSpell: request => templateEdit({kind:"send_spell", request}),
     // Tells the fight log about a cast (R86). Only while the shared encounter is running.
@@ -891,7 +901,7 @@ const partyInitiative = (() => {
   // Enemies and companions get none.
   function lookFor(row) {
     if (row?.key === "owner") return {class: document.body.dataset.class || "", portrait: window.portraitToken?.url?.() || null};
-    if (!board() || row?.kind !== "player" || !row.member_id) return null;
+    if (!board() || !Array.isArray(row?.shared) || !row.member_id) return null;
     const member = (view.members || []).find(member => member.member_id === row.member_id);
     return member ? member.look || {} : null;
   }

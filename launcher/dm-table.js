@@ -69,7 +69,9 @@ function setupDmTable({change, shownName, status}) {
   }
   function callForm(row) {
     learn();
-    const draft = drafts.get(row.id) || {trigger: "casts_spell", detail: "", picked: new Map()};
+    const stats = row.enemy?.template?.monster.stats;
+    const casts = [row.actions?.rules, stats?.traits, stats?.actions].some(list => list?.some(entry => /spellcasting/i.test(entry.name)));
+    const draft = drafts.get(row.id) || {trigger: casts ? "casts_spell" : "leaves_reach", detail: "", picked: new Map()};
     drafts.set(row.id, draft);
     const fold = make("details", null, "dm-call-form");
     fold.append(make("summary", "Ask players for reactions"));

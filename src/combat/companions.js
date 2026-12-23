@@ -196,7 +196,14 @@ const companionControls = (() => {
     const parent = byId(inSidebar ? "companion-roster-home" : "companion-roster-body");
     const roster = byId("companions");
     if (roster.parentElement !== parent) parent.append(roster);
+    for (const [id, {element}] of rendered) openHere(element, id);
     setCollapsed();
+  }
+  // Cards start open on the Companions page and closed in the sidebar; each place keeps its own choice.
+  function openHere(card, id) {
+    card.dataset.viewDisclosure = (inSidebar ? "companion:" : "companion-page:") + id;
+    card.open = !inSidebar;
+    sessionView.restoreDisclosure(card);
   }
   function showCard(id) {
     const card = rendered.get(id)?.element;
@@ -266,9 +273,8 @@ const companionControls = (() => {
     const panel = node("details");
     panel.className = "companion-card";
     panel.dataset.companionId = card.id;
-    panel.dataset.viewDisclosure = "companion:" + card.id;
-    panel.open = old?.open || false;
-    if (!old) sessionView.restoreDisclosure(panel);
+    openHere(panel, card.id);
+    if (old) panel.open = old.open;
     const hp = card.currentHp == null
       ? card.maxHp == null ? "HP unavailable" : card.maxHp + " max HP"
       : "HP " + card.currentHp + (card.maxHp == null ? "" : " / " + card.maxHp);
@@ -352,7 +358,7 @@ const companionControls = (() => {
     panel.append(disclosure("Conditions and effects", status, expanded));
     panel.append(controls);
     for (const section of panel.querySelectorAll("[data-companion-section]")) {
-      section.dataset.viewDisclosure = panel.dataset.viewDisclosure + ":" + section.dataset.companionSection;
+      section.dataset.viewDisclosure = "companion:" + card.id + ":" + section.dataset.companionSection;
       if (!old) sessionView.restoreDisclosure(section);
     }
     return panel;
@@ -405,6 +411,14 @@ const companionControls = (() => {
     const kind = rule[2].toLowerCase();
     const amount = Number(rule[1]) * { round: 1, second: 1, minute: 60, hour: 3600, day: 86400 }[kind];
     return amount > 0 && amount <= 0xffffffff ? {unit: kind === "round" ? "rounds" : "seconds", amount} : null;
+  }
+
+  function nextName(name) {
+    const base = name.replace(/ \d+$/, "").slice(0, 76);
+    const taken = new Set(previewEncounter.current().companions?.cards.map((card) => card.name));
+    let number = 2;
+    while (taken.has(base + " " + number)) number += 1;
+    return base + " " + number;
   }
 
   function openEditor(values, id = null) {
@@ -525,7 +539,7 @@ const companionControls = (() => {
     if (action === "edit") openEditor(card, id);
     else if (action === "economy") actionEconomy.open(`companion:${id}`);
     else if (action === "duplicate") openEditor({
-      ...card, currentHp: card.maxHp, temporary: 0,
+      ...card, name: nextName(card.name), currentHp: card.maxHp, temporary: 0,
       ...(templates.has(card.templateId) ? {timerUnit: templates.get(card.templateId).timerUnit, remaining: templates.get(card.templateId).remaining} : {}),
       resources: card.resources?.map((entry) => ({...entry, remaining: entry.capacity})),
     });

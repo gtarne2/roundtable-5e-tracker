@@ -274,7 +274,7 @@ const previewEncounter = (() => {
       history = retained || remaining;
       if (!retained) persisted = false;
       status.textContent = entry.label ? "Combat update undone · " + entry.label + "." : "Combat update undone.";
-      document.dispatchEvent(new Event("preview-encounter-undo"));
+      document.dispatchEvent(new CustomEvent("preview-encounter-undo", {detail: entry.id}));
       return true;
     }).catch(() => { status.textContent = "Could not undo the update. Try again."; return false; });
   }

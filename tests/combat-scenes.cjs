@@ -766,9 +766,9 @@ async function runPlayer() {
       const deathSaves = {damaged:()=>""};
       const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
       const sheetSettings = {get:key=>key==="trackActions"};
-      const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),logCast:async()=>{},logHp:()=>{}}};
+      const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),hiddenEnemies:()=>false,mapLinked:()=>false,logCast:async()=>{},logHp:()=>{}}};
       const playbook = {isPrepared:key=>key!=="Water Walk"}, companionControls={available:()=>true};
-      const effectControls = {entries:()=>[],recordShield:state=>state.progress.shield=true};
+      const effectControls = {entries:()=>[],spellParticipants:()=>new Map(),recordShield:state=>state.progress.shield=true};
       ${read("src/combat/concentration.js")}
       ${read("src/combat/party-windows.js")}
       const replies = [];
@@ -907,7 +907,8 @@ async function runPlayer() {
       return [p.shield,p.economyUsed.owner.reaction,p.used["Spell slot:1"]];
     }),[true,true,3]);
     await close.click();
-    assert.equal(await page.locator("#inbox > .party-questions").count(),1);
+    // Back in its own place, just above the reaction calls on the Encounter rail.
+    assert.equal(await page.locator(".party-questions + #party-calls").count(),1);
     await page.evaluate(() => {order.current="moth";adapter.sync();});
     await waitVitals("#actor", "Opal moth");
     assert.equal(await action("end").isEnabled(), true);

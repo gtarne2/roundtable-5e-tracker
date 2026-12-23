@@ -228,7 +228,8 @@ function setupMonsterLibrary(request, addToEncounter) {
     if (score.dataset.template !== selectionId) {
       score.dataset.template = selectionId;
       add.elements.count.value = 1;
-      score.value = selected?.stats.details?.initiative?.score ?? 0;
+      // 2014 stat blocks print no initiative score: 10 + the modifier, or + Dexterity's.
+      score.value = selected ? selected.stats.details?.initiative?.score ?? 10 + initiativeBonus(selected) : 0;
       if (selected && dmSettings.get("rollMonsterInit")) score.value = rollInitiative(selected).total;
       add.elements.alias.value = "";
       add.elements.alias.placeholder = selected?.name || "Same as name";

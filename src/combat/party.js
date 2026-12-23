@@ -194,6 +194,7 @@ function initiativeWriter(request) {
         throw new Error("Set your HP on the combat sheet before accepting this offer.");
       }
       await writeOffer(room, {kind: "claim", offer_id});
+      const before = previewEncounter.undoEntry()?.id;
       const saved = previewEncounter.receive(offer_id, (draft) => {
         if (choice === "handled") return false;
         const progress = draft.progress ||= previewEncounter.emptyProgress();
@@ -237,6 +238,8 @@ function initiativeWriter(request) {
         return label.toLowerCase();
       });
       if (saved !== "durable") throw new Error("Could not save the offer in browser storage. Try again.");
+      const entry = previewEncounter.undoEntry()?.id;
+      if (entry !== before) appliedBy.set(offer_id, entry);
       return true;
     }, true);
     if (acknowledge) {
@@ -256,6 +259,11 @@ function initiativeWriter(request) {
   const autoFailed = new Set();
   let showEarlier = false;
   let railKey;
+  // Offer ID to the history entry that applied it, so a take-back can offer that exact Undo.
+  const appliedBy = new Map();
+  const TAKEN_BACK = "aurora-party-taken-back";
+  let takenBack = [];
+  try { takenBack = JSON.parse(localStorage.getItem(TAKEN_BACK) || "[]"); } catch {}
   function notice(text, undoState = null, expired = null) {
     // The Undo is bound to the history entry that was latest when the notice appeared (R118).
     notices.push({id: crypto.randomUUID(), text, expired, undoState, undoId: undoState ? previewEncounter.undoEntry()?.id : null});
@@ -306,8 +314,12 @@ function initiativeWriter(request) {
     const called = calledRest;
     calledRest = null;
     if (!called || called.offer.effect.amount !== event.detail.kind) return;
-    perform(() => decide(called.room, called.offer, "handled").then(() =>
-      notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.")));
+    perform(() => decide(called.room, called.offer, "handled").then(() => {
+        // Only the latest rest notice stays.
+        for (let i = notices.length - 1; i >= 0; i--) if (notices[i].rest) notices.splice(i, 1);
+        notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.");
+        notices.at(-1).rest = true;
+      }));
   });
   function renderRail(state, addressed, members) {
     if (!rail || !state) return;
@@ -326,9 +338,11 @@ function initiativeWriter(request) {
       && !((sheetSettings.get("autoAcceptOffers") || ownSave(offer)) && offer.status === "pending" && !autoFailed.has(offer.offer_id)));
     const rests = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && offer.effect.kind === "rest" && ["pending", "claimed"].includes(offer.status));
+    const reversals = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
+      && HP_KINDS.includes(offer.effect.kind) && offer.reversal_requested && !takenBack.includes(offer.offer_id));
     const current = previewEncounter.current();
     for (let i = notices.length - 1; i >= 0; i--) if (notices[i].expired?.()) notices.splice(i, 1);
-    const key = JSON.stringify([incoming, rests, notices.map(n => [n.id, n.undoState === current]), busy, current.progress?.hp, current.focus?.active?.id]);
+    const key = JSON.stringify([incoming, rests, reversals.map(offer => offer.offer_id), previewEncounter.undoEntry()?.id, notices.map(n => [n.id, n.undoState === current]), busy, current.progress?.hp, current.focus?.active?.id]);
     if (key === railKey) return;
     railKey = key;
     const cards = incoming.map(offer => {
@@ -378,6 +392,32 @@ function initiativeWriter(request) {
         button.onclick = () => perform(() => work().catch(error => { notice(error.message); throw error; }));
         card.append(button);
       });
+      cards.push(card);
+    }
+    for (const offer of reversals) {
+      const card = document.createElement("article");
+      card.className = "party-card party-offer-card";
+      card.dataset.kind = "reversal";
+      card.dataset.offerId = offer.offer_id;
+      const heading = document.createElement("strong");
+      const sender = members.find(member => member.member_id === offer.sender);
+      const who = !sender || offer.sender === state.dm_id ? "The DM" : partyActions.memberLabel(sender);
+      heading.textContent = who + " wants to take back " + offer.effect.amount + " "
+        + {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind];
+      card.append(heading);
+      const done = () => {
+        takenBack = [...takenBack, offer.offer_id].slice(-50);
+        try { localStorage.setItem(TAKEN_BACK, JSON.stringify(takenBack)); } catch {}
+        railKey = null;
+        renderRail(state, addressed, members);
+      };
+      const entry = appliedBy.get(offer.offer_id);
+      const exact = Boolean(entry) && previewEncounter.undoEntry()?.id === entry;
+      if (!exact) card.append(Object.assign(document.createElement("p"), {textContent: "Fix your HP on the HP card."}));
+      const button = Object.assign(document.createElement("button"), {type: "button",
+        textContent: exact ? "Undo" : "Done", className: exact ? "party-offer-accept" : ""});
+      button.onclick = async () => { if (!exact || await previewEncounter.undo(entry)) done(); };
+      card.append(button);
       cards.push(card);
     }
     const lines = notices.map(item => {
@@ -481,12 +521,13 @@ function initiativeWriter(request) {
         } else if (!incoming && offer.status === "pending" && !state.ended) {
           action("Withdraw", () => writeOffer(state.room_id, {kind: "withdraw", offer_id: offer.offer_id}));
         }
-        if (offer.reversal_requested) {
+        // A request to take back HP is on the Encounter rail instead.
+        if (offer.reversal_requested && !(incoming && hasSheet && HP_KINDS.includes(offer.effect.kind))) {
           const correction = document.createElement("p");
           correction.textContent = incoming ? "The sender requests a correction. Review your activity and use Undo or adjust your sheet." : "Correction requested.";
           row.append(correction);
-        } else if (!incoming && offer.status === "accepted" && !grant && !buff && !rest && !state.ended) {
-          action("Request reversal", () => writeOffer(state.room_id, {kind: "request_reversal", offer_id: offer.offer_id}));
+        } else if (!incoming && !offer.reversal_requested && offer.status === "accepted" && !grant && !buff && !rest && !state.ended) {
+          action("Ask to undo", () => writeOffer(state.room_id, {kind: "request_reversal", offer_id: offer.offer_id}));
         }
         if (!open(offer)) row.dataset.earlier = "true";
         return row;
@@ -652,7 +693,7 @@ function initiativeWriter(request) {
         if (member.member_id === state.dm_id) item.dataset.role = "dm";
         return item;
       }));
-      const waiting = (state.questions || []).length + (state.offers || []).filter(offer => offer.recipient === state.self_id
+      const waiting = (state.offers || []).filter(offer => offer.recipient === state.self_id
         && (offer.status === "pending" || offer.status === "claimed")).length;
       connection(state.ended ? "closed" : /^(Connecting|Reconnecting)/.test(state.state) ? "pending" : "online", hasSheet ? waiting : 0);
       await initiative(state).catch(error => { feedback.textContent = error.message; });
@@ -822,14 +863,14 @@ const recapPopup = (() => {
 #recap-popup::backdrop { background: rgb(5 9 15 / .72); }
 #recap-popup canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .recap-card { position: relative; width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 18px 20px 16px;
-  border: 1px solid var(--line-hover, #52647b); border-radius: 12px; background: var(--panel, #131c28); box-shadow: 0 24px 70px rgb(0 0 0 / .6);
+  border: 1px solid var(--line-hover, #52647b); border-radius: var(--round, 3px); background: var(--panel, #131c28); box-shadow: 0 24px 70px rgb(0 0 0 / .6);
   animation: recap-in .28s cubic-bezier(.2, .8, .3, 1.2); }
 @keyframes recap-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 #recap-popup .recap-card > header { display: block; position: static; text-align: center; margin: 0 0 14px; padding: 0; border: 0; background: none; }
 #recap-popup .recap-card h2 { display: block; margin: 0; text-align: center; font: 600 26px var(--serif, Georgia, serif); color: var(--gold, #efc576); letter-spacing: .01em; }
 .recap-card header p { margin: 4px 0 0; color: var(--muted, #b9c7d7); }
 .recap-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
-.recap-awards li { padding: 8px 10px; border: 1px solid var(--line, #354458); border-radius: 9px; background: var(--well, #0f1722); }
+.recap-awards li { padding: 8px 10px; border: 1px solid var(--line, #354458); border-radius: var(--round, 3px); background: var(--well, #0f1722); }
 .recap-awards .recap-award-label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #b9c7d7); }
 .recap-awards strong { display: block; font-size: 15px; margin-top: 2px; overflow-wrap: anywhere; }
 .recap-awards .recap-award-value { font: 600 22px/1.2 var(--serif, Georgia, serif); color: var(--gold, #efc576); font-variant-numeric: tabular-nums; }
@@ -837,7 +878,7 @@ const recapPopup = (() => {
 .recap-awards li[data-tone=hurt] .recap-award-value { color: var(--red, #ef7b70); }
 .recap-awards li[data-tone=heal] .recap-award-value { color: var(--green, #79d39a); }
 .recap-awards li[data-tone=foe] .recap-award-value { color: var(--violet, #b9a2f5); }
-.recap-table-wrap { overflow-x: auto; border: 1px solid var(--line, #354458); border-radius: 9px; }
+.recap-table-wrap { overflow-x: auto; border: 1px solid var(--line, #354458); border-radius: var(--round, 3px); }
 .recap-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .recap-table th, .recap-table td { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line, #354458); }
 .recap-table tr:last-child td { border-bottom: 0; }

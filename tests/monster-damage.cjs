@@ -218,8 +218,8 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   await otherTab.close();
 
   await dashboard.getByText("Sent damage",{exact:true}).click();
-  await act(dashboard,first,"Request reversal");
-  await offerRow(sheet,first).getByText(/The sender requests a correction/).waitFor();
+  await act(dashboard,first,"Ask to undo");
+  await sheet.locator('#party-offer-rail [data-kind=reversal][data-offer-id="' + first + '"]').getByText(/wants to take back/).waitFor();
   await expect(sheet,[97,0],[[8,10]]);
   await sheet.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
   // R118: the accepted damage is the HP card's own Undo, named by the HP it took (3 HP + 5 temp).

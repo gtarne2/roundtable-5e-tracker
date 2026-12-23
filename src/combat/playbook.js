@@ -668,6 +668,13 @@ const playbook = (() => {
   for (const control of document.querySelectorAll("[data-rest]")) {
     control.addEventListener("click", () => openRest(control.dataset.rest));
   }
+  // The boxes start at 0, so typing replaces it.
+  rest.addEventListener("focusin", (event) => {
+    if (event.target.matches("input[type=number]")) event.target.select();
+  });
+  rest.addEventListener("mouseup", (event) => {
+    if (event.target.matches("input[type=number]")) event.preventDefault();
+  });
   byId("cancel-rest").addEventListener("click", () => rest.close());
   byId("rest-form").addEventListener("submit", (event) => {
     event.preventDefault();

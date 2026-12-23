@@ -732,10 +732,16 @@ impl CombatSheet {
             .then(|| {
                 spell_scaling::preview(&text, option.spell_level, character.level, casting_modifier)
             })
-            .flatten()
-            .filter(|preview| damage.is_none() || preview.label != "Damage");
-        if let Some(preview) = preview {
-            option.detail(preview.label, Some(preview.roll));
+            .flatten();
+        // A damage field of the import's own stays on the row; the slot dice still apply to it
+        // when they start from the same roll.
+        if let Some(preview) = preview.filter(|preview| {
+            preview.label != "Damage"
+                || damage.as_ref().is_none_or(|own| preview.roll.starts_with(own.as_str()))
+        }) {
+            if damage.is_none() || preview.label != "Damage" {
+                option.detail(preview.label, Some(preview.roll));
+            }
             option.cast_previews = preview.slots;
         } else if damage.is_none() {
             let dice = dice_in(&text);

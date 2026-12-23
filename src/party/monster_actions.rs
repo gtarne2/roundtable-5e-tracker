@@ -705,6 +705,11 @@ impl Actions {
         let strikes = Self::strikes(rule, &rules);
         let choices = Self::choices(rule, &rules);
         let manual = strikes == [rule.id.clone()];
+        // A multiattack the pack gives no list for is recorded as the attacks it names.
+        let named = |id: &String| {
+            rule.name.starts_with("Multiattack")
+                && rules.iter().any(|r| r.id == *id && r.strikes.is_empty())
+        };
         // Alternatives used in place of a listed strike count toward the stat block's limit.
         let swapped = rule.swaps.map_or(0, |swaps| {
             action
@@ -726,7 +731,7 @@ impl Actions {
             || !manual && strikes.len() != action.strikes.len()
             || action.strikes.iter().enumerate().any(|(i, strike)| {
                 (if manual {
-                    &rule.id != &strike.rule
+                    rule.id != strike.rule && !named(&strike.rule)
                 } else {
                     !choices[i].contains(&strike.rule)
                 }) || strike.id.is_nil()
@@ -865,5 +870,36 @@ mod tests {
                 .collect();
             assert!(missing.is_empty(), "{missing:?}");
         }
+    }
+
+    #[test]
+    fn an_unlisted_multiattack_is_recorded_as_the_attacks_it_names() {
+        let manual: Actions = serde_json::from_value(json!({"manual":[
+            {"id":"00000000-0000-0000-0000-00000000000a","name":"Multiattack","text":"Two bites."},
+            {"id":"00000000-0000-0000-0000-00000000000b","name":"Bite","text":"Hit."}
+        ]}))
+        .unwrap();
+        let record = |rule: &str, strike: &str| {
+            let input: ActionInput = serde_json::from_value(json!({
+                "id":Uuid::from_u128(1), "rule":rule, "note":"",
+                "strikes":[{"id":Uuid::from_u128(2), "rule":strike, "target":null,
+                    "target_note":"", "total":null, "outcome":"hit"}]
+            }))
+            .unwrap();
+            let mut actions = manual.clone();
+            actions.action = true;
+            actions
+                .record(None, &input, 1, true, &BTreeMap::new())
+                .is_ok()
+        };
+        assert!(record(
+            "manual:00000000-0000-0000-0000-00000000000a",
+            "manual:00000000-0000-0000-0000-00000000000b"
+        ));
+        // Any other action still records only itself.
+        assert!(!record(
+            "manual:00000000-0000-0000-0000-00000000000b",
+            "manual:00000000-0000-0000-0000-00000000000a"
+        ));
     }
 }

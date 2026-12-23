@@ -362,6 +362,7 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 #cast-roll-preview { margin-top: 5px; color: var(--teal); font-weight: 650; }
 .reaction-trigger { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 500; }
 #spell-filter-form > label, #cast-targets label, #ongoing-spell-targets label { display: block; margin-top: 4px; }
+#cast-slot-field select, #cast-free-pool select { margin-left: 6px; }
 #cast-save-targets { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 8px; }
 #cast-save-field > label { display: block; }
 #cast-save-targets p { flex-basis: 100%; margin: 0; }
@@ -1158,7 +1159,7 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-offer-notice button { padding: 1px 8px; min-height: 0; }
 .party-card[data-earlier] { opacity: .7; }
 .party-offers-more { justify-self: start; }
-.party-offer-accept { font-weight: 700; color: #22170a; background: var(--gold); border-color: #f6d79d; }
+.party-offer-accept { font-weight: 700; }
 
 /* R89: death saves on the HP card while at 0 HP */
 .death-saves { margin-top: 6px; padding: 6px 7px; border: 1px solid #6b3a3a; border-radius: 3px; background: #241a1f; }
@@ -1298,6 +1299,9 @@ h1, h2, h3 { text-wrap: balance; }
 /* Away from the Combat page, its tab says when it is your turn. */
 body[data-my-turn] #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
 body[data-my-turn] #combat-nav:not([aria-current])::after { content: " · Your turn"; white-space: pre; }
+/* A question still waiting on the Encounter rail wins over "Your turn". */
+body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
+body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current])::after { content: " · DM asks"; white-space: pre; }
 
 /* R103: the player's own map outline colour. */
 .settings-group label.settings-choice { display: grid; gap: 4px; }
@@ -1729,7 +1733,6 @@ body[data-my-turn] #combat-nav:not([aria-current])::after { content: " · Your t
 :root[data-palette="light"] .party-recap { border-color: var(--line); }
 :root[data-palette="light"] .party-offer-card { background-color: var(--surface); box-shadow: 0 0 0 1px #86620e55; }
 :root[data-palette="light"] .party-offer-notice { color: var(--muted, #474239); }
-:root[data-palette="light"] .party-offer-accept { color: #f7f0e9; background-color: var(--gold); border-color: #826423; }
 :root[data-palette="light"] .death-saves { border-color: #daafae; background-color: #f2ecef; }
 :root[data-palette="light"] .death-saves[data-state=stable] { border-color: #55976f; background-color: #e4ece8; }
 :root[data-palette="light"] .death-saves[data-state=dead] { border-color: #aeaeae; background-color: var(--panel); }
@@ -1914,8 +1917,8 @@ body[data-my-turn] #combat-nav:not([aria-current])::after { content: " · Your t
 :root[data-palette="light"] .command-nav :is(a, button)[aria-current], :root[data-palette="light"] .action-tabs a[data-current] { border-color: var(--gold); color: var(--text); }
 :root[data-palette="light"] .command-nav :is(a, button):hover, :root[data-palette="light"] .action-tabs a:hover { background-color: var(--surface); }
 :root[data-palette="light"] .action-tabs { border-bottom-color: var(--line-strong); }
-:root[data-palette="light"] .dm-primary, :root[data-palette="light"] .gold-button:not(:disabled), :root[data-palette="light"] #next-turn, :root[data-palette="light"] #start-encounter, :root[data-palette="light"] .party-template-send { background-color: var(--gold); border-color: var(--gold); color: var(--on-gold); }
-:root[data-palette="light"] .dm-primary:hover:not(:disabled), :root[data-palette="light"] .gold-button:hover:not(:disabled), :root[data-palette="light"] #next-turn:hover:not(:disabled) { background-color: color-mix(in srgb, var(--gold) 82%, #0f0f0f); border-color: var(--gold); }
+:root[data-palette="light"] .dm-primary, :root[data-palette="light"] .gold-button:not(:disabled), :root[data-palette="light"] #next-turn, :root[data-palette="light"] #start-encounter, :root[data-palette="light"] .party-template-send, :root[data-palette="light"] .party-offer-accept, :root[data-palette="light"] .party-join button, :root[data-palette="light"] .party-call > button:not([type=button]) { background-color: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+:root[data-palette="light"] .dm-primary:hover:not(:disabled), :root[data-palette="light"] .gold-button:hover:not(:disabled), :root[data-palette="light"] #next-turn:hover:not(:disabled), :root[data-palette="light"] :is(.party-template-send, .party-offer-accept, #start-encounter, #end-my-turn, .party-join button, .party-call > button:not([type=button])):hover:not(:disabled) { background-color: color-mix(in srgb, var(--gold) 82%, #0f0f0f); border-color: var(--gold); }
 :root[data-palette="light"] .dm-primary:disabled { background-color: var(--surface); border-color: var(--line); color: var(--faint); }
 :root[data-palette="light"] button .icon { color: var(--faint); }
 :root[data-palette="light"] .dm-primary .icon { color: var(--on-gold); }

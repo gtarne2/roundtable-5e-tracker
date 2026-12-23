@@ -742,6 +742,9 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
         roll_attribute(html, "data-spell-save", Some(&save.attribute()));
     }
     roll_attribute(html, "data-damage-type", spell.damage_type);
+    if spell.upcasts_damage {
+        html.push_str(" data-upcasts-damage");
+    }
     if let Some((dice, kind)) = &spell.extra_damage {
         roll_attribute(html, "data-extra-damage", Some(&format!("{dice} {kind}")));
     }

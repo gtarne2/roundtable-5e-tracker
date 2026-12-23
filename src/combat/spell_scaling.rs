@@ -62,9 +62,9 @@ pub(super) fn preview(
     if let Some(two) = two_parts(&text, spell_level) {
         return Some(two);
     }
-    let (base, upcast) = text.split_once("at higher levels")?;
-    let (increase, floor) = upcast.split_once(" for each slot level above ")?;
-    if ordinal(floor.split_whitespace().next()?.trim_end_matches('.'))? != spell_level {
+    let (base, upcast) = upcast_split(&text)?;
+    let (increase, floor) = upcast_step(upcast)?;
+    if floor != spell_level {
         return None;
     }
     for (phrase, label) in [
@@ -121,15 +121,32 @@ pub(super) fn preview(
 /// R112: a roll with two damage types, such as "2d8 bludgeoning + 4d6 cold" for Ice Storm.
 /// Upcasting adds dice to the part the "At Higher Levels" text names first.
 fn two_parts(text: &str, spell_level: u8) -> Option<SpellPreview> {
-    let base_text = text.split("at higher levels").next()?;
+    let base_text = upcast_split(text).map_or(text, |(base, _)| base);
     let [(a, a_type), (b, b_type)] = super::spell_options::damage_parts(base_text)?;
     let (a, b) = (Dice::parse(&a)?, Dice::parse(&b)?);
     let render = |a: Dice, b: Dice| format!("{} {a_type} + {} {b_type}", a.display(), b.display());
     let upcast = || {
-        let (_, upcast) = text.split_once("at higher levels")?;
-        let (increase, floor) = upcast.split_once(" for each slot level above ")?;
-        if ordinal(floor.split_whitespace().next()?.trim_end_matches('.'))? != spell_level {
+        let (increase, floor) = upcast_step(upcast_split(text)?.1)?;
+        if floor != spell_level {
             return None;
+        }
+        // "The Fire damage and the Radiant damage increase by 1d6" grows both parts.
+        if let Some((named, delta)) = increase.rsplit_once(" increase by ") {
+            let delta = Dice::parse(delta.trim())?;
+            if !named.contains(a_type)
+                || !named.contains(b_type)
+                || delta.sides != a.sides
+                || delta.sides != b.sides
+            {
+                return None;
+            }
+            return at_slots(spell_level, "Damage", |extra| {
+                let grow = |part: Dice| {
+                    let count = part.count.checked_add(delta.count.checked_mul(extra)?)?;
+                    Some(Dice { count, ..part })
+                };
+                Some(render(grow(a)?, grow(b)?))
+            });
         }
         let (named, delta) = increase.rsplit_once("increases by ")?;
         let delta = Dice::parse(delta.trim())?;
@@ -158,6 +175,39 @@ fn two_parts(text: &str, spell_level: u8) -> Option<SpellPreview> {
         roll: render(a, b),
         slots: Vec::new(),
     }))
+}
+
+/// The description before and after its higher-slot heading, in 2014 or 2024 wording.
+pub(super) fn upcast_split(text: &str) -> Option<(&str, &str)> {
+    ["at higher levels", "using a higher-level spell slot"]
+        .into_iter()
+        .find_map(|heading| text.split_once(heading))
+}
+
+/// "... increases by 1d6 for each slot level above 3rd" (or "spell slot level above 3").
+pub(super) fn upcast_step(upcast: &str) -> Option<(&str, u8)> {
+    let (increase, floor) = [
+        " for each slot level above ",
+        " for each spell slot level above ",
+        " for every slot level above ",
+    ]
+    .into_iter()
+    .find_map(|step| upcast.split_once(step))?;
+    let floor = floor
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric());
+    Some((increase, ordinal(floor).or_else(|| floor.parse().ok())?))
+}
+
+/// True when a higher slot changes the spell's damage, so the base dice are wrong above it.
+pub(super) fn upcasts_damage(text: &str) -> bool {
+    let text = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    upcast_split(&text).is_some_and(|(_, upcast)| upcast.contains("damage"))
 }
 
 fn at_slots(
@@ -294,7 +344,10 @@ fn base_roll(text: &str, label: &str, modifier: Option<i32>) -> Option<(Dice, St
                 .collect::<Vec<_>>()
                 .join(" ");
             let (modifier_text, tail) =
-                if let Some(tail) = rest.strip_prefix("+ your spellcasting ability modifier") {
+                if let Some(tail) = ["+", "plus"].into_iter().find_map(|sign| {
+                    rest.strip_prefix(sign)?
+                        .strip_prefix(" your spellcasting ability modifier")
+                }) {
                     (
                         modifier.map_or_else(|| " + spellcasting modifier".into(), signed),
                         tail,
@@ -383,5 +436,31 @@ mod tests {
             preview(guardians, Some(3), Some(9), None)
                 .is_none_or(|shown| !shown.roll.contains('+'))
         );
+    }
+
+    #[test]
+    fn upcast_reads_2014_and_2024_wording() {
+        let slot = |text: &str, level: u8, at: usize| {
+            preview(text, Some(level), Some(9), Some(3)).unwrap().slots[at - 1].clone()
+        };
+        for text in [
+            "A creature takes 8d6 Fire damage on a failed save. At Higher Levels. When you cast this spell using a spell slot of 4th level or higher, the damage increases by 1d6 for each slot level above 3rd.",
+            "A creature takes 8d6 Fire damage on a failed save. Using a Higher-Level Spell Slot. The damage increases by 1d6 for each spell slot level above 3.",
+        ] {
+            assert_eq!(slot(text, 3, 3), "Damage: 8d6 fire");
+            assert_eq!(slot(text, 3, 5), "Damage: 10d6 fire");
+        }
+        let cure = "A creature you touch regains a number of Hit Points equal to 2d8 plus your spellcasting ability modifier. Using a Higher-Level Spell Slot. The healing increases by 2d8 for each spell slot level above 1.";
+        assert_eq!(slot(cure, 1, 2), "Healing: 4d8 + 3");
+        let missile = "You create three glowing darts of magical force. A dart deals 1d4 + 1 Force damage to its target. Using a Higher-Level Spell Slot. The spell creates one more dart for each spell slot level above 1.";
+        assert_eq!(slot(missile, 1, 2), "Damage: 4 darts · 1d4 + 1 force per dart");
+        let flame = "A creature takes 5d6 Fire damage and 5d6 Radiant damage on a failed save. Using a Higher-Level Spell Slot. The Fire damage and the Radiant damage increase by 1d6 for each spell slot level above 5.";
+        assert_eq!(slot(flame, 5, 6), "Damage: 6d6 fire + 6d6 radiant");
+        let ice = "A creature takes 2d10 Bludgeoning damage and 4d6 Cold damage on a failed save. Using a Higher-Level Spell Slot. The Bludgeoning damage increases by 1d10 for each spell slot level above 4.";
+        assert_eq!(slot(ice, 4, 5), "Damage: 3d10 bludgeoning + 4d6 cold");
+        // Scaling that isn't read gives no slots, and still marks the damage as changing.
+        let arrow = "A target takes 4d4 Acid damage. Using a Higher-Level Spell Slot. The damage (both initial and later) increases by 1d4 for each spell slot level above 2.";
+        assert!(preview(arrow, Some(2), Some(9), None).is_none());
+        assert!(super::upcasts_damage(arrow));
     }
 }

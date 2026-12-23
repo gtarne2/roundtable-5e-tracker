@@ -44,10 +44,11 @@ body, body.dm-page { background-image: none; }
 .action-tabs { border-bottom-color: var(--line-strong); }
 
 /* Buttons: flat, square-shouldered; one solid gold for the main action on screen. */
-.dm-primary, .gold-button:not(:disabled), #next-turn, #start-encounter, .party-template-send {
+.dm-primary, .gold-button:not(:disabled), #next-turn, #start-encounter, .party-template-send:not(:disabled), .party-offer-accept:not(:disabled) {
   background: var(--gold); border-color: var(--gold); color: var(--on-gold); font-weight: 700;
 }
-.dm-primary:hover:not(:disabled), .gold-button:hover:not(:disabled), #next-turn:hover:not(:disabled) {
+.dm-primary:hover:not(:disabled), .gold-button:hover:not(:disabled), #next-turn:hover:not(:disabled),
+:is(.party-template-send, .party-offer-accept, #start-encounter, #end-my-turn, .party-join button, .party-call > button:not([type=button])):hover:not(:disabled) {
   background: color-mix(in srgb, var(--gold) 82%, #fff); border-color: var(--gold);
 }
 .dm-primary:disabled { background: var(--surface); border-color: var(--line); color: var(--faint); }

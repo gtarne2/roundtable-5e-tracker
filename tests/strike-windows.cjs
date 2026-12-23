@@ -156,6 +156,8 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   }
   await edit({kind:"finalize_damage",action_id:actionId,strike_id:strikes[0],decision:{kind:"final",amount:3}},dm,false);
 
+  // Questions sit on the Encounter rail, behind the Session dialog the sheet opened with.
+  await sheet.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
   const firstForm = prompt(sheet,first);
   await choose(sheet,first,"miss",true);
   const firstAnswer = firstForm.getByLabel("Table answer");
@@ -292,6 +294,7 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   observerView = await wait(()=>state(observer),v=>v.questions?.some(q=>q.window.id===offline.id),"Offline question restored");
   assert.deepEqual(observerView.questions,[{window:offline,question:"save"}]);
   await wait(host,s=>!s.members.find(m=>m.member_id===observerID)?.inspection,"Sharing downgrade purged inspection");
+  await other.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
   await (await choose(other,offline,"save_success")).click();
   await phase(2,"answered");
   await showHistory();
@@ -327,7 +330,6 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   } finally { release(); }
   await sheet.getByText(/reaction reply arrived after its window closed/).waitFor();
   await context.unroute("**/window");
-  await sheet.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
   await sheet.locator("#undo-turn").click();
   await wait(()=>clock(sheet),v=>v.slot===1 && !v.reaction && v.shield===0,"Owner corrected local spend");
   assert.equal((await currentWindow(5)).resolution.kind,"canceled");

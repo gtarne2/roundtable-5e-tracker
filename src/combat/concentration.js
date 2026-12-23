@@ -224,7 +224,7 @@ const concentrationControls = (() => {
       // A save spell aimed from the sheet, without a map template (R76): the DM resolves
       // each target's save from the same queue as area spells.
       if (result && !proposal.map && proposal.saveTargets?.length) {
-        const dice = String(roll || proposal.damage || "").match(/\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i)?.[0].replace(/\s+/g, "");
+        const dice = String(slotDamage(proposal, method, pool) || "").match(/\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i)?.[0].replace(/\s+/g, "");
         const rollFor = (part) => sheetSettings.get("autoRollArea") ? partyInitiative.templates.rollDice(part) : null;
         const amount = Number.isInteger(proposal.saveDamage) ? proposal.saveDamage : rollFor(dice);
         const dc = Number(String(proposal.dc || "").match(/\d+/)?.[0]);
@@ -243,12 +243,16 @@ const concentrationControls = (() => {
       if (proposal.firearm && (!proposal.focus || result)) status.textContent += " " + attackModifiers.firearmHint + ".";
       return result;
     });
-    Promise.resolve(done).then(async () => {
+    Promise.resolve(done).then(async saved => {
+      const entry = saved === "durable" && (placement || spellSend) ? previewEncounter.undoEntry()?.id : null;
+      const record = entry ? {} : null;
+      if (record) casts.set(entry, record);
       if (castName) partyInitiative.templates.logCast(castName).catch(() => {});
       if (selfHeal) partyInitiative.templates.logHp(true, selfHeal);
       if (spellSend) {
         try {
           await partyInitiative.templates.sendSpell(spellSend);
+          if (record) record.sent = spellSend;
           status.textContent += " Sent " + spellSend.amount + " damage to the DM for saves.";
         } catch (error) {
           status.textContent += " The damage was not sent to the DM: " + error.message;
@@ -256,13 +260,31 @@ const concentrationControls = (() => {
       }
       if (!placement) return;
       try {
-        await partyInitiative.templates.place(placement);
+        const placing = partyInitiative.templates.place(placement);
+        if (record) Object.assign(record, {template: placement.id, placing});
+        await placing;
         status.textContent += " Template sent to Owlbear.";
       } catch (error) {
         status.textContent += " The template was not placed: " + error.message;
       }
     });
   }
+
+  // Undoing a cast also takes its template off the map. Damage already with the DM stays there.
+  const casts = new Map();
+  document.addEventListener("preview-encounter-undo", async event => {
+    const cast = casts.get(event.detail);
+    if (!cast) return;
+    casts.delete(event.detail);
+    const amounts = cast.template ? partyInitiative.templates.sentFrom(cast.template)
+      : cast.sent ? [cast.sent.amount + (cast.sent.extra?.amount || 0)] : [];
+    if (amounts.length) status.textContent += " The DM still has your " + amounts.join(" + ") + " damage. Ask them to dismiss it.";
+    if (!cast.template) return;
+    try {
+      await cast.placing;
+      await partyInitiative.templates.clear(cast.template);
+    } catch (error) { status.textContent += " The template is still on the map: " + error.message; }
+  });
 
   function availableSlots(state, level) {
     return encounterTracker.resources(state).filter((pool) => /^(Spell slot|Pact Magic slot):/.test(pool.key)
@@ -310,6 +332,14 @@ const concentrationControls = (() => {
     return proposal.previews[slotLevel(proposal, method, pool) - 1] || "";
   }
 
+  // The dice to roll: the slot's, else the spell's own, unless a higher slot changes them
+  // in a way the sheet couldn't work out.
+  function unreadUpcast(proposal, method, pool) {
+    return proposal.upcasts && slotLevel(proposal, method, pool) > proposal.level && !spellRoll(proposal, method, pool);
+  }
+  function slotDamage(proposal, method, pool) {
+    return unreadUpcast(proposal, method, pool) ? "" : spellRoll(proposal, method, pool) || proposal.damage;
+  }
   function slotLevel(proposal, method, pool) {
     return method === "slot" ? Number(pool.split(":")[1]) : proposal.level || 0;
   }
@@ -382,7 +412,9 @@ const concentrationControls = (() => {
     return mods || condition ? {mods, seconds: values.seconds > 0 ? values.seconds : null, ...(condition ? {condition} : {})} : null;
   }
   function targetFields(host, state, selected = []) {
-    host.replaceChildren(...[...effectControls.spellParticipants(state)].map(([key, name]) => {
+    const hidden = effectControls.hiddenKeys(state);
+    host.replaceChildren(...[...effectControls.spellParticipants(state)]
+      .filter(([key]) => !hidden.has(key) || selected.includes(key)).map(([key, name]) => {
       const label = document.createElement("label");
       const input = document.createElement("input");
       Object.assign(input, {type: "checkbox", name: "target", value: key, checked: selected.includes(key)});
@@ -408,8 +440,8 @@ const concentrationControls = (() => {
     roll.hidden = !preview;
     roll.textContent = preview || "";
     // The save boxes say which dice to roll, unless the sheet rolls them.
-    const rolled = spellRoll(directCast, kind, method) || directCast.damage;
-    const auto = sheetSettings.get("autoRollArea");
+    const rolled = slotDamage(directCast, kind, method);
+    const auto = sheetSettings.get("autoRollArea") && !unreadUpcast(directCast, kind, method);
     castForm.elements.saveDamage.placeholder = auto ? "Rolled on confirm" : String(rolled || "").match(/\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i)?.[0] || "";
     castForm.elements.saveExtra.placeholder = auto ? "Rolled on confirm" : extraPart(rolled, directCast)?.dice || "";
     const changes = directCast.buff ? effectControls.describeMods(directCast.buff.mods) + " · " : "";
@@ -429,6 +461,8 @@ const concentrationControls = (() => {
     castForm.querySelector(".cast-map-options").hidden = !form.mapPlace.checked;
     // A placed template sends its damage from the combat rail instead.
     byId("cast-save-field").hidden = !saveReady || (!byId("cast-map-field").hidden && form.mapPlace.checked);
+    // One list of creatures: while the save targets show, they are the spell's targets too.
+    byId("cast-target-field").hidden = !tracking() || (oneList && !byId("cast-save-field").hidden);
     byId("cast-map-size-label").textContent = SIZE_LABEL[shape];
     byId("cast-map-width").hidden = shape !== "line";
     byId("cast-map-aim").hidden = !["cone", "line", "cube"].includes(shape);
@@ -446,14 +480,12 @@ const concentrationControls = (() => {
   function openMap(tools, focus) {
     const field = byId("cast-map-field");
     const [shape, size, width] = (tools.dataset.spellArea || "").split(" ");
-    // Only spells with an area (or a teleport's reach) offer a template.
-    field.hidden = !partyInitiative.templates.available() || !shape;
+    // Only spells with an area (or a teleport's reach) offer a template, and only with a map to put it on.
+    field.hidden = !partyInitiative.templates.available() || !shape || !partyInitiative.templates.mapLinked();
     castForm.elements.mapPlace.checked = false;
     if (field.hidden) return;
     const form = castForm.elements;
-    // R140: without a linked map, an instant save spell goes to the DM from the targets here,
-    // which a template would hide. Lasting areas keep it so the DM can follow them.
-    form.mapPlace.checked = Boolean(shape) && (focus || !saveReady || partyInitiative.templates.mapLinked());
+    form.mapPlace.checked = true;
     form.mapShape.value = shape || "sphere";
     form.mapSize.value = size || "";
     form.mapWidth.value = width || "5";
@@ -476,14 +508,18 @@ const concentrationControls = (() => {
     return map;
   }
 
+  const tracking = () => Boolean(directCast?.focus && ["bless", "moonbeam"].includes(directCast.effect) || directCast?.buff);
   // Save spells with damage can go to the DM with targets picked here, map or not.
-  let saveReady = false;
+  let saveReady = false, oneList = false, saveKeys = new Map();
   function openSave(proposal) {
     const [ability, branch] = (proposal.spellSave || "").split(" ");
     const targets = partyInitiative.templates.available() ? partyInitiative.templates.targets() : [];
     const unseen = partyInitiative.templates.available() && !targets.some(row => row.enemy) && partyInitiative.templates.hiddenEnemies();
     saveReady = Boolean(ability && proposal.dc && proposal.damage && (targets.length || unseen));
     byId("cast-save-field").hidden = !saveReady;
+    saveKeys = new Map(targets.map(row => [row.id, row.key]));
+    const known = effectControls.spellParticipants(previewEncounter.current());
+    oneList = saveReady && targets.length > 0 && !unseen && targets.every(row => known.has(row.key));
     castForm.elements.saveDamage.value = "";
     castForm.elements.saveExtra.value = "";
     // R112: two damage types are typed or rolled as two totals.
@@ -526,7 +562,7 @@ const concentrationControls = (() => {
       previews: control.dataset.castPreviews?.split("|") || [], effect: tools.dataset.spellEffect,
       targetCounts: tools.dataset.targetCounts?.split(",").map(Number) || [],
       advantage: tools.dataset.conditionalAdvantage, dc: tools.dataset.saveDc, damage: tools.dataset.baseDamage,
-      damageType: tools.dataset.damageType, extraDamage: tools.dataset.extraDamage, spellSave: tools.dataset.spellSave, colour: tools.dataset.spellColour,
+      damageType: tools.dataset.damageType, upcasts: tools.hasAttribute("data-upcasts-damage"), extraDamage: tools.dataset.extraDamage, spellSave: tools.dataset.spellSave, colour: tools.dataset.spellColour,
       look: tools.dataset.spellLook, buff: readBuff(tools.dataset.spellBuff), summon: readSummon(tools.dataset.spellSummon)};
     const aim = window.roundtableScenes?.aimFor(control);
     if (aim && tools.dataset.baseAttack) proposal.attackTarget = aim.name;
@@ -559,10 +595,9 @@ const concentrationControls = (() => {
       label.append(box, " " + target.name);
       return label;
     }));
-    const tracking = Boolean(focus && ["bless", "moonbeam"].includes(proposal.effect) || proposal.buff);
-    byId("cast-target-field").hidden = !tracking;
+    byId("cast-target-field").hidden = !tracking();
     // A buff defaults to the caster; the player ticks anyone else it lands on.
-    if (tracking) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : []);
+    if (tracking()) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : []);
     else byId("cast-targets").replaceChildren();
     const field = byId("cast-slot-field");
     field.hidden = level === 0;
@@ -585,6 +620,7 @@ const concentrationControls = (() => {
       .map((pool) => new Option(pool.name, pool.key)));
     openSave(proposal);
     openMap(tools, Boolean(focus));
+    renderMap();
     if (aim) {
       // Sheet, room and map use different keys. Only select existing choices,
       // and let the caster review or change every one before confirming.
@@ -595,7 +631,7 @@ const concentrationControls = (() => {
         if (boxes.some(box => box.value === value)) for (const box of boxes) box.checked = box.value === value;
       };
       if (proposal.healing) choose("cast-healing-targets", key?.replace(/^companion:/,""));
-      if (tracking) choose("cast-targets", key);
+      if (tracking()) choose("cast-targets", key);
       if (saveReady) choose("cast-save-targets", aim.id);
       if (mapReady && [...castForm.elements.mapAim.options].some(option => option.value === aim.id))
         castForm.elements.mapAim.value = aim.id;
@@ -642,7 +678,7 @@ const concentrationControls = (() => {
       proposal.saveTargets = byId("cast-save-field").hidden ? [] : new FormData(castForm).getAll("saveTarget");
       proposal.saveDamage = castForm.elements.saveDamage.value === "" ? null : castForm.elements.saveDamage.valueAsNumber;
       proposal.saveExtra = castForm.elements.saveExtra.value === "" ? null : castForm.elements.saveExtra.valueAsNumber;
-      if (proposal.saveTargets.length && !sheetSettings.get("autoRollArea")) {
+      if (proposal.saveTargets.length && (!sheetSettings.get("autoRollArea") || unreadUpcast(proposal, method, pool))) {
         const {saveDamage, saveExtra} = castForm.elements;
         const empty = [saveDamage, !byId("cast-save-extra").hidden && saveExtra].find((field) => field && field.value === "");
         if (empty) {
@@ -652,11 +688,17 @@ const concentrationControls = (() => {
           return;
         }
       }
-      proposal.targets = new FormData(castForm).getAll("target");
+      const merged = oneList && tracking() && !byId("cast-save-field").hidden;
+      proposal.targets = merged ? proposal.saveTargets.map(id => saveKeys.get(id)) : new FormData(castForm).getAll("target");
       proposal.summonCreate = Boolean(proposal.summon) && castForm.elements.summon.checked;
       proposal.summonForm = castForm.elements.summonForm.value || "";
       if (proposal.targets.length > targetLimit(proposal, method, pool)) {
-        byId("cast-target-feedback").textContent = "Too many targets for this slot.";
+        const box = merged && byId("cast-save-targets").querySelector("input:checked");
+        if (box) {
+          box.setCustomValidity("Choose up to " + targetLimit(proposal, method, pool) + " targets for this slot.");
+          box.reportValidity();
+          box.setCustomValidity("");
+        } else byId("cast-target-feedback").textContent = "Too many targets for this slot.";
         return;
       }
       castDialog.close();

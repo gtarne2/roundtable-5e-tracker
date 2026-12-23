@@ -28,6 +28,8 @@ pub struct SpellOptions {
     pub buff: Option<String>,
     /// The creature a summon spell calls, as JSON for the cast dialog (R83).
     pub summon: Option<String>,
+    /// True when a higher slot changes the damage, so the base dice only fit the spell's level.
+    pub upcasts_damage: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,6 +393,7 @@ impl SpellOptions {
             advantage,
             area: area(range, &plain),
             save: spell_save(&plain),
+            upcasts_damage: super::spell_scaling::upcasts_damage(&plain),
             damage_type: damage_type(&plain),
             extra_damage: damage_parts(&plain).map(|[_, second]| second),
             colour: None,
@@ -426,13 +429,9 @@ fn trigger(time: Option<&str>, description: &str) -> Option<String> {
 }
 
 fn slots_for_targets(text: &str, base_level: u8) -> Option<Vec<u32>> {
-    let (base, scaling) = text.split_once("at higher levels")?;
-    let (increase, floor) = scaling.split_once(" for each slot level above ")?;
-    let floor = floor
-        .split_whitespace()
-        .next()?
-        .trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric());
-    if super::spell_scaling::ordinal(floor)? != base_level {
+    let (base, scaling) = super::spell_scaling::upcast_split(text)?;
+    let (increase, floor) = super::spell_scaling::upcast_step(scaling)?;
+    if floor != base_level {
         return None;
     }
     let (singular, plural) = [

@@ -8,7 +8,10 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
   const forms = document.createElement("div");
   section.append(status, correction, forms);
   section.hidden = true;
-  panel.append(section);
+  // A question waiting for this player belongs on the Encounter rail, not in the Party window.
+  const rail = document.getElementById("party-calls");
+  if (rail) rail.before(section);
+  else panel.append(section);
   const answers = {
     attack:{pass:"Pass", hit:"Hit", miss:"Miss"},
     magic_missile:{pass:"Pass", hit:"Damage applies", miss:"Damage prevented"},
@@ -68,7 +71,7 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
 
   function makeCard(window, question, {room_id: room, self_id: player}, number, received) {
     const form = document.createElement("form");
-    form.className = "focus-form party-card party-question";
+    form.className = "focus-form party-card party-call party-question";
     form.dataset.windowId = window.id;
     const heading = document.createElement("strong");
     heading.textContent = "Question " + number + " · " + headings[question];
