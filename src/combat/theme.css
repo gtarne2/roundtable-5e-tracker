@@ -171,7 +171,7 @@ h2 { font-size: 19px; }
 .option-badges > span { background: none; border-color: var(--line-strong); color: var(--muted); font-weight: 500; }
 .option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--text); }
 .option-badges .focus-badge { color: var(--violet); }
-.option-badges .unavailable-badge, .option-unavailable .row-quantity { background: none; border-color: var(--red); color: var(--red); }
+.option-badges .unavailable-badge { background: none; border-color: var(--red); color: var(--red); }
 
 .reference-card { background: none; border-width: 2px 0 0; border-radius: 0; border-color: var(--line-strong); padding-inline: 2px; }
 .journal-columns > div { border-radius: var(--round); }

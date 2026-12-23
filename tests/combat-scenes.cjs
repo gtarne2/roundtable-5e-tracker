@@ -893,11 +893,11 @@ async function runPlayer() {
       windows.render(questions);
     });
     await pool.locator("#attention").click();
-    await folio.getByLabel("Table answer").selectOption("miss");
+    await folio.getByLabel("Answer",{exact:true}).selectOption("miss");
     await folio.getByLabel("Use reaction").selectOption({index:1});
     await close.click();
     await pool.locator("#attention").click();
-    assert.equal(await folio.getByLabel("Table answer").inputValue(),"miss");
+    assert.equal(await folio.getByLabel("Answer",{exact:true}).inputValue(),"miss");
     await folio.getByRole("button",{name:"Send reply"}).click();
     await page.waitForFunction(()=>replies.length===2);
     assert.deepEqual(await page.evaluate(()=>replies.map(r=>r.kind)),["check","reply"]);

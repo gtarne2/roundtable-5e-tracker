@@ -348,7 +348,13 @@
         category.querySelector("h3 span").textContent = count;
       }
     }
-    matches += showFollowups(term);
+    const followups = showFollowups(term);
+    matches += followups;
+    for (const section of active.filter((section) => section.matches("[data-group]"))) {
+      section.classList.toggle("search-hidden", Boolean(term || filteringSpells)
+        && !section.querySelector(".option-row:not(.search-hidden), .stat-card:not(.search-hidden)")
+        && !(section.id === "bonus-action" && followups));
+    }
     byId("no-options").textContent = term ? "No matching options." : "No options to display.";
     byId("no-options").hidden = matches > 0 || (!filteringSpells && !term && (!byId("no-groups").hidden
       || shown === "pinned" || active.some((section) => section.querySelector(":scope > .empty"))));

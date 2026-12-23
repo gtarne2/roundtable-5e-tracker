@@ -235,17 +235,23 @@ fn cantrip_damage(text: &str, level: u32) -> Option<String> {
         .iter()
         .any(|prefix| clause.starts_with(prefix))
     })?;
-    let amounts: Vec<_> = ["5th", "11th", "17th"]
-        .into_iter()
-        .map(|level| {
-            let pattern = format!("{level} level (");
-            let (_, tail) = clause.split_once(&pattern)?;
-            let (dice, _) = tail.split_once(')')?;
-            dice.split(" or ")
-                .map(Dice::parse)
-                .collect::<Option<Vec<_>>>()
-        })
-        .collect::<Option<_>>()?;
+    // 2014 says "5th level (2d6), 11th level (...)"; 2024 says "levels 5 (2d6), 11 (...)".
+    let amounts: Vec<_> = [
+        ["5th level (", "levels 5 ("],
+        ["11th level (", ", 11 ("],
+        ["17th level (", " 17 ("],
+    ]
+    .into_iter()
+    .map(|patterns| {
+        let (_, tail) = patterns
+            .iter()
+            .find_map(|pattern| clause.split_once(pattern))?;
+        let (dice, _) = tail.split_once(')')?;
+        dice.split(" or ")
+            .map(Dice::parse)
+            .collect::<Option<Vec<_>>>()
+    })
+    .collect::<Option<_>>()?;
     let step = clause
         .split_once("increases by ")?
         .1
@@ -298,15 +304,18 @@ fn cantrip_damage(text: &str, level: u32) -> Option<String> {
 }
 
 fn beams(text: &str, level: u32) -> Option<String> {
-    if ![
-        "two beams at 5th level",
-        "three beams at 11th level",
-        "four beams at 17th level",
-        "separate attack roll for each beam",
+    let says = |phrase: &str| text.contains(phrase);
+    let tiers = [
+        ("two", "5th", 5),
+        ("three", "11th", 11),
+        ("four", "17th", 17),
     ]
     .into_iter()
-    .all(|phrase| text.contains(phrase))
-    {
+    .all(|(count, nth, level)| {
+        says(&format!("{count} beams at {nth} level"))
+            || says(&format!("{count} beams at level {level}"))
+    });
+    if !tiers || !says("separate attack roll for each beam") {
         return None;
     }
     let count = 1 + [5, 11, 17]
@@ -343,24 +352,24 @@ fn base_roll(text: &str, label: &str, modifier: Option<i32>) -> Option<(Dice, St
                 .skip(index + 1)
                 .collect::<Vec<_>>()
                 .join(" ");
-            let (modifier_text, tail) =
-                if let Some(tail) = ["+", "plus"].into_iter().find_map(|sign| {
+            let (modifier_text, tail) = if let Some(tail) =
+                ["+", "plus"].into_iter().find_map(|sign| {
                     rest.strip_prefix(sign)?
                         .strip_prefix(" your spellcasting ability modifier")
                 }) {
-                    (
-                        modifier.map_or_else(|| " + spellcasting modifier".into(), signed),
-                        tail,
-                    )
-                } else if let Some((sign, more)) = rest.split_once(' ')
-                    && matches!(sign, "+" | "-")
-                {
-                    let (amount, tail) = more.split_once(' ').unwrap_or((more, ""));
-                    let value = amount.parse::<i32>().ok()?;
-                    (signed(if sign == "-" { -value } else { value }), tail)
-                } else {
-                    (String::new(), rest.as_str())
-                };
+                (
+                    modifier.map_or_else(|| " + spellcasting modifier".into(), signed),
+                    tail,
+                )
+            } else if let Some((sign, more)) = rest.split_once(' ')
+                && matches!(sign, "+" | "-")
+            {
+                let (amount, tail) = more.split_once(' ').unwrap_or((more, ""));
+                let value = amount.parse::<i32>().ok()?;
+                (signed(if sign == "-" { -value } else { value }), tail)
+            } else {
+                (String::new(), rest.as_str())
+            };
             let damage_type = if label == "Damage" {
                 let words = super::words(tail);
                 if words.first() == Some(&"damage") {
@@ -439,6 +448,55 @@ mod tests {
     }
 
     #[test]
+    fn every_bundled_damage_cantrip_scales() {
+        let rules: serde_json::Value =
+            serde_json::from_str(include_str!("../../content/rules/srd-rules.json")).unwrap();
+        let mut read = 0;
+        let mut unread = Vec::new();
+        for entry in rules["entries"].as_array().unwrap() {
+            if entry["kind"] != "spell" || !entry["sub"].as_str().unwrap_or("").contains("cantrip")
+            {
+                continue;
+            }
+            let mut tag = false;
+            let text: String = entry["html"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .filter(|&ch| {
+                    let inside = tag || ch == '<';
+                    tag = inside && ch != '>';
+                    !inside
+                })
+                .collect();
+            let lower = text.to_ascii_lowercase();
+            if !lower.contains("damage")
+                || !lower.contains("when you reach") && !lower.contains("beams at")
+            {
+                continue;
+            }
+            match preview(&text, Some(0), Some(11), Some(3)) {
+                Some(shown) => {
+                    assert!(
+                        shown.roll.starts_with('3'),
+                        "{}: {}",
+                        entry["id"],
+                        shown.roll
+                    );
+                    read += 1;
+                }
+                None => unread.push(entry["id"].as_str().unwrap().to_owned()),
+            }
+        }
+        assert!(read >= 20, "{read}");
+        // These change a weapon's damage and have no roll of their own.
+        assert_eq!(
+            unread,
+            ["srd-5.2.1:spell:shillelagh", "srd-5.2.1:spell:true-strike"]
+        );
+    }
+
+    #[test]
     fn upcast_reads_2014_and_2024_wording() {
         let slot = |text: &str, level: u8, at: usize| {
             preview(text, Some(level), Some(9), Some(3)).unwrap().slots[at - 1].clone()
@@ -453,7 +511,10 @@ mod tests {
         let cure = "A creature you touch regains a number of Hit Points equal to 2d8 plus your spellcasting ability modifier. Using a Higher-Level Spell Slot. The healing increases by 2d8 for each spell slot level above 1.";
         assert_eq!(slot(cure, 1, 2), "Healing: 4d8 + 3");
         let missile = "You create three glowing darts of magical force. A dart deals 1d4 + 1 Force damage to its target. Using a Higher-Level Spell Slot. The spell creates one more dart for each spell slot level above 1.";
-        assert_eq!(slot(missile, 1, 2), "Damage: 4 darts · 1d4 + 1 force per dart");
+        assert_eq!(
+            slot(missile, 1, 2),
+            "Damage: 4 darts · 1d4 + 1 force per dart"
+        );
         let flame = "A creature takes 5d6 Fire damage and 5d6 Radiant damage on a failed save. Using a Higher-Level Spell Slot. The Fire damage and the Radiant damage increase by 1d6 for each spell slot level above 5.";
         assert_eq!(slot(flame, 5, 6), "Damage: 6d6 fire + 6d6 radiant");
         let ice = "A creature takes 2d10 Bludgeoning damage and 4d6 Cold damage on a failed save. Using a Higher-Level Spell Slot. The Bludgeoning damage increases by 1d10 for each spell slot level above 4.";

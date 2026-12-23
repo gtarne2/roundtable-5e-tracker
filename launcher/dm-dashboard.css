@@ -1045,6 +1045,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 /* AC sits between the HP figure and the damage box, where the DM is already looking. */
 .dm-vitals > .dm-ac { align-self: stretch; font-size: 21px; border-right: 1px solid var(--line); padding-inline: 14px; }
 .dm-vitals > .dm-quick-hp + .dm-stat { margin-left: auto; }
+.dm-vitals > .dm-stat input.dm-init { width: 3.4em; min-height: 0; padding: 0 4px; font: inherit; font-weight: 700; text-align: center; }
 .dm-hp-figure { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; gap: 0 10px; min-width: 104px; }
 .dm-hp-figure > .dm-hp-text { grid-column: 1 / -1; font-size: 15px; }
 .dm-hp-figure > strong { font: 700 30px/1.1 var(--serif); color: var(--green); white-space: nowrap; }

@@ -281,7 +281,13 @@ const companionControls = (() => {
     const summary = node("summary");
     summary.dataset.pickCompanion = card.id;
     const stats = [hp, card.temporary > 0 ? "+" + card.temporary + " temp HP" : "", card.armor ? "AC " + card.armor : ""];
-    summary.append(node("strong", card.name), node("small", stats.filter(Boolean).join(" · ")));
+    const line = node("small", stats.filter(Boolean).join(" · "));
+    if (card.currentHp === 0) {
+      const down = node("span", hp);
+      down.className = "companion-down";
+      line.replaceChildren(down, line.textContent.slice(hp.length));
+    }
+    summary.append(node("strong", card.name), line);
     if (card.maxHp > 0 && card.currentHp != null) {
       const health = node("meter");
       health.max = card.maxHp;

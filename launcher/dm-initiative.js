@@ -418,10 +418,8 @@ function setupDmInitiative(request, refresh) {
           return;
         }
       }
-      const players = targets.some(id => room.combat.rows.find(r => r.id === id && !r.enemy));
-      status.textContent = (rolled ? rolled + ". " : "") + label + " is under Area spells to resolve."
-        + (request.save && players ? " Players roll their saves on their sheets." : "")
-        + (targets.some(id => room.combat.rows.find(r => r.id === id && r.enemy)) ? " Check the enemies, then Apply." : "");
+      // The Area spells box says what is left to do.
+      status.textContent = rolled ? rolled + "." : "";
       queueMicrotask(() => el("dm-areas").scrollIntoView({block: "nearest", behavior: "smooth"}));
     } else groupStatus.textContent = status.textContent;
   };
@@ -544,7 +542,33 @@ function setupDmInitiative(request, refresh) {
     line.append(figure);
     return line;
   }
-  let cardKey, draftRow, foldTurn;
+  let cardKey, draftRow, foldTurn, initBox, redrawing;
+  // A player's initiative, editable once they're seated. The same box goes back in on every
+  // redraw, so a refresh leaves what is being typed and the cursor alone.
+  function playerInit(row) {
+    if (initBox?.row !== row.id) {
+      const input = Object.assign(document.createElement("input"), {type:"number", step:1, min:-20, max:99, className:"dm-init"});
+      const stat = make("label", null, "dm-stat");
+      stat.append(icon("dice-twenty-faces-twenty"), make("span", "Init", "dm-stat-label"), input);
+      const member = row.damage_recipient;
+      const send = async () => {
+        const score = input.valueAsNumber, was = input.defaultValue;
+        if (!Number.isInteger(score) || !input.checkValidity()) { input.value = was; return; }
+        if (score === Number(was)) return;
+        input.defaultValue = input.value;
+        if (!await change({kind:"seat", member, score})) input.value = input.defaultValue = was;
+      };
+      input.onkeydown = event => { if (event.key === "Enter") send(); };
+      // Taking the card apart to redraw it also blurs the box; that is not the DM leaving it.
+      input.onblur = () => { if (!redrawing) send(); };
+      initBox = {row:row.id, stat, input};
+    }
+    const {input} = initBox;
+    input.setAttribute("aria-label", "Initiative for " + shownName(row));
+    if (input.value === input.defaultValue) input.value = row.score;
+    input.defaultValue = row.score;
+    return initBox.stat;
+  }
   function renderEnemyCard(row) {
     // A typed amount and damage type belong to the creature they were typed for.
     if (row?.id !== draftRow) {
@@ -568,8 +592,12 @@ function setupDmInitiative(request, refresh) {
     }
     // Keep the cursor in the damage box when a refresh redraws the card.
     const typing = document.activeElement?.matches(".dm-hp-amount") && card.contains(document.activeElement);
+    const typingInit = initBox && document.activeElement === initBox.input && row?.id === initBox.row;
+    redrawing = true;
     card.replaceChildren();
+    redrawing = false;
     queueMicrotask(() => {
+      if (typingInit) initBox.input.focus({preventScroll:true});
       if (typing) card.querySelector(".dm-hp-amount")?.focus({preventScroll:true});
       for (const fold of card.querySelectorAll("details > summary")) if (open.has(fold.textContent.replace(/ \(\d+\)$/, ""))) fold.parentElement.open = true;
     });
@@ -595,7 +623,7 @@ function setupDmInitiative(request, refresh) {
           armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(vitals.effective_ac)));
           stats.append(armor);
         }
-        if (row.damage_recipient) stats.append(playerHp(row));
+        if (row.damage_recipient) stats.append(playerHp(row), playerInit(row));
         stats.append(meter(vitals.current_hp, vitals.max_hp));
         card.append(stats);
         const tags = make("div", null, "dm-tags");
@@ -611,7 +639,11 @@ function setupDmInitiative(request, refresh) {
         if (vitals.inspiration) tags.append(iconTag(null, "★ Inspiration", "dm-tag dm-inspired"));
         if (tags.childElementCount) card.append(tags);
       }
-      if (row.damage_recipient && !vitals) card.append(playerHp(row));
+      if (row.damage_recipient && !vitals) {
+        const line = make("div", null, "dm-vitals");
+        line.append(playerHp(row), playerInit(row));
+        card.append(line);
+      }
       if (row.damage_recipient && !vitals?.inspiration) card.append(dmInspireButton(room, row.damage_recipient));
       const details = member?.inspection?.details;
       if (details) {
@@ -1608,7 +1640,7 @@ function setupDmInitiative(request, refresh) {
         areaChoices.set(id, choice);
         const tr = make("tr");
         tr.append(make("td", label.get(target) + (row.enemy && !row.enemy.revealed ? " (hidden)" : "")));
-        tr.append(make("td", !area.save ? "—" : theirs ? (room.members?.find(m => m.member_id === row.damage_recipient)?.online === false ? "Offline" : "Rolling on their sheet") : total === null ? (companion ? "At the table" : bonus !== null ? "Not rolled (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + ")" : "Unknown bonus") : "d20 " + roll.d20 + (bonus >= 0 ? " + " : " − ") + Math.abs(bonus) + " = " + total));
+        tr.append(make("td", !area.save ? "—" : theirs ? (room.members?.find(m => m.member_id === row.damage_recipient)?.online === false ? "Offline" : "") : total === null ? (companion ? "At the table" : bonus !== null ? "Not rolled (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + ")" : "Unknown bonus") : "d20 " + roll.d20 + (bonus >= 0 ? " + " : " − ") + Math.abs(bonus) + " = " + total));
         const outcome = document.createElement("select");
         outcome.setAttribute("aria-label", "Outcome for " + label.get(target));
         if (!choice.outcome) outcome.append(new Option("Choose…", ""));

@@ -143,7 +143,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
     ].filter(Boolean).join(" · ") : "";
     const current = room?.combat.running && row?.id === room.combat.current;
     let available = false;
-    if (power && !counter.spent && counter.remaining !== 0) {
+    if (power && !counter.spent && counter.remaining !== 0 && !down(power)) {
       available = policy.cost === "manual"
         || policy.cost === "legendary" && state.legendary_left >= policy.legendary
         || policy.cost === "reaction" && state.reaction
@@ -173,9 +173,12 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
     }
   }
 
+  // At 0 HP only reactions and hand-tracked abilities, such as a death burst, are left.
+  const down = power => row.enemy?.hp === 0 && ["action", "bonus", "legendary"].includes(power.policy.cost);
   // Why Use is greyed. A spent recharge ability has its own line.
   function whyNot(power) {
     const {policy, counter} = power, state = row.actions;
+    if (down(power)) return "It's down.";
     if (counter.spent) return "";
     if (counter.remaining === 0) return "No uses left.";
     if (policy.cost === "legendary") return !state.legendary_max ? "" : "Not enough legendary uses left.";
@@ -191,12 +194,13 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
     const spells = power && /spellcasting/i.test(power.name) ? monsterAssist.savePresets(row.enemy?.template)
       .filter(preset => power.text.toLowerCase().includes(preset.label.replace(/ \(level \d+\)$/, "").toLowerCase())) : [];
     box.hidden = !spells.length;
-    const key = JSON.stringify([row?.id, spells.map(spell => spell.label), busy]);
+    const off = busy || Boolean(power && down(power));
+    const key = JSON.stringify([row?.id, spells.map(spell => spell.label), off]);
     if (key === spellKey) return;
     spellKey = key;
     const actor = row?.id;
     box.replaceChildren(make("span", "Damage several:"), ...spells.map(spell =>
-      Object.assign(controlButton(spell.label, () => areaDamage(actor, spell.label, power.policy.cost)), {disabled:busy})));
+      Object.assign(controlButton(spell.label, () => areaDamage(actor, spell.label, power.policy.cost)), {disabled:off})));
   }
   el("dm-recharged").onclick = () => {
     const power = rule();
@@ -341,8 +345,12 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       const between = text.slice(end, hit.at);
       end = hit.end;
       if (slots.length && /^(?: attacks?)? or (?:its )?$/.test(between)) { slots.at(-1).options.push(hit.id); continue; }
-      const said = between.match(/\b(?:one|two|three|four|five|six|seven|eight|\d+)\b/g)?.pop();
-      slots.push({count:said ? numbers[said] ?? Number(said) : 1, options:[hit.id]});
+      let said = between.match(/\b(?:one|two|three|four|five|six|seven|eight|\d+)\b/g)?.pop();
+      // The Hydra: "as many Bite attacks as it has heads", and a trait says how many it has.
+      if (/\bas many\b/.test(between) && /^(?: attacks)? as it has heads\b/.test(text.slice(hit.end))) {
+        said = (row?.enemy?.template?.monster.stats.traits || []).map(trait => /\bhas (\w+) heads\b/i.exec(trait.text)?.[1]).find(Boolean)?.toLowerCase();
+      }
+      slots.push({count:numbers[said] || Number(said) || 1, options:[hit.id]});
     }
     return slots.flatMap(slot => Array.from({length:slot.count}, () => ({id:slot.options[0], options:slot.options})));
   }
@@ -494,7 +502,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         // An ability with nothing to roll was simply used.
         if (!strike.target && !strike.target_note && ruling === "table" && !window && !result && asksOf(power, actions.rules).kind === "none") return;
         const line = make("p", [
-          "Strike " + number, target,
+          "Strike " + number, power && power.name !== entry.name ? plainName(power.name) : "", target,
           strike.attack_roll == null || crit && !strike.attack_roll.digital ? "" : "Natural " + strike.attack_roll.natural,
           strike.attack_roll?.digital_total == null ? "" : "Digital total " + strike.attack_roll.digital_total,
           strike.total === null ? "" : "Total " + strike.total, ruling === "table" && result ? "" : crit ? "Critical hit" : outcomes[ruling]
@@ -507,11 +515,11 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         const windowEdit = edit => ({kind:"strike_window", action_id:actionId, strike_id:strike.id, edit});
         if (window) {
           const description = {
-            pending:"Waiting for reply", answered:"Reply received", stale:"Trigger stale · resolve at the table",
-            canceled:"Question canceled", final:"Ruling finalized"
+            pending:"Waiting for reply", answered:"Reply received", stale:"Out of date · settle it aloud",
+            canceled:"Question canceled", final:"Settled"
           }[phase];
           line.append(" · " + description);
-          if (window.reply) line.append(" · " + (outcomes[window.reply.answer] || "Passed")
+          if (window.reply) line.append(" · " + (outcomes[window.reply.answer] || "No answer")
             + (window.reply.reacted ? " · Reaction used" : ""));
           if (window.resolution.override_note) line.append(" · " + window.resolution.override_note);
         }
@@ -525,10 +533,11 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
           if (["pending","answered"].includes(phase)) {
             control("Cancel question on strike " + number, () => change(windowEdit({kind:"cancel", window:window.reference})));
           }
-          control("Record spoken ruling for strike " + number, () => open("Spoken ruling · " + target, "Save override", box => {
-            const outcome = field(box, "Final ruling", select(outcomes, ruling));
-            const note = field(box, "Private override reason", text(1000,true,true));
-            return () => windowEdit({kind:"override", window:window.reference, outcome:outcome.value, note:note.value.trim()});
+          const answer = "Enter their answer for strike " + number;
+          control(answer, () => open(answer + " · " + target, "Save", box => {
+            const outcome = field(box, {save:"Save", attack:"Attack"}[window.question] || "Result", select(outcomes, ruling));
+            const note = field(box, "Note (optional)", text(1000,true));
+            return () => windowEdit({kind:"override", window:window.reference, outcome:outcome.value, note:note.value.trim() || "Told at the table"});
           }, true));
         } else if (ruling === "miss" || result?.kind === "no_damage") {
           line.append(" · No damage");
@@ -546,7 +555,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         }
         // A hit's damage can be sent while its text still asks for a save, such as a Ghoul's claws.
         const rider = result?.kind === "sent" && /saving throw/i.test(power?.text || "") && asksOf(power, actions.rules).kind === "attack";
-        if ((!result || rider) && member && (!phase || ["stale","canceled"].includes(phase))
+        if ((!result || rider) && ruling !== "miss" && member && (!phase || ["stale","canceled"].includes(phase))
             && (strike.target === member.member_id || board.rows.some(r => r.id === strike.target))) {
           control((phase ? "Ask again for strike " : "Ask player for strike ") + number,
             () => open("Ask player · " + member.name, "Send question", box => {
@@ -1066,13 +1075,13 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
             hint(target, armor == null ? "" : "AC " + armor);
             strike.update();
           };
-          // The first pick in a multiattack carries to later strikes the DM hasn't aimed yet.
+          // The first strike's pick carries to later strikes the DM hasn't aimed yet.
           entry.follows = () => entry.auto || !target.value;
           entry.aim = value => { target.value = value; entry.auto = true; entry.update(); };
           target.onchange = () => {
             entry.auto = false;
             entry.update();
-            if (!freeform || attackLike) {
+            if ((!freeform || attackLike) && entry === entries[0]) {
               for (const later of entries.slice(entries.indexOf(entry) + 1)) if (later.follows()) later.aim(target.value);
             }
           };

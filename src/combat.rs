@@ -737,7 +737,9 @@ impl CombatSheet {
         // when they start from the same roll.
         if let Some(preview) = preview.filter(|preview| {
             preview.label != "Damage"
-                || damage.as_ref().is_none_or(|own| preview.roll.starts_with(own.as_str()))
+                || damage
+                    .as_ref()
+                    .is_none_or(|own| preview.roll.starts_with(own.as_str()))
         }) {
             if damage.is_none() || preview.label != "Damage" {
                 option.detail(preview.label, Some(preview.roll));
@@ -1417,7 +1419,23 @@ fn dice_in(text: &str) -> Vec<&str> {
                     && sides.bytes().all(|ch| ch.is_ascii_digit())
             })
         })
-        .filter(|token| seen.insert(token.to_ascii_lowercase()))
+        .map(|token| {
+            // Keep a flat bonus with its dice: "2d4 + 2" is not "2d4".
+            let start = token.as_ptr() as usize - text.as_ptr() as usize;
+            let after = &text[start + token.len()..];
+            let bonus = after
+                .trim_start()
+                .strip_prefix(['+', '-', '−'])
+                .map(str::trim_start)
+                .and_then(|number| {
+                    let rest = number.trim_start_matches(|ch: char| ch.is_ascii_digit());
+                    (rest.len() < number.len()
+                        && !rest.starts_with(|ch: char| ch.is_ascii_alphanumeric()))
+                    .then_some(rest)
+                });
+            bonus.map_or(token, |rest| &text[start..text.len() - rest.len()])
+        })
+        .filter(|roll| seen.insert(roll.to_ascii_lowercase()))
         .collect()
 }
 
@@ -1563,4 +1581,19 @@ fn words(text: &str) -> Vec<&str> {
     text.split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dice_keep_their_flat_bonus() {
+        assert_eq!(
+            super::dice_in("You regain 2d4 + 2 hit points."),
+            ["2d4 + 2"]
+        );
+        assert_eq!(
+            super::dice_in("1d8+3 slashing, or 2d6 + 1d4, or 1d6 - 1 (1d4 + your modifier)"),
+            ["1d8+3", "2d6", "1d4", "1d6 - 1"]
+        );
+    }
 }

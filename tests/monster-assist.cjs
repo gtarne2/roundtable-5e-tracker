@@ -193,7 +193,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   const prompt = player.getByRole("region",{name:"DM questions"});
   // The question sits on the Encounter rail, behind the Session dialog the sheet opened with.
   await player.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
-  await prompt.getByLabel("Table answer").selectOption("hit");
+  await prompt.getByLabel("Answer",{exact:true}).selectOption("hit");
   await prompt.getByRole("button",{name:"Send reply"}).click();
   await history(multi.input.id).getByRole("button",{name:"Use reply on strike 1"}).click();
   await damage(multi,1);

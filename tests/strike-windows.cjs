@@ -122,19 +122,21 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   const prompt = (page, ref) => page.locator('form[data-window-id="' + ref.id + '"]');
   async function choose(page,ref,answer,reaction=false) {
     const form = prompt(page,ref);
-    await form.getByLabel("Table answer").selectOption(answer);
+    const save = {save_success:"Saved",save_failure:"Failed"}[answer];
+    if (save) return form.getByRole("button",{name:save,exact:true});
+    await form.getByLabel("Answer",{exact:true}).selectOption(answer);
     if (reaction) await form.getByLabel("Use reaction").selectOption({index:1});
     return form.getByRole("button",{name:"Send reply",exact:true});
   }
   async function override(i,ruling) {
     await showHistory();
     const state = await currentWindow(i);
-    const label = {stale:"Trigger stale",answered:"Reply received",canceled:"Question canceled"}[state.resolution.kind];
+    const label = {stale:"Out of date · settle it aloud",answered:"Reply received",canceled:"Question canceled"}[state.resolution.kind];
     if (label) await history.getByText(new RegExp("Strike " + (i+1) + " · .*" + label)).waitFor();
-    await history.getByRole("button",{name:"Record spoken ruling for strike "+(i+1),exact:true}).click();
-    await dialog.getByLabel("Final ruling").selectOption(ruling);
-    await dialog.getByLabel("Private override reason").fill("Private adjudication marker");
-    await button("Save override").click();
+    await history.getByRole("button",{name:"Enter their answer for strike "+(i+1),exact:true}).click();
+    await dialog.getByLabel({save:"Save",attack:"Attack"}[state.question] || "Result",{exact:true}).selectOption(ruling);
+    await dialog.getByLabel("Note (optional)").fill("Private adjudication marker");
+    await dialog.getByRole("button",{name:"Save",exact:true}).click();
     await dialog.waitFor({state:"hidden",timeout:10000}).catch(async error => {
       throw Error((await dialog.locator("[role=status]").textContent()) || error.message);
     });
@@ -160,7 +162,7 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   await sheet.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
   const firstForm = prompt(sheet,first);
   await choose(sheet,first,"miss",true);
-  const firstAnswer = firstForm.getByLabel("Table answer");
+  const firstAnswer = firstForm.getByLabel("Answer",{exact:true});
   const firstReaction = firstForm.getByLabel("Use reaction");
   await firstAnswer.focus();
   const firstLabel = await firstForm.locator("strong").innerText();
@@ -263,7 +265,6 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   await observer.stop();
   const offline = await ask(2,"save");
   const canceled = await ask(3,"save");
-  await choose(sheet,canceled,"save_failure");
   await showHistory();
   await history.getByRole("button",{name:"Cancel question on strike 4",exact:true}).click();
   await phase(3,"canceled");
@@ -273,8 +274,11 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   assert.equal((await reply(guest,canceled,"save_failure")).ok,false);
   await phase(3,"pending");
   await prompt(sheet,canceled).waitFor({state:"detached"});
-  assert.equal(await prompt(sheet,replacement).getByLabel("Table answer").inputValue(),"pass");
-  await prompt(sheet,replacement).getByRole("button",{name:"Send reply",exact:true}).click();
+  const saveCard = prompt(sheet,replacement);
+  await saveCard.getByRole("button",{name:"No answer",exact:true}).waitFor();
+  assert.deepEqual(await saveCard.getByRole("button").allInnerTexts(),["Saved","Failed","No answer"]);
+  assert.equal(await saveCard.locator("select").count(),0);
+  await saveCard.getByRole("button",{name:"No answer",exact:true}).click();
   assert.equal((await phase(3,"answered")).reply.answer,"pass");
   await override(3,"miss");
   await edit({kind:"next"});

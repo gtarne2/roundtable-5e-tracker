@@ -87,6 +87,13 @@ const encounterTracker = (() => {
     return [...all.values()].filter((resource) => includeRemoved || !progress.removedResources?.includes(resource.key));
   }
 
+  const slotPool = /^(Spell slot|Pact Magic slot):/;
+  // With nothing pinned the bar shows every slot level first, then other pools, up to eight.
+  function barPools(progress) {
+    return resourceList(progress).sort((a, b) => slotPool.test(b.key) - slotPool.test(a.key));
+  }
+  const defaultPins = (pools) => pools.slice(0, 8).map((pool) => pool.key);
+
   function initialHp(baseline = hpBaseline) {
     const match = /^(\d+)(?:\s*\/\s*(\d+)|(?:\s+max)?)$/i.exec(baseline.trim());
     if (!match) return null;
@@ -358,13 +365,13 @@ const encounterTracker = (() => {
     const focusList = allResources.contains(focused) ? allResources : resources.contains(focused) ? resources : null;
     resources.replaceChildren();
     allResources.replaceChildren();
-    const pools = resourceList(progress);
-    const shown = new Set(pinnedResources ?? pools.slice(0, 3).map((resource) => resource.key));
+    const pools = barPools(progress);
+    const shown = new Set(pinnedResources ?? defaultPins(pools));
     for (const resource of pools) {
       const used = progress.used[resource.key] || 0;
       const remaining = Math.max(0, resource.capacity - used);
       const item = html("li");
-      const spellSlot = /^(Spell slot|Pact Magic slot):/.test(resource.key);
+      const spellSlot = slotPool.test(resource.key);
       item.classList.toggle("spell-slot-pool", spellSlot);
       const label = html(resource.key.startsWith("Feature:") || resource.key === moxieKey ? "button" : "span", resource.name);
       if (label.tagName === "BUTTON") {
@@ -651,7 +658,7 @@ const encounterTracker = (() => {
     if (!control) return;
     const {action, key} = control.dataset;
     if (action === "pin") {
-      const pins = new Set(layoutPreferences.pinnedResources() ?? resourceList(get(previewEncounter.current())).slice(0, 3).map((pool) => pool.key));
+      const pins = new Set(layoutPreferences.pinnedResources() ?? defaultPins(barPools(get(previewEncounter.current()))));
       if (!pins.delete(key)) pins.add(key);
       layoutPreferences.setPinnedResources([...pins]);
       render();
