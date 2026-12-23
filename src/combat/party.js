@@ -669,6 +669,7 @@ function initiativeWriter(request) {
         button(state.open ? "Replace invite" : "Open invitations","rotate",undefined,menu);
         if (state.open) button("Close invitations","seal",undefined,menu);
         button("End room","end","End membership for everyone in this room?",menu);
+        menu.lastElementChild.classList.add("dm-danger-quiet");
       }
     } catch {
       view = null;

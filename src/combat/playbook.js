@@ -518,7 +518,7 @@ const playbook = (() => {
       else sessionView.restoreDisclosure(details);
     }
     list.replaceChildren();
-    if (!tracked.length) list.append(make("p", "Track a trait, effect, or imbuement."));
+    if (!tracked.length) list.append(make("p", "Nothing tracked."));
     const activeInfusions = state.progress?.infusions || [];
     byId("known-infusion-heading").textContent = `Artificer infusions · ${knownInfusions.filter(([id]) => activeInfusions.includes(id)).length} active`;
     const infusionList = byId("known-infusion-list");

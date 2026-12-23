@@ -52,6 +52,7 @@
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Screen</legend>
+      <label><input type="checkbox" id="dm-show-ac" checked> Show AC in overview</label>
       <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
       <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
     </fieldset>
@@ -118,7 +119,6 @@
   <section class="dm-panel dm-party" aria-labelledby="party-overview-heading">
     <div class="panel-heading">
       <h2 id="party-overview-heading"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg>Party overview</h2>
-      <label class="dm-switch"><input type="checkbox" id="dm-show-ac" checked> Show AC in overview</label>
     </div>
     <div id="dm-empty" class="dm-empty" role="status">Waiting for players to join.</div>
     <p class="dm-hint" id="dm-join-hint">Use <strong>Copy invite</strong> above and send it to your players. They join from the launcher with <strong>Party… → Join</strong>.</p>
@@ -405,12 +405,15 @@
       <label>HP <input name="hp" type="number" min="0" max="4294967295"></label>
       <label>AC <input name="ac" type="number" min="-2147483648" max="2147483647"></label>
     </div>
-    <div class="dm-controls" id="monster-source-locator">
-      <label>Source entry ID <input name="entry_id"></label>
-      <label>Source page <input name="page" type="number" min="1" max="4294967295"></label>
-      <label>Source section <input name="section"></label>
-      <label>Source entry version <input name="entry_version"></label>
-    </div>
+    <details id="monster-source-locator">
+      <summary>Source</summary>
+      <div class="dm-controls">
+        <label>Source entry ID <input name="entry_id"></label>
+        <label>Source page <input name="page" type="number" min="1" max="4294967295"></label>
+        <label>Source section <input name="section"></label>
+        <label>Source entry version <input name="entry_version"></label>
+      </div>
+    </details>
     <details>
       <summary>Add a rule or action</summary>
       <div class="dm-controls">
@@ -488,14 +491,14 @@
       <label class="dm-group-what">What it is <input name="label" maxlength="80" autocomplete="off" placeholder="Fireball"></label>
       <label>Damage <input name="amount" required autocomplete="off" placeholder="28 or 8d6" title="A number, or dice such as 8d6 or 2d10+4 to roll it here"></label>
       <label>Type <select name="type"></select></label>
-      <div class="dm-group-second"><label>Second damage <input name="extraAmount" autocomplete="off" placeholder="4d6" title="Only for two damage types, such as Ice Storm's cold or Flame Strike's radiant. A number or dice."></label><label>Second type <select name="extraType"></select></label><p class="dm-group-second-hint">For two damage types, such as Ice Storm (bludgeoning and cold). Saves halve each part and resistances apply to each.</p></div>
+      <details class="dm-group-second" id="dm-group-second"><summary>Second damage type</summary><div><label>Second damage <input name="extraAmount" autocomplete="off" placeholder="4d6" title="Only for two damage types, such as Ice Storm's cold or Flame Strike's radiant. A number or dice."></label><label>Second type <select name="extraType"></select></label></div></details>
       <label>Save <select name="ability"><option value="">No save</option><option value="strength">Strength</option><option value="dexterity">Dexterity</option><option value="constitution">Constitution</option><option value="intelligence">Intelligence</option><option value="wisdom">Wisdom</option><option value="charisma">Charisma</option></select></label>
       <label class="dm-group-save">DC <input type="number" name="dc" min="1" max="40" placeholder="15"></label>
       <label class="dm-group-save">On a success <select name="success"><option value="half">Half damage</option><option value="none">No damage</option></select></label>
       <label class="dm-check dm-group-magic"><input type="checkbox" name="nonmagical"> Not magical</label>
     </div>
   </details>
-  <p class="dm-custom-hint">Players roll their own saves on their sheets and take the damage there. Enemies' saves, resistances and immunities are worked out for you to check before Apply.</p>
+  <p class="dm-custom-hint">Players save and take damage on their own sheets. You check the enemies' results before Apply.</p>
   <div class="dm-dialog-actions"><button class="dm-primary"><span class="icon ri" data-icon="fire" aria-hidden="true"></span><span>Send</span></button><button type="button" data-close>Cancel</button></div>
   <p role="status"></p>
 </form></dialog>

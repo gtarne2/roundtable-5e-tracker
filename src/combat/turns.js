@@ -276,6 +276,7 @@ const encounterTracker = (() => {
     const hp = progress.hp || initialHp();
     byId("encounter-hp").textContent = displayHp(hp);
     const temporary = hp?.temporary ? ` · ${hp.temporary} temporary HP` : "";
+    byId("damage-hp").dataset.unset = String(!hp);
     byId("damage-hp").textContent = hp ? `Current HP: ${displayHp(hp)}${temporary}` : "Set HP on the combat sheet to apply damage to it.";
     hpForm.elements.current.value = hp?.current ?? "";
     hpForm.elements.max.value = hp?.max ?? "";

@@ -1968,4 +1968,10 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] dialog { border-color: var(--line-strong); }
 :root[data-palette="light"] .sidebar-reference > section > .rail-heading { background-color: var(--base); }
 :root[data-palette="light"] .feature-row { background: none; border-color: var(--line); }
+:root[data-palette="light"] input[type=checkbox], :root[data-palette="light"] input[type=radio] { accent-color: var(--gold); }
+:root[data-palette="light"] input[type=file]::file-selector-button { color: var(--text); background-color: var(--raised); border-color: var(--line-strong); }
+:root[data-palette="light"] #damage-hp[data-unset="true"] { color: var(--muted); }
+:root[data-palette="light"] .dm-group-second > summary { color: var(--gold); }
+:root[data-palette="light"] .party-room-menu button.dm-danger-quiet { color: var(--red); }
+:root[data-palette="light"] .companion-more > summary { color: var(--muted); }
 /* light-palette:end */

@@ -390,7 +390,7 @@ fn render_currency(html: &mut String, currency: Option<&AuroraCurrency>) {
         }
         html.push_str("></label>");
     }
-    html.push_str("</div><div class=\"currency-save\"><button class=\"gold-button\" type=\"submit\">Export Aurora copy</button><p id=\"currency-save-status\" role=\"status\"></p></div></fieldset></form>");
+    html.push_str("</div><div class=\"currency-save\"><button type=\"submit\">Export Aurora copy</button><p id=\"currency-save-status\" role=\"status\"></p></div></fieldset></form>");
     html.push_str("<script type=\"application/json\" id=\"aurora-currency-file\">[");
     json_string(html, &currency.filename);
     html.push_str(",[");
