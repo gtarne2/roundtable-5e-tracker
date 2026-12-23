@@ -226,14 +226,6 @@ function groveTrees(s,torch){
   branch(V(...spine[5]),V(-2.93,.69,1.17),.152,2);
   branch(V(...spine[6]),V(-1.43,-.42,1.26),.084,1);
   branch(V(...spine[4]),V(-.06,1.14,-1.9),.211,2);
-  // Skywell's slips need somewhere to hang: one long bough reaching out over the pool.
-  if(s.view.document.body.classList.contains("skywell")){
-    const reach=[[1.3,5.55,-4.75],[-.55,5.72,-3.3],[-2.5,5.58,-2.45],[-3.9,5.36,-2.2],[-4.9,5.04,-2.15]].map(p=>V(...p));
-    line(wood,reach.map(p=>p.toArray()),u=>.13*(1-u)**1.1+.014,bark,"BARK",40,9);
-    for(let i=0;i<reach.length-1;i++)boughs.push({points:[reach[i],reach[i].clone().lerp(reach[i+1],.5),reach[i+1]],r:.13*(1-i/4)**1.1+.014});
-    for(const [i,u,size] of [[1,.2,.5],[1,.8,.42],[2,.55,.46],[3,.3,.36],[3,.95,.4]])
-      tuft(reach[i].clone().lerp(reach[i+1],u).add(V(0,.2,-.12)),size);
-  }
   // A few narrow sprays from the maple below frame the near lip.
   line(wood,[[-10.6,.052,7.49],[-9.1,.72,7.32],[-8.64,.84,7.26],[-8.19,1.13,7.07]],t=>.11*(1-t)+.012,bark,"BARK",19,9);
   for(let i=0;i<6;i++){

@@ -728,7 +728,6 @@ async function skywellDm({page, scene, board, state, writes, offerWrites, errors
   Object.assign(board, {current:"1", next:player.id, round:4, revision:board.revision + 1});
   await scene.locator('.float.active[aria-label^="Ogre · 2"]').waitFor({state:"attached"});
   assert.equal(await scene.locator(".float.aimed").count(), 0, "the last turn's target is cleared");
-  await tap(scene.locator("#slip-spot"));
   await scene.locator(".slip").filter({hasText:"Thunder"}).click();
   await note.filter({hasText:"Thunder"}).waitFor();
   assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);

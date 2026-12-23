@@ -2,10 +2,10 @@
 
 // The guardian keeps the table's post. A note waiting for the viewer stands on a
 // lacquer tray beside its paw with its title written on it, and the viewer's
-// abilities hang by name from the maple. Picking one of those small slips brings
-// big ones down on longer cords. The page sets `data-notes` and `data-slips` on
-// the body. Invisible buttons (#note-spot, #slip-spot and, while the big slips
-// are down, `#slips.strung button`) follow the papers on screen.
+// abilities hang by name from the maple, and the one pointed at grows to show its
+// cost. The page sets `data-notes` and `data-slips` on the body. Invisible
+// buttons (#note-spot, `#slips.strung button` on a wide screen, #slip-spot on a
+// narrow one) follow the papers on screen.
 function foxCourier(s){
   const {T,scene,view,camera,V,group,mesh,grid,line,ball,box,glow,bake,blend}=s;
   const {sin,cos,PI,min,max,exp,abs}=Math;
@@ -134,43 +134,42 @@ function foxCourier(s){
   });
   const lit=glow(scene,middle.x,middle.y,middle.z+.2,3.6,2.2,0xffc06a,0);
 
-  // The big slips: what the small ones say, lowered where it can be read. Each is a
-  // paper on a cord from a real bough, with the page's button laid over it.
-  const DEPTH=-1.9,TOP=4.34,GAP=.08;
-  const SIZE={ability:[.96,2.55],tag:[.56,1.4]};
-  const bigSheet=(kind)=>sheet(kind==="tag"?144:236,kind==="tag"?360:624,(c,w,h,name,hint,ready)=>{
-    c.fillStyle=red;c.fillRect(0,0,w,30);c.fillRect(0,h-20,w,20);
-    c.fillStyle="#2a120c";c.beginPath();c.arc(w/2,15,7,0,7);c.fill();
+  // The wide screen's slips. Each is a paper on a cord from a real bough, with the
+  // page's button laid over it. The one pointed at grows and turns up its cost.
+  const DEPTH=.6,TOP=4.66,GAP=.045;
+  const SIZE={ability:[.365,1.5],tag:[.295,.92]};
+  const hungSheet=kind=>sheet(kind==="tag"?112:128,kind==="tag"?346:524,(c,w,h,name,hint,ready)=>{
+    c.fillStyle=red;c.fillRect(0,0,w,24);c.fillRect(0,h-16,w,16);
+    c.fillStyle="#2a120c";c.beginPath();c.arc(w/2,12,6,0,7);c.fill();
     c.textAlign="center";c.textBaseline="middle";
     const down=(words,x,most,lines,colour,width)=>{
-      c.save();c.translate(x,h/2+5);c.rotate(PI/2);
-      const text=fit(c,words,h-84,width,most,lines);
+      c.save();c.translate(x,h/2+4);c.rotate(PI/2);
+      const text=fit(c,words,h-68,width,most,lines);
       c.fillStyle=colour;
       text.rows.forEach((row,i)=>c.fillText(row,0,(i-(text.rows.length-1)/2)*text.size));
       c.restore();
     };
-    if(!hint)down(name,w/2,kind==="tag"?62:104,2,ink,w-30);
+    if(!hint)down(name,w/2,kind==="tag"?60:80,1,ink,w-14);
     else{
-      down(name,w*.63,104,2,ink,w*.62);
-      down(hint,w*.17,42,1,"#7a3e28",w*.24);
+      down(name,w*.64,66,1,ink,w*.56);
+      down(hint,w*.2,34,1,"#7a3e28",w*.3);
     }
     if(!ready){c.fillStyle="#4a3d5496";c.fillRect(0,0,w,h)}
   });
-  const big={ability:[],tag:[]};
+  const hung={ability:[],tag:[]};
   function make(kind){
     const [w,h]=SIZE[kind];
     const cord=group(scene);
-    line(cord,[[0,0,0],[0,-.5,0],[0,-1,0]],.0125,0xc52f2a,"SILK",2,5);
-    const knot=s.ring(scene,0,0,0,.075,.018,0xc52f2a,"SILK",18);
-    const page=bigSheet(kind);
+    line(cord,[[0,0,0],[0,-.5,0],[0,-1,0]],.0105,0xc52f2a,"SILK",2,5);
+    const knot=s.ring(scene,0,0,0,.06,.014,0xc52f2a,"SILK",18);
+    const page=hungSheet(kind);
     const paper=group(scene);
-    // Left out of the reflection: mirrored lettering only muddies the water.
-    mesh(paper,grid(3,14,(u,v)=>[(u-.5)*w,-h*(1-v),.07*sin((1-v)*3.4)*(1-v)],0xffffff),page.material).layers.set(2);
-    const light=glow(scene,0,0,0,w*2.1,h*1.25,0xffc06a,0);
-    const item={cord,knot,paper,page,light,w,h};
-    item.show=on=>{cord.visible=knot.visible=paper.visible=on;if(!on)light.visible=false};
+    mesh(paper,grid(3,14,(u,v)=>[(u-.5)*w,-h*(1-v),.05*sin((1-v)*3.4)*(1-v)],0xffffff),page.material);
+    const light=glow(scene,0,0,0,w*2.2,h*1.2,0xffc06a,0);
+    const item={cord,knot,paper,page,light,w,h,grow:0};
+    item.show=on=>{cord.visible=knot.visible=paper.visible=on;if(!on){light.visible=false;item.grow=0}};
     item.show(false);
-    big[kind].push(item);
+    hung[kind].push(item);
     return item;
   }
   // Somewhere on the maple to tie a cord: the lowest twig above the slip, or the
@@ -193,50 +192,46 @@ function foxCourier(s){
     }
     return best||V(top.x,top.y+2.4,top.z);
   }
-  let lowered=0,held="";
+  let held="";
   const down=V(0,-1,0),way=V();
-  function strung(t,dt,calm,rate){
-    const buttons=[...doc.querySelectorAll("#slips.strung:not([hidden]) button")];
-    lowered=buttons.length?lowered+(1-lowered)*rate(5.5):0;
+  function strung(t,dt,wall,calm,rate){
+    const buttons=wall<.45?[...doc.querySelectorAll("#slips.strung:not([hidden]) button")]:[];
     const counts={ability:0,tag:0};
     const items=buttons.map(node=>{
       const kind=node.classList.contains("tag-slip")?"tag":"ability";
-      const item=big[kind][counts[kind]++]||make(kind);
-      return {node,item};
+      const item=hung[kind][counts[kind]++]||make(kind);
+      return {node,item,kind};
     });
-    for(const kind in big)big[kind].forEach((item,i)=>{if(i>=counts[kind])item.show(false)});
+    for(const kind in hung)hung[kind].forEach((item,i)=>{if(i>=counts[kind])item.show(false)});
     if(!items.length){held="";return}
-    const total=items.reduce((sum,{item})=>sum+item.w+GAP,-GAP);
-    // Keep the row in the open sky, left of the fox.
-    let x=-3.78-total/2;
+    let x=-2.3-items.reduce((sum,{item})=>sum+item.w+GAP,-GAP)/2;
     const key=view.innerWidth+"x"+view.innerHeight+":"+items.length;
     const retie=key!==held;held=key;
-    items.forEach(({node,item},j)=>{
+    items.forEach(({node,item,kind},j)=>{
       const {cord,knot,paper,page,light,w,h}=item;
-      const strong=node.querySelector("strong"),small=node.querySelector("small");
-      const ready=!node.disabled;
-      page.write(strong?.textContent||"",small?.textContent||"",ready);
+      const over=node.matches(":hover,:focus-visible");
+      const ready=!node.disabled,cost=node.querySelector("small")?.textContent||"";
+      page.write(node.querySelector("strong")?.textContent||"",over?cost:"",ready);
       item.show(true);
       const cx=x+w/2;x+=w+GAP;
-      const rest=TOP+.09*sin(j*2.4)-(node.classList.contains("tag-slip")?.1:0);
-      const over=node.matches(":hover,:focus-visible")&&ready;
-      // They come down on their cords, one a little after another.
-      const k=calm?1:min(1,max(0,lowered*1.5-j*.07));
-      const top=V(cx,rest+1.3*(1-k)*(1-k)-(over?.09:0),DEPTH);
-      if(retie||!item.tie){item.tie=knotFor(V(cx,rest,DEPTH))}
-      const tie=item.tie;
-      way.copy(top).sub(tie);
-      cord.position.copy(tie);
+      const rest=TOP+.09*sin(j*2.4)-(kind==="tag"?.08:0);
+      item.grow+=((over&&kind!=="tag"?1:0)-item.grow)*(calm?1:rate(11));
+      const size=1+.6*item.grow,depth=DEPTH+.3*item.grow;
+      const top=V(cx,rest,depth);
+      if(retie||!item.tie)item.tie=knotFor(V(cx,rest,DEPTH));
+      way.copy(top).sub(item.tie);
+      cord.position.copy(item.tie);
       cord.scale.set(1,way.length(),1);
       cord.quaternion.setFromUnitVectors(down,way.normalize());
-      knot.position.copy(tie);
+      knot.position.copy(item.tie);
       paper.position.copy(top);
-      paper.scale.setScalar(.55+.45*k);
-      paper.rotation.set(0,calm?0:-.04+.09*sin(t*.7+j*1.7),calm?0:.018*sin(t*1.05+j*.8)+.07*s.gust.value*sin(t*3+j));
-      light.visible=ready;
-      light.position.set(cx,top.y-h/2,DEPTH-.05);
-      light.material.opacity=over?.3:.055;
-      spot(node,cx,rest-h/2,DEPTH,w,h);
+      paper.scale.setScalar(size);
+      const still=calm?0:1-item.grow;
+      paper.rotation.set(0,still*(-.05+.14*sin(t*.7+j*1.7)),still*(.022*sin(t*1.05+j*.8)+.1*s.gust.value*sin(t*3+j)));
+      light.visible=ready&&over;
+      light.position.set(cx,rest-h*size/2,depth-.05);
+      light.material.opacity=.22;
+      spot(node,cx,rest-h*size/2,depth,w*size,h*size);
     });
   }
 
@@ -260,7 +255,7 @@ function foxCourier(s){
     const dawn=Number(body.dataset.dawn||0);
     s.dawn.value+=(dawn-s.dawn.value)*rate(.85);
     const notes=wall>.45?0:count("notes");
-    strung(t,dt,calm,rate);
+    strung(t,dt,wall,calm,rate);
     const noteSpot=doc.getElementById("note-spot"),slipSpot=doc.getElementById("slip-spot");
     const over=noteSpot?.matches(":hover,:focus-visible"),titles=words(noteSpot);
     letters.forEach((letter,j)=>{

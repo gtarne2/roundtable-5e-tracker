@@ -117,6 +117,8 @@ button.slip:hover:not(:disabled) { background-color:#fff; filter:brightness(1.08
 .strung button.slip::before { display:none; }
 .strung button.slip :is(strong,small) { display:block; font-size:1px; color:transparent; }
 .strung button.slip:hover:not(:disabled) { background:none; filter:none; }
+.strung button.slip:is(:hover,:focus-visible) { z-index:1; }
+.reading .strung button.slip { pointer-events:none; }
 .strung button.slip:focus-visible { outline:2px solid #7ff0dc; outline-offset:3px; }
 
 /* A note, unfolded */

@@ -150,6 +150,9 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       if (plaque) closePlaque();
       else if (slips) closeSlips();
     });
+    for (const type of ["pointerover", "pointerout", "focusin", "focusout"]) document.addEventListener(type, event => {
+      if (event.target.closest?.(".strung")) document.dispatchEvent(new Event("skywell-refresh"));
+    });
     document.addEventListener("input", event => {
       const field = event.target.closest?.("#note [data-key]");
       if (field) drafts.set(openNote + "/" + field.dataset.key, field.value);
@@ -266,34 +269,35 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       hint:[cost[rule.cost] || rule.cost, rule.uses && rule.uses[0] + " of " + rule.uses[1] + " left"].filter(Boolean).join(" · ")}));
   }
   const slipsReady = () => dm() ? Boolean(rowFor(view.acting)?.rules?.length) : Boolean(view.abilities?.length || view.checks?.abilities?.length);
-  // On a wide screen the big slips are paper in the scene, and these buttons lie over
-  // them. A narrow screen, and the reading of checks and saves, use a flat sheet.
+  // On a wide screen the slips on the maple are the abilities themselves: paper in the
+  // scene with a button over each, one tap to use. A narrow screen, and the reading of
+  // checks and saves, open a flat sheet.
+  const strung = () => !compact.matches && !(slips && !dm() && slipTab === "checks" && view.checks);
   function drawSlips() {
-    if (slips && dm() && !slipOwner()?.rules?.length) slips = null;
-    curtain.hidden = !slips || !living();
-    if (curtain.hidden) return;
-    const checks = !dm() && slipTab === "checks" && view.checks;
-    const strung = !checks && !compact.matches;
+    if (slips && dm() && !rowFor(slips.who)?.rules?.length) slips = null;
+    const hung = strung(), owner = dm() ? rowFor(slips?.who ?? view.acting) : slipOwner();
+    const checks = !hung && !dm() && slipTab === "checks" && view.checks;
     // What can be used now hangs first.
-    const list = checks ? [] : slipList().map((item, i) => ({...item, i})).sort((a, b) => b.ok - a.ok || a.i - b.i);
+    const list = checks ? [] : slipList(owner).map((item, i) => ({...item, i})).sort((a, b) => b.ok - a.ok || a.i - b.i);
+    curtain.hidden = !living() || (hung ? !list.length : !slips);
+    if (curtain.hidden) return;
     const across = compact.matches ? Math.max(2, Math.floor((innerWidth - 40) / 132)) : Math.max(4, Math.min(10, Math.floor(innerWidth * .74 / 148)));
-    const per = strung ? 5 : across * (compact.matches ? Math.max(2, Math.floor((innerHeight - 230) / 150)) : 2);
+    const per = hung ? 7 : across * (compact.matches ? Math.max(2, Math.floor((innerHeight - 230) / 150)) : 2);
     const pages = Math.max(1, Math.ceil(list.length / per));
     slipPage = Math.max(0, Math.min(pages - 1, slipPage));
-    const aim = rowFor(scene.target), owner = slipOwner();
-    const paper = (item, i) => `<button class="slip ${item.ok ? "" : "spent"}" style="--n:${i}" data-sky="use" data-k="use-${html(item.id)}" data-ability="${html(item.id)}" ${item.ok ? "" : "disabled"}>
+    const aim = rowFor(scene.target);
+    const paper = (item, i) => `<button class="slip ${item.ok ? "" : "spent"}" style="--n:${i}" data-sky="use" data-k="use-${html(item.id)}" data-ability="${html(item.id)}" title="${html(item.hint)}" ${item.ok ? "" : "disabled"}>
         <strong>${html(item.name)}</strong><small>${html(item.hint)}</small></button>`;
     const reading = (name, first, second) => `<div class="slip told"><strong>${html(name)}</strong><small>${first}</small>${second ? `<small>${second}</small>` : ""}</div>`;
     const tag = (sky, name, label) => `<button class="slip tag-slip" data-sky="${sky}" data-k="${sky}" data-pages="${pages}" aria-label="${label}"><strong>${name}</strong></button>`;
     const sheets = !dm() && view.checks?.abilities?.length;
     const shown = list.slice(slipPage * per, (slipPage + 1) * per);
-    curtain.classList.toggle("strung", strung);
+    curtain.classList.toggle("strung", hung);
     curtain.style.setProperty("--across", across);
     curtain.setAttribute("aria-label", (owner?.name || "Your") + " actions");
-    if (strung) return paint(curtain, shown.map(paper).join("")
+    if (hung) return paint(curtain, shown.map(paper).join("")
       + (pages > 1 ? tag("slip-on", `More ${slipPage + 1}/${pages}`, "More slips") : "")
-      + (sheets ? tag("slip-tab", "Checks", "Checks and saves") : "")
-      + (shown.length ? "" : tag("close-slips", "Nothing yet", "Nothing hangs here yet")));
+      + (sheets ? tag("slip-tab", "Checks", "Checks and saves") : ""));
     paint(curtain, `<div class="bough"><h1>${html(dm() ? owner.name : "Your actions")}</h1>
         <p>${aim ? "Aimed at <b>" + html(aim.name) + "</b>" : "No target yet. Tap a lantern to aim."}</p>
         ${sheets ? `<button data-sky="slip-tab" data-k="slip-tab">${checks ? "Abilities" : "Checks &amp; saves"}</button>` : ""}
@@ -549,7 +553,8 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     drawPlaque();
     drawSlips();
     drawNote();
-    const ready = living() && slipsReady();
+    // A narrow screen keeps one spot over the small slips, which opens the sheet.
+    const ready = living() && slipsReady() && compact.matches;
     document.body.dataset.slips = ready && !slips ? 1 : 0;
     slipSpot.hidden = !ready || Boolean(slips);
     const label = dm() ? "Actions of " + (rowFor(view.acting)?.name || "") : "Your actions";
@@ -570,9 +575,9 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       case "close-slips": closeSlips(); break;
       case "slip-back": slipPage--; render(); break;
       case "slip-on": slipPage = button.classList.contains("tag-slip") ? (slipPage + 1) % Number(button.dataset.pages) : slipPage + 1; render(); break;
-      case "slip-tab": slipTab = slipTab === "checks" ? "abilities" : "checks"; render(); break;
+      case "slip-tab": slips ||= {who:dm() ? view.acting : undefined}; slipTab = slipTab === "checks" ? "abilities" : "checks"; render(); break;
       case "use":
-        if (!scene.request("use", dm() ? slips.who : undefined, undefined, {ability:button.dataset.ability})) notify("Waiting for the room to confirm the last change.");
+        if (!scene.request("use", dm() ? slips?.who ?? view.acting : undefined, undefined, {ability:button.dataset.ability})) notify("Waiting for the room to confirm the last change.");
         break;
       case "close-plaque": closePlaque(); break;
       case "damage": case "heal": strike(button.dataset.sky); break;
@@ -612,7 +617,12 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
       return true;
     }
     if (event.target.closest("input,select,textarea")) return false;
-    if (name === "a") { slips ? closeSlips() : openSlips(dm() ? view.acting : undefined); return true; }
+    if (name === "a") {
+      // Hung slips are already out, so the key only puts the keyboard on them.
+      if (strung()) curtain.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+      else slips ? closeSlips() : openSlips(dm() ? view.acting : undefined);
+      return true;
+    }
     if (name === "h") { openScroll("history"); return true; }
     return false;
   }
@@ -629,6 +639,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     const acting = rowFor(view.acting), turned = previous.acting !== view.acting;
     if (turned) {
       slips = null;
+      slipPage = 0;
       if (plaque && plaque !== view.acting) plaque = null;
       if (view.phase === "fight" && view.role === "player" && acting && mine(acting)) {
         announce(acting.kind === "You" ? "Your turn" : acting.name + "’s turn", "Your actions hang from the maple");
