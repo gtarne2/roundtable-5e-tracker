@@ -249,9 +249,10 @@ async function reviewOffers(host, hostPage, guest, guestPage, invite) {
     ["Saved-table cure","Restore and apply","Restore and decline"].includes(offer.source));
   for (const offer of stale) await command(guest,active.room_id,"claim",offer.offer_id);
   await session(guestPage).locator("#import-session").setInputFiles({name:"baseline.json",mimeType:"application/json",buffer:baseline});
-  await session(guestPage).getByRole("button",{name:"Replace current tracker session"}).click();
-  await guestPage.waitForLoadState();
-  if (!await session(guestPage).evaluate(el=>el.open)) await reopen(guestPage);
+  // The sheet reloads after a restore; wait for the new page, not the one already loaded.
+  await Promise.all([guestPage.waitForEvent("load"),
+    session(guestPage).getByRole("button",{name:"Replace current tracker session"}).click()]);
+  await reopen(guestPage);
   await party(guestPage).getByText(/Party detached/).waitFor();
   await expectHp(guestPage,17,9);
   assert.equal((await readEnvelope(guestPage)).partyDelivery.receipts[receiptId],true);
