@@ -1,5 +1,7 @@
 # Current development handoff
 
+**Template box without a map (R140) on `claude/project-thread-jpk4l0`, from `dev` a48a7c0** — The room marks the combat view `map_linked` while the Owlbear bridge asked for the table in the last 15 s (`RoomService::saw_map`); the cast dialog uses it in `openMap` (`src/combat/concentration.js`). Checked with `cargo test` (table_rules) and a Linux rehearsal with a stand-in bridge. **Next** — untried on Windows with real Owlbear; needs a new Windows build, DM and players both.
+
 **Smaller Owlbear names (R139) on `claude/project-thread-ul7186`, from `dev` 9328893** — Token names scale with the map down to 14 screen pixels (`labelMetrics` in `owlbear/tokens.js`, through the label's `minViewScale`). Checked with `node tests/owlbear-tokens.cjs` and a drawn preview. **Next** — Grant checks the size in real Owlbear once it is on `dev`, which publishes the extension.
 
 **R133, R134, R135 and R137 are together on `dev`** (PRs #59, #60, #62 and #63, merged 2026-12-23). The branch names below are history; start new work from `dev`. The combined build passed the Rust tests, the DM, player and scene browser suites, and the Owlbear checks on Linux. **Next** — Grant tries them in one Windows build. The Mac app is unverified: GitHub had no free Mac machine for the last builds. Next free requirement: R140.

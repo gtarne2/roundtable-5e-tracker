@@ -837,6 +837,7 @@ const partyInitiative = (() => {
   }
   const templates = {
     available: () => Boolean(board()?.joined),
+    mapLinked: () => Boolean(board()?.map_linked),
     // Rows a cone or line can point at. Hidden enemies are left out.
     targets: () => (board()?.rows || []).filter(row => row.key !== "owner" && row.score !== null && !row.lair_turn).map(row => ({id:row.id, name:row.name})),
     place: template => templateEdit({kind:"place_template", template}),

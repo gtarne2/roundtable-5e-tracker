@@ -313,6 +313,7 @@ async fn api(
     let result = match action.as_str() {
         "status" => Ok(json!({"room_id": link.room, "role": "dm", "paired": true})),
         "table" => table(&host.service, link.room).map(|mut view| {
+            host.service.saw_map(link.room);
             view["selected"] = link.selection();
             view["markers"] = link.markers();
             view

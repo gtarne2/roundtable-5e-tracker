@@ -14,6 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
     path::Path,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 use wire::*;
@@ -74,7 +75,12 @@ pub struct RoomService {
     /// Rooms whose DM shows Bloodied (R135). The dashboard sends the choice again after a
     /// restart, so it stays in memory; until then nobody sees it.
     bloodied: BTreeSet<Uuid>,
+    /// When the DM's map bridge last asked for each room's table (R140). Memory only.
+    mapped: BTreeMap<Uuid, Instant>,
 }
+
+/// A bridge that has not asked for this long is closed, matching the dashboard's "Linked".
+const MAP_QUIET: Duration = Duration::from_secs(15);
 
 /// One linked token's spot, from the DM's tabletop extension.
 #[derive(Debug, Clone, Deserialize)]
@@ -122,6 +128,7 @@ impl RoomService {
             inside: BTreeMap::new(),
             spots: BTreeMap::new(),
             bloodied: BTreeSet::new(),
+            mapped: BTreeMap::new(),
         })
     }
 
@@ -351,6 +358,14 @@ impl RoomService {
                 .then(|| self.live[&(room_id, id)].publication_session),
             combat: (room.mode == HostMode::Dm).then(|| {
                 let mut combat = room.combat(id, dm);
+                // R140: sheets offer a map template by default only while a map is there.
+                if self
+                    .mapped
+                    .get(&room_id)
+                    .is_some_and(|at| at.elapsed() < MAP_QUIET)
+                {
+                    combat["map_linked"] = true.into();
+                }
                 if !dm {
                     self.add_statuses(&room, room_id, id, &mut combat);
                 }
@@ -420,6 +435,11 @@ impl RoomService {
             }
             Publication::PartyNameOnly => None,
         }
+    }
+
+    /// The DM's map bridge asked for this room's table just now (R140).
+    pub fn saw_map(&mut self, room_id: Uuid) {
+        self.mapped.insert(room_id, Instant::now());
     }
 
     /// The DM's Bloodied setting (R91), which also covers the players' turn lists (R135).
