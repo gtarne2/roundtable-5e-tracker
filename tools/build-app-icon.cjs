@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds launcher/icon/roundtable.ico, the Windows app icon (R133): a round table seen from
+// Builds launcher/icon/roundtable.ico, the Windows app icon (R136): a round table seen from
 // above with a d20 on it. Needs Playwright, so the result is committed and builds only read it.
 //
 //   node tools/build-app-icon.cjs [preview-folder]
