@@ -843,12 +843,11 @@ h1, h2, h3, h4 { text-wrap: balance; }
 #dm-guest-form label { display: grid; gap: 4px; font-size: 13px; grid-column: span 3; }
 #dm-guest-form label[hidden] { display: none; }
 #dm-guest-form > .dm-guest-name { grid-column: 1 / -1; }
-#dm-guest-form #dm-guest-hp:not([hidden]), #dm-guest-hp:not([hidden]) ~ label { grid-column: span 2; }
 #dm-guest-form :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
 #dm-guest-form .dm-dialog-actions { margin-top: 0; }
 .dm-waiting-guest .dm-waiting-name { grid-template-columns: repeat(3, auto); justify-content: start; }
-.dm-waiting-edit { padding: 0; border: 0; background: none; color: inherit; font-weight: inherit; text-align: left; overflow-wrap: anywhere; }
-.dm-waiting-edit:hover { text-decoration: underline; }
+.dm-waiting-edit { padding: 2px 8px; font-size: 12.5px; }
+#dm-guest-out { margin-left: auto; }
 .dm-vitals-own > .dm-stat { border: 0; padding-inline: 0; }
 .dm-guest-saves button { padding: 2px 9px; font-size: 12.5px; }
 .dm-custom-attacks { display: grid; gap: 8px; }
@@ -1436,8 +1435,6 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .ri[data-icon=unconscious] { --ri: var(--ri-unconscious); }
 :root[data-palette="light"] #dm-custom-form .dm-custom-hint { color: var(--muted); }
 :root[data-palette="light"] #dm-guest-form .dm-custom-hint { color: var(--muted); }
-:root[data-palette="light"] .dm-waiting-edit { border-color: currentcolor; background: none; color: inherit; }
-:root[data-palette="light"] .dm-waiting-edit:hover { text-decoration-color: currentcolor; }
 :root[data-palette="light"] .dm-vitals-own > .dm-stat { border-color: currentcolor; }
 :root[data-palette="light"] #party-controls .party-feedback { background-color: color-mix(in srgb, var(--base) 94%, transparent); }
 :root[data-palette="light"] #party-controls .party-room-menu > summary { border-color: var(--line); background-color: var(--surface); }

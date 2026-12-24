@@ -68,14 +68,24 @@ impl Enemy {
 
     /// Healing from 0 HP ends dying, stable and dead.
     fn risen(&mut self) {
+        self.unmark(&[GUEST_DEAD, GUEST_STABLE]);
+    }
+
+    /// Take HP, when it is tracked. A stable guest hit again is dying again.
+    fn hurt(&mut self, amount: u32) {
+        if amount > 0 && self.guest.is_some() && self.hp == Some(0) {
+            self.unmark(&[GUEST_STABLE]);
+        }
+        self.hp = self.hp.map(|hp| hp.saturating_sub(amount));
+    }
+
+    fn unmark(&mut self, words: &[&str]) {
         let kept: Vec<&str> = self
             .conditions
             .split([',', ';', '\n'])
             .map(str::trim)
             .filter(|name| {
-                !name.is_empty()
-                    && !name.eq_ignore_ascii_case(GUEST_DEAD)
-                    && !name.eq_ignore_ascii_case(GUEST_STABLE)
+                !name.is_empty() && !words.iter().any(|word| name.eq_ignore_ascii_case(word))
             })
             .collect();
         self.conditions = kept.join(", ");
@@ -973,10 +983,17 @@ fn monster_rows(
 }
 
 /// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R151). Players, guests
-/// (R155) and companions at 0 HP keep their turns, for death saves.
+/// (R155) and companions at 0 HP keep their turns, for death saves, until the DM marks a guest Dead.
 fn defeated(rows: &[Row], row: &Row) -> bool {
     match &row.actor {
-        Participant::Enemy(e) => e.guest.is_none() && e.hp == Some(0) && !e.may_regenerate(),
+        Participant::Enemy(e) => {
+            e.hp == Some(0)
+                && if e.guest.is_some() {
+                    e.marked(GUEST_DEAD)
+                } else {
+                    !e.may_regenerate()
+                }
+        }
         // R111: a lair acts only while its creature is up.
         Participant::Lair(lair) => lair
             .owner
@@ -1237,7 +1254,8 @@ impl Row {
                     row["guest"] = json!(true);
                     // A list here is how every sheet tells a player's row from an enemy's.
                     row["shared"] = json!([]);
-                    row["look"] = json!({"class": enemy.guest.as_ref().and_then(|g| g.class.as_ref())});
+                    row["look"] =
+                        json!({"class": enemy.guest.as_ref().and_then(|g| g.class.as_ref())});
                     if dm {
                         row["enemy"] = json!(enemy);
                     }
@@ -2224,7 +2242,7 @@ impl Fight {
             .find(|r| r.id == id)
             .map(|r| &mut r.actor)
         {
-            enemy.hp = enemy.hp.map(|hp| hp.saturating_sub(amount));
+            enemy.hurt(amount);
         }
     }
 
@@ -2468,11 +2486,10 @@ impl Fight {
             let mut downed = false;
             match &mut row.actor {
                 Participant::Enemy(enemy) => {
-                    if let Some(hp) = &mut enemy.hp {
-                        let before = *hp;
-                        *hp = hp.saturating_sub(result.amount);
-                        lost = before - *hp;
-                        downed = before > 0 && *hp == 0 && enemy.guest.is_none();
+                    if let Some(before) = enemy.hp {
+                        enemy.hurt(result.amount);
+                        lost = before.min(result.amount);
+                        downed = lost > 0 && enemy.hp == Some(0) && enemy.guest.is_none();
                     } else if enemy.guest.is_some() {
                         // They keep their own HP; the log still knows.
                         lost = result.amount;
@@ -2597,12 +2614,12 @@ impl Fight {
             Participant::Enemy(enemy) => {
                 let hp = enemy.hp.ok_or(Rejection::InvalidInput)?;
                 let mut next = enemy.clone();
-                next.hp = Some(if healing {
-                    hp.saturating_add(amount)
-                        .min(enemy.max_hp.unwrap_or(u32::MAX))
+                if healing {
+                    let max = enemy.max_hp.unwrap_or(u32::MAX);
+                    next.hp = Some(hp.saturating_add(amount).min(max));
                 } else {
-                    hp.saturating_sub(amount)
-                });
+                    next.hurt(amount);
+                }
                 Ok(MapHp::Enemy(FightEdit {
                     encounter_id: self.id,
                     expected_revision: self.revision,
@@ -3919,7 +3936,9 @@ impl Fight {
             .collect();
         self.bench.retain(|g| {
             let name = g.enemy.name.to_lowercase();
-            !taken.iter().any(|(id, known)| *id == g.id || *known == name)
+            !taken
+                .iter()
+                .any(|(id, known)| *id == g.id || *known == name)
         });
         for guest in &mut self.bench {
             guest.enemy.timers.clear();

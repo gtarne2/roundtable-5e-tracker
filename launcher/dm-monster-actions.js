@@ -1,4 +1,4 @@
-function setupMonsterActions(el, change, selectRow, areaDamage) {
+function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
   const panel = el("dm-monster-actions");
   const picker = el("dm-action-rule");
   // R134: one switch, kept as a DM setting and shown at the top of the attack window.
@@ -636,9 +636,12 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       if (draft === pending) dialog.close();
       // Damage typed in the record dialog goes out now, one strike at a time. A failure leaves
       // that strike's Resolve damage button in Recorded actions.
+      const taken = [];
       for (const followUp of action.kind === "record" ? pending.read.followUps || [] : []) {
         if (!await change(followUp)) break;
+        taken.push({row:action.action.strikes.find(strike => strike.id === followUp.strike_id)?.target, amount:followUp.decision.amount});
       }
+      if (taken.length) tellGuests(taken);
     } else if (draft === pending) {
       if (edit.action?.kind === "record" && room?.combat.id === pending.base.combat.id
           && room.combat.current === pending.base.combat.current && room.combat.round === pending.base.combat.round) {
@@ -1135,8 +1138,10 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       };
       // The button says what it is about to send to players' sheets.
       function relabelSubmit() {
-        const amount = entries.reduce((sum, entry) => sum + (entry.damage?.()?.amount || 0), 0);
-        submit.textContent = amount > 0 ? "Record and send " + amount + " damage" : "Record action";
+        const hits = entries.filter(entry => entry.damage?.()?.amount > 0);
+        const amount = hits.reduce((sum, entry) => sum + entry.damage().amount, 0);
+        const sheets = hits.some(entry => !rows.find(target => target.id === entry.target())?.guest);
+        submit.textContent = amount > 0 ? "Record " + (sheets ? "and send " : "") + amount + " damage" : "Record action";
       }
       // "It can replace one attack with …": say so before the room refuses the record.
       const limitNote = make("p");

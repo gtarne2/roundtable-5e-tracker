@@ -350,8 +350,11 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   }
   function difficulty(enemies) {
     if (!enemies.length) return null;
-    const guests = [...room.combat.rows.filter(row => row.guest), ...(room.combat.guests || [])].length;
-    const size = prefs.size || players().length + guests || (room.members || []).filter(m => m.member_id !== room.self_id).length || 1;
+    // R155: guests count once they are in the order, or while nobody is yet. One who waits out a
+    // fight that others have joined isn't part of it.
+    const seated = room.combat.rows.filter(row => row.guest).length, app = players().length;
+    const guests = seated || (app ? 0 : (room.combat.guests || []).length);
+    const size = prefs.size || (app || (room.members || []).filter(m => m.member_id !== room.self_id).length) + guests || 1;
     const level = prefs.level;
     const known = enemies.map(xpOf).filter(xp => xp !== null);
     const unknown = enemies.length - known.length;

@@ -283,6 +283,23 @@ fn a_guest_at_zero_keeps_their_turn_until_healed() {
     let seen = row(&view(&t.service, t.room, PLAYER), &id);
     assert_eq!(seen["stable"], true);
     assert_eq!(seen["conditions"], json!(["Prone"]));
+    // Hurt again, they are dying again.
+    hp(&mut t, &id, false, 1).unwrap();
+    let dying = row(&view(&t.service, t.room, HOST), &id)["enemy"].clone();
+    assert_eq!(dying["conditions"], "Prone");
+    // Dead, their turn is skipped like a fallen enemy's.
+    let mut dead = dying.clone();
+    dead["conditions"] = json!("Prone, Dead");
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"enemy","id":id,"score":12,"enemy":dead}),
+    );
+    for _ in 0..5 {
+        edit(&mut t.service, t.room, HOST, json!({"kind":"next"}));
+        assert_ne!(view(&t.service, t.room, HOST)["current"], id);
+    }
     hp(&mut t, &id, true, 4).unwrap();
     let dm = row(&view(&t.service, t.room, HOST), &id);
     assert_eq!(dm["enemy"]["conditions"], "Prone");

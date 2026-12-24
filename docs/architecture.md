@@ -213,6 +213,14 @@ R153 gives tables without a map the turn order on a TV or projector. A display i
 
 The screen's data is built by allowlist in `Fight::screen_view`. It is not the Owlbear feed, which carries hidden enemies' aliases and member IDs for the DM's own extension. A hidden enemy is its row ID, "DM turn" and whether it is down, which the page needs to skip its turns. `RoomService::screen_view` adds the conditions and downed state players share, removes member IDs and lists who is at the table. `screen.rs` adds the DM's moment switches. `screen.html` is one self-contained file that fetches a relative `state`, so another listener can mount `screen::page` and `screen::state` under its own key. It reuses the kill and victory logic in `owlbear/moments.js`, inlined when the page is first served.
 
+### Players without the app
+
+R155 players are called guests in the code. A guest row is an `Enemy` with `guest` set, because that struct already has everything a combatant the DM runs needs: optional HP and AC, conditions, timers and the edits that change them. Everything that means "enemy" asks `Row::foe()`, and everything that means "a person at the table" also accepts `Row::guest()`; the dashboard has `isFoe` and `isPlayer` for the same split. A new rule about enemies should use `foe()`, or it will reach guests.
+
+The room view gives a guest row `guest: true`, an empty `shared` list and a `look`, so sheets that only know players' rows treat it as one. `enemy`, with HP and AC, goes to the DM alone. The Owlbear and table screen views call it `kind: "player"`, with the row ID in place of a member ID.
+
+A guest who leaves the order waits in `Fight.bench` under the same row ID, which keeps their map token and its art from fight to fight. Taking them out, clearing the field, loading and importing all go through one step at the end of `Fight::edit`; only `forget_guest` deletes. Restoring a roster brings back their place, not their old HP. A strike's final damage to a guest lowers HP in the room and is recorded as handled with the amount `taken`, since there is no sheet to offer it to.
+
 ### Owlbear Rodeo link
 
 Stage O1 of the [Owlbear Rodeo plan](https://claude.ai/artifact/JNNdKTKdKgaRoF34zaqj7m) links one Owlbear room to the DM's room. The Stage 0 rehearsal on Chrome 158 showed that Owlbear does not delegate `loopback-network` to extension iframes. Chrome therefore denies a direct `fetch` from the extension to 127.0.0.1 without a prompt. The extension reaches the helper through a pop-up bridge window instead.

@@ -40,6 +40,8 @@ When the DM applies damage to an enemy, choose a damage type and the card applie
 
 Damage and healing sent to a player appear on their encounter rail with what accepting would do (for example HP 27 → 15 and the concentration DC), and a sheet setting can accept them automatically with Undo.
 
+Someone at the table who doesn't want to use the app can still play: **Add a player** on the DM dashboard puts them in the turn order and on the Owlbear map. Only a name is needed. Give them a max HP to track it for them, or leave it blank and they keep their own.
+
 During a fight, the DM can ask players about a reaction from an enemy card (**Leaves reach**, **Casts a spell**, **Attacks**): each asked player answers **React** or **Pass** on their encounter rail. A player whose reaction is spent, or who has nothing that answers that kind of call, isn't prompted; their sheet passes and the dashboard says why. The dashboard rates the encounter's difficulty for the party level and size (2014 or 2024 rules), lists **Lasting spell areas** such as Spirit Guardians so their damage can be rolled and queued when an enemy enters or starts its turn inside, and shows a fight recap when the encounter ends, which players can add to their Journal. At 0 HP the HP card tracks death saves: type the d20 you rolled or click **Success** or **Failure** (or turn on ⚙ Settings → Roll death saves for me), and the DM sees them on your party card. **Party rest** on the DM dashboard asks every player to take a short or long rest on their own sheet. Summon spells from Tasha's, the 2024 Player's Handbook and Fizban's (such as Summon Beast) offer **Add it to Companions** in the cast dialog, with the creature's numbers at the chosen slot.
 
 ### Owlbear Rodeo
