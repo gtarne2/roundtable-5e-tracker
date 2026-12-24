@@ -108,10 +108,10 @@ internal sealed class TrackerLauncher : Form
         var add = new Button { Text = "Add files..." };
         var folder = new Button { Text = "Add folder..." };
         Controls.Add(selection);
-        Place(selection, new Label { Text = "Aurora character (.dnd5e)" }, 16, 15, 608, 22);
+        Place(selection, new Label { Text = "Character from Aurora, D&&D Beyond (PDF), Foundry VTT, Fight Club 5e or Fantasy Grounds" }, 16, 15, 608, 22);
         Place(selection, character, 16, 40, 510, 25);
         Place(selection, browse, 536, 38, 88, 26);
-        Place(selection, new Label { Text = "Content XML (optional). Put overrides last." }, 16, 80, 608, 22);
+        Place(selection, new Label { Text = "Aurora content XML (optional). Put overrides last." }, 16, 80, 608, 22);
         Place(selection, content, 16, 105, 510, 178);
         Place(selection, add, 536, 105, 88, 26);
         Place(selection, folder, 536, 136, 88, 26);
@@ -310,12 +310,20 @@ internal sealed class TrackerLauncher : Form
         parent.Controls.Add(control);
     }
 
+    // The importer reads the file itself to tell the apps apart.
+    private const string CharacterFilter =
+        "Character files (*.dnd5e;*.pdf;*.json;*.xml)|*.dnd5e;*.pdf;*.json;*.xml"
+        + "|Aurora character (*.dnd5e)|*.dnd5e"
+        + "|D&D Beyond or official character sheet (*.pdf)|*.pdf"
+        + "|Foundry VTT export (*.json)|*.json"
+        + "|Fight Club 5e or Fantasy Grounds export (*.xml)|*.xml";
+
     private void ChooseCharacter()
     {
         string directory = characterPath != null
             ? Path.GetDirectoryName(characterPath)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "5e Character Builder");
-        string[] paths = ChooseFiles("Select an Aurora character", "Aurora character (*.dnd5e)|*.dnd5e", directory);
+        string[] paths = ChooseFiles("Select a character", CharacterFilter, directory);
         if (paths.Length == 0)
             return;
         SetCharacter(paths[0]);

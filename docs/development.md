@@ -48,6 +48,7 @@ Use a check that reaches the affected entry point. Add only the neighboring chec
 | --- | --- |
 | Aurora parsing, preview, or refresh | `cargo test --locked --test aurora_import --test session_reimport --test preview_cli`. Add the launcher refresh rehearsal for staged apply or failure handling. |
 | Player sheet, combat, or persistence | Select the relevant Rust suite such as `combat_sheet`, `encounter`, `effects`, or `companions`. Rebuild `combat-sheet` and run `node tests/browser-review.cjs` for the shipped sheet. |
+| Characters from other apps (R154) | `cargo test --locked --test character_import` and `cargo test --locked --lib import`. The fixtures are made up; the PDFs are built inside the test. Never commit a real export. Open the result in a browser for changes to `src/import/sheet.rs`. |
 | Room commands, privacy, or restart | `cargo test --locked --test party_room`, plus the relevant packaged scenario below. |
 | Phone companion | `cargo build --bins`, then `node tests/phone.cjs`. It runs a DM helper and two emulated devices without the launcher. `PHONE_SHOTS=<folder>` saves screenshots, and `AURORA_PARTY` picks another built helper. |
 | Windows launcher, TLS, or Aurora refresh | `node tests/party-launcher.cjs --review-refresh` with current release binaries. |

@@ -1,6 +1,6 @@
 # Roundtable: 5e Tracker for Mac
 
-This app lets a DM host the table from a Mac, and lets a player open their Aurora character sheet
+This app lets a DM host the table from a Mac, and lets a player open their character sheet
 and join a party. Macs and Windows PCs can share one room.
 
 ## What you need
@@ -11,7 +11,9 @@ and join a party. Macs and Windows PCs can share one room.
   one we test with. Safari and Firefox are untested. Stay with one browser, because your HP and other
   changes are saved in it.
 - Everyone on the same Wi-Fi network (or see [Tailscale](https://tailscale.com/download) below).
-- **Players only:** your character's Aurora save (`.dnd5e`), and the Aurora content folder it was built with.
+- **Players only:** your character file. D&D Beyond, Foundry VTT, Fight Club 5e and Fantasy Grounds
+  characters need one exported file; see [Characters from other apps](../README.md#characters-from-other-apps).
+- For an Aurora character, the save (`.dnd5e`) and the Aurora content folder it was built with.
   Aurora itself only runs on Windows, so copy these from a PC that has Aurora:
   the save is usually in `Documents\5e Character Builder`, and the content is the
   `custom` folder next to it. Copy the whole folder.
@@ -57,8 +59,9 @@ Rodeo pairs with the code on the dashboard, the same as on Windows. Use Chrome f
 
 ## Joining a party
 
-1. Open the app and choose **Open my character**. Choose your `.dnd5e` save, then **Choose folder…** for your content folder
-   (you can add more than one, in Aurora's load order). The app remembers these next time.
+1. Open the app and choose **Open my character**, then pick your character file. For an Aurora save,
+   also choose **Choose folder…** for your content folder (you can add more than one, in Aurora's
+   load order). The app remembers these next time.
 2. Choose **Join a party**, check your display name, and paste the invitation the DM copied
    from their dashboard (send it over Discord, text or email).
    If macOS asks to let Roundtable find devices on your local network, click **Allow**. If joining
@@ -75,8 +78,8 @@ settings, then **Open scene**. Scenes need a party.
 Next session, open the app and choose **Rejoin last party** to return to the same room without
 a new invitation. **Play solo** opens the sheet without a party.
 
-To pick up changes to your character, copy the new `.dnd5e` over the old file, then use
-**Session → Refresh from Aurora** on the sheet.
+To pick up changes to your character, copy the new file over the old one, then use
+**Session → Refresh character** on the sheet.
 
 ## If something goes wrong
 

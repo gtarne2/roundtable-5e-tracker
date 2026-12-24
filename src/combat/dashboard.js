@@ -169,7 +169,7 @@
       stack.querySelector("[data-use]").disabled = unavailable;
       stack.querySelector("[data-remaining]").textContent = remaining ?? "Unavailable";
       if (unavailable) reason = pending ? "Review the imported quantity before using this stack."
-        : remaining === 0 ? "None remaining." : "Quantity unavailable in the Aurora save.";
+        : remaining === 0 ? "None remaining." : "Quantity unavailable in the character file.";
     } else if (feature) {
       const use = playbook.featureUse(card.dataset.pin, state);
       feature.hidden = !use;

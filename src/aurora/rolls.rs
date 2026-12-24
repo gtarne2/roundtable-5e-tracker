@@ -47,7 +47,7 @@ impl RollProficiency {
         }
     }
 
-    fn bonus(self, proficiency: Option<i32>) -> Option<i32> {
+    pub(crate) fn bonus(self, proficiency: Option<i32>) -> Option<i32> {
         if self == Self::None {
             return Some(0);
         }

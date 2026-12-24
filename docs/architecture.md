@@ -7,6 +7,7 @@ The Windows Forms launcher invokes `combat-sheet` to generate a local player she
 | Area | Entry points and responsibility | Details |
 | --- | --- | --- |
 | Aurora import and refresh | `src/bin/combat-sheet.rs`, `src/aurora.rs`, and `src/aurora/` resolve the save against ordered XML definitions. `launcher/RefreshBridge.cs` stages and applies an updated sheet. | [Import](#aurora-content-import) · [Re-import](#re-importing-a-character) |
+| Characters from other apps | `src/import.rs` tells the file apart and hands an Aurora save to `src/aurora/`. `src/import/` reads the others into one `Sheet`, which `sheet.rs` turns into the same `ImportedCharacter`. | [Other apps](#characters-from-other-apps) |
 | Player combat and persistence | `src/combat.rs` projects the imported character. `src/combat/html.rs` embeds `src/combat/` HTML, CSS, and ordered JavaScript. `encounter.js` owns browser writes and undo. `src/session.rs` and the Rust combat modules provide a separate testable core. | [Combat sheet](#combat-sheet) · [Encounter tracking](#encounter-tracking) · [Backups and controls](#session-portability-and-combat-controls) |
 | Native launch and connection | `launcher/TrackerLauncher.cs` and `PartySession.cs` own file selection, lifecycle, and lobby generation. `src/bin/aurora-party.rs` and `src/bin/party_runtime/` handle loopback, LAN, credential storage, and publication. | [Launcher and transport](#windows-launcher-and-party-transport) |
 | Room protocol and storage | `src/party.rs` exposes `RoomService`. `src/party/` handles wire types, room state, persistence, and shared initiative. Player-side `src/combat/party*.js` modules publish allowed data and apply addressed updates through the sheet writer. | [Room service](#home-wi-fi-multiplayer) · [HP delivery](#recipient-owned-healing-and-temporary-hp) · [Shared turns](#shared-initiative-and-turn-boundaries) |
@@ -329,6 +330,20 @@ Callers pass content files in Aurora load order. The last definition with the sa
 The launcher stores selected folders alongside individual file paths. The CLI rescans each folder on import, recursively collects XML files, and expands the folder in sorted path order at its position in the source list. A separately listed file after that folder takes precedence for duplicate definitions.
 
 The import catalog follows exact IDs named by grants, ID-based selections, and embedded descriptions. This makes related options such as the Artillerist's cannon variants available even when the save names only the parent feature. The catalog records unavailable targets and visits each ID once. Saved selections retain their own lists, and rule data retains conditions such as levels and support expressions for later evaluation by the app.
+
+## Characters from other apps
+
+`import::import_file` is the only entry point for a character, used by the preview, the session and the Mac app. It looks at the contents of the file, not only its extension. Everything after import sees an `ImportedCharacter`, so the sheet, the party room and the scenes need no knowledge of the source app.
+
+Each reader (`pdf.rs`, `foundry.rs`, `fight_club.rs`, `fantasy_grounds.rs`) fills a neutral `Sheet` with what its file states. `sheet.rs` alone builds definitions, resources, spell slots and attacks from it, with identifiers made from names so that pins, notes and spent uses survive a refresh. To add an app, write a reader and a branch in `App::of`.
+
+- **Stated totals win.** D&D Beyond and Fantasy Grounds store AC, saves and attack bonuses, and the reader keeps them. Foundry and Fight Club store choices and effects, so their readers repeat the app's sums (`formula.rs`, `numbers.rs`).
+- **Rules text** comes from the file. `library.rs` looks up a missing text in the bundled SRD, in the character's edition first. Nothing else is bundled or fetched.
+- **Local files only.** D&D Beyond has no public API, and its terms forbid automated collection, so a character link is not accepted. The player's own PDF export is read instead, by its form fields. `lopdf` parses the PDF without its optional features.
+- **Not trusted.** Files may be damaged or edited: numbers are clamped, nesting is limited, and markup passes through the same `ContentNode` tree as Aurora text.
+- **Not carried over:** companions and vehicles, portraits, and current HP or spent uses. An imported character has no Aurora save, so Inventory shows currency without **Export Aurora copy**.
+
+Left out: Roll20 and Demiplane offer players no documented character file. The official 2024 fillable PDF names its boxes `Text1`, `Text2` and so on, which says nothing about their meaning.
 
 ## Saving currency
 

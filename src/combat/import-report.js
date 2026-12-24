@@ -93,7 +93,7 @@
       return;
     }
     refresh.disabled = true;
-    status.textContent = "Reading Aurora save and content…";
+    status.textContent = "Reading your character file…";
     try {
       const content = await request("/stage");
       const candidate = new DOMParser().parseFromString(content, "text/html");

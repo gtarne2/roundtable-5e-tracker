@@ -16,6 +16,7 @@ mod moxie;
 mod spell_options;
 mod spell_scaling;
 
+pub(crate) use html::RULES_DB;
 pub use html::{render_html, render_html_with_profile};
 pub use spell_options::{
     AreaShape, SpellArea, SpellSave, area as spell_area, damage_type as spell_damage_type,
@@ -1455,8 +1456,13 @@ fn written_save_dc(text: &str) -> Option<String> {
     let tokens = words(text);
     let mut numbers = tokens
         .windows(2)
-        .filter(|pair| pair[0] == "dc")
-        .filter_map(|pair| pair[1].parse::<u16>().ok());
+        .enumerate()
+        .filter(|(at, pair)| {
+            // "DC = 8 + your proficiency bonus" is a sum, not a DC of 8.
+            pair[0] == "dc"
+                && !matches!(tokens.get(at + 2), Some(&("your" | "the" | "plus" | "proficiency")) if pair[1] == "8")
+        })
+        .filter_map(|(_, pair)| pair[1].parse::<u16>().ok());
     let first = numbers.next()?;
     numbers.all(|dc| dc == first).then(|| first.to_string())
 }
