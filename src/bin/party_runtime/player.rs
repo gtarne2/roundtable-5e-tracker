@@ -1,9 +1,10 @@
-//! The player launcher for computers without the Windows launcher (the macOS app bundle).
+//! The launcher for computers without the Windows launcher (the macOS app bundle).
 //!
-//! It does what `TrackerLauncher.cs` and `RefreshBridge.cs` do for a player on Windows: pick an
+//! It first asks whether to host as the DM (`host.rs`) or open a player sheet. For a player it
+//! does what `TrackerLauncher.cs` and `RefreshBridge.cs` do on Windows: pick an
 //! Aurora save and content, join (or rejoin) a party with an invitation, write the sheet with
 //! the party and refresh URLs, open it in the browser, and keep the loopback services running
-//! while the sheet checks in. Hosting a room stays on the Windows launcher.
+//! while the sheet checks in.
 
 use super::{Error, Launch, vault::Vault};
 use aurora_combat_tracker::preview;
@@ -29,10 +30,11 @@ use std::{
 use uuid::Uuid;
 
 /// The sheet checks in every 30 seconds. With no check-in for this long, the service exits.
-const IDLE: Duration = Duration::from_secs(5 * 60);
+pub(super) const IDLE: Duration = Duration::from_secs(5 * 60);
 const SETTINGS: &str = "player-launcher.txt";
-const SERVICE_PID: &str = "player-service.pid";
-const SERVICE_LOG: &str = "player-service.log";
+#[cfg(not(windows))]
+const LAST_ROLE: &str = "launcher-role.txt";
+const SERVICE: &str = "player-service";
 
 #[derive(Serialize, Deserialize)]
 enum Plan {
@@ -52,19 +54,31 @@ struct Service {
 /// `aurora-party player` asks with dialogs, then hands the party and refresh services to a
 /// background copy of itself and exits. The app can then be opened again at any time (macOS
 /// only activates an app that is still running), and opening it again replaces the old service.
-/// `aurora-party player --service` is that background copy: it reads its job from stdin.
-pub fn run(service: bool) -> Result<(), Error> {
+/// `--service` (a player's sheet) and `--host-service` (a DM room) are that background copy:
+/// it reads its job from stdin. The two are separate, so one Mac can host and also play.
+pub fn run(service: Option<&str>) -> Result<(), Error> {
     let directory = crate::app_data()?;
-    if service {
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line)?;
-        let job: Service = serde_json::from_str(&line)?;
-        let _ = fs::write(directory.join(SERVICE_PID), std::process::id().to_string());
-        return tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()?
-            .block_on(open(directory, job));
+    match service {
+        None => {}
+        Some("--service") => {
+            let job: Service = read_job()?;
+            let _ = fs::write(
+                pid_file(&directory, SERVICE),
+                std::process::id().to_string(),
+            );
+            return runtime()?.block_on(open(directory, job));
+        }
+        #[cfg(not(windows))]
+        Some("--host-service") => {
+            return runtime()?.block_on(super::host::open(directory, read_job()?));
+        }
+        Some(other) => return Err(format!("Unknown option {other}").into()),
+    }
+    #[cfg(not(windows))]
+    match choose_role(&directory)? {
+        Some(Role::Dm) => return super::host::launch(&directory),
+        Some(Role::Player) => {}
+        None => return Ok(()),
     }
     let Some((save, sources)) = choose_files(&directory)? else {
         return Ok(());
@@ -74,25 +88,84 @@ pub fn run(service: bool) -> Result<(), Error> {
     let Some(plan) = choose_plan(&save, saved.is_some())? else {
         return Ok(());
     };
-    stop_previous(&directory);
-    let log = directory.join(SERVICE_LOG);
-    let mut child = std::process::Command::new(std::env::current_exe()?)
-        .args(["player", "--service"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(fs::File::create(&log)?)
-        .spawn()?;
     let job = Service {
         save,
         sources,
         profile,
         plan,
     };
+    let ready = start_service(&directory, SERVICE, "--service", &job)?;
+    println!("{ready}");
+    open_browser(&page(&ready)?);
+    Ok(())
+}
+
+fn read_job<T: serde::de::DeserializeOwned>() -> Result<T, Error> {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(serde_json::from_str(&line)?)
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime, Error> {
+    Ok(tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?)
+}
+
+#[cfg(not(windows))]
+enum Role {
+    Dm,
+    Player,
+}
+
+/// The first question. Return picks what this Mac did last time.
+#[cfg(not(windows))]
+fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
+    const DM: &str = "Host as DM";
+    const PLAYER: &str = "Open my character";
+    let file = directory.join(LAST_ROLE);
+    let last = fs::read_to_string(&file).unwrap_or_default();
+    // Someone who already plays on this Mac keeps the player's side as the default.
+    let was_dm = match last.trim() {
+        "" => !directory.join(SETTINGS).exists(),
+        role => role == "dm",
+    };
+    let choice = ask::buttons_default(
+        "Are you running the game or playing a character?",
+        &["Quit", PLAYER, DM],
+        if was_dm { 2 } else { 1 },
+    )?;
+    let (role, name) = match choice.as_deref() {
+        Some(DM) => (Role::Dm, "dm"),
+        Some(PLAYER) => (Role::Player, "player"),
+        _ => return Ok(None),
+    };
+    let _ = fs::write(file, name);
+    Ok(Some(role))
+}
+
+/// Replaces this kind of service with a background copy of this program, and returns its ready
+/// line. Its errors go to a log, whose text becomes the error shown when it fails to start.
+pub(super) fn start_service(
+    directory: &Path,
+    name: &str,
+    option: &str,
+    job: &impl Serialize,
+) -> Result<Value, Error> {
+    stop_previous(directory, name);
+    let log = directory.join(format!("{name}.log"));
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .args(["player", option])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(fs::File::create(&log)?)
+        .spawn()?;
     let mut input = child
         .stdin
         .take()
         .ok_or("Could not start the party service")?;
-    writeln!(input, "{}", serde_json::to_string(&job)?)?;
+    writeln!(input, "{}", serde_json::to_string(job)?)?;
     drop(input);
     let mut ready = String::new();
     std::io::BufReader::new(
@@ -102,45 +175,70 @@ pub fn run(service: bool) -> Result<(), Error> {
             .ok_or("Could not start the party service")?,
     )
     .read_line(&mut ready)?;
-    let Ok(ready) = serde_json::from_str::<Value>(&ready) else {
+    serde_json::from_str(&ready).map_err(|_| {
         let _ = child.wait();
         let reason = fs::read_to_string(&log).unwrap_or_default();
-        let reason = reason.trim();
-        return Err(if reason.is_empty() {
-            "The party service stopped without a reason".into()
-        } else {
-            reason.into()
-        });
-    };
-    let sheet = PathBuf::from(
-        ready["sheet"]
-            .as_str()
-            .ok_or("The party service gave no sheet")?,
-    );
-    println!("{ready}");
-    open_browser(&sheet);
-    Ok(())
+        match reason.trim() {
+            "" => "The party service stopped without a reason".into(),
+            reason => reason.into(),
+        }
+    })
 }
 
-/// Ends a service left by an earlier launch, so one sheet and one party binding stay live.
-fn stop_previous(directory: &Path) {
-    let file = directory.join(SERVICE_PID);
-    if let Some(pid) = fs::read_to_string(&file)
-        .ok()
-        .and_then(|text| text.trim().parse::<u32>().ok())
-    {
-        #[cfg(unix)]
-        {
-            let _ = std::process::Command::new("kill")
-                .arg(pid.to_string())
-                .stderr(Stdio::null())
-                .status();
-            std::thread::sleep(Duration::from_millis(300));
+/// The browser page a service made, from its ready line.
+pub(super) fn page(ready: &Value) -> Result<PathBuf, Error> {
+    Ok(ready["sheet"]
+        .as_str()
+        .ok_or("The party service gave no page")?
+        .into())
+}
+
+pub(super) fn pid_file(directory: &Path, name: &str) -> PathBuf {
+    directory.join(format!("{name}.pid"))
+}
+
+/// The process of a service that still runs. The pid file outlives a crash or a restart, and
+/// the number may belong to another program by then, so the program's name is checked too.
+#[cfg(unix)]
+pub(super) fn running(directory: &Path, name: &str) -> Option<u32> {
+    let text = fs::read_to_string(pid_file(directory, name)).ok()?;
+    let pid: u32 = text.lines().next()?.trim().parse().ok()?;
+    let ps = std::process::Command::new("ps")
+        .args(["-o", "command=", "-p", &pid.to_string()])
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&ps.stdout)
+        .contains("aurora-party")
+        .then_some(pid)
+}
+
+/// Ends a service left by an earlier launch, so one page and one party binding stay live.
+/// Waits for it to go, because a resumed room uses the same port again.
+pub(super) fn stop_previous(directory: &Path, name: &str) {
+    #[cfg(unix)]
+    if let Some(pid) = running(directory, name) {
+        let _ = std::process::Command::new("kill")
+            .arg(pid.to_string())
+            .stderr(Stdio::null())
+            .status();
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(100));
+            if running(directory, name).is_none() {
+                break;
+            }
         }
-        #[cfg(not(unix))]
-        let _ = pid;
     }
-    let _ = fs::remove_file(file);
+    let _ = fs::remove_file(pid_file(directory, name));
+}
+
+/// Removes a service's own pid file when it ends by itself.
+pub(super) fn forget(directory: &Path, name: &str) {
+    let file = pid_file(directory, name);
+    let own = std::process::id().to_string();
+    if fs::read_to_string(&file).is_ok_and(|text| text.lines().next() == Some(own.as_str())) {
+        let _ = fs::remove_file(file);
+    }
 }
 
 async fn open(directory: PathBuf, job: Service) -> Result<(), Error> {
@@ -160,7 +258,7 @@ async fn open(directory: PathBuf, job: Service) -> Result<(), Error> {
     let bridge = Arc::new(Bridge {
         url: format!("http://{}/{token}", listener.local_addr()?),
         token,
-        save,
+        save: Some(save),
         sources,
         previews: directory.join("Previews"),
         scenes: party_url
@@ -178,23 +276,24 @@ async fn open(directory: PathBuf, job: Service) -> Result<(), Error> {
     let revision =
         tokio::task::spawn_blocking(move || first.stage().map(|(revision, _)| revision)).await??;
     let sheet = bridge.apply(&revision)?;
-    let app = Router::new()
-        .route("/{token}/{*action}", post(refresh).options(refresh))
-        .with_state(bridge.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await });
+    serve_bridge(listener, bridge.clone());
     // The launcher reads this one line and exits; nothing else is written to stdout.
     println!("{}", serde_json::json!({"sheet": sheet}));
     std::io::stdout().flush()?;
     loop {
         tokio::time::sleep(Duration::from_secs(15)).await;
-        if bridge.state.lock().unwrap().seen.elapsed() >= IDLE {
-            let pid = directory.join(SERVICE_PID);
-            if fs::read_to_string(&pid).is_ok_and(|p| p.trim() == std::process::id().to_string()) {
-                let _ = fs::remove_file(pid);
-            }
+        if bridge.unseen() >= IDLE {
+            forget(&directory, SERVICE);
             return Ok(());
         }
     }
+}
+
+fn serve_bridge(listener: tokio::net::TcpListener, bridge: Arc<Bridge>) {
+    let app = Router::new()
+        .route("/{token}/{*action}", post(refresh).options(refresh))
+        .with_state(bridge);
+    tokio::spawn(async move { axum::serve(listener, app).await });
 }
 
 /// Starts the party binding in this process and returns the sheet's party URL.
@@ -215,10 +314,11 @@ async fn join(mode: &str, profile: String, name: String, invite: String) -> Resu
         .into())
 }
 
-struct Bridge {
+pub(super) struct Bridge {
     token: String,
-    url: String,
-    save: PathBuf,
+    pub(super) url: String,
+    /// The character a sheet refreshes from. The DM dashboard has none and only checks in.
+    save: Option<PathBuf>,
     sources: Vec<PathBuf>,
     previews: PathBuf,
     scenes: String,
@@ -233,9 +333,41 @@ struct BridgeState {
 }
 
 impl Bridge {
+    /// The check-in service for the DM dashboard, as `RefreshBridge.TrackLobby`.
+    #[cfg(not(windows))]
+    pub(super) async fn for_dashboard() -> Result<Arc<Self>, Error> {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let token = Uuid::new_v4().simple().to_string();
+        let bridge = Arc::new(Self {
+            url: format!("http://{}/{token}", listener.local_addr()?),
+            token,
+            save: None,
+            sources: Vec::new(),
+            previews: PathBuf::new(),
+            scenes: String::new(),
+            party_url: None,
+            state: Mutex::new(BridgeState {
+                preview: None,
+                pending: None,
+                seen: Instant::now(),
+            }),
+        });
+        serve_bridge(listener, bridge.clone());
+        Ok(bridge)
+    }
+
+    /// How long ago the page last checked in.
+    pub(super) fn unseen(&self) -> Duration {
+        self.state.lock().unwrap().seen.elapsed()
+    }
+
     /// Imports the save again and holds the sheet until the browser applies its revision.
     fn stage(&self) -> Result<(String, String), Error> {
-        let built = preview::render(&self.save, &self.sources).map_err(|e| e.to_string())?;
+        let save = self
+            .save
+            .as_deref()
+            .ok_or("This page has no character to refresh")?;
+        let built = preview::render(save, &self.sources).map_err(|e| e.to_string())?;
         let revision = Uuid::new_v4().simple().to_string();
         let party = self
             .party_url
@@ -283,8 +415,8 @@ impl Bridge {
 }
 
 /// The combat scenes that `tools/package-macos.sh` puts in the app bundle's Resources, for a
-/// party sheet's head as in `RefreshBridge.cs`. A bare binary has none, and the sheet still works.
-fn combat_scenes() -> String {
+/// party page's head as in `RefreshBridge.cs`. A bare binary has none, and the page still works.
+pub(super) fn combat_scenes() -> String {
     std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources/combat-scenes.html")))
@@ -338,7 +470,7 @@ async fn refresh(
     response
 }
 
-fn attribute(text: &str) -> String {
+pub(super) fn attribute(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('"', "&quot;")
         .replace('<', "&lt;")
@@ -436,25 +568,97 @@ fn choose_plan(save: &Path, saved: bool) -> Result<Option<Plan>, Error> {
     Ok(Some(plan))
 }
 
-fn open_browser(sheet: &Path) {
+pub(super) fn open_browser(sheet: &Path) {
     if std::env::var_os("AURORA_NO_BROWSER").is_some() {
         return;
     }
     #[cfg(target_os = "macos")]
     {
-        // Chrome is the tested browser. Safari is used only when Chrome is not installed.
-        let chrome = std::process::Command::new("open")
-            .args(["-a", "Google Chrome"])
-            .arg(sheet)
-            .status();
-        if !chrome.is_ok_and(|status| status.success()) {
-            let _ = std::process::Command::new("open").arg(sheet).status();
+        let opened = preferred_browser(default_browser().as_deref()).is_some_and(|browser| {
+            open_with(
+                std::process::Command::new("open")
+                    .args(["-b", browser])
+                    .arg(sheet),
+            )
+        });
+        if !opened {
+            open_with(std::process::Command::new("open").arg(sheet));
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = std::process::Command::new("xdg-open").arg(sheet).status();
     }
+}
+
+/// Runs `open` and returns whether the browser took the page. A browser that is slow to start
+/// counts as taken: while this launcher waits, macOS would not open the app a second time.
+#[cfg(target_os = "macos")]
+fn open_with(command: &mut std::process::Command) -> bool {
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    for _ in 0..50 {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+/// The default browser when it shares Chrome's engine, which is the one the pages are tested in.
+/// Otherwise Chrome. When Chrome is not installed either, the page opens in the default anyway.
+#[cfg(any(target_os = "macos", test))]
+fn preferred_browser(default: Option<&str>) -> Option<&str> {
+    const CHROMIUM: [&str; 7] = [
+        "com.google.chrome",
+        "org.chromium.chromium",
+        "com.operasoftware.opera", // Opera, Opera GX and Opera Air.
+        "com.microsoft.edgemac",
+        "com.brave.browser",
+        "com.vivaldi.vivaldi",
+        "company.thebrowser.browser", // Arc.
+    ];
+    default
+        .filter(|id| {
+            let id = id.to_ascii_lowercase();
+            CHROMIUM.iter().any(|known| id.starts_with(known))
+        })
+        .or(Some("com.google.Chrome"))
+}
+
+/// The bundle identifier of the browser macOS opens web pages in.
+#[cfg(target_os = "macos")]
+fn default_browser() -> Option<String> {
+    const SCRIPT: &str = "ObjC.import('AppKit'); \
+        const app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString('https://example.com')); \
+        $.NSBundle.bundleWithURL(app).bundleIdentifier.js";
+    let output = std::process::Command::new("osascript")
+        .args(["-l", "JavaScript", "-e", SCRIPT])
+        .output()
+        .ok()?;
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (output.status.success() && !id.is_empty()).then_some(id)
+}
+
+#[cfg(test)]
+#[test]
+fn a_default_browser_with_chromes_engine_is_followed() {
+    let chrome = Some("com.google.Chrome");
+    for id in [
+        "com.operasoftware.Opera",
+        "com.operasoftware.OperaGX",
+        "com.microsoft.edgemac",
+    ] {
+        assert_eq!(preferred_browser(Some(id)), Some(id));
+    }
+    assert_eq!(preferred_browser(Some("com.apple.Safari")), chrome);
+    assert_eq!(preferred_browser(Some("org.mozilla.firefox")), chrome);
+    assert_eq!(preferred_browser(None), chrome);
+    #[cfg(target_os = "macos")]
+    assert!(default_browser().is_some_and(|id| id.contains('.')));
 }
 
 /// Shows an error the user would otherwise never see (the app has no terminal).
@@ -468,7 +672,7 @@ pub fn report_failure(message: &str) {
 
 /// Native dialogs on macOS (AppleScript), plain prompts on a terminal elsewhere.
 /// Every function returns `None` when the user cancels.
-mod ask {
+pub(super) mod ask {
     use super::Error;
     use std::path::PathBuf;
 
@@ -509,8 +713,17 @@ mod ask {
     }
 
     /// Up to three buttons. The last one is the default. Closing the dialog cancels.
-    #[cfg(target_os = "macos")]
     pub fn buttons(message: &str, buttons: &[&str]) -> Result<Option<String>, Error> {
+        buttons_default(message, buttons, buttons.len() - 1)
+    }
+
+    /// As `buttons`, with the button that Return presses.
+    #[cfg(target_os = "macos")]
+    pub fn buttons_default(
+        message: &str,
+        buttons: &[&str],
+        default: usize,
+    ) -> Result<Option<String>, Error> {
         let list = (2..buttons.len() + 2)
             .map(|i| format!("item {i} of argv"))
             .collect::<Vec<_>>()
@@ -518,10 +731,26 @@ mod ask {
         let script = format!(
             "button returned of (display dialog (item 1 of argv) with title \"Roundtable: 5e Tracker\" \
              buttons {{{list}}} default button {})",
-            buttons.len()
+            default + 1
         );
         let mut args = vec![message];
         args.extend_from_slice(buttons);
+        osascript(&script, &args)
+    }
+
+    /// One of any number of items.
+    #[cfg(target_os = "macos")]
+    pub fn list(message: &str, items: &[String], default: usize) -> Result<Option<String>, Error> {
+        let script = format!(
+            "set answer to choose from list (items 2 thru -1 of argv) \
+             with title \"Roundtable: 5e Tracker\" with prompt (item 1 of argv) \
+             default items {{item {} of argv}}\n\
+             if answer is false then error number -128\n\
+             return item 1 of answer",
+            default + 2
+        );
+        let mut args = vec![message];
+        args.extend(items.iter().map(String::as_str));
         osascript(&script, &args)
     }
 
@@ -560,7 +789,11 @@ mod ask {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn buttons(message: &str, buttons: &[&str]) -> Result<Option<String>, Error> {
+    pub fn buttons_default(
+        message: &str,
+        buttons: &[&str],
+        _default: usize,
+    ) -> Result<Option<String>, Error> {
         eprintln!("{message}");
         for (i, button) in buttons.iter().enumerate() {
             eprintln!("  {}. {button}", i + 1);
@@ -569,6 +802,12 @@ mod ask {
             let index: usize = answer.trim().parse().ok()?;
             buttons.get(index.checked_sub(1)?).map(|b| b.to_string())
         }))
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub fn list(message: &str, items: &[String], default: usize) -> Result<Option<String>, Error> {
+        let items: Vec<&str> = items.iter().map(String::as_str).collect();
+        buttons_default(message, &items, default)
     }
 
     #[cfg(not(target_os = "macos"))]

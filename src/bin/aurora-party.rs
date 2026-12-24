@@ -52,9 +52,9 @@ fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     if action.as_deref() == Some("serve".as_ref()) {
         return runtime::serve();
     }
-    // The player launcher (macOS app bundle): pick a character, join a party, open the sheet.
+    // The launcher (macOS app bundle): host as the DM, or pick a character and join a party.
     if action.as_deref() == Some("player".as_ref()) {
-        return runtime::player::run(args.next().as_deref() == Some("--service".as_ref()));
+        return runtime::player::run(args.next().as_deref().and_then(|option| option.to_str()));
     }
     if action.as_deref() != Some("init".as_ref()) {
         return Err("Usage: aurora-party init [database-path] | serve | player".into());

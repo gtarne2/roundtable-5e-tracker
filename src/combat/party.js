@@ -61,7 +61,7 @@ function initiativeWriter(request) {
   }
   if (!url) {
     root.dataset.connection = "solo";
-    status.textContent = "Playing solo. Use Party in the Windows launcher to host or join.";
+    status.textContent = "Playing solo. Use Party in the launcher to host or join. On a Mac, open the app again.";
     if (previewEncounter.current().progress?.partyClock) {
       const solo = document.getElementById("resume-solo-initiative");
       solo.hidden = false;
