@@ -1158,3 +1158,167 @@ function withConditionRule(element, name) {
   }
   return element;
 }
+
+// R159: rules words inside ability text show what they mean on hover, or on a tap. Conditions take
+// their text from conditionRules; the rest are written for this app from the SRD (CC BY 4.0).
+// Each entry is the pattern that finds the word, the heading and the text. Words every ability
+// uses and every player knows (saving throw, bonus action) are left out to keep text readable.
+const ruleWords = (() => {
+  const TERMS = [
+    ["advantage", "Advantage", "Roll two d20s and use the higher. Advantage and disadvantage on the same roll cancel out, however many of each there are."],
+    ["disadvantage", "Disadvantage", "Roll two d20s and use the lower. Advantage and disadvantage on the same roll cancel out, however many of each there are."],
+    ["difficult terrain", "Difficult terrain", "Every foot moved through it costs 1 extra foot of speed."],
+    ["half cover", "Half cover", "+2 to AC and Dexterity saves."],
+    ["three[- ]quarters cover", "Three-quarters cover", "+5 to AC and Dexterity saves."],
+    ["total cover", "Total cover", "Can't be targeted directly by an attack or a spell."],
+    ["opportunity attacks?", "Opportunity attack", "When a creature you can see leaves your reach, you can use your reaction to make one melee attack against it. Disengaging, teleporting or being moved by something else doesn't provoke one."],
+    ["temporary hit points", "Temporary hit points", "Lost before real hit points. They don't add together: keep the old ones or take the new ones. Healing doesn't restore them, and a long rest ends them."],
+    ["heavily obscured", "Heavily obscured", "Darkness, thick fog and the like. A creature trying to see something there counts as blinded."],
+    ["lightly obscured", "Lightly obscured", "Dim light, patchy fog and the like. Disadvantage on Perception checks that rely on sight."],
+    ["dim light", "Dim light", "The area is lightly obscured: disadvantage on Perception checks that rely on sight."],
+    ["darkvision", "Darkvision", "Within its range, sees in dim light as if it were bright and in darkness as if it were dim, in shades of gray."],
+    ["blindsight", "Blindsight", "Perceives its surroundings within its range without relying on sight."],
+    ["truesight", "Truesight", "Within its range, sees in darkness, even magical, sees invisible creatures and true forms, sees through visual illusions, and sees into the Ethereal Plane."],
+    ["tremorsense", "Tremorsense", "Within its range, pinpoints creatures touching the same ground. It doesn't notice anything in the air."],
+    ["resistan(?:ce|t)(?= to\\b)", "Resistance", "Damage of that type is halved, rounded down, after any other changes to it."],
+    ["vulnerab(?:le|ility)(?= to\\b)", "Vulnerability", "Damage of that type is doubled, after any other changes to it."],
+    ["critical hits?", "Critical hit", "The attack hits, and its damage dice are rolled twice before adding the bonus, unless your table has its own critical hit rule."],
+    ["short rest", "Short rest", "At least 1 hour. Hit Dice can be spent to regain hit points."],
+    ["long rest", "Long rest", "At least 8 hours. Restores all hit points and spell slots, and removes one exhaustion level. Spent Hit Dice come back too: half your total in 2014, all in 2024."],
+    ["death sav(?:ing throw|e)s?", "Death saving throw", "At 0 hit points, roll a d20 at the start of your turn. 10 or more succeeds. Three successes make you stable, three failures kill you. A 1 counts as two failures, and a 20 brings you back with 1 hit point."],
+    ["surprised", "Surprised", "2014: can't move or act on its first turn, or react until that turn ends. 2024: disadvantage on initiative."],
+    ["bloodied", "Bloodied", "At half its hit points or fewer."],
+    ["emanation", "Emanation", "An area that spreads a set distance in every direction from a creature or object, and moves with it."],
+    ["heroic inspiration", "Heroic Inspiration", "Spend it to reroll any die right after rolling it. The new roll counts."],
+    ["(?:requires )?attunement", "Attunement", "Takes a short rest spent focused on the item. A creature can be attuned to three items at most."],
+    // Everyday words too, so these count only when written as the action: "Dash", "the Hide action".
+    ["Dash", "Dash", "Extra movement this turn equal to your speed.", true],
+    ["Disengage", "Disengage", "Your movement doesn't provoke opportunity attacks for the rest of the turn.", true],
+    ["Dodge", "Dodge", "Until your next turn starts, attacks against you have disadvantage if you can see the attacker, and you have advantage on Dexterity saves. Ends if you are incapacitated or your speed is 0.", true],
+    ["Help(?= action)", "Help", "Give an ally advantage on a check, or on its next attack against an enemy within 5 ft of you, before your next turn starts.", true],
+    ["Hide(?= action)", "Hide", "Make a Dexterity (Stealth) check to go unseen. 2024: DC 15, while heavily obscured or behind three-quarters or total cover and out of every enemy's sight.", true],
+    ["Ready(?= action)", "Ready", "Name a trigger and what you will do. When it happens before your next turn starts, use your reaction to do it. A readied spell is cast now and held with concentration.", true],
+  ];
+  // Where ability text is shown, on the player's sheet and on the DM dashboard.
+  const TEXT = ".description, .companion-text, .effect-notes, .reference-note, .rules-text, .rules-summary, .background-reference > p, "
+    + ".dm-sheet-rule, .dm-rule-body, .dm-rule-text, .dm-strike-text, .dm-strike-rule, .dm-reminder small, .sb-entry > p";
+  // A word on a control would fight with the control's own click.
+  const SKIP = ".rule-word, button, a, summary, label, input, textarea, select";
+  let terms, pattern, card, anchor = null, timer;
+
+  function build() {
+    const conditions = Object.keys(conditionRules()).filter(name => name !== "hexed" && name !== "concentrating")
+      .map(name => [name, name[0].toUpperCase() + name.slice(1), conditionRules()[name]]);
+    terms = [...TERMS, ...conditions, ["concentrat(?:ion|ing)", "Concentration", conditionRules().concentrating]];
+    // One capturing group per term, so the group that matched names the term.
+    pattern = new RegExp("\\b(?:" + terms.map(term => "(" + term[0] + ")").join("|") + ")\\b", "gi");
+  }
+  function lookup(match) {
+    const term = terms[match.slice(1).findIndex(group => group !== undefined)];
+    return term && !(term[3] && !/^[A-Z]/.test(match[0])) ? term : null;
+  }
+  // The rules words in a string, in order: [{index, word, name, rule}].
+  function find(text) {
+    if (!pattern) build();
+    return [...text.matchAll(pattern)].flatMap(match => {
+      const term = lookup(match);
+      return term ? [{index: match.index, word: match[0], name: term[1], rule: term[2]}] : [];
+    });
+  }
+  function markNode(textNode) {
+    const found = find(textNode.data);
+    if (!found.length) return;
+    const parts = [];
+    let from = 0;
+    for (const {index, word, name, rule} of found) {
+      const span = document.createElement("span");
+      span.className = "rule-word";
+      span.dataset.ruleName = name;
+      span.textContent = word;
+      if (!card) span.title = name + ": " + rule; // A browser without popovers.
+      parts.push(textNode.data.slice(from, index), span);
+      from = index + word.length;
+    }
+    parts.push(textNode.data.slice(from));
+    textNode.replaceWith(...parts.filter(Boolean));
+  }
+  function mark(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) if (!walker.currentNode.parentElement.closest(SKIP)) nodes.push(walker.currentNode);
+    nodes.forEach(markNode);
+  }
+
+  function hide() {
+    clearTimeout(timer);
+    anchor = null;
+    if (card?.matches(":popover-open")) card.hidePopover();
+  }
+  function show(word) {
+    clearTimeout(timer);
+    const term = terms.find(term => term[1] === word.dataset.ruleName);
+    if (!term || !word.isConnected) return;
+    anchor = word;
+    card.replaceChildren(Object.assign(document.createElement("strong"), {textContent: term[1]}),
+      Object.assign(document.createElement("p"), {textContent: term[2]}));
+    // Shown again each time, so it sits above a dialog opened since.
+    if (card.matches(":popover-open")) card.hidePopover();
+    card.showPopover();
+    const at = word.getClientRects()[0], size = card.getBoundingClientRect();
+    if (!at) return hide();
+    const below = at.bottom + 6 + size.height <= innerHeight || at.top < size.height + 6;
+    card.style.left = Math.max(8, Math.min(at.left, innerWidth - size.width - 8)) + "px";
+    card.style.top = (below ? at.bottom + 6 : at.top - size.height - 6) + "px";
+  }
+
+  function start() {
+    build();
+    if ("showPopover" in HTMLElement.prototype) {
+      card = document.createElement("div");
+      card.className = "rule-card";
+      card.setAttribute("popover", "manual");
+      card.setAttribute("role", "tooltip");
+      document.body.append(card);
+      const wordAt = event => event.target instanceof Element ? event.target.closest(".rule-word") : null;
+      document.addEventListener("pointerover", event => {
+        if (event.pointerType === "touch") return;
+        const word = wordAt(event);
+        if (word === anchor) return;
+        hide();
+        // A short wait, so crossing the text doesn't flash cards.
+        if (word) timer = setTimeout(show, 150, word);
+      });
+      document.addEventListener("click", event => {
+        const word = wordAt(event);
+        if (!word) hide();
+        else if (word !== anchor) show(word);
+      });
+      document.addEventListener("keydown", hide);
+      document.addEventListener("scroll", hide, {capture: true, passive: true});
+      document.documentElement.addEventListener("pointerleave", hide);
+    }
+    for (const root of document.querySelectorAll(TEXT)) mark(root);
+    const observer = new MutationObserver(records => {
+      const roots = new Set();
+      for (const {target, addedNodes} of records) {
+        if (!addedNodes.length) continue;
+        const inside = target.closest?.(TEXT);
+        if (inside) roots.add(inside);
+        else for (const node of addedNodes) {
+          if (node.nodeType !== Node.ELEMENT_NODE) continue;
+          if (node.matches(TEXT)) roots.add(node);
+          for (const root of node.querySelectorAll(TEXT)) roots.add(root);
+        }
+      }
+      for (const root of roots) if (root.isConnected) mark(root);
+      observer.takeRecords(); // Our own spans.
+      if (anchor && !anchor.isConnected) hide();
+    });
+    observer.observe(document.body, {childList: true, subtree: true});
+  }
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+    else start();
+  }
+  return {find};
+})();

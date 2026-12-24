@@ -240,3 +240,10 @@ input[type=file]::file-selector-button { margin-right: 8px; padding: 3px 10px; f
 #companion-roster-body #companion-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 420px)); align-items: start; gap: 8px; }
 #companion-roster-body #companion-cards :is(.companion-card > p, dl > div, summary, button, input) { font-size: 13px; }
 #companion-roster-body #companion-cards h3 { font-size: 15px; }
+
+/* R159: rules words in ability text, and the card that explains one. */
+.rule-word { cursor: help; font-size-adjust: inherit; text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, currentcolor 55%, transparent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.rule-word:hover { text-decoration-color: var(--gold); }
+.rule-card { position: fixed; inset: auto; margin: 0; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 9px 13px 10px; border: 1px solid var(--line-hover); border-radius: var(--round); background: var(--raised); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .45); font-size: 15px; line-height: 1.45; pointer-events: none; }
+.rule-card strong { font-size: 16px; }
+.rule-card p { margin: 2px 0 0; }

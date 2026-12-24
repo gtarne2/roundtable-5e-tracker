@@ -61,6 +61,7 @@ Use a check that reaches the affected entry point. Add only the neighboring chec
 | Settings profiles and defaults | `node tests/party-launcher.cjs --profiles` |
 | Roll for me and damage suggestions | `node tests/party-launcher.cjs --monster-assist`. Add `--assist` to the strike-window and damage suites to exercise their flows with it on. |
 | What each stat block ability asks for | `node tests/monster-abilities.cjs` reads every action in both bundled packs. It needs no app or browser. |
+| Rules words on hover (R159) | `cargo build --bins`, then `node tests/rule-words.cjs`. It checks the word finder on sample text and both bundled packs, then the card on an imported sheet. |
 | Turn reminders | `node tests/turn-reminders.cjs` reads stat blocks and spells without an app. `node tests/party-launcher.cjs --reminders` presses the answers on the DM screen, with a stand-in for a caster's sheet and for Owlbear's "who is inside" lists. `cargo test --locked --test turn_flow` covers a troll at 0 HP. |
 | Monster library or encounter snapshots | `node tests/party-launcher.cjs --monsters`. |
 | Table screen (R153) | `cargo test --locked --test table_screen` checks what reaches the page. For its look, host a DM room, press **Table screen** and check 1920×1080 and 1280×720 with a hidden enemy, a downed one and a fight of about twelve rows. |

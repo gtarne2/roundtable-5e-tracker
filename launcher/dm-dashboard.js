@@ -445,7 +445,7 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     for (const {name, rules} of entries) {
       const rule = node("article");
       rule.append(node("h4", name));
-      if (rules) rule.append(node("p", rules));
+      if (rules) rule.append(node("p", rules, "dm-sheet-rule"));
       section.append(rule);
     }
     sections.push(section);
