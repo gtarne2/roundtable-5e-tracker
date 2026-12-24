@@ -13,6 +13,7 @@ const partyInitiative = (() => {
     if (!progress?.partyClock) return false;
     Object.assign(progress, progress.partyClock.solo);
     delete progress.partyClock;
+    delete progress.lastAttack;
     return true;
   }
   // Keep only fields the clock changed. The owner can repair a mistaken
@@ -228,7 +229,7 @@ const partyInitiative = (() => {
       const next = JSON.stringify([cards.map(c => [c.id,c.name,c.turn,c.initiative]),mine]);
       if (next !== choices) {
         choices = next;
-        form.elements.score.value = mine?.score ?? sheet.companions?.owner ?? "";
+        form.elements.score.value = mine?.score ?? "";
         const target = form.querySelector(".party-companions");
         target.replaceChildren();
         for (const card of cards) {
@@ -309,6 +310,7 @@ const partyInitiative = (() => {
     return [...names];
   }
   function unable(call, used) {
+    if (encounterTracker.hp(previewEncounter.current())?.current === 0) return "down";
     if (used) return "used";
     const pattern = ANSWERS[call.trigger];
     return pattern && !sheetNames().some(name => pattern.test(name)) ? "no_reaction" : null;
@@ -320,7 +322,8 @@ const partyInitiative = (() => {
   async function autoPass(call, reason) {
     if (autoPassed.has(call.id) || answeredHere.has(call.id)) return;
     autoPassed.add(call.id);
-    try { await templateEdit({kind: "answer_call", id: call.id, answer: {reacted: false, note: "", unable: reason}}); }
+    // The DM's form remembers the other reasons for later calls. Being down passes this one only.
+    try { await templateEdit({kind: "answer_call", id: call.id, answer: {reacted: false, note: "", ...(reason === "down" ? {} : {unable: reason})}}); }
     catch (error) { autoPassed.delete(call.id); railError(error.message); }
   }
   function renderCalls(state) {
@@ -330,7 +333,7 @@ const partyInitiative = (() => {
     const used = actionEconomy.tracking(encounter, "owner") ? actionEconomy.reason(encounter, "owner", "reaction", true) : "";
     const all = board() ? state.combat.calls || [] : [];
     for (const call of all) if (!call.answer && !answeredHere.has(call.id)) { const reason = unable(call, used); if (reason) autoPass(call, reason); }
-    const calls = all.filter(call => !(call.answer ? call.answer.unable : autoPassed.has(call.id)));
+    const calls = all.filter(call => !(call.answer?.unable || autoPassed.has(call.id)));
     const options = reactionOptions();
     const key = JSON.stringify([calls, options, used, callBusy]);
     if (key === callsKey) return;
@@ -487,7 +490,7 @@ const partyInitiative = (() => {
   function renderRecap(state) {
     const host = document.getElementById("party-recap");
     if (!host) return;
-    const recap = board() && !state.combat.running ? fightRecap(state.combat.log) : null;
+    const recap = board() && !state.combat.running ? fightRecap(state.combat.log, state.combat.round) : null;
     const popup = celebrate => recapPopup.show(recap, {celebrate, actions: [{label: "Add to Journal", run: () => {
       recapPopup.close();
       journalControls.draft("Fight recap", recap.text);
@@ -600,6 +603,30 @@ const partyInitiative = (() => {
   // Who is inside each template (O4): the DM's map suggests rows, and the caster confirms or
   // edits the list. Choices stay on this sheet until confirmed.
   let lastTemplates = [], lastAreas = [];
+  // Applied notices clear themselves once this player's own next turn has ended.
+  let turnsEnded = 0, onTurn = false;
+  function watchTurn() {
+    const progress = previewEncounter.current().progress;
+    const mine = Boolean(progress?.partyClock) && progress.current === "owner";
+    if (onTurn && !mine) turnsEnded += 1;
+    onTurn = mine;
+  }
+  function untilMyTurnEnds() {
+    watchTurn();
+    const due = turnsEnded + (onTurn ? 2 : 1);
+    const fight = board()?.running ? board().id : null;
+    return () => {
+      watchTurn();
+      return turnsEnded >= due || Boolean(fight && view && (!board()?.running || board().id !== fight));
+    };
+  }
+  const resolved = new Map();
+  function cleared(area) {
+    if (!area.results) return false;
+    if (!resolved.has(area.id)) resolved.set(area.id, untilMyTurnEnds());
+    return resolved.get(area.id)();
+  }
+  document.addEventListener("preview-encounter-change", () => { watchTurn(); renderTemplates(); });
   // Area damage (O5): roll the template's dice on this sheet. The DM applies saves and defenses.
   function rollDice(text) {
     const terms = String(text || "").replace(/\s+/g, "").match(/[+-]?(\d+d\d+|\d+)/gi) || [];
@@ -635,7 +662,9 @@ const partyInitiative = (() => {
     // Visible rows only; the server already leaves unrevealed enemies out of the suggestions.
     const rows = (board()?.rows || []).filter(row => row.score !== null || row.key === "owner");
     for (const id of picks.keys()) if (!templates.some(t => t.id === id)) picks.delete(id);
-    const signature = JSON.stringify([templates, lastAreas, rows.map(r => [r.id, rowName(r)]),
+    const NIL = "00000000-0000-0000-0000-000000000000";
+    const direct = lastAreas.filter(area => area.template === NIL && !cleared(area)).slice(-3);
+    const signature = JSON.stringify([templates, direct.map(area => area.id), lastAreas, rows.map(r => [r.id, rowName(r)]),
       [...picks].map(([id, p]) => [id, p.key, p.edited, [...p.chosen], p.rolled])]);
     if (host.dataset.signature === signature) return;
     host.dataset.signature = signature;
@@ -647,8 +676,6 @@ const partyInitiative = (() => {
       again?.focus();
     });
     // Save spells sent from the cast dialog have no template. Show the latest three.
-    const NIL = "00000000-0000-0000-0000-000000000000";
-    const direct = lastAreas.filter(area => area.template === NIL).slice(-3);
     const names = new Map(rows.map(row => [row.id, rowName(row)]));
     host.hidden = !templates.length && !direct.length;
     const sends = direct.map(area => {
@@ -835,12 +862,22 @@ const partyInitiative = (() => {
     nodes.push(line);
     return nodes;
   }
+  const isEnemy = row => row.key !== "owner" && !String(row.key).startsWith("companion:") && !row.member_id && !Array.isArray(row.shared);
   const templates = {
     available: () => Boolean(board()?.joined),
     mapLinked: () => Boolean(board()?.map_linked),
     // Rows a cone or line can point at. Hidden enemies are left out.
-    targets: () => (board()?.rows || []).filter(row => row.key !== "owner" && row.score !== null && !row.lair_turn).map(row => ({id:row.id, name:row.name})),
+    targets: () => (board()?.rows || []).filter(row => row.key !== "owner" && row.score !== null && !row.lair_turn)
+      .map(row => {
+        // The sheet's own key for this creature: another player is listed by member, not by turn.
+        const member = Array.isArray(row.shared) && partyActions.members().find(m => m.member_id === row.member_id);
+        return {id:row.id, key:member ? partyActions.memberKey(member) : row.key, name:row.name, enemy:isEnemy(row)};
+      }),
+    // Unrevealed enemies reach this sheet as rows with no score.
+    hiddenEnemies: () => (board()?.rows || []).some(row => row.score === null && !row.lair_turn && isEnemy(row)),
     place: template => templateEdit({kind:"place_template", template}),
+    clear: id => templateEdit({kind:"clear_template", id}),
+    sentFrom: id => lastAreas.filter(area => area.template === id).map(area => area.amount + (area.extra?.amount || 0)),
     // A save spell aimed from the cast dialog without a template (R76).
     sendSpell: request => templateEdit({kind:"send_spell", request}),
     // Tells the fight log about a cast (R86). Only while the shared encounter is running.
@@ -867,7 +904,7 @@ const partyInitiative = (() => {
   // Enemies and companions get none.
   function lookFor(row) {
     if (row?.key === "owner") return {class: document.body.dataset.class || "", portrait: window.portraitToken?.url?.() || null};
-    if (!board() || row?.kind !== "player" || !row.member_id) return null;
+    if (!board() || !Array.isArray(row?.shared) || !row.member_id) return null;
     const member = (view.members || []).find(member => member.member_id === row.member_id);
     return member ? member.look || {} : null;
   }
@@ -875,5 +912,5 @@ const partyInitiative = (() => {
   window.portraitToken?.onChange(() => document.dispatchEvent(new Event("preview-encounter-change")));
   const portraitKey = () => JSON.stringify([(view?.members || []).map(member => [member.member_id, member.look?.class, member.look?.portrait?.length]),
     window.portraitToken?.url?.()?.length]);
-  return {rows, setup, release, remember, board, players: companionsAtTable, templates, ownSave, lookFor, portraitKey};
+  return {rows, setup, release, remember, board, players: companionsAtTable, templates, isEnemy, ownSave, lookFor, portraitKey, untilMyTurnEnds};
 })();

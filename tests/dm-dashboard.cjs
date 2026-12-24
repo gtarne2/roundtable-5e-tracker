@@ -148,7 +148,7 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   await inspect(id).waitFor();
   await guest.stop();
   diagnostics.push(guest.logs());
-  await row(id).getByText("Offline · stale",{exact:true}).waitFor();
+  await row(id).getByText("Offline",{exact:true}).waitFor();
   guest = await launch("guest","resume");
   await open(guestPage,guest);
   await row(id).getByText("Online",{exact:true}).waitFor();

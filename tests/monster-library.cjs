@@ -165,7 +165,7 @@ module.exports = async function monsterLibrary({launch,pageFor,open,api}) {
   await saveRoster("P07A wolves");
   const legacyRows = (await board()).rows;
   await el("#dm-instance-stat-block summary").click();
-  await el("#dm-instance-stat-block").getByText("Glass Scent",{exact:true}).waitFor();
+  await el("#dm-instance-stat-block").getByRole("heading",{name:"Glass Scent",exact:true}).waitFor();
 
   const invite = (await (await api(dm,"invite")).json()).invite;
   const guest = await launch("guest","join",invite);
@@ -297,8 +297,8 @@ module.exports = async function monsterLibrary({launch,pageFor,open,api}) {
 
   await el("#dm-order").selectOption(wolves[1].id);
   await button("Edit enemy").click();
-  await el("#dm-enemy-form").getByLabel("Private name").fill("Mosaic Beta");
-  await el("#dm-enemy-form").getByLabel("Player alias").fill("Copper shadow");
+  await el("#dm-enemy-form").getByLabel("Name",{exact:true}).fill("Mosaic Beta");
+  await el("#dm-enemy-form").getByLabel("Players see").fill("Copper shadow");
   await button("Save enemy").click();
   await el("#dm-enemy").waitFor({state:"hidden"});
   await button("Move up in tie").click();

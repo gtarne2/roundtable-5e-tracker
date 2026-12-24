@@ -76,7 +76,7 @@ function setupFeatureGroups() {
     if (trigger) text.append(node("p", trigger, "feature-trigger"));
     if (entry.summary) text.append(node("p", entry.summary, "feature-summary"));
     const controls = node("div", undefined, "feature-controls");
-    const use = button("Use feature", null, "gold-button");
+    const use = button("Use feature", null);
     use.dataset.featureUse = "";
     const status = node("span", undefined, "feature-availability");
     const setup = button("Set up Moxie", () => byId("configure-moxie").click());

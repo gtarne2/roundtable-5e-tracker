@@ -28,6 +28,8 @@ pub struct SpellOptions {
     pub buff: Option<String>,
     /// The creature a summon spell calls, as JSON for the cast dialog (R83).
     pub summon: Option<String>,
+    /// True when a higher slot changes the damage, so the base dice only fit the spell's level.
+    pub upcasts_damage: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +50,9 @@ impl SpellSave {
     }
 }
 
+/// The target count of a spell without a limit, such as Mass Heal.
+const ANY_NUMBER: u32 = 100;
+
 const ABILITIES: [&str; 6] = [
     "strength",
     "dexterity",
@@ -56,7 +61,7 @@ const ABILITIES: [&str; 6] = [
     "wisdom",
     "charisma",
 ];
-const DAMAGE_TYPES: [&str; 13] = [
+pub(super) const DAMAGE_TYPES: [&str; 13] = [
     "acid",
     "bludgeoning",
     "cold",
@@ -73,16 +78,39 @@ const DAMAGE_TYPES: [&str; 13] = [
 ];
 
 /// The first "<ability> saving throw" in a description, and whether a success halves damage.
+/// The plural counts only after "make", as in Bane: Haste's "Advantage on Dexterity saving
+/// throws" asks nobody for a save.
 pub fn spell_save(description: &str) -> Option<SpellSave> {
     let lower = description.to_ascii_lowercase();
     let words = super::words(&lower);
-    let ability = words.windows(3).find_map(|w| {
-        (w[1] == "saving" && w[2] == "throw")
-            .then(|| ABILITIES.iter().find(|a| **a == w[0]).copied())
-            .flatten()
+    let ability = words.iter().enumerate().find_map(|(index, word)| {
+        let ability = ABILITIES.iter().find(|a| *a == word).copied()?;
+        match words.get(index + 1..index + 3)? {
+            ["saving", "throw"] => Some(ability),
+            ["saving", "throws"] if index > 0 && words[index - 1] == "make" => Some(ability),
+            _ => None,
+        }
     })?;
     let half = lower.contains("half as much damage") || lower.contains("half damage");
     Some(SpellSave { ability, half })
+}
+
+/// True when the spell makes someone roll a save, also when its text names no ability.
+pub fn asks_save(description: &str) -> bool {
+    let lower = description.to_ascii_lowercase();
+    spell_save(&lower).is_some()
+        || lower.contains("make a saving throw")
+        || lower.contains("makes a saving throw")
+}
+
+/// True when the spell calls a creature with a stat block of its own, such as Find Steed's. The
+/// attacks, saves and healing written there are the creature's, not the caster's.
+pub fn uses_stat_block(lower: &str) -> bool {
+    lower.split('.').any(|sentence| {
+        sentence
+            .split_once("uses the ")
+            .is_some_and(|(_, rest)| rest.contains("stat block"))
+    })
 }
 
 /// The first damage type named as "<type> damage".
@@ -282,6 +310,20 @@ impl SpellOptions {
         }
         self.colour = overlay.template_colour(entry, self.damage_type);
         self.look = overlay.template_look(name, entry, self.damage_type);
+        if self.summon.is_some() {
+            self.drop_creature_rolls();
+        }
+    }
+
+    /// Casting a summon spell asks for no save, damage, healing or area; its creature does later.
+    fn drop_creature_rolls(&mut self) {
+        self.area = None;
+        self.save = None;
+        self.damage_type = None;
+        self.extra_damage = None;
+        self.upcasts_damage = false;
+        self.healing = false;
+        self.target_counts.clear();
     }
 
     pub(super) fn read(
@@ -322,22 +364,16 @@ impl SpellOptions {
         ]
         .iter()
         .any(|phrase| lower.contains(phrase))
-            || lower
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .windows(4)
-                .any(|words| {
-                    matches!(words[0], "regains" | "regain")
-                        && words[1].parse::<u32>().is_ok()
-                        && words[2] == "hit"
-                        && words[3].trim_end_matches(['.', ',']) == "points"
-                });
+            || super::spell_scaling::written_healing(&lower);
         let target_counts = level
             .filter(|level| *level > 0)
             .and_then(|level| slots_for_targets(&lower, level))
             .or_else(|| {
                 if !healing {
                     return None;
+                }
+                if lower.contains("any number of creatures") {
+                    return Some(vec![ANY_NUMBER; 9]);
                 }
                 let initial = super::words(&lower).windows(4).find_map(|words| {
                     (words[0..2] == ["up", "to"] && matches!(words[3], "creatures" | "targets"))
@@ -380,7 +416,7 @@ impl SpellOptions {
         let advantage = lower
             .contains("advantage on the attack roll if the target is wearing armor made of metal")
             .then_some("Target wears metal armor");
-        Self {
+        let mut options = Self {
             school,
             material_notice,
             trigger,
@@ -391,6 +427,7 @@ impl SpellOptions {
             advantage,
             area: area(range, &plain),
             save: spell_save(&plain),
+            upcasts_damage: super::spell_scaling::upcasts_damage(&plain),
             damage_type: damage_type(&plain),
             extra_damage: damage_parts(&plain).map(|[_, second]| second),
             colour: None,
@@ -398,7 +435,11 @@ impl SpellOptions {
             overlay: false,
             buff: None,
             summon: None,
+        };
+        if uses_stat_block(&lower) {
+            options.drop_creature_rolls();
         }
+        options
     }
 }
 
@@ -426,13 +467,9 @@ fn trigger(time: Option<&str>, description: &str) -> Option<String> {
 }
 
 fn slots_for_targets(text: &str, base_level: u8) -> Option<Vec<u32>> {
-    let (base, scaling) = text.split_once("at higher levels")?;
-    let (increase, floor) = scaling.split_once(" for each slot level above ")?;
-    let floor = floor
-        .split_whitespace()
-        .next()?
-        .trim_end_matches(|ch: char| !ch.is_ascii_alphanumeric());
-    if super::spell_scaling::ordinal(floor)? != base_level {
+    let (base, scaling) = super::spell_scaling::upcast_split(text)?;
+    let (increase, floor) = super::spell_scaling::upcast_step(scaling)?;
+    if floor != base_level {
         return None;
     }
     let (singular, plural) = [

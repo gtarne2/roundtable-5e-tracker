@@ -83,7 +83,7 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   await custom.getByLabel("Max HP").fill("92");
   await custom.getByLabel("AC",{exact:true}).fill("31");
   await custom.locator("summary").click();
-  await custom.getByLabel("Player alias").fill(alias);
+  await custom.getByLabel("Players see").fill(alias);
   await custom.getByLabel("Notes").fill(attack);
   await dmButton("Add to encounter").click();
   await custom.waitFor({state:"hidden",timeout:5000}).catch(async error=>{throw Error((await custom.locator("[role=status]").textContent()) || error.message);});

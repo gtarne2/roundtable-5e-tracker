@@ -615,6 +615,8 @@ async function archwayPlayer(page, errors) {
   assert.deepEqual(await page.evaluate(() => window.hpOps), [["damage", "7"], ["heal", "7"]]);
   if (drawn) await page.screenshot({path:path.resolve(__dirname, "../target/tmp/scenes-work/archway-own-hp.png")});
   await press(frame, "page Brannoc");
+  // The page takes a moment to turn; read it only once it is theirs.
+  await bookHas(frame, "Their health is theirs to share.", "another player's page");
   assert.equal((await archwayApi(frame, "book()")).buttons.includes("Damage"), false);
   await archwayApi(frame, "closeBook()");
   // R125: the parchment lists the sheet's own abilities; a spell's cast form comes to hand as a letter.
@@ -958,13 +960,13 @@ async function runPlayer() {
       const deathSaves = {damaged:()=>""};
       const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
       const sheetSettings = {get:key=>key==="trackActions"};
-      const partyInitiative = {templates:{available:()=>true,mapLinked:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),logCast:async()=>{},logHp:()=>{}}};
+      const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),hiddenEnemies:()=>false,mapLinked:()=>true,logCast:async()=>{},logHp:()=>{}}};
       const fired = [], created = [];
       const playbook = {isPrepared:key=>key!=="Water Walk", followupReason:()=>fired.length?"Used this turn":"",
         followups:()=>[{key:"cannon:8",name:"Eldritch Cannon: Protector",companion:8,variant:"protector",roll:"1d8",detail:"Allies within 10 feet gain temporary hit points."}],
         followupButton:action=>Object.assign(document.createElement("button"),{onclick:()=>{fired.push(action.key);document.dispatchEvent(new Event("preview-encounter-change"));}})};
       const companionControls={available:()=>true,createCannon:id=>created.push(id)};
-      const effectControls = {entries:()=>[],recordShield:state=>state.progress.shield=true};
+      const effectControls = {entries:()=>[],spellParticipants:()=>new Map(),recordShield:state=>state.progress.shield=true};
       ${read("src/combat/concentration.js")}
       ${read("src/combat/party-windows.js")}
       const replies = [];
@@ -1093,11 +1095,11 @@ async function runPlayer() {
       windows.render(questions);
     });
     await pool.locator("#attention").click();
-    await folio.getByLabel("Table answer").selectOption("miss");
+    await folio.getByLabel("Answer",{exact:true}).selectOption("miss");
     await folio.getByLabel("Use reaction").selectOption({index:1});
     await close.click();
     await pool.locator("#attention").click();
-    assert.equal(await folio.getByLabel("Table answer").inputValue(),"miss");
+    assert.equal(await folio.getByLabel("Answer",{exact:true}).inputValue(),"miss");
     await folio.getByRole("button",{name:"Send reply"}).click();
     await page.waitForFunction(()=>replies.length===2);
     assert.deepEqual(await page.evaluate(()=>replies.map(r=>r.kind)),["check","reply"]);
@@ -1107,7 +1109,8 @@ async function runPlayer() {
       return [p.shield,p.economyUsed.owner.reaction,p.used["Spell slot:1"]];
     }),[true,true,3]);
     await close.click();
-    assert.equal(await page.locator("#inbox > .party-questions").count(),1);
+    // Back in its own place, just above the reaction calls on the Encounter rail.
+    assert.equal(await page.locator(".party-questions + #party-calls").count(),1);
     await page.evaluate(() => {order.current="moth";adapter.sync();});
     await waitVitals("#actor", "Opal moth");
     assert.equal(await action("end").isEnabled(), true);
