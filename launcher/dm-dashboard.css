@@ -1346,6 +1346,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-more > summary { color: var(--faint); }
 :root[data-palette="light"] .dm-settings-group { border-color: var(--line); }
 :root[data-palette="light"] .dm-concentration-check { border-color: #9c7a4b; background-color: #ebe7e1; }
+:root[data-palette="light"] #dm-initiative .dm-reminder-mute { border-color: transparent; background: none; color: var(--faint); }
 :root[data-palette="light"] .dm-concentration-check strong { color: var(--gold); }
 :root[data-palette="light"] .dm-concentration-check small { color: var(--muted); }
 :root[data-palette="light"] .dm-call-form > summary { color: var(--gold); }
