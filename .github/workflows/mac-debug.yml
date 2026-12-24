@@ -1,0 +1,26 @@
+# Temporary: what Chrome shows when an app opens a page on the build machine.
+name: Mac browser debug
+on:
+  pull_request:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  chrome:
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - run: |
+          shot() { screencapture -x /tmp/s.png; sips -s format jpeg -s formatOptions 45 -Z 900 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "SHOT $1.png $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
+          names() { osascript -e 'tell application "System Events" to get name of windows of process "Google Chrome"' 2>&1 || true; }
+          xattr -l "/Applications/Google Chrome.app" || true
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app" || true
+          echo "after:"; xattr -l "/Applications/Google Chrome.app" || true
+          echo '<title>PROBE</title><h1>PROBE</h1>' > /tmp/probe.html
+          (open -b com.google.Chrome /tmp/probe.html; echo "open returned $?") &
+          for t in 5 15 30 45; do sleep 15; echo "names $t: $(names)"; shot "a-$t"; done
+          pkill -x "Google Chrome"; sleep 5
+          defaults write com.google.Chrome DefaultBrowserSettingEnabled -bool false
+          mkdir -p "$HOME/Library/Application Support/Google/Chrome"; touch "$HOME/Library/Application Support/Google/Chrome/First Run"
+          (open -b com.google.Chrome /tmp/probe.html; echo "open returned $?") &
+          for t in 1 2; do sleep 15; echo "names b$t: $(names)"; shot "b-$t"; done
