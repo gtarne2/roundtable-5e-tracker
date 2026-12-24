@@ -184,11 +184,13 @@ function groveTrees(s,torch){
     }
   }
   const bark=0x351728;
+  const boughs=s.boughs=[];
   function branch(pt,dir,r,depth){
     const step=dir.clone().multiplyScalar(.59),bend=V(random(-.25,.25),random(-.119,.419),random(-.21,.21));
     const mid=pt.clone().add(step).add(bend);
     const end=pt.clone().add(dir);
     line(wood,[pt.toArray(),mid.toArray(),end.toArray()],u=>r*(1-u*.66),bark,"BARK",12,9);
+    boughs.push({points:[pt.clone(),mid.clone(),end.clone()],r});
     // Small crooked laterals taper into the leaf clusters.
     if(depth===0){
       for(const side of [-1,1]){

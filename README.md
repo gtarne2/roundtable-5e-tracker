@@ -71,6 +71,10 @@ the character in its own app, open **Session → Refresh character** and review 
 them. Use the launcher to edit the content file list. **Session** also exports and restores tracker
 backups. To move an existing tracker session to another character file, open that copy and restore the backup there.
 
+### Table screen
+
+If your table uses paper maps or no map, press **Table screen** on the DM dashboard, drag the new window to a TV or projector and press **F**. It shows the round, whose turn it is, who is next and everyone's conditions. Hidden enemies read only "DM turn", and no HP numbers appear.
+
 ## Play on a Mac
 
 Players on a Mac can open their sheet and join a Windows DM's party with `Roundtable 5e Tracker.app`. GitHub Actions builds it ("macOS player build" workflow, under the run's Artifacts). It is unsigned, so the first launch needs one extra step. See [Roundtable for Mac](docs/mac-player.md).

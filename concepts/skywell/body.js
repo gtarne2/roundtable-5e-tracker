@@ -180,7 +180,7 @@ function recliningFox(s,root,sculpt){
         z+(bind.getZ(i)-z)*(1+.064*rib*p.breath)+h*shoulder*p.forward*.38);
     }
     skin.position.needsUpdate=true;
-    ribs.computeVertexNormals();
+    s.shadeNormals(ribs);
     ruff(p,dt,chest,head);
   };
 }

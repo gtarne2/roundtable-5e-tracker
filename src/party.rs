@@ -426,6 +426,41 @@ impl RoomService {
         Ok(serde_json::json!({"room_id": room_id, "encounter": encounter}))
     }
 
+    /// R153: the DM's table screen, a page players read on a TV or projector. Only the DM's
+    /// own helper may ask, and everything in the answer is safe to show the table.
+    pub fn screen_view(
+        &self,
+        principal: Principal,
+        room_id: Uuid,
+    ) -> Result<serde_json::Value, PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        let mut view = room.fight.screen_view(self.bloodied.contains(&room_id));
+        if let Some(rows) = view["rows"].as_array_mut() {
+            for row in rows.iter_mut().filter(|row| row["kind"] == "player") {
+                if let Some(vitals) = self.row_vitals(room_id, row) {
+                    add_sheet_status(row, vitals);
+                }
+                if let Some(row) = row.as_object_mut() {
+                    row.remove("member_id");
+                }
+            }
+        }
+        // Who is at the table, for the screen between fights.
+        let dm = room.identity(Principal::LocalHost)?;
+        view["party"] = serde_json::json!(
+            room.members
+                .iter()
+                .filter(|(id, m)| m.active && **id != dm)
+                .map(|(_, m)| m.name.as_str())
+                .collect::<Vec<_>>()
+        );
+        Ok(view)
+    }
+
     /// The vitals the player in this row shares, if any.
     fn row_vitals(&self, room_id: Uuid, row: &serde_json::Value) -> Option<&Vitals> {
         let member = row["member_id"].as_str()?.parse::<Uuid>().ok()?;

@@ -19,6 +19,9 @@ done
 cp "$root/content/rules/SRD-RULES-NOTICES.txt" "$app/Contents/Resources/SRD-RULES-NOTICES.txt"
 cp "$root/THIRD-PARTY-NOTICES.txt" "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt"
 cp "$root/LICENSE" "$app/Contents/Resources/LICENSE.txt"
+# The combat scenes (Skywell and the others), which player.rs adds to a party sheet. Needs Node.
+node "$root/tools/build-combat-scenes.cjs"
+cp "$root/target/tmp/combat-scenes.html" "$app/Contents/Resources/combat-scenes.html"
 # An ad-hoc signature (no Apple account) is required for Apple silicon to run the binary at all.
 # It does not satisfy Gatekeeper, so the first launch still needs Open Anyway (see the read-me).
 if command -v codesign >/dev/null 2>&1; then

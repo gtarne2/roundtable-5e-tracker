@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # Intel for now: GitHub often cannot supply an Apple silicon runner. Both architectures are still built.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Rust targets
@@ -31,6 +32,9 @@ jobs:
             target/aarch64-apple-darwin/release/aurora-party \
             target/x86_64-apple-darwin/release/aurora-party
           lipo -info target/macos/aurora-party
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Package the app
         run: |
           mkdir -p target/macos/package
@@ -42,6 +46,8 @@ jobs:
           "$app" init "$RUNNER_TEMP/party.sqlite3"
           printf '%s\n' '{"mode":"dm","profile":"dm","name":"DM","bind":"127.0.0.1"}' \
             | HOME="$RUNNER_TEMP/home" "$app" serve | head -1 | grep '"role":"dm"'
+      - name: Join a room and check the sheet has the combat scenes
+        run: node tests/mac-player-scenes.cjs "target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party"
       - name: Zip
         run: |
           cd target/macos/package
