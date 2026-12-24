@@ -401,10 +401,9 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     let (role, open) = (h.saved.role.clone(), h.saved.invites_open);
                     drop(h);
                     let (practice, offers) = match &s.practice {
-                        Some(practice) => (
-                            practice.status().await,
-                            practice.current(view.offers).await,
-                        ),
+                        Some(practice) => {
+                            (practice.status().await, practice.current(view.offers).await)
+                        }
                         None => (Value::Null, view.offers),
                     };
                     return Ok(
