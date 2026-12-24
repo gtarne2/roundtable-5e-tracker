@@ -30,9 +30,84 @@ pub struct Enemy {
     /// The DM adds and removes them with their own edits, so Edit::Enemy keeps them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timers: Vec<ConditionTimer>,
+    /// R155: a player who isn't using the app, run by the DM. It is an ally on every screen,
+    /// always shown, and shares this struct for its optional HP, its AC and its conditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<Guest>,
 }
 
+/// What the tracker knows about a player without the app beyond a combatant's own fields.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Guest {
+    /// Picks their map token, such as "Wizard".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+}
+
+/// A guest who is not in the current order. They keep their row ID, so their map token and
+/// remembered art stay theirs from fight to fight, and their HP carries over like a sheet's.
+#[derive(Clone, Serialize, Deserialize)]
+struct Benched {
+    id: Uuid,
+    enemy: Enemy,
+}
+
+/// Guests one room remembers.
+const MAX_GUESTS: usize = 20;
+/// Words in a guest's conditions that say how they are at 0 HP.
+const GUEST_DEAD: &str = "Dead";
+const GUEST_STABLE: &str = "Stable";
+
 impl Enemy {
+    fn marked(&self, word: &str) -> bool {
+        self.conditions
+            .split([',', ';', '\n'])
+            .any(|name| name.trim().eq_ignore_ascii_case(word))
+    }
+
+    /// Healing from 0 HP ends dying, stable and dead.
+    fn risen(&mut self) {
+        let kept: Vec<&str> = self
+            .conditions
+            .split([',', ';', '\n'])
+            .map(str::trim)
+            .filter(|name| {
+                !name.is_empty()
+                    && !name.eq_ignore_ascii_case(GUEST_DEAD)
+                    && !name.eq_ignore_ascii_case(GUEST_STABLE)
+            })
+            .collect();
+        self.conditions = kept.join(", ");
+    }
+
+    /// What everyone may see on a guest, with the keys a player's shared sheet uses.
+    fn guest_status(&self) -> serde_json::Map<String, Value> {
+        let mut status = serde_json::Map::new();
+        let down = self.hp == Some(0);
+        let conditions: Vec<String> = self
+            .marker_conditions()
+            .into_iter()
+            .filter(|name| {
+                !down
+                    || !name.eq_ignore_ascii_case(GUEST_DEAD)
+                        && !name.eq_ignore_ascii_case(GUEST_STABLE)
+            })
+            .collect();
+        if !conditions.is_empty() {
+            status.insert("conditions".into(), json!(conditions));
+        }
+        if down {
+            status.insert("down".into(), json!(true));
+            if self.marked(GUEST_DEAD) {
+                status.insert("dead".into(), json!(true));
+            } else if self.marked(GUEST_STABLE) {
+                status.insert("stable".into(), json!(true));
+            }
+        }
+        status
+    }
+
     /// At or below half HP and still up.
     fn bloodied(&self) -> bool {
         matches!((self.hp, self.max_hp),
@@ -42,11 +117,7 @@ impl Enemy {
     /// R151: a creature at 0 HP that isn't dead yet, because it dies only if it starts its turn
     /// there and doesn't regenerate (a troll). It keeps its turn until the DM marks it Dead.
     fn may_regenerate(&self) -> bool {
-        let marked_dead = self
-            .conditions
-            .split([',', ';', '\n'])
-            .any(|name| name.trim().eq_ignore_ascii_case("dead"));
-        !marked_dead
+        !self.marked("dead")
             && self.template.as_deref().is_some_and(|template| {
                 template.monster.stats.traits.iter().any(|entry| {
                     entry
@@ -151,6 +222,15 @@ fn lair_row(lair: Lair) -> Row {
         id: Uuid::new_v4(),
         score: LAIR_SCORE,
         actor: Participant::Lair(lair),
+        actions: Actions::default(),
+    }
+}
+
+fn guest_row(id: Uuid, score: i32, enemy: Enemy) -> Row {
+    Row {
+        id,
+        score,
+        actor: Participant::Enemy(enemy),
         actions: Actions::default(),
     }
 }
@@ -589,6 +669,34 @@ pub enum Edit {
         member: Uuid,
         score: i32,
     },
+    /// R155: the DM adds or edits a player who isn't using the app. Without a score a new one
+    /// waits outside the order, like a connected player who hasn't rolled.
+    Guest {
+        #[serde(default)]
+        id: Option<Uuid>,
+        #[serde(default)]
+        score: Option<i32>,
+        name: String,
+        #[serde(default)]
+        class: Option<String>,
+        #[serde(default)]
+        hp: Option<u32>,
+        #[serde(default)]
+        max_hp: Option<u32>,
+        #[serde(default)]
+        ac: Option<i32>,
+    },
+    /// Put a guest in the order, or change the initiative of one who is.
+    SeatGuest {
+        id: Uuid,
+        score: i32,
+    },
+    /// Forget a guest altogether. `Remove` only takes them out of this encounter.
+    ForgetGuest {
+        id: Uuid,
+    },
+    /// A long rest: every guest whose HP is tracked is back to full.
+    RestGuests,
     Enemy {
         id: Option<Uuid>,
         score: i32,
@@ -856,6 +964,7 @@ fn monster_rows(
                     notes: String::new(),
                     template: Some(Box::new(template.clone())),
                     timers: vec![],
+                    guest: None,
                 }),
                 actions: Actions::for_snapshot(Some(template)),
             }
@@ -863,11 +972,11 @@ fn monster_rows(
         .collect())
 }
 
-/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R151). Players and companions at 0 HP keep their
-/// turns, for death saves.
+/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R151). Players, guests
+/// (R155) and companions at 0 HP keep their turns, for death saves.
 fn defeated(rows: &[Row], row: &Row) -> bool {
     match &row.actor {
-        Participant::Enemy(e) => e.hp == Some(0) && !e.may_regenerate(),
+        Participant::Enemy(e) => e.guest.is_none() && e.hp == Some(0) && !e.may_regenerate(),
         // R111: a lair acts only while its creature is up.
         Participant::Lair(lair) => lair
             .owner
@@ -896,6 +1005,15 @@ fn valid_enemy(enemy: &Enemy) -> bool {
         && enemy.timers.len() <= MAX_TIMERS
         && enemy.timers.iter().all(valid_timer)
         && !enemy.hp.zip(enemy.max_hp).is_some_and(|(hp, max)| hp > max)
+        && enemy.guest.as_ref().is_none_or(|guest| {
+            enemy.revealed
+                && enemy.alias == enemy.name
+                && enemy.template.is_none()
+                && guest
+                    .class
+                    .as_ref()
+                    .is_none_or(|c| label(c) && c.chars().count() <= 60)
+        })
 }
 
 fn valid_companions(companions: &[Companion]) -> bool {
@@ -1081,6 +1199,20 @@ impl Row {
             _ => None,
         }
     }
+    /// A player without the app (R155).
+    fn guest(&self) -> Option<&Enemy> {
+        match &self.actor {
+            Participant::Enemy(enemy) if enemy.guest.is_some() => Some(enemy),
+            _ => None,
+        }
+    }
+    /// An enemy, not a guest.
+    fn foe(&self) -> Option<&Enemy> {
+        match &self.actor {
+            Participant::Enemy(enemy) if enemy.guest.is_none() => Some(enemy),
+            _ => None,
+        }
+    }
     fn key(&self, viewer: Uuid) -> String {
         match self.actor {
             Participant::Player { member, .. } if member == viewer => "owner".into(),
@@ -1101,6 +1233,16 @@ impl Row {
                 } else {
                     "DM turn"
                 });
+                if enemy.guest.is_some() {
+                    row["guest"] = json!(true);
+                    // A list here is how every sheet tells a player's row from an enemy's.
+                    row["shared"] = json!([]);
+                    row["look"] = json!({"class": enemy.guest.as_ref().and_then(|g| g.class.as_ref())});
+                    if dm {
+                        row["enemy"] = json!(enemy);
+                    }
+                    return row;
+                }
                 if dm {
                     row["enemy"] = json!(enemy);
                     row["actions"] = self.actions.view(enemy.template.as_deref());
@@ -1317,6 +1459,9 @@ pub struct Fight {
     calls: Vec<ReactionCall>,
     #[serde(default)]
     log: Vec<LogEntry>,
+    /// R155: players without the app who are not in the order right now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bench: Vec<Benched>,
     /// The DM ended this fight. The next Start begins a new one: round 1 from the top of the
     /// order, with a fresh fight log, instead of resuming where the last one stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1335,6 +1480,7 @@ impl Default for Fight {
             areas: Vec::new(),
             calls: Vec::new(),
             log: Vec::new(),
+            bench: Vec::new(),
             ended: false,
         }
     }
@@ -1386,7 +1532,7 @@ fn number_duplicates(rows: &mut [Row], added: usize) {
     for field in [0, 1] {
         for index in added..rows.len() {
             let pick = |row: &Row| match &row.actor {
-                Participant::Enemy(enemy) => Some(if field == 0 {
+                Participant::Enemy(enemy) if enemy.guest.is_none() => Some(if field == 0 {
                     enemy.name.clone()
                 } else {
                     enemy.alias.clone()
@@ -1441,6 +1587,13 @@ pub(super) fn label(value: &str) -> bool {
 fn named(rows: &[Row], id: Uuid) -> Option<Named> {
     let row = rows.iter().find(|r| r.id == id)?;
     Some(match &row.actor {
+        Participant::Enemy(enemy) if enemy.guest.is_some() => Named {
+            id,
+            name: enemy.name.clone(),
+            alias: None,
+            enemy: false,
+            member: None,
+        },
         Participant::Enemy(enemy) => Named {
             id,
             name: enemy.name.clone(),
@@ -1607,6 +1760,8 @@ impl Fight {
                 view
             }).collect::<Vec<_>>()});
         if dm {
+            // R155: guests waiting outside the order.
+            view["guests"] = json!(&self.bench);
             // R95: what each saved fight holds, for its summary and difficulty.
             view["save_details"] = json!(
                 self.saves
@@ -1615,10 +1770,7 @@ impl Fight {
                         let enemies: Vec<Value> = saved
                             .rows
                             .iter()
-                            .filter_map(|r| match &r.actor {
-                                Participant::Enemy(e) => Some(e),
-                                _ => None,
-                            })
+                            .filter_map(Row::foe)
                             .map(|e| {
                                 let template = e.template.as_ref().map(|t| {
                                     json!({"pack": {"edition": t.pack.edition},
@@ -1629,7 +1781,7 @@ impl Fight {
                                 json!({"name": e.name, "alias": e.alias, "template": template})
                             })
                             .collect();
-                        let players = saved.rows.iter().filter(|r| r.player().is_some()).count();
+                        let players = saved.rows.iter().filter(|r| r.player().is_some() || r.guest().is_some()).count();
                         let turn = saved.current.and_then(|id| named(&saved.rows, id)).map(|actor| actor.name);
                         json!({"name": name, "kind": kind, "round": saved.round, "turn": turn,
                             "enemies": enemies, "players": players, "spots": saved.spots.len()})
@@ -1823,6 +1975,9 @@ impl Fight {
             .rows
             .iter()
             .filter_map(|row| match &row.actor {
+                Participant::Enemy(enemy) if enemy.guest.is_some() => {
+                    Some((row.id, enemy.guest_status()))
+                }
                 Participant::Enemy(enemy) if enemy.revealed => {
                     let mut status = serde_json::Map::new();
                     let conditions = enemy.marker_conditions();
@@ -1853,6 +2008,13 @@ impl Fight {
             .rows
             .iter()
             .map(|row| match &row.actor {
+                Participant::Enemy(enemy) if enemy.guest.is_some() => {
+                    let mut view = json!({"id": row.id, "kind": "player", "name": enemy.name});
+                    for (key, value) in enemy.guest_status() {
+                        view[key] = value;
+                    }
+                    view
+                }
                 Participant::Enemy(enemy) => {
                     let mut view = json!({
                         "id": row.id, "kind": "enemy", "revealed": enemy.revealed,
@@ -1905,6 +2067,25 @@ impl Fight {
             .rows
             .iter()
             .map(|row| match &row.actor {
+                // R155: a player's token without a sheet behind it. The row ID stands in for a
+                // member ID, so art and the Owlbear player match are remembered the same way.
+                Participant::Enemy(enemy) if enemy.guest.is_some() => {
+                    let class = enemy.guest.as_ref().and_then(|g| g.class.as_ref());
+                    let mut view = json!({
+                        "id": row.id, "kind": "player", "guest": true, "member_id": row.id,
+                        "name": enemy.name, "look": {"class": class},
+                    });
+                    for (key, value) in enemy.guest_status() {
+                        view[key] = value;
+                    }
+                    if let (Some(hp), Some(max)) = (enemy.hp, enemy.max_hp.filter(|m| *m > 0)) {
+                        view["hp_fraction"] = json!(super::hp_fraction(hp, max));
+                    }
+                    if enemy.hp.is_none() {
+                        view["no_hp"] = json!(true);
+                    }
+                    view
+                }
                 Participant::Enemy(enemy) => {
                     let mut view = json!({
                         "id": row.id,
@@ -2010,7 +2191,41 @@ impl Fight {
             .collect();
         json!({"id":self.id,"revision":self.revision,"running":self.running,
             "round":self.position.round,"current":self.position.current,"rows":rows,
-            "templates":templates})
+            "templates":templates,
+            // Guests between fights: their tokens stay on the map (R155).
+            "bench": self.bench.iter().map(|b| b.id).collect::<Vec<_>>()})
+    }
+
+    /// Names of the players without the app, for the table screen's list between fights.
+    pub fn guest_names(&self) -> Vec<&str> {
+        let seated = self.position.rows.iter().filter_map(Row::guest);
+        seated
+            .chain(self.bench.iter().map(|b| &b.enemy))
+            .map(|enemy| enemy.name.as_str())
+            .collect()
+    }
+
+    /// R155: the guest a recorded strike hit, whose HP the DM keeps here.
+    pub(super) fn struck_guest(&self, action: Uuid, strike: Uuid) -> Option<Uuid> {
+        let (_, _, target) = self.recorded_strike(action, strike).ok()?;
+        self.position
+            .rows
+            .iter()
+            .find(|r| Some(r.id) == target && r.guest().is_some())
+            .map(|r| r.id)
+    }
+
+    /// Take HP from a guest, when it is tracked. The caller writes the log.
+    pub(super) fn hurt_guest(&mut self, id: Uuid, amount: u32) {
+        if let Some(Participant::Enemy(enemy)) = self
+            .position
+            .rows
+            .iter_mut()
+            .find(|r| r.id == id)
+            .map(|r| &mut r.actor)
+        {
+            enemy.hp = enemy.hp.map(|hp| hp.saturating_sub(amount));
+        }
     }
 
     /// Players may see a lair by name once its creature is revealed, or when it has none.
@@ -2257,7 +2472,10 @@ impl Fight {
                         let before = *hp;
                         *hp = hp.saturating_sub(result.amount);
                         lost = before - *hp;
-                        downed = before > 0 && *hp == 0;
+                        downed = before > 0 && *hp == 0 && enemy.guest.is_none();
+                    } else if enemy.guest.is_some() {
+                        // They keep their own HP; the log still knows.
+                        lost = result.amount;
                     }
                 }
                 Participant::Player { member, .. } if result.amount > 0 => {
@@ -2481,7 +2699,7 @@ impl Fight {
         self.position
             .rows
             .iter()
-            .any(|r| r.id == id && matches!(r.actor, Participant::Enemy(_)))
+            .any(|r| r.id == id && r.foe().is_some())
     }
 
     pub(super) fn has_row(&self, id: Uuid) -> bool {
@@ -2572,6 +2790,17 @@ impl Fight {
         let mut wrap = false;
         let mut seconds = 0;
         let mut rounds = 0;
+        let seated: Vec<Benched> = self
+            .position
+            .rows
+            .iter()
+            .filter_map(|r| {
+                Some(Benched {
+                    id: r.id,
+                    enemy: r.guest()?.clone(),
+                })
+            })
+            .collect();
         let rows = &mut self.position.rows;
         match &cmd.edit {
             Edit::Submit { score, companions } => {
@@ -3079,6 +3308,16 @@ impl Fight {
                     let mut updated = enemy.clone();
                     updated.template = previous.template.clone();
                     updated.timers = previous.timers.clone();
+                    // An HP or condition change never turns a guest into an enemy, or back.
+                    updated.guest = previous.guest.clone();
+                    if updated.guest.is_some() {
+                        updated.revealed = true;
+                        updated.alias = updated.name.clone();
+                        if previous.hp == Some(0) && updated.hp.is_some_and(|hp| hp > 0) {
+                            updated.risen();
+                        }
+                    }
+                    let guest = updated.guest.is_some();
                     row.actor = Participant::Enemy(updated);
                     if let (Some(before), Some(after)) = (old_hp, enemy.hp)
                         && after < before
@@ -3095,7 +3334,7 @@ impl Fight {
                                 what: None,
                             },
                         );
-                        if after == 0 {
+                        if after == 0 && !guest {
                             push_log(&mut self.log, round, LogEvent::Down { who: to, by });
                         }
                     } else if let (Some(before), Some(after)) = (old_hp, enemy.hp)
@@ -3121,11 +3360,128 @@ impl Fight {
                         actor: Participant::Enemy(Enemy {
                             template: None,
                             timers: vec![],
+                            guest: None,
                             ..enemy.clone()
                         }),
                         actions: Actions::default(),
                     });
                     number_duplicates(rows, added);
+                }
+            }
+            Edit::Guest {
+                id,
+                score,
+                name,
+                class,
+                hp,
+                max_hp,
+                ac,
+            } => {
+                let name = name.trim().to_string();
+                let same = |id: Uuid, enemy: &Enemy, own: Option<Uuid>| {
+                    Some(id) != own && enemy.name.to_lowercase() == name.to_lowercase()
+                };
+                // One row per person: two players of the same name need telling apart anyway.
+                if seated
+                    .iter()
+                    .chain(&self.bench)
+                    .any(|g| same(g.id, &g.enemy, *id))
+                {
+                    return Err(Rejection::InvalidInput);
+                }
+                let known = match id {
+                    Some(id) => Some(
+                        seated
+                            .iter()
+                            .chain(&self.bench)
+                            .find(|g| g.id == *id)
+                            .cloned()
+                            .ok_or(Rejection::InvalidInput)?,
+                    ),
+                    None if seated.len() + self.bench.len() >= MAX_GUESTS => {
+                        return Err(Rejection::InvalidInput);
+                    }
+                    None => None,
+                };
+                let mut enemy = Enemy {
+                    name: name.clone(),
+                    alias: name,
+                    revealed: true,
+                    hp: *hp,
+                    max_hp: *max_hp,
+                    ac: *ac,
+                    conditions: String::new(),
+                    notes: String::new(),
+                    template: None,
+                    timers: vec![],
+                    guest: Some(Guest {
+                        class: class
+                            .as_ref()
+                            .map(|c| c.trim().to_string())
+                            .filter(|c| !c.is_empty()),
+                    }),
+                };
+                if let Some(Benched { enemy: old, .. }) = &known {
+                    enemy.conditions = old.conditions.clone();
+                    enemy.notes = old.notes.clone();
+                    enemy.timers = old.timers.clone();
+                    if old.hp == Some(0) && enemy.hp != Some(0) {
+                        enemy.risen();
+                    }
+                }
+                if !valid_enemy(&enemy) {
+                    return Err(Rejection::InvalidInput);
+                }
+                let id = known.map_or_else(Uuid::new_v4, |g| g.id);
+                if let Some(row) = rows.iter_mut().find(|r| r.id == id) {
+                    row.actor = Participant::Enemy(enemy);
+                    row.score = score.unwrap_or(row.score);
+                } else {
+                    self.bench.retain(|g| g.id != id);
+                    match score {
+                        Some(score) => rows.push(guest_row(id, *score, enemy)),
+                        None => self.bench.push(Benched { id, enemy }),
+                    }
+                }
+            }
+            Edit::SeatGuest { id, score } => {
+                if let Some(row) = rows.iter_mut().find(|r| r.id == *id && r.guest().is_some()) {
+                    row.score = *score;
+                } else {
+                    let at = self
+                        .bench
+                        .iter()
+                        .position(|g| g.id == *id)
+                        .ok_or(Rejection::InvalidInput)?;
+                    let Benched { id, enemy } = self.bench.remove(at);
+                    rows.push(guest_row(id, *score, enemy));
+                }
+            }
+            Edit::ForgetGuest { id } => {
+                let known = rows.len() + self.bench.len();
+                rows.retain(|r| r.id != *id || r.guest().is_none());
+                self.bench.retain(|g| g.id != *id);
+                if rows.len() + self.bench.len() == known {
+                    return Err(Rejection::InvalidInput);
+                }
+            }
+            Edit::RestGuests => {
+                let bench = self.bench.iter_mut().map(|g| &mut g.enemy);
+                let guests = rows.iter_mut().filter_map(|r| match &mut r.actor {
+                    Participant::Enemy(enemy) if enemy.guest.is_some() => Some(enemy),
+                    _ => None,
+                });
+                for enemy in guests.chain(bench) {
+                    // The dead don't rest.
+                    if enemy.hp.is_some()
+                        && let Some(max) = enemy.max_hp
+                        && !(enemy.hp == Some(0) && enemy.marked(GUEST_DEAD))
+                    {
+                        if enemy.hp == Some(0) && max > 0 {
+                            enemy.risen();
+                        }
+                        enemy.hp = Some(max);
+                    }
                 }
             }
             Edit::AddMonsters {
@@ -3152,9 +3508,7 @@ impl Fight {
                             .iter()
                             .find(|r| r.id == *owner)
                             .ok_or(Rejection::InvalidInput)?;
-                        let Participant::Enemy(enemy) = &row.actor else {
-                            return Err(Rejection::InvalidInput);
-                        };
+                        let enemy = row.foe().ok_or(Rejection::InvalidInput)?;
                         let taken = rows.iter().any(
                             |r| matches!(&r.actor, Participant::Lair(l) if l.owner == Some(*owner)),
                         );
@@ -3232,7 +3586,7 @@ impl Fight {
             Edit::Duplicate { id } => {
                 let mut row = rows
                     .iter()
-                    .find(|r| r.id == *id && matches!(r.actor, Participant::Enemy(_)))
+                    .find(|r| r.id == *id && r.foe().is_some())
                     .cloned()
                     .ok_or(Rejection::InvalidInput)?;
                 row.id = Uuid::new_v4();
@@ -3254,6 +3608,9 @@ impl Fight {
                 let Participant::Enemy(enemy) = &row.actor else {
                     return Err(Rejection::InvalidInput);
                 };
+                if enemy.guest.is_some() {
+                    return Err(Rejection::InvalidInput);
+                }
                 row.actions.edit(
                     enemy.template.as_deref(),
                     action,
@@ -3291,7 +3648,7 @@ impl Fight {
                 let Participant::Enemy(e) = &mut row.actor else {
                     return Err(Rejection::InvalidInput);
                 };
-                if *revealed && !label(&e.alias) {
+                if e.guest.is_some() || *revealed && !label(&e.alias) {
                     return Err(Rejection::InvalidInput);
                 }
                 e.revealed = *revealed;
@@ -3301,12 +3658,10 @@ impl Fight {
                     .iter()
                     .find(|r| r.id == *id)
                     .ok_or(Rejection::InvalidInput)?;
-                let Participant::Enemy(e) = &row.actor else {
-                    return Err(Rejection::InvalidInput);
-                };
+                let e = row.foe().ok_or(Rejection::InvalidInput)?;
                 let (enemy, score) = (e.clone(), row.score);
                 for r in rows {
-                    if let Participant::Enemy(other) = &r.actor {
+                    if let Some(other) = r.foe() {
                         let matches = match (&enemy.template, &other.template) {
                             (Some(a), Some(b)) => a.same_template(b),
                             // Numbered copies (Bandit 1, Bandit 2) group together.
@@ -3419,9 +3774,7 @@ impl Fight {
                 if *enemies_only {
                     // A prepared fight (R109): the enemies as they are now, ready for a new
                     // fight. Players and their companions are never saved.
-                    saved.rows.retain(|r| {
-                        matches!(r.actor, Participant::Enemy(_) | Participant::Lair(_))
-                    });
+                    saved.rows.retain(|r| r.foe().is_some() || is_lair(r));
                     for row in &mut saved.rows {
                         row.actions = Actions::for_snapshot(match &row.actor {
                             Participant::Enemy(enemy) => enemy.template.as_deref(),
@@ -3431,11 +3784,7 @@ impl Fight {
                             lair.used.clear();
                         }
                     }
-                    if !saved
-                        .rows
-                        .iter()
-                        .any(|r| matches!(r.actor, Participant::Enemy(_)))
-                    {
+                    if !saved.rows.iter().any(|r| r.foe().is_some()) {
                         return Err(Rejection::InvalidInput);
                     }
                     saved.round = 1;
@@ -3447,7 +3796,7 @@ impl Fight {
                 let enemies: BTreeSet<Uuid> = saved
                     .rows
                     .iter()
-                    .filter(|r| matches!(r.actor, Participant::Enemy(_)))
+                    .filter(|r| r.foe().is_some())
                     .map(|r| r.id)
                     .collect();
                 saved.spots.retain(|id, _| enemies.contains(id));
@@ -3475,7 +3824,17 @@ impl Fight {
                     .ok_or(Rejection::InvalidInput)?;
                 match kind {
                     SaveKind::Roster if self.running => return Err(Rejection::InvalidTransition),
-                    SaveKind::Roster => self.position = saved,
+                    SaveKind::Roster => {
+                        // A guest's HP is as it is now, like a player's own sheet.
+                        for row in saved.rows.iter_mut().filter(|r| r.guest().is_some()) {
+                            if let Some(now) =
+                                seated.iter().chain(&self.bench).find(|g| g.id == row.id)
+                            {
+                                row.actor = Participant::Enemy(now.enemy.clone());
+                            }
+                        }
+                        self.position = saved;
+                    }
                     SaveKind::Prepared => {
                         saved.assign_fresh_ids();
                         for row in &mut saved.rows {
@@ -3492,9 +3851,11 @@ impl Fight {
                             number_duplicates(rows, start);
                             self.position.spots.extend(saved.spots);
                         } else {
-                            saved
-                                .rows
-                                .extend(rows.iter().filter(|r| r.member().is_some()).cloned());
+                            saved.rows.extend(
+                                rows.iter()
+                                    .filter(|r| r.member().is_some() || r.guest().is_some())
+                                    .cloned(),
+                            );
                             self.position = saved;
                         }
                     }
@@ -3548,6 +3909,20 @@ impl Fight {
                 self.position = Position::empty();
             }
             _ => return Err(Rejection::InvalidTransition),
+        }
+        // R155: a guest who left the order, however that happened, waits for the next fight.
+        if !matches!(cmd.edit, Edit::ForgetGuest { .. }) {
+            self.bench.extend(seated);
+        }
+        let taken: Vec<(Uuid, String)> = (self.position.rows.iter())
+            .filter_map(|r| Some((r.id, r.guest()?.name.to_lowercase())))
+            .collect();
+        self.bench.retain(|g| {
+            let name = g.enemy.name.to_lowercase();
+            !taken.iter().any(|(id, known)| *id == g.id || *known == name)
+        });
+        for guest in &mut self.bench {
+            guest.enemy.timers.clear();
         }
         self.position.rows.sort_by(turn_order);
         let present: BTreeSet<Uuid> = self.position.rows.iter().map(|r| r.id).collect();

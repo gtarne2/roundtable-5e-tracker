@@ -187,7 +187,7 @@
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>
       <div id="dm-row-hp" class="dm-row-hp" role="group" aria-label="Damage or heal from the turn list" hidden></div>
       <div id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><button type="button" id="dm-ticked-damage" data-hp-op="damage">Damage them…</button><button type="button" id="dm-ticked-clear">Clear ticks</button></div>
-      <p class="dm-turns-empty" id="dm-turns-empty">No combatants yet. Players appear here when they join the room. Add enemies from the Monster library, or make a Custom enemy with just a name and HP.</p>
+      <p class="dm-turns-empty" id="dm-turns-empty">No combatants yet. Players appear here when they join the room; Add a player is for anyone not using the app. Add enemies from the Monster library, or make a Custom enemy with just a name and HP.</p>
       <section class="dm-waiting" id="dm-waiting" aria-labelledby="dm-waiting-title" hidden>
         <h3 id="dm-waiting-title">Not in the order yet</h3>
         <p class="dm-waiting-hint" id="dm-waiting-hint">Players can roll from their sheet, or enter the number they rolled at the table.</p>
@@ -197,6 +197,7 @@
       <div class="dm-toolbar" role="group" aria-label="Enemies">
         <button type="button" id="dm-open-library" class="dm-accent"><svg class="icon" aria-hidden="true"><use href="#gi-dragon-head"/></svg><span>Monster library</span></button>
         <button type="button" id="dm-custom-open" title="A creature the library doesn't have: a name and HP is enough"><svg class="icon" aria-hidden="true"><use href="#gi-wolf-head"/></svg><span>Custom enemy</span></button>
+        <button type="button" id="dm-guest-open" title="Someone at the table who isn't using the app"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg><span>Add a player</span></button>
         <button type="button" id="dm-group-open" data-hp-op="damage" title="One damage roll for several creatures, such as a fireball or a dragon's breath. Tick them in the turn list or in the form."><span class="icon ri" data-icon="fire" aria-hidden="true"></span><span>Damage several</span></button>
         <button data-edit="edit"><svg class="icon" aria-hidden="true"><use href="#gi-quill-ink"/></svg><span>Edit enemy</span></button>
         <button data-edit="reveal"><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal</span></button>
@@ -487,6 +488,19 @@
   <label class="dm-check"><input type="checkbox" name="keep"> Save to My enemies so I can reuse it</label>
   <label class="dm-custom-target">Add to <select name="target"></select></label>
   <div class="dm-dialog-actions"><button class="dm-primary" id="dm-custom-submit"><svg class="icon" aria-hidden="true"><use href="#gi-crossed-swords"/></svg><span>Add to encounter</span></button><button type="button" data-close>Cancel</button></div>
+  <p role="status"></p>
+</form></dialog>
+<!-- R155: a player who isn't using the app. The DM keeps as little or as much as they like. -->
+<dialog id="dm-guest" aria-labelledby="dm-guest-title"><form id="dm-guest-form">
+  <h2 id="dm-guest-title"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg>Add a player</h2>
+  <p class="dm-custom-hint">For someone who isn't using the app. Only a name is needed.</p>
+  <label class="dm-guest-name">Name <input name="name" maxlength="120" required autocomplete="off"></label>
+  <label>Class <select name="class"><option value="">Optional</option><option>Artificer</option><option>Barbarian</option><option>Bard</option><option>Blood Hunter</option><option>Cleric</option><option>Druid</option><option>Fighter</option><option>Monk</option><option>Paladin</option><option>Ranger</option><option>Rogue</option><option>Sorcerer</option><option>Warlock</option><option>Wizard</option></select></label>
+  <label>Initiative <input type="number" name="score" step="1" min="-20" max="99" placeholder="Their roll"></label>
+  <label id="dm-guest-hp">HP <input type="number" name="hp" min="0" max="999999"></label>
+  <label>Max HP <input type="number" name="max_hp" min="1" max="999999" placeholder="They keep it"></label>
+  <label>AC <input type="number" name="ac" min="0" max="99" placeholder="Optional"></label>
+  <div class="dm-dialog-actions"><button class="dm-primary" id="dm-guest-submit"><span>Add player</span></button><button type="button" id="dm-guest-cancel">Cancel</button></div>
   <p role="status"></p>
 </form></dialog>
 <dialog id="dm-enemy" aria-labelledby="dm-enemy-title"><form id="dm-enemy-form"><h2 id="dm-enemy-title"><svg class="icon" aria-hidden="true"><use href="#gi-wolf-head"/></svg>Enemy details</h2>

@@ -199,7 +199,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     board.hidden = !plaque || !living();
     if (board.hidden) return;
     const enemy = row.kind === "Enemy", wait = view.busy || scene.pending ? "disabled" : "";
-    const change = dm() ? enemy && row.hp != null || row.kind === "Player" : row.kind === "You" && row.hp != null;
+    const change = dm() ? enemy && row.hp != null || row.kind === "Player" && !(row.guest && row.hp == null) : row.kind === "You" && row.hp != null;
     const facts = [row.ac != null && "AC " + row.ac,
       enemy && (row.revealed ? "Players see it" : "Hidden from players")].filter(Boolean).join(" · ");
     const lines = [
@@ -213,7 +213,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     board.dataset.side = side(row);
     paint(board, `<button class="shut" data-sky="close-plaque" data-k="shut" aria-label="Put the tag away">${icon("close")}</button>
       <h1>${icon(row.mark)}<span>${html(row.name)}</span></h1>
-      ${row.hp == null ? (row.kind === "Player" || row.kind === "Companion" ? '<p class="facts">HP not shared</p>' : "")
+      ${row.hp == null ? ((row.kind === "Player" && !row.guest) || row.kind === "Companion" ? '<p class="facts">HP not shared</p>' : "")
         : `<p class="health ${row.hp === 0 ? "out" : ""}"><strong>${row.hp}</strong>${row.max == null ? "" : `<span>of ${row.max}</span>`}${row.temp ? `<em>+${row.temp}</em>` : ""}</p>`}
       ${facts ? `<p class="facts">${html(facts)}</p>` : ""}
       ${change ? `<div class="carve"><button data-sky="less" data-k="less" aria-label="One less">−</button>
@@ -533,7 +533,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     const acting = rowFor(view.acting);
     if (view.phase === "fight") {
       if (dm() && sceneWon(view)) return request("end");
-      if (dm() && acting?.kind === "Player") return notify(acting.name + " rings the bell to end their own turn.");
+      if (dm() && acting?.kind === "Player" && !acting.guest) return notify(acting.name + " rings the bell to end their own turn.");
       return request("next", view.acting);
     }
     if (!dm()) return;
@@ -550,7 +550,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
     if (view.phase !== "fight") return dm() ? view.rows.some(row => row.kind === "Enemy" && row.hp !== 0) ? "Ring to start the fight" : "Set up the next fight" : "Waiting for the DM";
     if (dm() && sceneWon(view)) return "Every enemy is down · End the fight";
     const up = next ? "Next: " + next.name : "Next turn";
-    return dm() ? acting?.kind === "Player" ? acting.name + " is up · " + up : up : (sceneCanEndTurn(view) ? "End turn · " : "") + up;
+    return dm() ? acting?.kind === "Player" && !acting.guest ? acting.name + " is up · " + up : up : (sceneCanEndTurn(view) ? "End turn · " : "") + up;
   }
   function render() { window.skywellRender(); }
   function draw() {

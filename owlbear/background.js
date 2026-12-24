@@ -42,11 +42,12 @@ async function syncMap() {
   if (!state.table || syncing) return;
   syncing = true;
   try {
+    // Players' own tokens first, so a player without the app (R155) who placed one gets no second.
+    const matches = autoMatch(state.table.room_id, await OBR.party.getPlayers(), state.table.encounter.rows);
+    await adoptPlayerTokens(state.table, matches);
     const elsewhere = await placeNewRows(state.table);
     await syncTokens(state.table);
     state.onMap = await linkedRows(state.table.room_id);
-    const matches = autoMatch(state.table.room_id, await OBR.party.getPlayers(), state.table.encounter.rows);
-    if (await adoptPlayerTokens(state.table, matches)) state.onMap = await linkedRows(state.table.room_id);
     state.mapNotes = await syncTemplates(state.table);
     if (elsewhere) spotNote = { until: Date.now() + 120000, text: `${elsewhere === 1 ? "One token was" : `${elsewhere} tokens were`} saved on another map, so ${elsewhere === 1 ? "it went" : "they went"} in the middle of your view.` };
     if (spotNote.until > Date.now()) state.mapNotes = [...state.mapNotes, spotNote.text];

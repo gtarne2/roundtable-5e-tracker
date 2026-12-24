@@ -60,7 +60,7 @@ function sceneCanRequest(view, action, id, amount, detail) {
     case "heal":
       // Players' HP goes to their sheet through the room, as from the DM's card in Classic.
       // A player changes only their own HP, as with the sheet's HP box.
-      return (dm ? row?.kind === "Enemy" && row.hp != null || row?.kind === "Player" : row?.kind === "You" && row.hp != null) &&
+      return (dm ? row?.kind === "Enemy" && row.hp != null || row?.kind === "Player" && !(row.guest && row.hp == null) : row?.kind === "You" && row.hp != null) &&
         Number.isInteger(amount) && amount >= 1 && amount <= 100000;
     default:
       return false;

@@ -350,7 +350,8 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   }
   function difficulty(enemies) {
     if (!enemies.length) return null;
-    const size = prefs.size || players().length || (room.members || []).filter(m => m.member_id !== room.self_id).length || 1;
+    const guests = [...room.combat.rows.filter(row => row.guest), ...(room.combat.guests || [])].length;
+    const size = prefs.size || players().length + guests || (room.members || []).filter(m => m.member_id !== room.self_id).length || 1;
     const level = prefs.level;
     const known = enemies.map(xpOf).filter(xp => xp !== null);
     const unknown = enemies.length - known.length;
@@ -381,7 +382,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   let difficultyKey;
   function renderDifficulty(force = false) {
     const board = room?.combat;
-    const result = board && difficulty(board.rows.map(row => row.enemy).filter(Boolean));
+    const result = board && difficulty(board.rows.filter(row => row.enemy && !row.guest).map(row => row.enemy));
     const key = JSON.stringify([result, prefs]);
     if (!force && key === difficultyKey) return;
     difficultyKey = key;

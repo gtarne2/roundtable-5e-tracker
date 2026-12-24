@@ -14,6 +14,14 @@ function setupDmInitiative(request, refresh) {
   const lairSkipped = row => lairOwner(row)?.enemy?.hp === 0;
   const lairPick = (row, round) => [...(row?.lair?.used || [])].reverse().find(u => u.round === round)?.action;
   const lairOf = row => row?.enemy ? room?.combat?.rows.find(r => r.lair?.owner === row.id) : null;
+  // R155: a guest is a player who isn't using the app. The DM runs their row, which holds the
+  // same optional HP, AC and conditions as an enemy's, but it is a player everywhere else.
+  const isFoe = row => Boolean(row?.enemy && !row.guest);
+  const isPlayer = row => Boolean(row?.damage_recipient || row?.guest);
+  const guestState = row => !row?.guest || row.enemy.hp !== 0 ? "" : /(^|[,;\n])\s*dead\s*($|[,;\n])/i.test(row.enemy.conditions) ? "Dead"
+    : /(^|[,;\n])\s*stable\s*($|[,;\n])/i.test(row.enemy.conditions) ? "Stable" : "Dying";
+  const skipsTurn = row => isFoe(row) && row.enemy.hp === 0 && !turnReminders.mayRegenerate(row.enemy);
+  const benched = () => room?.combat?.guests || [];
   // Enemies go by the alias players know them by. The monster type follows in small text when
   // the alias doesn't already say it.
   const shownName = row => row.enemy?.alias || row.name;
@@ -87,7 +95,7 @@ function setupDmInitiative(request, refresh) {
   function renderTurns() {
     const board = room?.combat;
     const rows = board?.rows || [];
-    const key = JSON.stringify([rows, board?.running, board?.current, board?.next, order.value,
+    const key = JSON.stringify([rows, board?.guests, board?.running, board?.current, board?.next, order.value,
       room?.members?.map(m => [m.member_id, m.name, m.online, m.inspection?.vitals?.current_hp, m.inspection?.vitals?.max_hp, m.inspection?.vitals?.initiative_bonus, m.inspection?.vitals?.death_saves, m.portrait_tag, m.look?.class]), busy, [...ticked]]);
     if (key === turnsKey) return;
     turnsKey = key;
@@ -104,7 +112,7 @@ function setupDmInitiative(request, refresh) {
       const item = make("li", null, "dm-turn");
       item.dataset.row = row.id;
       const enemy = row.enemy;
-      item.dataset.kind = enemy ? "enemy" : row.lair ? "lair" : row.damage_recipient ? "player" : "companion";
+      item.dataset.kind = row.guest ? "player" : enemy ? "enemy" : row.lair ? "lair" : row.damage_recipient ? "player" : "companion";
       // The gold row is the current turn and the next one follows it, so neither is spelled out.
       if (board.running && row.id === board.current) {
         item.dataset.current = "true";
@@ -112,7 +120,7 @@ function setupDmInitiative(request, refresh) {
       }
       // R102: an enemy at 0 HP keeps its row but Next Turn skips it.
       const rising = turnReminders.mayRegenerate(enemy);
-      const defeated = enemy ? enemy.hp === 0 && !rising : Boolean(row.lair && lairSkipped(row));
+      const defeated = enemy ? skipsTurn(row) : Boolean(row.lair && lairSkipped(row));
       if (defeated) item.dataset.defeated = "true";
       if (board.running && row.id === board.next && board.next !== board.current) item.dataset.next = "true";
       if (row.id === order.value) item.dataset.selected = "true";
@@ -124,6 +132,7 @@ function setupDmInitiative(request, refresh) {
         const member = room.members?.find(m => m.member_id === row.damage_recipient);
         if (member) title.append(partyAvatar.make(member.look, member.name));
       }
+      if (row.guest) title.append(partyAvatar.make(enemy.guest, enemy.name));
       title.append(make("span", shownName(row)));
       if (typeName(row)) title.append(make("small", typeName(row), "dm-turn-type"));
       // Only hidden enemies are marked: a revealed one is the ordinary case.
@@ -144,10 +153,12 @@ function setupDmInitiative(request, refresh) {
       // Legendary actions come at the end of someone else's turn, when another card may be open.
       const {legendary_left, legendary_max} = enemy && row.actions || {};
       if (board.running && row.id !== board.current && !defeated && legendary_left) sub.push("Legendary " + legendary_left + " / " + legendary_max);
-      if (enemy?.conditions) sub.push(enemy.conditions);
+      if (enemy?.conditions) sub.push(...shownConditions(row));
       for (const timer of enemy?.timers || []) sub.push(timer.remaining > 1 ? timer.name + " (" + timer.remaining + ")" : timer.remaining ? timer.name : timer.name + " ended");
       body.append(make("span", sub.join(" · "), "dm-turn-sub"));
-      let hp = enemy ? {current:enemy.hp, max:enemy.max_hp} : null;
+      // A guest whose HP isn't kept here has no figure at all.
+      let hp = enemy && !(row.guest && enemy.hp == null) ? {current:enemy.hp, max:enemy.max_hp} : null;
+      if (guestState(row)) body.append(make("span", guestState(row), "dm-turn-dying"));
       if (!enemy && row.damage_recipient) {
         const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
         if (vitals) hp = {current:vitals.current_hp, max:vitals.max_hp};
@@ -255,21 +266,21 @@ function setupDmInitiative(request, refresh) {
       const box = Object.assign(document.createElement("input"), {type:"checkbox", name:"target", value:row.id, checked:ticked.has(row.id)});
       const hp = row.enemy ? row.enemy.hp : null;
       label.append(box, make("span", shownName(row)));
-      if (row.enemy && hp === 0) label.append(make("small", "down"));
-      else if (!row.enemy) label.append(make("small", "player"));
+      if (isFoe(row) && hp === 0) label.append(make("small", "down"));
+      else if (isPlayer(row)) label.append(make("small", "player"));
       return label;
     }));
   }
   el("dm-group-enemies").onclick = () => {
     for (const box of groupForm.querySelectorAll("[name=target]")) {
       const row = room.combat.rows.find(r => r.id === box.value);
-      box.checked = Boolean(row?.enemy && row.enemy.hp !== 0);
+      box.checked = isFoe(row) && row.enemy.hp !== 0;
     }
   };
   el("dm-group-players").onclick = () => {
     for (const box of groupForm.querySelectorAll("[name=target]")) {
       const row = room.combat.rows.find(r => r.id === box.value);
-      box.checked = Boolean(row && !row.enemy);
+      box.checked = Boolean(row && !isFoe(row));
     }
   };
   el("dm-group-none").onclick = () => { for (const box of groupForm.querySelectorAll("[name=target]")) box.checked = false; };
@@ -469,16 +480,37 @@ function setupDmInitiative(request, refresh) {
   function renderWaiting(rows) {
     const seated = new Set(rows.map(row => row.damage_recipient).filter(Boolean));
     const members = (room?.members || []).filter(m => m.member_id !== room.self_id && !seated.has(m.member_id));
-    waitingCount = members.length;
-    el("dm-waiting").hidden = !members.length;
+    const guests = benched();
+    waitingCount = members.length + guests.length;
+    el("dm-waiting").hidden = !waitingCount;
     // Players added automatically who still roll their own initiative (playtest 5).
     const rollOwn = dmSettings.get("autoSeat") && !dmSettings.get("autoRoll");
     el("dm-waiting-title").textContent = rollOwn ? "Waiting for initiative" : "Not in the order yet";
-    el("dm-waiting-hint").textContent = rollOwn
+    el("dm-waiting-hint").textContent = !members.length ? "Type the number they rolled." : rollOwn
       ? "Their sheet asks them to roll. You can also type their number."
       : "They can roll from their sheet, or type their number.";
     const typed = new Map([...waitingList.querySelectorAll("input[data-seat]")].map(input => [input.dataset.seat, input.value]));
     const focused = document.activeElement?.closest?.("#dm-waiting-list [data-seat]")?.dataset.seat;
+    const seatForm = (id, name, seat) => {
+      const form = make("form", null, "dm-seat");
+      const input = make("input");
+      Object.assign(input, {type:"number", required:true, step:1, min:-20, max:99, value:typed.get(id) ?? ""});
+      input.dataset.seat = id;
+      input.setAttribute("aria-label", "Initiative for " + name);
+      input.placeholder = "Init";
+      const add = make("button");
+      add.type = "submit";
+      add.dataset.seat = id;
+      add.append(icon("dice-twenty-faces-twenty"), make("span", "Add to order"));
+      add.setAttribute("aria-label", "Add " + name + " to the turn order");
+      add.disabled = busy;
+      form.append(input, add);
+      form.onsubmit = event => {
+        event.preventDefault();
+        change(seat(input.valueAsNumber));
+      };
+      return form;
+    };
     waitingList.replaceChildren(...members.map(member => {
       const item = make("li", null, "dm-waiting-row");
       item.dataset.presence = member.online ? "online" : "offline";
@@ -488,24 +520,21 @@ function setupDmInitiative(request, refresh) {
       const sub = [member.online ? "Online" : "Offline"];
       if (vitals?.initiative_bonus != null) sub.push("Init " + (vitals.initiative_bonus >= 0 ? "+" : "") + vitals.initiative_bonus);
       who.append(make("small", sub.join(" · ")));
-      const form = make("form", null, "dm-seat");
-      const input = make("input");
-      Object.assign(input, {type:"number", required:true, step:1, min:-20, max:99, value:typed.get(member.member_id) ?? ""});
-      input.dataset.seat = member.member_id;
-      input.setAttribute("aria-label", "Initiative for " + member.name);
-      input.placeholder = "Init";
-      const add = make("button");
-      add.type = "submit";
-      add.dataset.seat = member.member_id;
-      add.append(icon("dice-twenty-faces-twenty"), make("span", "Add to order"));
-      add.setAttribute("aria-label", "Add " + member.name + " to the turn order");
-      add.disabled = busy;
-      form.append(input, add);
-      form.onsubmit = event => {
-        event.preventDefault();
-        change({kind:"seat", member:member.member_id, score:input.valueAsNumber});
+      item.append(who, seatForm(member.member_id, member.name, score => ({kind:"seat", member:member.member_id, score})));
+      return item;
+    }), ...guests.map(({id, enemy}) => {
+      const item = make("li", null, "dm-waiting-row dm-waiting-guest");
+      const who = make("span", null, "dm-waiting-name");
+      const edit = Object.assign(make("button", enemy.name, "dm-waiting-edit"), {type:"button", disabled:busy, title:"Edit " + enemy.name});
+      edit.onclick = () => openGuest(id);
+      who.append(partyAvatar.make(enemy.guest, enemy.name), edit);
+      const forget = Object.assign(make("button", "×", "dm-timer-remove"), {type:"button", disabled:busy, title:"Remove " + enemy.name + " from the game"});
+      forget.setAttribute("aria-label", forget.title);
+      forget.onclick = async () => {
+        if (await change({kind:"forget_guest", id})) status.textContent = "Removed " + enemy.name + ".";
       };
-      item.append(who, form);
+      who.append(forget);
+      item.append(who, seatForm(id, enemy.name, score => ({kind:"seat_guest", id, score})));
       return item;
     }));
     if (focused) waitingList.querySelector(`input[data-seat="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
@@ -539,6 +568,11 @@ function setupDmInitiative(request, refresh) {
     const out = new Set(dismissed()[room.combat.id] || []);
     return (room.members || []).filter(m => m.member_id !== room.self_id && m.online && !seated.has(m.member_id) && !out.has(m.member_id));
   }
+  // Guests who haven't given a number yet. One the DM took out of this encounter stays out.
+  function unrolledGuests() {
+    const out = new Set(dismissed()[room?.combat?.id] || []);
+    return benched().filter(guest => !out.has(guest.id));
+  }
   function autoSeat(members) {
     if (busy || !room?.combat || !dmSettings.get("autoSeat") || !dmSettings.get("autoRoll")) return;
     const out = new Set(dismissed()[room.combat.id] || []);
@@ -555,24 +589,26 @@ function setupDmInitiative(request, refresh) {
   const startCheck = el("dm-start-check");
   el("dm-start-wait").onclick = () => { startCheck.hidden = true; };
   // A number typed in a waiting player's box counts even when "Add to order" wasn't pressed.
-  const typedInit = member => {
-    const input = waitingList.querySelector(`input[data-seat="${CSS.escape(member.member_id)}"]`);
+  const typedInit = id => {
+    const input = waitingList.querySelector(`input[data-seat="${CSS.escape(id)}"]`);
     return input?.value && input.checkValidity() ? input.valueAsNumber : null;
   };
   const start = el("dm-start-anyway").onclick = async () => {
     startCheck.hidden = true;
-    const due = unrolled();
-    for (const member of (room?.members || []).filter(m => due.includes(m) || typedInit(m) !== null)) {
-      const score = typedInit(member) ?? rollFor(member);
+    const due = unrolled(), dueGuests = unrolledGuests().map(guest => guest.id);
+    for (const member of (room?.members || []).filter(m => due.includes(m) || typedInit(m.member_id) !== null)) {
+      const score = typedInit(member.member_id) ?? rollFor(member);
       if (!await change({kind:"seat", member:member.member_id, score})) return;
     }
+    for (const {id} of benched().filter(guest => dueGuests.includes(guest.id) || typedInit(guest.id) !== null))
+      if (!await change({kind:"seat_guest", id, score:typedInit(id) ?? monsterAssist.die(20)})) return;
     if (await change({kind:"start"})) status.textContent = "";
   };
   // End sits right under Next Turn, and a Start after End begins a new fight, so a stray click
   // used to lose the fight. With enemies still standing, End asks once; with every enemy down
   // (or none) it ends straight away.
   const endCheck = el("dm-end-check");
-  const standing = () => (room?.combat?.rows || []).filter(r => r.enemy && r.enemy.hp !== 0);
+  const standing = () => (room?.combat?.rows || []).filter(r => isFoe(r) && r.enemy.hp !== 0);
   el("dm-end-keep").onclick = () => { endCheck.hidden = true; };
   el("dm-end-confirm").onclick = () => { endCheck.hidden = true; change({kind:"end"}); };
   // R133: the HP line reads like the player sheet's HP section: a large figure, the amount box
@@ -609,13 +645,13 @@ function setupDmInitiative(request, refresh) {
       const input = Object.assign(document.createElement("input"), {type:"number", step:1, min:-20, max:99, className:"dm-init"});
       const stat = make("label", null, "dm-stat");
       stat.append(icon("dice-twenty-faces-twenty"), make("span", "Init", "dm-stat-label"), input);
-      const member = row.damage_recipient;
+      const member = row.damage_recipient, id = row.id, guest = row.guest;
       const send = async () => {
         const score = input.valueAsNumber, was = input.defaultValue;
         if (!Number.isInteger(score) || !input.checkValidity()) { input.value = was; return true; }
         if (score === Number(was)) return true;
         input.defaultValue = input.value;
-        if (await change({kind:"seat", member, score})) return true;
+        if (await change(guest ? {kind:"seat_guest", id, score} : {kind:"seat", member, score})) return true;
         input.value = input.defaultValue = was;
         return false;
       };
@@ -672,7 +708,7 @@ function setupDmInitiative(request, refresh) {
     if (typeName(row)) title.append(make("small", typeName(row), "dm-turn-type"));
     head.append(title);
     const board = room.combat;
-    if (enemy) {
+    if (isFoe(row)) {
       const badge = make("span", null, "dm-badge " + (enemy.revealed ? "dm-badge-shown" : "dm-badge-hidden"));
       badge.append(icon(enemy.revealed ? "eyeball" : "invisible"), make("span", enemy.revealed ? "Revealed to players" : "Hidden from players"));
       head.append(badge);
@@ -717,7 +753,8 @@ function setupDmInitiative(request, refresh) {
       }
       return;
     }
-    const stats = vitalsLine(enemy.hp, enemy.max_hp);
+    const kept = !row.guest || enemy.hp != null;
+    const stats = kept ? vitalsLine(enemy.hp, enemy.max_hp) : make("div", null, "dm-vitals dm-vitals-own");
     const armor = make("span", null, "dm-stat dm-ac");
     // A 2014 lycanthrope prints one AC for each form.
     const forms = enemy.ac == null ? enemy.template?.monster.stats.defenses?.conditional_ac || [] : [];
@@ -725,11 +762,16 @@ function setupDmInitiative(request, refresh) {
     armor.append(icon("checked-shield"), make("span", "AC", "dm-stat-label"), make("strong", String(enemy.ac ?? (forms.map(form => form.ac).join(" / ") || "—"))));
     const init = make("span", null, "dm-stat");
     init.append(icon("dice-twenty-faces-twenty"), make("span", "Init", "dm-stat-label"), make("strong", String(row.score)));
-    stats.append(armor, quickHp(row), init, meter(enemy.hp, enemy.max_hp));
+    // Only what the DM chose to keep: a guest's HP and AC can both be left to them.
+    if (!row.guest || enemy.ac != null) stats.append(armor);
+    if (kept) stats.append(quickHp(row));
+    stats.append(row.guest ? playerInit(row) : init);
+    if (kept) stats.append(meter(enemy.hp, enemy.max_hp));
     card.append(stats);
-    if (conditionList(enemy).length) {
+    if (guestState(row)) card.append(guestSaves(row));
+    if (shownConditions(row).length) {
       const tags = make("div", null, "dm-tags");
-      for (const condition of conditionList(enemy)) {
+      for (const condition of shownConditions(row)) {
         const tag = withConditionRule(make("span", null, conditionClass(condition)), condition);
         const remove = make("button", "×", "dm-timer-remove");
         remove.type = "button";
@@ -754,6 +796,21 @@ function setupDmInitiative(request, refresh) {
       add.onclick = () => change({kind:"add_lair", owner:row.id});
       card.append(add);
     }
+  }
+  // R155: a guest at 0 HP rolls death saves at the table; the DM only says how it went.
+  function guestSaves(row) {
+    const tags = make("div", null, "dm-tags dm-guest-saves"), now = guestState(row);
+    const tag = make("span", null, "dm-tag dm-dying");
+    tag.append(...[conditionIcon("death-save"), now].filter(Boolean));
+    tags.append(tag);
+    for (const state of ["Stable", "Dead"].filter(state => state !== now)) {
+      const button = Object.assign(make("button", state), {type:"button", disabled:busy});
+      if (state === "Dead") button.dataset.hpOp = "damage";
+      button.setAttribute("aria-label", shownName(row) + " is " + state.toLowerCase());
+      button.onclick = () => setConditions(row, [...conditionList(row.enemy).filter(c => !GUEST_STATES.test(c)), state]);
+      tags.append(button);
+    }
+    return tags;
   }
   // R111: the lair's turn. One click records what the lair does this round; the pick shows on
   // the players' turn lists and the projector's turn bar, and goes in the fight log.
@@ -908,7 +965,7 @@ function setupDmInitiative(request, refresh) {
       const live = room?.combat?.rows.find(r => r.id === row.id), value = amount.valueAsNumber;
       if (!live?.enemy) return;
       if (!Number.isInteger(value) || value < (op === "set" ? 0 : 1) || value > 100000) { status.textContent = "Type a whole number first."; amount.focus(); return; }
-      if (live.enemy.hp == null && op !== "set") { status.textContent = "This enemy has no HP yet. Type it and press Set HP."; return; }
+      if (live.enemy.hp == null && op !== "set") { status.textContent = shownName(live) + " has no HP yet. Type it and press Set HP."; return; }
       const list = op === "damage" ? parts() : [{value, result: {note: "", apply: n => n}}];
       const note = list.map(part => part.result.note).filter(Boolean).join(", ");
       const raw = list.reduce((sum, part) => sum + part.value, 0);
@@ -1014,6 +1071,9 @@ function setupDmInitiative(request, refresh) {
   }
   // Untimed conditions live in the enemy's comma-separated conditions text. One click adds or
   // clears one without opening Edit enemy.
+  // At 0 HP a guest's Stable or Dead shows as how they are, not as a condition.
+  const GUEST_STATES = /^(stable|dead)$/i;
+  const shownConditions = row => conditionList(row.enemy).filter(c => !guestState(row) || !GUEST_STATES.test(c));
   const conditionList = enemy => String(enemy.conditions || "").split(/\s*,\s*/).filter(Boolean);
   async function setConditions(row, list) {
     const enemy = row.enemy;
@@ -1119,7 +1179,7 @@ function setupDmInitiative(request, refresh) {
   }
   // Enemies of one kind: the same monster template, or the same name without its number.
   const kindOf = row => row?.enemy?.template?.monster?.name || String(row?.enemy?.name || "").replace(/\s+\d{1,3}$/, "");
-  const groupOf = row => !row?.enemy ? [] : (room?.combat?.rows || []).filter(r => r.enemy
+  const groupOf = row => !isFoe(row) ? [] : (room?.combat?.rows || []).filter(r => isFoe(r)
     && kindOf(r) === kindOf(row) && Boolean(r.enemy.revealed) === Boolean(row.enemy.revealed));
   let sceneActor;
   const actionRow = () => sceneActor ? room.combat.rows.find(row=>row.id === sceneActor) : selected();
@@ -1128,17 +1188,17 @@ function setupDmInitiative(request, refresh) {
   function controls() {
     const board = room?.combat;
     if (!board) return;
-    const row = selected(), enemy = row?.enemy;
+    const row = selected(), enemy = row?.enemy, foe = isFoe(row);
     const index = board.rows.indexOf(row);
     const allowed = {start:!board.running && board.rows.length, next:board.running, end:board.running,
       move_up:index > 0 && row.score === board.rows[index-1].score, correct:board.running && row,
-      edit:enemy, duplicate:enemy, reveal:enemy, reveal_group:enemy, remove:enemy || Boolean(row?.lair || row?.damage_recipient), group:enemy,
+      edit:enemy, duplicate:foe, reveal:foe, reveal_group:foe, remove:enemy || Boolean(row?.lair || row?.damage_recipient), group:foe,
       add_lair:true, new:!board.running};
     for (const b of panel.querySelectorAll("[data-edit]")) b.disabled = busy || !allowed[b.dataset.edit];
     // UX rework C: with "Screen that follows the fight" on, the panel shows one phase's tools
     // (set-up, fight, after) and hides, rather than greys, a tool that can't act right now.
     for (const b of panel.querySelectorAll("[data-edit]")) b.classList.toggle("dm-cannot", !allowed[b.dataset.edit]);
-    const ended = !board.running && board.rows.some(r => r.enemy || r.lair) && typeof fightRecap === "function" && Boolean(fightRecap(board.log));
+    const ended = !board.running && board.rows.some(r => isFoe(r) || r.lair) && typeof fightRecap === "function" && Boolean(fightRecap(board.log));
     panel.dataset.phase = board.running ? "fight" : ended ? "after" : "setup";
     panel.toggleAttribute("data-focused", Boolean(dmSettings.get("focusedScreen")));
     const startButton = panel.querySelector(".dm-turn-controls [data-edit=start]"), bigStart = dmSettings.get("focusedScreen") && !board.running;
@@ -1146,12 +1206,12 @@ function setupDmInitiative(request, refresh) {
     startButton.classList.toggle("dm-secondary", !bigStart);
     el("dm-after").hidden = !ended;
     if (ended) {
-      const down = board.rows.filter(r => r.enemy && r.enemy.hp === 0).length, left = board.rows.filter(r => r.enemy && r.enemy.hp !== 0).length;
+      const down = board.rows.filter(r => isFoe(r) && r.enemy.hp === 0).length, left = board.rows.filter(r => isFoe(r) && r.enemy.hp !== 0).length;
       el("dm-after-line").textContent = (down ? down + (down === 1 ? " enemy down" : " enemies down") : "") + (down && left ? ", " : "") + (left ? left + " still standing" : "") + ". Clear the field when you're ready for the next one.";
     }
     for (const b of panel.querySelectorAll("[data-after-rest]")) b.hidden = el("dm-rest").hidden;
     // R113: once the last enemy falls, one click ends the fight, which opens the recap (R101).
-    const enemies = board.rows.filter(r => r.enemy);
+    const enemies = board.rows.filter(isFoe);
     el("dm-victory").hidden = !(board.running && enemies.length && enemies.every(r => r.enemy.hp === 0 && !turnReminders.mayRegenerate(r.enemy)));
     // The turn buttons are set first, so a fault drawing the monster actions can't leave
     // Start or Next Turn stuck disabled (playtest 5).
@@ -1174,11 +1234,12 @@ function setupDmInitiative(request, refresh) {
       : (enemy.revealed ? "Hide every " : "Reveal every ") + kindOf(row) + " (" + group.length + ")";
     const reveal = panel.querySelector("[data-edit=reveal]");
     reveal.querySelector(".dm-label").textContent = enemy?.revealed ? "Hide" : "Reveal";
-    panel.querySelector("[data-edit=remove] .dm-label").textContent = row?.lair ? "Remove lair turn" : row && !enemy ? "Remove from encounter" : "Remove enemy";
-    panel.querySelector("[data-edit=add_lair] .dm-label").textContent = enemy && !lairOf(row) ? "Add lair turn for " + shownName(row) : "Add blank lair turn";
+    panel.querySelector("[data-edit=remove] .dm-label").textContent = row?.lair ? "Remove lair turn" : row && !foe ? "Remove from encounter" : "Remove enemy";
+    panel.querySelector("[data-edit=edit] span").textContent = row?.guest ? "Edit player" : "Edit enemy";
+    panel.querySelector("[data-edit=add_lair] .dm-label").textContent = foe && !lairOf(row) ? "Add lair turn for " + shownName(row) : "Add blank lair turn";
     reveal.querySelector("use").setAttribute("href", enemy?.revealed ? "#gi-invisible" : "#gi-eyeball");
     el("dm-advance").querySelector("button").disabled = busy || !board.running;
-    if (board.running || !unrolled().length) startCheck.hidden = true;
+    if (board.running || !unrolled().length && !unrolledGuests().length) startCheck.hidden = true;
     if (!board.running) endCheck.hidden = true;
     // A greyed Start beside a running fight read as "can't start" (playtest 5): show it only
     // when there's something to start, and say the fight is on otherwise.
@@ -1267,6 +1328,9 @@ function setupDmInitiative(request, refresh) {
         const base = {id:row.id, name:shownName(row), score:row.score, shared:row.shared?.join(", ")};
         if (row.lair) return {...base, kind:"Lair", skipped:lairSkipped(row)};
         const enemy = row.enemy;
+        if (row.guest) return {...base, kind:"Player", guest:true, look:row.name, hp:enemy.hp, max:enemy.max_hp, ac:enemy.ac,
+          conditions:[...shownConditions(row), ...(enemy.timers || []).filter(timer => timer.remaining).map(timer => timer.name)].join(", "),
+          ...(guestState(row) ? {deathSaves:{successes:0, failures:0, stable:guestState(row) === "Stable", dead:guestState(row) === "Dead"}} : {})};
         if (enemy) return {...base, kind:"Enemy", hp:enemy.hp, max:enemy.max_hp, ac:enemy.ac,
           actions:Boolean(row.actions), budget:row.actions && [row.actions.action,row.actions.bonus,row.actions.reaction],
           rules:row.actions?.rules.map(rule => sceneRule(row, rule, board)),
@@ -1369,13 +1433,13 @@ function setupDmInitiative(request, refresh) {
       }
       if (action === "next") return board.running && board.current === id && change({kind:"next"});
       if (action === "end") {
-        const foes = board.rows.filter(item => item.enemy);
+        const foes = board.rows.filter(isFoe);
         return board.running && foes.length > 0 && foes.every(item => item.enemy.hp === 0) && change({kind:"end"});
       }
       // The scene's bell starts a fight that is set up; Classic's Start still handles missing initiative.
       if (action === "start") {
         if (board.running || !board.rows.length) return false;
-        const waiting = unrolled().map(member => member.name);
+        const waiting = [...unrolled().map(member => member.name), ...unrolledGuests().map(guest => guest.enemy.name)];
         if (waiting.length) return "Waiting for initiative from " + waiting.join(", ") + ". Classic can start without them.";
         return change({kind:"start"});
       }
@@ -1399,7 +1463,7 @@ function setupDmInitiative(request, refresh) {
           return false;
         } finally { await refresh(); busy = false; controls(); }
       }
-      if (action === "reveal") return change({kind:"reveal", id, revealed:!row.enemy.revealed});
+      if (action === "reveal") return isFoe(row) && change({kind:"reveal", id, revealed:!row.enemy.revealed});
       if (!["damage","heal"].includes(action) || !Number.isInteger(amount) || amount < 1 || amount > 100000 || row.enemy.hp == null) return false;
       return (await applyEnemyHp(row, action === "damage" ? -amount : amount)) != null;
     }
@@ -1423,6 +1487,7 @@ function setupDmInitiative(request, refresh) {
       if (!room?.combat || dialog.open) return;
       const row = selected();
       if (!row?.enemy) return;
+      if (row.guest) return openGuest(row.id);
       editing = {room, id:row.id};
       const enemy = row.enemy;
       form.reset();
@@ -1446,8 +1511,12 @@ function setupDmInitiative(request, refresh) {
       dismiss(row.damage_recipient);
       change({kind,id:row.id});
     }
+    else if (kind === "remove" && row.guest) {
+      dismiss(row.id);
+      if (await change({kind,id:row.id})) status.textContent = shownName(row) + " is out of this encounter. Add them back under the turn order.";
+    }
     else if (["remove","duplicate","move_up","group","correct"].includes(kind)) change({kind,id:row.id});
-    else if (kind === "add_lair") change(row?.enemy && !lairOf(row) ? {kind, owner:row.id} : {kind});
+    else if (kind === "add_lair") change(isFoe(row) && !lairOf(row) ? {kind, owner:row.id} : {kind});
     else if (kind === "end" && event.target.closest("#dm-victory-end") === null && standing().length) {
       const n = standing().length;
       el("dm-end-check-text").textContent = (n === 1 ? "1 enemy is" : n + " enemies are") + " still standing. End the fight anyway?";
@@ -1455,14 +1524,57 @@ function setupDmInitiative(request, refresh) {
       el("dm-end-keep").focus();
     }
     else if (kind === "start") {
-      const names = unrolled().filter(m => typedInit(m) === null).map(m => m.name);
+      const names = [...unrolled().filter(m => typedInit(m.member_id) === null).map(m => m.name),
+        ...unrolledGuests().filter(guest => typedInit(guest.id) === null).map(guest => guest.enemy.name)];
       if (!names.length) return start();
       el("dm-start-check-text").textContent = (names.length === 1 ? names[0] + " hasn't" : names.slice(0, -1).join(", ") + " and " + names.at(-1) + " haven't")
-        + " sent initiative yet.";
+        + " given initiative yet.";
       startCheck.hidden = false;
     }
     else change({kind});
   });
+  // R155: add or edit a player who isn't using the app.
+  const guestDialog = el("dm-guest"), guestForm = el("dm-guest-form"), guestNote = guestForm.querySelector("[role=status]");
+  let editingGuest = null;
+  function openGuest(id) {
+    if (!room?.combat || guestDialog.open) return;
+    const row = id && room.combat.rows.find(r => r.id === id && r.guest);
+    const enemy = row?.enemy || benched().find(guest => guest.id === id)?.enemy;
+    editingGuest = enemy ? id : null;
+    guestForm.reset();
+    const f = guestForm.elements;
+    if (enemy) {
+      for (const name of ["name", "hp", "max_hp", "ac"]) f[name].value = enemy[name] ?? "";
+      const known = [...f.class.options].find(option => option.value.toLowerCase() === (enemy.guest.class || "").toLowerCase());
+      if (!known) f.class.append(new Option(enemy.guest.class, enemy.guest.class));
+      f.class.value = known ? known.value : enemy.guest.class;
+      f.score.value = row ? row.score : "";
+    }
+    el("dm-guest-hp").hidden = !enemy;
+    el("dm-guest-title").lastChild.textContent = enemy ? "Edit " + enemy.name : "Add a player";
+    el("dm-guest-submit").querySelector("span").textContent = enemy ? "Save" : "Add player";
+    guestNote.textContent = "";
+    guestDialog.showModal();
+    f.name.focus();
+  }
+  el("dm-guest-open").onclick = () => openGuest();
+  el("dm-guest-cancel").onclick = () => guestDialog.close();
+  guestForm.onsubmit = async event => {
+    event.preventDefault();
+    const f = guestForm.elements, number = field => field.value === "" ? null : field.valueAsNumber;
+    const name = f.name.value.trim(), max_hp = number(f.max_hp);
+    if (!name) { f.name.focus(); return; }
+    // A new player starts at full HP. Clearing Max HP while editing stops keeping it here.
+    const hp = max_hp === null ? null : editingGuest ? number(f.hp) ?? max_hp : max_hp;
+    if (hp > max_hp) { guestNote.textContent = "Current HP can't be more than max HP."; f.hp.focus(); return; }
+    const others = [...room.combat.rows.filter(r => r.guest), ...benched()].filter(guest => guest.id !== editingGuest);
+    if (others.some(guest => guest.enemy.name.toLowerCase() === name.toLowerCase())) { guestNote.textContent = "There is already a " + name + ". Give this one another name."; f.name.focus(); return; }
+    await refresh();
+    const edit = {kind:"guest", name, class:f.class.value || null, hp, max_hp, ac:number(f.ac), score:number(f.score)};
+    if (editingGuest) edit.id = editingGuest;
+    if (await change(edit)) guestDialog.close();
+    else guestNote.textContent = status.textContent;
+  };
   el("dm-roll").onclick = () => { form.elements.score.value = Math.floor(Math.random()*20)+1; };
   el("dm-cancel").onclick = () => dialog.close();
   form.onsubmit = async event => {
@@ -1556,11 +1668,12 @@ function setupDmInitiative(request, refresh) {
       if (!room?.combat || room.combat.running) throw new Error("End the current encounter before importing.");
       pendingEncounter = {encounter, room};
       const rows = encounter.rows, seats = rows.filter(r => r.actor?.kind === "player");
-      const enemies = rows.filter(r => r.actor?.kind === "enemy").length;
+      const enemies = rows.filter(r => r.actor?.kind === "enemy" && !r.actor.enemy?.guest).length;
+      const guests = rows.filter(r => r.actor?.enemy?.guest).length;
       const current = rows.find(r => r.id === encounter.current);
       const currentName = current && (current.actor.enemy?.name ?? current.actor.name);
       el("dm-encounter-import-summary").textContent = [
-        enemies + (enemies === 1 ? " enemy" : " enemies"), seats.length + (seats.length === 1 ? " player" : " players"),
+        enemies + (enemies === 1 ? " enemy" : " enemies"), (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players"),
         "Round " + encounter.round, currentName ? currentName + "'s turn" : ""
       ].filter(Boolean).join(" · ");
       const players = (room.members || []).filter(m => m.member_id !== room.self_id);
@@ -1729,7 +1842,7 @@ function setupDmInitiative(request, refresh) {
         areaChoices.set(id, choice);
         const tr = make("tr");
         tr.append(make("td", label.get(target) + (row.enemy && !row.enemy.revealed ? " (hidden)" : "")));
-        tr.append(make("td", !area.save ? "—" : theirs ? (room.members?.find(m => m.member_id === row.damage_recipient)?.online === false ? "Offline" : "") : total === null ? (companion ? "At the table" : bonus !== null ? "Not rolled (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + ")" : "Unknown bonus") : "d20 " + roll.d20 + (bonus >= 0 ? " + " : " − ") + Math.abs(bonus) + " = " + total));
+        tr.append(make("td", !area.save ? "—" : theirs ? (room.members?.find(m => m.member_id === row.damage_recipient)?.online === false ? "Offline" : "") : total === null ? (companion ? "At the table" : bonus !== null ? "Not rolled (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + ")" : row.guest ? "They roll" : "Unknown bonus") : "d20 " + roll.d20 + (bonus >= 0 ? " + " : " − ") + Math.abs(bonus) + " = " + total));
         const outcome = document.createElement("select");
         outcome.setAttribute("aria-label", "Outcome for " + label.get(target));
         if (!choice.outcome) outcome.append(new Option("Choose…", ""));
@@ -1861,14 +1974,14 @@ function setupDmInitiative(request, refresh) {
       if (before == null || hp >= before || !focus) continue;
       const damage = before - hp, dc = Math.max(10, Math.floor(damage / 2));
       // R138: with the setting on, a monster's save is rolled here when its bonus is known.
-      const bonus = row.enemy && hp > 0 && dmSettings.get("rollMonsterConcentration") ? saveBonus(row, "constitution") : null;
+      const bonus = isFoe(row) && hp > 0 && dmSettings.get("rollMonsterConcentration") ? saveBonus(row, "constitution") : null;
       let roll = "";
       if (bonus !== null) {
         const die = monsterAssist.die(20), total = die + bonus;
         roll = "Rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total
           + (total >= dc ? ". Concentration holds." : ". Concentration breaks.");
       }
-      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), focus, turn,
+      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), guest: Boolean(row.guest), focus, turn,
         text: name + " took " + damage + " damage while " + focus + ".", dc, roll});
     }
     for (const id of [...lastHp.keys()]) if (!seen.has(id)) lastHp.delete(id);
@@ -1892,7 +2005,7 @@ function setupDmInitiative(request, refresh) {
     concentrationList.replaceChildren(...checks.map(check => {
       const item = make("li", null, "dm-concentration-check");
       const text = make("span");
-      text.append(make("strong", "Concentration check · CON save DC " + check.dc), make("small", check.text + (check.roll ? " " + check.roll : check.enemy ? " Roll for it." : " Their sheet asks them to roll.")));
+      text.append(make("strong", "Concentration check · CON save DC " + check.dc), make("small", check.text + (check.roll ? " " + check.roll : check.guest ? " Ask them to roll." : check.enemy ? " Roll for it." : " Their sheet asks them to roll.")));
       const drop = () => { checks.splice(checks.indexOf(check), 1); renderChecks(); };
       const dismiss = make("button", check.enemy ? "Held" : "Done");
       dismiss.type = "button";
@@ -2095,8 +2208,11 @@ function setupDmInitiative(request, refresh) {
   try { lastRest = localStorage.getItem("aurora-dm-last-rest"); } catch {}
   function renderRest() {
     const players = (room?.members || []).filter(m => m.member_id !== room.self_id);
-    restBox.hidden = !room || room.ended || !players.length;
+    const guests = [...(room?.combat?.rows || []).filter(row => row.guest), ...benched()];
+    restBox.hidden = !room || room.ended || !players.length && !guests.some(guest => guest.enemy.hp != null);
     for (const button of restBox.querySelectorAll("[data-party-rest]")) button.disabled = restBusy;
+    // A short rest is Hit Dice on a sheet; a guest rolls theirs and the DM types the healing.
+    restBox.querySelector("[data-party-rest=short]").hidden = !players.length;
     const rests = (room?.offers || []).filter(offer => offer.effect.kind === "rest" && offer.sender === room.self_id);
     const latest = rests.find(offer => offer.action_id === lastRest);
     if (!latest || restBusy) return;
@@ -2148,6 +2264,9 @@ function setupDmInitiative(request, refresh) {
           recipient: member.member_id, source: kind === "long" ? "Long rest" : "Short rest", effect: {kind: "rest", amount: kind}}});
       } catch (error) { failed.push(member.name); console.warn("rest offer", error.message); }
     }
+    // R155: a long rest puts guests whose HP is kept here back to full.
+    const guests = kind === "long" && [...room.combat.rows.filter(row => row.guest), ...benched()].some(guest => guest.enemy.hp != null);
+    if (guests && !await change({kind:"rest_guests"})) failed.push("players without the app");
     restBusy = false;
     restStatus.textContent = (kind === "long" ? "Long rest" : "Short rest") + " called for the party."
       + (failed.length ? " Couldn't reach " + failed.join(", ") + "." : "");
@@ -2290,7 +2409,7 @@ function setupDmInitiative(request, refresh) {
     const prior = order.value;
     order.replaceChildren(...board.rows.map(row => new Option(
       (board.running && row.id === board.current ? "Current · " : "") + row.score + " · " + shownName(row) + (typeName(row) ? " (" + typeName(row) + ")" : "")
-        + (row.enemy?.hp === 0 && !turnReminders.mayRegenerate(row.enemy) || row.lair && lairSkipped(row) ? " · Defeated" : "")
+        + (skipsTurn(row) || row.lair && lairSkipped(row) ? " · Defeated" : "")
         + (row.enemy?.template?.pack.edition ? " · " + row.enemy.template.pack.edition : "")
         + (row.shared?.length ? " with " + row.shared.join(", ") : ""),row.id)));
     const activeEnemy = board.running && board.rows.find(row => row.id === board.current && (row.enemy || row.lair));

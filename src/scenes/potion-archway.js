@@ -394,7 +394,7 @@ function requestTurn() {
   if (!sceneCanEndTurn(rtView)) { rtNotify(rtView.role === "player" ? "The bell rings for your turn only." : "Start the fight in Classic first."); return false; }
   // A player's turn is theirs to end: the DM's bell stays still (Classic can still move a stuck turn on).
   const acting = rtRow(rtView.acting);
-  if (rtView.role === "dm" && acting?.kind === "Player") { rtNotify(shortName({n:acting.name, side:"ally"}) + " rings the bell to end their own turn."); return false; }
+  if (rtView.role === "dm" && acting?.kind === "Player" && !acting.guest) { rtNotify(shortName({n:acting.name, side:"ally"}) + " rings the bell to end their own turn."); return false; }
   return rtRequest("next", rtView.acting);
 }
 function bottleTap(o) {
@@ -435,7 +435,7 @@ function bookStep(dir) {
 }
 // The DM changes HP straight from a page: an enemy's own HP, or a player's (it reaches their sheet, as from Classic).
 // A player changes their own HP from their own page, as with the sheet's HP box.
-const rtHpPage = o => Boolean(o && (rtView?.role === "dm" ? (o.row.kind === "Enemy" && o.row.hp != null) || o.row.kind === "Player"
+const rtHpPage = o => Boolean(o && (rtView?.role === "dm" ? (o.row.kind === "Enemy" && o.row.hp != null) || o.row.kind === "Player" && !(o.row.guest && o.row.hp == null)
   : o.row.kind === "You" && o.row.hp != null));
 function bookHP(kind) {
   const o = F[bookSel];
@@ -693,7 +693,7 @@ function drawRight(c, o, i) {
     // Whose HP this changes is said plainly, so a monster's own page never reads like an attack.
     bookInk(x, "Hit points", M, y, '42px "IM Fell English SC", serif', "#3a220e", "center");
     x.font = 'italic 24px "IM Fell English", serif';
-    bookInk(x, fitName(x, "of " + o.n + (row.kind === "Player" ? " · goes to their sheet" : row.kind === "You" ? " · goes to your sheet" : " · after resistances"), BPX - 150), M, y + 34, 'italic 24px "IM Fell English", serif', "#6a4a28", "center");
+    bookInk(x, fitName(x, "of " + o.n + (row.guest ? "" : row.kind === "Player" ? " · goes to their sheet" : row.kind === "You" ? " · goes to your sheet" : " · after resistances"), BPX - 150), M, y + 34, 'italic 24px "IM Fell English", serif', "#6a4a28", "center");
     const ay = y + 130;
     bookInk(x, String(bookAmt), M, ay, '104px "IM Fell English", serif', "#2a1708", "center");
     for (const [d, cx] of [[-5, M - 240], [-1, M - 150], [1, M + 150], [5, M + 240]]) {

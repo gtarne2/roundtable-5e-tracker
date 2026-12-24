@@ -253,23 +253,52 @@ const renderDmParty = (() => {
     lastState = state;
     const members = (state?.members || []).filter(member => member.member_id !== state.self_id);
     if (inspector) renderInspector(members.find(member => member.member_id === inspector));
-    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members]);
+    // R155: players who aren't using the app, in the order or waiting for the next fight.
+    const guests = state?.ended ? [] : [...(state?.combat?.rows || []).filter(row => row.guest), ...(state?.combat?.guests || [])];
+    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members, guests]);
     if (next === signature) return;
     signature = next;
     const focused = document.activeElement.dataset.inspectMember;
-    rows.hidden = !members.length;
-    empty.hidden = Boolean(members.length);
-    hint.hidden = Boolean(members.length || !state || state.ended);
+    rows.hidden = !members.length && !guests.length;
+    empty.hidden = !rows.hidden;
+    hint.hidden = Boolean(!rows.hidden || !state || state.ended);
     empty.textContent = !state ? "Waiting for the party helper." : state.ended ? "Room closed." : "Waiting for players to join.";
     const rowFor = member => lastState?.combat?.rows?.find(row => row.damage_recipient === member.member_id);
-    function showInTurnPanel(member) {
-      const row = rowFor(member);
+    const showInTurnPanel = member => showRow(rowFor(member));
+    function showRow(row) {
       const order = document.getElementById("dm-order");
       if (!row || !order || ![...order.options].some(option => option.value === row.id)) return false;
       order.value = row.id;
       order.dispatchEvent(new Event("change"));
       document.getElementById("dm-enemy-detail")?.scrollIntoView({block: "nearest", behavior: "smooth"});
       return true;
+    }
+    function guestCard({id, enemy}) {
+      const card = node("article", null, "dm-member");
+      card.dataset.guest = id;
+      const head = node("header", null, "dm-member-head"), who = node("span", null, "dm-member-who"), name = node("h3", enemy.name, "dm-member-name");
+      who.append(partyAvatar.make(enemy.guest, enemy.name), name);
+      head.append(who);
+      card.append(head);
+      if (lastState.combat.rows.some(row => row.id === id)) {
+        name.classList.add("dm-member-link");
+        name.title = "Show " + enemy.name + " in the turn panel";
+        name.onclick = () => showRow(lastState.combat.rows.find(row => row.id === id));
+      }
+      if (enemy.hp != null) {
+        const hpRow = node("div", null, "dm-hp-row"), value = node("span", null, "dm-hp-text");
+        value.append(ownIcon("hp"), node("span", hp({current_hp:enemy.hp, max_hp:enemy.max_hp}), "dm-hp-value"));
+        hpRow.append(value, hpMeter(enemy.hp, enemy.max_hp));
+        card.append(hpRow);
+      }
+      if (enemy.ac != null && ac.checked) {
+        const stats = node("div", null, "dm-member-stats"), shield = node("span", null, "dm-stat dm-ac");
+        shield.title = "Armor Class";
+        shield.append(icon("checked-shield"), node("span", "AC", "dm-stat-label"), node("strong", String(enemy.ac)));
+        stats.append(shield);
+        card.append(stats);
+      }
+      return card;
     }
     rows.replaceChildren(...members.map(member => {
       const card = node("article", null, "dm-member");
@@ -352,7 +381,7 @@ const renderDmParty = (() => {
       }
       if (!vitals) card.append(foot);
       return card;
-    }));
+    }), ...guests.map(guestCard));
     if (focused) (rows.querySelector(`[data-inspect-member="${CSS.escape(focused)}"]`) || ac).focus({preventScroll:true});
   }
   ac.onchange = () => {

@@ -443,7 +443,9 @@ export async function syncTokens(table) {
   const linked = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, room)));
   if (!linked.length) return;
 
-  const gone = linked.filter((item) => !rows.has(linkOf(item, room).row));
+  // R155: a player without the app keeps their token between fights.
+  const waiting = new Set(table.encounter.bench || []);
+  const gone = linked.filter((item) => !rows.has(linkOf(item, room).row) && !waiting.has(linkOf(item, room).row));
   if (gone.length) await unlinkOrDelete(gone, room);
 
   await syncArt(linked, rows, room);
@@ -938,6 +940,7 @@ async function syncHpBars(tokens, rows, room, settings) {
 
 // Every enemy row goes on the map as soon as the tracker has it, hidden until the DM reveals
 // it (R93), so the DM never has to press Add all to map for enemies.
+// R155: so does a player without the app, whose token nobody else can add.
 //
 // A companion (such as an Eldritch Cannon) goes beside its owner's token as soon as that token
 // is on the map, whether or not the fight has started.
@@ -964,22 +967,23 @@ export async function placeNewRows(table) {
   if (!(await OBR.scene.isReady())) return;
   const onMap = await linkedRows(table.room_id);
   const placed = placedCompanions(key);
+  const dmRuns = (row) => row.kind === "enemy" || Boolean(row.guest);
   const ready = encounter.rows.filter((row) => {
     if (placed.has(row.id)) return false;
-    if (onMap[row.id]) return row.kind === "enemy" || row.kind === "companion"; // Already there: remember it, so a later removal sticks.
-    if (row.kind === "enemy") return true;
+    if (onMap[row.id]) return dmRuns(row) || row.kind === "companion"; // Already there: remember it, so a later removal sticks.
+    if (dmRuns(row)) return true;
     if (row.kind !== "companion") return false;
     const owner = encounter.rows.find((r) => r.kind === "player" && r.member_id === row.member_id);
     return Boolean(owner && onMap[owner.id]);
   });
   if (!ready.length) return;
-  const enemies = ready.filter((row) => row.kind === "enemy" && !onMap[row.id]).map((row) => row.id);
+  const own = ready.filter((row) => dmRuns(row) && !onMap[row.id]).map((row) => row.id);
   const companions = ready.filter((row) => row.kind === "companion" && !onMap[row.id]).map((row) => row.id);
   let elsewhere = 0;
-  if (enemies.length) {
+  if (own.length) {
     const scene = await sceneTag();
-    elsewhere = ready.filter((row) => enemies.includes(row.id) && row.spot && row.spot.scene !== scene).length;
-    await addTokens(table, enemies, { scene });
+    elsewhere = ready.filter((row) => own.includes(row.id) && row.spot && row.spot.scene !== scene).length;
+    await addTokens(table, own, { scene });
   }
   if (companions.length) await addTokens(table, companions);
   for (const row of ready) placed.add(row.id);
