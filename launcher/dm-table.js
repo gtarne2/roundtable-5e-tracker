@@ -382,8 +382,15 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
       detail: "2014 DMG thresholds for " + size + " level-" + level + " characters: Easy " + thousands(easy) + ", Medium " + thousands(medium) + ", Hard " + thousands(hard) + ", Deadly " + thousands(deadly) + ".",
       standing, count: enemies.length};
   }
-  let difficultyKey;
+  let difficultyKey, practising = false;
   function renderDifficulty(force = false) {
+    // The practice party brings its own level (R156). It isn't saved over the DM's.
+    if (room?.practice && !practising) {
+      practising = true;
+      prefs = {...prefs, level: room.practice.level, size: null};
+      levelInput.value = prefs.level;
+      sizeInput.value = "";
+    }
     const board = room?.combat;
     const result = board && difficulty(board.rows.filter(row => row.enemy && !row.guest).map(row => row.enemy));
     const key = JSON.stringify([result, prefs]);

@@ -22,6 +22,8 @@ and `.\launcher\build.cmd`, then open the launcher in `target\release`.
 2. For an Aurora save, click **Add folder** to scan a parent folder and all its subfolders for XML each time you open the sheet. You can also use **Add files** for individual XML files or open the sheet with the save alone. Files inside a folder load in path order. To give an override priority, add it separately and move it below the folder.
 3. Click **Open Combat Sheet** to open it in your default browser.
 
+To see how it plays first, click **Try a practice fight**. It opens the DM dashboard on a ready-made party and fight, with no files or other players needed. The Mac app has the same choice.
+
 For multiplayer, open **Party…** in the launcher. Choose **Host Party** with a character or **Host as DM** for a lobby without a save. Select the host's Wi-Fi adapter. In **Session → Party** (or the DM lobby), click **Copy invite**. Each player selects their character, chooses **Party… → Join**, and pastes the invitation. Use **Resume party** or **Resume DM room** after restarting the launcher.
 
 A player who prefers paper can join from a phone or tablet on the same Wi-Fi. The DM opens **Room → Phones and tablets**, turns it on, and the player scans the QR code. Their phone shows the turn order, keeps their HP and sends their damage to the DM.

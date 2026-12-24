@@ -9,3 +9,4 @@
 /local-data/
 *.dnd5e
 !/tests/fixtures/**/*.dnd5e
+!/content/practice/lark.dnd5e

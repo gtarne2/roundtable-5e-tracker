@@ -51,6 +51,7 @@ internal sealed class TrackerLauncher : Form
     private CharacterForm newForm;
     private CharacterForm editForm;
     private readonly Button open = new Button { Text = "Open Combat Sheet" };
+    private readonly Button practice = new Button { Text = "Try a practice fight" };
     private readonly Label status = new Label();
     private readonly Panel selection = new Panel { Dock = DockStyle.Top, Height = 450 };
     private string characterPath;
@@ -61,6 +62,9 @@ internal sealed class TrackerLauncher : Form
     // on one machine. Its dashboard bridge stays with it.
     private PartySession hostedParty;
     private RefreshBridge hostedBridge;
+    // The practice fight has its own pair, so it can start and end beside a real session.
+    private PartySession practiceParty;
+    private RefreshBridge practiceBridge;
     private readonly Stopwatch lifecycleTick = Stopwatch.StartNew();
     private readonly Stopwatch hostProbe = new Stopwatch();
     private bool checkingHost;
@@ -136,6 +140,9 @@ internal sealed class TrackerLauncher : Form
         Place(selection, bestiaryRemove, 536, 416, 88, 26);
         Place(this, status, 16, 455, 608, 22);
         Place(this, open, 452, 481, 172, 30);
+        Place(this, practice, 16, 481, 150, 30);
+        Place(this, new Label { Text = "New here? No files needed." }, 174, 488, 274, 22);
+        practice.Click += async delegate { await OpenPractice(); };
         var partyButton = new Button { Text = "Party..." };
         Place(selection, partyButton, 536, 295, 88, 26);
         var partyMenu = new ContextMenuStrip();
@@ -150,8 +157,9 @@ internal sealed class TrackerLauncher : Form
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Open launcher", null, delegate { ShowLauncher(); });
         trayMenu.Items.Add("Reopen current session", null, delegate {
-            if (bridge == null) return;
-            try { OpenBrowser(bridge.PreviewPath); bridge.KeepAlive(); }
+            var session = bridge ?? practiceBridge;
+            if (session == null) return;
+            try { OpenBrowser(session.PreviewPath); session.KeepAlive(); }
             catch (Exception error) {
                 MessageBox.Show(error.Message, "Could not reopen session", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
@@ -176,6 +184,7 @@ internal sealed class TrackerLauncher : Form
             DisposeHosted();
             if (newForm != null) newForm.Dispose();
             if (editForm != null) editForm.Dispose();
+            DisposePractice();
             partyMenu.Dispose();
             tray.Dispose();
             trayMenu.Dispose();
@@ -285,9 +294,17 @@ internal sealed class TrackerLauncher : Form
         // After sleep, let browsers renew their lease before evaluating idle shutdown.
         if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && bridge != null) bridge.KeepAlive();
         if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && hostedBridge != null) hostedBridge.KeepAlive();
+        if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && practiceBridge != null) practiceBridge.KeepAlive();
         lifecycleTick.Restart();
         if (activate.WaitOne(0)) ShowLauncher();
-        if (Visible || !selection.Enabled || bridge == null || !bridge.IsIdle || checkingHost) return;
+        if (!selection.Enabled) return;
+        if (practiceBridge != null)
+        {
+            if (!practiceBridge.IsIdle) return;
+            DisposePractice();
+            if (!Visible && bridge == null) { Close(); return; }
+        }
+        if (Visible || bridge == null || !bridge.IsIdle || checkingHost) return;
 
         var currentBridge = bridge;
         var currentParty = party;
@@ -309,7 +326,7 @@ internal sealed class TrackerLauncher : Form
             finally { checkingHost = false; }
         }
         if (!IsDisposed && !Visible && selection.Enabled && currentBridge == bridge &&
-            currentParty == party && currentBridge.IsIdle) Close();
+            currentParty == party && currentBridge.IsIdle && practiceBridge == null) Close();
     }
 
     private static void OpenBrowser(string path)
@@ -419,6 +436,7 @@ internal sealed class TrackerLauncher : Form
     {
         open.Enabled = selection.Enabled && characterPath != null;
         edit.Visible = CharacterForm.Made(characterPath);
+        practice.Enabled = selection.Enabled;
         remove.Enabled = content.SelectedIndex >= 0;
         bestiaryRemove.Enabled = bestiary.SelectedIndex >= 0;
         up.Enabled = content.SelectedIndex > 0;
@@ -563,6 +581,50 @@ internal sealed class TrackerLauncher : Form
                 status.Text = "";
             }
         }
+    }
+
+    // R156: one click, no character or network to choose. A room or sheet that is open keeps running.
+    private async Task OpenPractice()
+    {
+        PartySession candidate = null;
+        RefreshBridge candidateBridge = null;
+        try {
+            selection.Enabled = false;
+            UpdateButtons();
+            status.Text = "Setting up the fight...";
+            DisposePractice();
+            candidate = await PartySession.Start(PartySession.Practice(appData));
+            if (IsDisposed) return;
+            var previews = Path.Combine(appData, "Previews");
+            candidateBridge = new RefreshBridge(previews, null);
+            var lobby = candidate.WriteLobby(previews, candidateBridge.Url);
+            candidateBridge.TrackLobby(lobby);
+            OpenBrowser(lobby);
+            practiceParty = candidate;
+            practiceBridge = candidateBridge;
+            candidate = null;
+            candidateBridge = null;
+            tray.Visible = true;
+            Hide();
+        } catch (Exception error) {
+            if (!IsDisposed) MessageBox.Show(this, error.Message, "Could not open the practice fight", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        } finally {
+            if (candidateBridge != null) candidateBridge.Dispose();
+            if (candidate != null) candidate.Dispose();
+            if (!IsDisposed) {
+                selection.Enabled = true;
+                UpdateButtons();
+                status.Text = "";
+            }
+        }
+    }
+
+    private void DisposePractice()
+    {
+        if (practiceBridge != null) practiceBridge.Dispose();
+        if (practiceParty != null) practiceParty.Dispose();
+        practiceBridge = null;
+        practiceParty = null;
     }
 
     private void DisposeHosted()

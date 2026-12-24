@@ -55,7 +55,7 @@ const several = Object.values(os.networkInterfaces()).flat().filter(a => a.famil
 function host(resume) {
   if (mac || several) return start("dm", ["--host-service"], JSON.stringify({resume, name:resume ? "" : "DM", bind}));
   // Host as DM, then either the name for a new room or "Resume last room".
-  return start("dm", [], resume ? "3\n3" : "3\n");
+  return start("dm", [], resume ? "1\n3" : "1\n");
 }
 
 (async () => {

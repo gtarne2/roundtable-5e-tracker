@@ -701,7 +701,10 @@ function initiativeWriter(request) {
       view = state;
       if (hasSheet) share(state);
       if (hasSheet) tokenLook(state);
-      else renderDmParty(state);
+      else {
+        renderDmParty(state);
+        document.dispatchEvent(new CustomEvent("dm-room", {detail: state}));
+      }
       if (hasSheet) partyActions.setRoom(state);
       status.textContent = state.state + (state.role === "dm" ? " as DM" : "");
       roster.replaceChildren(...(state.members || []).map(member => {
@@ -729,7 +732,8 @@ function initiativeWriter(request) {
       const key = JSON.stringify([state.role,state.ended,state.open]);
       if (key === last) return;
       last = key; actions.replaceChildren();
-      if (state.ended) return;
+      // Nobody can join a practice fight (R156), so it has no invitation or room controls.
+      if (state.ended || state.practice) return;
       if (state.role === "guest") button("Leave party","leave","Leave this party?");
       else if (state.role === "host" || state.role === "dm") {
         if (state.open) button("Copy invite","invite");

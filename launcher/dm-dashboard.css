@@ -80,6 +80,18 @@ label input, label select, label textarea { color: var(--text); }
   gap: 10px 24px; padding: 10px clamp(16px, 2.2vw, 32px); background: color-mix(in srgb, var(--base) 94%, transparent);
   border-bottom: 1px solid var(--line); backdrop-filter: blur(6px);
 }
+/* R156: the practice fight's line, shaped like a row of the page's own tables. */
+.dm-practice {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px;
+  padding: 8px clamp(16px, 2.2vw, 32px); border-bottom: 1px solid var(--line); font-size: 15px;
+}
+.dm-practice p { flex: 1 1 520px; margin: 0; }
+.dm-practice strong { margin-right: 6px; font-family: var(--serif); font-size: 17px; }
+.dm-practice q { quotes: none; margin-right: 6px; }
+.dm-practice #dm-practice-how { color: var(--muted); }
+.dm-practice-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#dm-practice-problem { color: var(--red); }
+body[data-practice] #dm-owlbear, body[data-practice] #dm-after, body[data-practice] #dm-join-hint { display: none; }
 .dm-brand { display: flex; align-items: center; gap: 12px; }
 .dm-brand-mark {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 3px; color: var(--gold);
@@ -1168,6 +1180,9 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] label { color: var(--muted); }
 :root[data-palette="light"] label input, :root[data-palette="light"] label select, :root[data-palette="light"] label textarea { color: var(--text); }
 :root[data-palette="light"] .dm-topbar { background-color: color-mix(in srgb, var(--base) 94%, transparent); border-bottom-color: var(--line); }
+:root[data-palette="light"] .dm-practice { border-bottom-color: var(--line); }
+:root[data-palette="light"] .dm-practice #dm-practice-how { color: var(--muted); }
+:root[data-palette="light"] #dm-practice-problem { color: var(--red); }
 :root[data-palette="light"] .dm-brand-mark { color: var(--gold); border-color: #ad926e; background-color: var(--surface); }
 :root[data-palette="light"] .product-name { color: var(--muted); }
 :root[data-palette="light"] h1 { color: var(--text); }

@@ -22,6 +22,7 @@ The Windows Forms launcher invokes `combat-sheet` to generate a local player she
 | Table tools | `src/party/table.rs` (reaction calls and the fight log on the `Fight`), `launcher/dm-table.js` (calls form, lasting areas, difficulty, recap), `src/combat/party-initiative.js` (player calls and recap), `fightRecap` in `src/combat/party.js`. Summons: `spell_summons` in the overlay, `summonCard` in `src/combat/concentration.js`, `conjure` in `companions.js`. | [Table tools](#table-tools) |
 | macOS app | `macos/` (bundle files), `tools/package-macos.sh`, `src/bin/party_runtime/player.rs` (first question, player), `src/bin/party_runtime/host.rs` (DM) and `src/preview.rs`. | [macOS launcher](#macos-launcher) |
 | Phone companion | `src/bin/party_runtime/phone.rs` serves the page and its requests on the LAN. `src/phone/` holds the page. The switch and QR code are in `launcher/dm-dashboard.*`. | [Phone companion](#phone-companion) |
+| Practice fight | `src/bin/party_runtime/practice.rs` seats and plays the heroes in `content/practice/`. `launcher/dm-practice.js` is the dashboard's line, and `src/combat/practice-sheet.js` starts Lark's sheet fresh. | [Practice fight](#practice-fight) |
 | Verification | `tests/` holds Rust integration tests and Playwright rehearsals. `tests/fixtures/` holds synthetic character, XML, and wire data. `launcher/build.cmd` assembles the Windows package. | [Development checks](development.md#validation-matrix) |
 
 For a UI rework, use the [multiplayer UI handoff](multiplayer-ui.md) to map the user flows to their owning files and browser scenarios.
@@ -68,6 +69,14 @@ A DM room can open a second listener for phones and tablets (R152). It uses plai
 `phone.rs` accepts only the requests listed in `PhoneRequest` and passes them to `lan::dispatch`, the same function that answers sheet helpers. A phone is therefore an ordinary room member with a random credential of its own, and gets a player's projection and authority. Requests need the exact `Host` and a matching `Origin`, which stops DNS rebinding and other sites. Joining needs the six-character code while invitations are open, and ten wrong codes in a minute block that address. The code is stored in the DM's room binding (`phone_code`), so a resumed room keeps it. The QR link carries it after the `#`, which browsers don't send.
 
 The page keeps the character in `localStorage` under `roundtable-phone-v1`. Each offer's effect is saved with its ID before the receipt is sent, so a retry never applies twice and a take-back reverses exactly what it did. Damage uses the existing `send_spell` edit, so the DM applies it from the same queue as area spells. If the DM's address changes, the browser treats it as a new site and the player enters their name and HP again.
+
+## Practice fight
+
+The practice fight (R156) is a real DM room, so it can't drift from the app it demonstrates. `Launch.mode` is `practice`: the helper binds to loopback, opens a new folder under `Practice` in the app data and clears the older ones, joins four members, adds the enemies through the same edits a dashboard sends and starts. Each hero is a task that talks to `lan::dispatch` like a sheet or phone, and gets a player's projection and authority.
+
+Lark's sheet takes over the member with an ordinary resume of the same credential; the task for Lark holds still from then on. The page is the usual preview of `content/practice/lark.dnd5e`, with a script in its head that clears its own browser storage for each new run. `tools/build-practice-hero.cjs` writes Lark's files from the bundled SRD text.
+
+The room view's `practice` field (null in other rooms) carries the run id, which is what the dashboard shows its line for. `dmSettings.lend` turns on **Roll for me** for that page without saving it. The Windows launcher and the Mac app each keep the practice helper apart from a real room.
 
 ### macOS launcher
 
