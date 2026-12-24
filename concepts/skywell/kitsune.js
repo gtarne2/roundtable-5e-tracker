@@ -257,7 +257,7 @@ function moonTails(s,root){
         }
       }
       position.needsUpdate=true;
-      geo.computeVertexNormals();
+      s.shadeNormals(geo);
       groom(t);
     });
   };

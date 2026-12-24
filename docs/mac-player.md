@@ -43,6 +43,9 @@ step once.
    it keeps running in the background while the sheet is open, and quits by itself about five
    minutes after you close the sheet.
 
+To play a fight in a scene such as Skywell, choose it under **Combat scene** in the sheet's
+settings, then **Open scene**. Scenes need a party.
+
 Next session, open the app and choose **Rejoin last party** to return to the same room without
 a new invitation. **Play solo** opens the sheet without a party.
 

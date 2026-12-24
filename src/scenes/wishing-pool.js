@@ -17,10 +17,15 @@ const back = $('[data-action="back"]');
 const end = $('[data-action="end"]');
 const menu = $('[data-action="options"]');
 const skywell = document.body.classList.contains("skywell");
+// R141: Skywell adds its own table (src/scenes/skywell.js) on top of these controls.
+const sky = skywell ? skywellTable : null;
+const living = () => Boolean(sky?.living());
 let view, inspected, page = 0, rosterTop = 0;
-let noticeTimer, lastLanterns, lastSheet;
+let noticeTimer, lastLanterns, lastSheet, staleAim = false, soundOn = false;
 const rowFor = id => view.rows.find(row => row.id === id);
 const byToken = node => view.rows.find(row => row.token === Number(node.dataset.id));
+// Skywell puts whoever is acting at the head of the line. Wishing Pool keeps the last actor in view.
+const lineStart = id => skywell ? Math.max(0, view.rows.findIndex(row => row.id === id)) : processionStart(view.rows, id, size());
 const size = () => compact.matches ? Math.max(3, Math.min(8, Math.floor((innerWidth - 64) / 78))) : innerWidth < 1050 ? 6 : 8;
 
 function notify(message) {
@@ -54,19 +59,24 @@ function decorate(rows) {
   }
 }
 
+// A target belongs to the turn it was chosen in. A player may still pick theirs while they wait.
+function clearAim() {
+  staleAim = scene.target != null && !scene.setTarget(null);
+}
+
 function lantern(row, index, count) {
   const acting = row.id === view.acting, aimed = row.id === scene.target;
   const intent = sceneRowAction(view, row, scene.target);
-  const hint = intent === "inspect" ? (acting ? "Acting · Inspect" : "Target · Inspect")
+  const hint = living() ? sky.hint(row, aimed) : intent === "inspect" ? (acting ? "Acting · Inspect" : "Target · Inspect")
     : intent === "clear" ? "Clear target" : intent === "target" ? "Set target" : "";
   const title = escapeText(row.name) + (hint ? " · " + hint : "");
   const depth = count === 1 ? .5 : Math.sin(Math.PI * index / (count - 1));
-  return `<button class="float ${acting ? "active" : ""} ${aimed ? "aimed" : ""} ${row.skipped ? "down" : ""} ${row.concentration ? "focused" : ""}"
-    data-action="select" ${row.masked ? "disabled" : ""} data-id="${row.token}" data-crest="${row.mark}" aria-label="${title}"
+  return `<button class="float ${acting ? "active" : ""} ${aimed ? "aimed" : ""} ${(sky ? sky.fallen(row) : row.skipped) ? "down" : ""} ${row.concentration ? "focused" : ""}"
+    data-action="select" ${row.masked ? "disabled" : ""} data-id="${row.token}" data-crest="${row.mark}" ${sky ? sky.attributes(row) : ""} aria-label="${title}"
     style="--tint:${row.angle}deg;--glow:${row.glow};--depth:${depth};--delay:-${row.token * .73}s">
     <span class="raft"><span class="case"><span class="side left"></span><span class="side right"></span>
     <span class="lid"></span><span class="lamp">${icon(row.mark)}</span></span></span>
-    <span class="caption">${turnMark(acting, aimed)}${escapeText(row.short)}</span></button>`;
+    <span class="caption">${turnMark(acting, aimed)}${escapeText(row.short)}</span>${sky ? sky.tag(row) : ""}</button>`;
 }
 
 function hp(row) {
@@ -87,7 +97,7 @@ function vitals(row, label, hint) {
 
 function drawOrder() {
   const count = view.rows.length, capacity = size();
-  page = count <= capacity ? 0 : (page + count) % count;
+  page = count <= capacity ? skywell ? lineStart(view.acting) : 0 : (page + count) % count;
   const {near, far} = poolOrder(view.rows, page, capacity, view.acting, scene.target);
   const lights = near.map((row, i) => lantern(row, i, near.length)).join("") + far.map(({row}) =>
     `<button class="waiting ${row.id === view.acting ? "active" : ""} ${row.id === scene.target ? "aimed" : ""}"
@@ -118,13 +128,16 @@ function drawOrder() {
   first.lastElementChild.textContent = player || rowFor(view.acting)?.actions ? "Actions" : "Inspect";
   $("#attention").textContent = player ? "Table updates ›" : "Review table ›";
   $("#attention").hidden = !view.attention;
+  sky?.draw();
 }
 
 function roster() {
   const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" ${row.masked ? "disabled" : ""} data-id="${row.token}">
     <span>${row.score ?? ""}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
-    <small>${turnMark(row.id === view.acting, row.id === scene.target)}
-      ${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : row.id === scene.target ? "Target" : ""}</small></button>`);
+    <small>${living() && row.hp != null ? `<b class="life ${row.hp === 0 ? "out" : ""}">${row.hp}${row.max == null ? "" : "/" + row.max}</b>` : ""}${turnMark(row.id === view.acting, row.id === scene.target)}
+      ${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : living() && sky.fallen(row) ? "Down" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : row.id === scene.target ? "Target" : ""}</small></button>`);
+  if (living()) return sky.scroll((view.rows.length > size() || query ? '<input id="find-order" type="search" placeholder="Find in order" aria-label="Find in order" autocomplete="off">' : "")
+    + '<p id="empty-order" hidden>No matches</p>' + (entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"));
   return `<div class="roster-head"><h1>Turn order</h1><button data-action="history">${view.role === "player" ? "My activity" : "History"}</button></div>
     ${view.rows.length > size() || query ? '<input id="find-order" type="search" placeholder="Find in order" aria-label="Find in order" autocomplete="off">' : ""}
     <div class="pages"><p id="empty-order" hidden>No matches</p>${entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"}</div>
@@ -211,6 +224,10 @@ function render() {
 
 function inspect(row, fromList = false) {
   if (row?.masked) return;
+  if (row && living()) {
+    if (!scrollPanel.hidden) closeScroll();
+    return canInspect(row) ? sky.openPlaque(row) : chooseTarget(row);
+  }
   if (scrollPanel.hidden) opener = document.activeElement;
   if (fromList) rosterTop = $(".pages").scrollTop;
   else { rosterTop = 0; query = ""; }
@@ -240,8 +257,10 @@ function chooseTarget(row) {
   if (row && !row.masked) scene.setTarget(scene.target === row.id ? null : row.id);
 }
 
-function request(action, id, amount) {
-  if (scene.request(action, id, amount)) render();
+function request(action, id, amount, detail) {
+  const sent = scene.request(action, id, amount, detail);
+  if (sent) render();
+  return sent;
 }
 
 function options(open) {
@@ -265,8 +284,28 @@ function listen(preferences) {
       if (field.dataset.bus) mixChannel(field);
     }
     field.addEventListener("change", () => {
-      scene.savePreferences(Object.fromEntries(fields.map(f => [f.id, f.value])));
+      save();
     });
+  }
+  function save() {
+    scene.savePreferences({...Object.fromEntries(fields.map(f => [f.id, f.value])), sound:soundOn ? "on" : "off"});
+  }
+  const speaker = $('[data-action="audio"]');
+  async function sound() {
+    await toggleAudio(speaker);
+    soundOn = speaker.getAttribute("aria-pressed") === "true";
+    save();
+  }
+  // A browser only starts sound after a tap or a key, so last time's choice waits for the first one.
+  if (preferences?.sound === "on") {
+    soundOn = true;
+    const wake = event => {
+      if (event.type === "keydown" && ["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+      for (const type of ["pointerdown", "keydown"]) document.removeEventListener(type, wake, true);
+      if (event.target.closest?.('[data-action="audio"]') || event.key?.toLowerCase() === "m") return;
+      if (speaker.getAttribute("aria-pressed") !== "true") toggleAudio(speaker, false);
+    };
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, wake, true);
   }
   $("#volume").oninput = adjustVolume;
   for (const input of document.querySelectorAll("[data-bus]")) input.oninput = () => mixChannel(input);
@@ -285,6 +324,7 @@ function listen(preferences) {
     $("#tip").hidden = true;
     if ($("main").inert) return wallpaper(false);
     if (event.target.closest("#mixer,#graphics,#sound label")) return;
+    if (sky?.click(event)) return;
     const button = event.target.closest("button[data-action]");
     if (button !== menu) options(false);
     if (!button) {
@@ -295,14 +335,17 @@ function listen(preferences) {
 
     switch (button.dataset.action) {
       case "options": return options($("#options").hidden);
-      case "audio": return toggleAudio(button);
+      case "audio": return sound();
       case "wallpaper": return wallpaper(true);
       case "reset": return document.dispatchEvent(new Event("reset-camera"));
       case "classic": return request("classic");
       case "sheet": return request("sheet");
       case "card": return request("card", inspected);
-      case "end": return view.phase === "fight" ? request("next", view.acting) : request("classic");
-      case "order": return !scrollPanel.hidden && !inspected ? closeScroll() : inspect();
+      case "end": if (living()) return sky.bell();
+        return view.phase === "fight" ? request("next", view.acting) : request("classic");
+      case "order":
+        if (living() && scrollPanel.hidden) return sky.openScroll(view.phase !== "fight" && view.tale ? "tale" : "order");
+        return !scrollPanel.hidden && !inspected ? closeScroll() : inspect();
       case "back": {
         const token = rowFor(inspected)?.token;
         inspected = null;
@@ -313,6 +356,7 @@ function listen(preferences) {
       }
       case "close": return closeScroll();
       case "inspect-actor":
+        if (living()) return sky.openSlips(view.role === "player" ? undefined : view.acting);
         if (view.role === "player") return request("actions");
         return rowFor(view.acting)?.actions ? request("actions",view.acting) : inspect(rowFor(view.acting));
       case "actions": return request("actions", view.role === "player" ? undefined : inspected);
@@ -323,6 +367,11 @@ function listen(preferences) {
       case "reveal": return request("reveal", inspected);
       case "target": return chooseTarget(rowFor(inspected));
       case "select": {
+        if (living() && row && canInspect(row)) {
+          // One tap aims and opens the plaque. Your own lantern only opens.
+          if (view.role === "dm" && row.id !== view.acting && row.id !== scene.target) chooseTarget(row);
+          return sky.toggle(row);
+        }
         const intent = sceneRowAction(view, row, scene.target);
         if (intent === "inspect") return inspect(row);
         if (!intent) return;
@@ -340,6 +389,7 @@ function listen(preferences) {
   document.onkeydown = event => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     const key = event.key.toLowerCase();
+    if (sky?.key(event, key)) return event.preventDefault();
     if (key === "escape") {
       if ($("main").inert) wallpaper(false);
       else if (!$("#options").hidden) options(false);
@@ -362,20 +412,22 @@ function listen(preferences) {
     else if (!$("main").inert && scrollPanel.hidden && key === "a") $('[data-action="inspect-actor"]').click();
     else if (!$("main").inert && scrollPanel.hidden && view.rows.length > size() && ["arrowleft","arrowright","home"].includes(key)) {
       event.preventDefault();
-      page = key === "home" ? processionStart(view.rows,view.acting,size()) : page + (key === "arrowleft" ? -1 : 1);
+      page = key === "home" ? lineStart(view.acting) : page + (key === "arrowleft" ? -1 : 1);
       render();
     }
     else if (key === "w") { options(false); wallpaper(!$("main").inert); }
     else if (!$("main").inert && key === "i") inspect();
-    else if (!$("main").inert && key === "m") toggleAudio($('[data-action="audio"]'));
+    else if (!$("main").inert && key === "m") sound();
   };
 }
 
+window.skywellRender = () => render();
 const scene = connectCombatScene({
   onConnect(preferences) {
     for (const node of document.querySelectorAll("[data-icon]")) node.innerHTML = icon(node.dataset.icon);
     $(".round-flower").innerHTML = rosette(12, 30);
     $("#tools").insertAdjacentHTML("beforebegin", '<button hidden id="attention" data-action="responses">Review in Classic ›</button>');
+    sky?.build();
     listen(preferences);
   },
   onView(next, {previous, fresh}) {
@@ -387,17 +439,22 @@ const scene = connectCombatScene({
       scrollPanel.hidden = true;
     }
     decorate(view.rows);
+    sky?.marks(view.rows, fresh);
     if (inspected && !canInspect(rowFor(inspected))) {
       inspected = null;
       back.hidden = true;
     }
     const turnChanged = fresh || previous.acting !== view.acting;
-    if (turnChanged) page = processionStart(view.rows, view.acting, size());
+    if (turnChanged) page = lineStart(view.acting);
+    if (turnChanged && !fresh && (view.role === "dm" || /^You/.test(previous.rows.find(row => row.id === previous.acting)?.kind))) clearAim();
+    sky?.changed({previous, fresh});
     render();
     if (!previous) {
       startAtmosphere();
       document.body.classList.remove("approach");
       if (!document.body.classList.contains("moonlit")) $('[data-action="reset"]').hidden = true;
+      else if (skywell) render();
+      sky?.hear();
     }
     if (turnChanged || previous.round !== view.round) {
       $("#result").textContent = view.acting ? "Round " + view.round + ". Acting " + rowFor(view.acting)?.name
@@ -407,6 +464,7 @@ const scene = connectCombatScene({
   onPause(paused) {
     if (paused && !scrollPanel.hidden) closeScroll();
     if (paused) options(false);
+    else if (staleAim) clearAim();
     document.body.toggleAttribute("data-paused", paused);
     document.dispatchEvent(new Event("scene-pause"));
     if (audio && $('[data-action="audio"]').getAttribute("aria-pressed") === "true")
@@ -414,6 +472,7 @@ const scene = connectCombatScene({
     if (view) render();
   },
   onReply(error, submitted) {
+    if (sky?.reply(error, submitted)) return render();
     if (error) notify(error);
     else $("#notice").hidden = true;
     if (!error && submitted && submitted.id === inspected && ["damage","heal"].includes(submitted.action) && $("#amount"))
@@ -437,7 +496,7 @@ const scene = connectCombatScene({
 });
 window.addEventListener("resize", () => {
   if (!view) return;
-  page = processionStart(view.rows, view.acting, size());
+  page = lineStart(view.acting);
   render();
 });
 window.addEventListener("pagehide", () => audio?.close(), {once:true});

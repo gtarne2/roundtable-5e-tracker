@@ -24,7 +24,7 @@ function startShrine(view){
   if(!context)return false;
   const s=moonStage(view,canvas,context);
   const {T,scene,renderer,camera,clock,ease,mix,clamp,V}=s;
-  camera.layers.enable(1);
+  camera.layers.enable(1);camera.layers.enable(2);
   const fox=moonFox(s);
   const flutter=foxMoth(s);
   const world=moonValley(s);
@@ -34,6 +34,8 @@ function startShrine(view){
   const lens=moonLens(s);
   const visitor=mapleVisitor(s);
   const rain=shrineRain(s);
+  const courier=foxCourier(s);
+  s.mood={value:0};
   const weatherMode=document.getElementById("weather");
   let wet=0;
   let splash=null;
@@ -50,15 +52,19 @@ function startShrine(view){
     s.meteor.value.set(calm?-1:weather.meteor,weather.drift);
     const leaf=visitor(a,calm);
     if(calm)return null;
+    // With a note to deliver it looks out of the picture, at the reader.
+    if(wall<.5&&courier.waiting())return {point:courier.reader,weight:.74};
     if(wall<.5&&splash){
       const age=a-splash.at;
       if(age>=0&&age<2.7)return {point:splashPoint,weight:splash.strength,splashAge:age};
     }
-    if(leaf?.weight)return leaf;
     const lamp=river.positionOf(actorId);
+    // In a fight it keeps its eyes on whoever is acting.
+    if(wall<.5&&lamp&&doc.body.dataset.fight)return {point:lamp,weight:.8};
+    if(leaf?.weight)return leaf;
     const age=a-litAt;
-    if(age>=0&&age<2.32&&wall<.5&&lamp&&lamp.z>2.1){
-      return {point:lamp,weight:.66*ease(.07,.44,age)*ease(2.32,1.2,age)};
+    if(age>=0&&age<5.2&&wall<.5&&lamp&&lamp.z>2.1){
+      return {point:lamp,weight:.78*ease(.07,.5,age)*ease(5.2,3.9,age)};
     }
     const interval=Math.floor(a/21.7);
     const seconds=a-interval*21.7-2.41-2.03*Math.sin(interval*5.74);
@@ -161,6 +167,7 @@ function startShrine(view){
     const curiosity=calm?0:ease(3.9,.88,a-lastMove)*ease(6.22,3.73,a-noticed)*ease(0,.32,a-noticed);
     const pose=fox.update(a,dt,pointerX*curiosity,pointerY*curiosity,calm);
     flutter(pose);
+    courier.update(a,dt,wall,calm);
     world(a,dt);bell(a,wall);
     if(!s.economy||calm||shadowStep++%2===0)s.shadows();
     river.update(a,dt,wall,aim);
@@ -168,6 +175,8 @@ function startShrine(view){
     if(!calm)frame=view.requestAnimationFrame(paint);
   }
   function refresh(){if(reduceMotion.matches)paint(0)}
+  doc.addEventListener("skywell-lift",()=>{river.lift(t);refresh()});
+  doc.addEventListener("skywell-refresh",refresh);
   function reset(){
     view.cancelAnimationFrame(frame);
     last=shadowStep=0;
@@ -175,7 +184,7 @@ function startShrine(view){
     if(!doc.hidden)paint(0);
   }
   doc.addEventListener("pointermove",e=>{
-    if(!drag&&!e.target.closest?.("button,dialog,#scroll,#tools,input")){
+    if(!drag&&!e.target.closest?.("button,dialog,#scroll,.aloft,#tools,input")){
       if(t-lastMove>2.55||t-noticed>13.7)noticed=t;
       lastMove=t;
       pointerX=clamp(e.clientX/width)*2-1;
@@ -193,7 +202,7 @@ function startShrine(view){
   });
   doc.addEventListener("pointerdown",e=>{
     skipClick=false;
-    if(e.target.closest("button,dialog,#scroll,#tools")||e.button!==0)return;
+    if(e.target.closest("button,dialog,#scroll,.aloft,#tools")||e.button!==0)return;
     drag={x:e.clientX,y:e.clientY,id:e.pointerId,pan,raise};
   });
   doc.addEventListener("pointercancel",()=>{drag=null});
@@ -227,13 +236,13 @@ function startShrine(view){
     if(skipClick&&e.detail>0){e.stopImmediatePropagation();skipClick=false}
   },true);
   doc.addEventListener("wheel",e=>{
-    if(e.target.closest("#scroll,dialog,button,#tools"))return;
+    if(e.target.closest("#scroll,.aloft,dialog,button,#tools"))return;
     manual=true;
     dolly=Math.min(3.22,Math.max(-1.88,dolly-e.deltaY*.0039));refresh();
   },{passive:true});
   doc.addEventListener("reset-camera",()=>{manual=false;pan=dolly=raise=0;refresh()});
   doc.addEventListener("dblclick",e=>{
-    if(e.target.closest("#scroll,dialog,button,#tools"))return;
+    if(e.target.closest("#scroll,.aloft,dialog,button,#tools"))return;
     manual=false;pan=dolly=raise=0;refresh();
   });
   doc.addEventListener("keydown",e=>{

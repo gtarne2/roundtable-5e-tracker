@@ -1270,7 +1270,7 @@ function setupDmInitiative(request, refresh) {
         if (enemy) return {...base, kind:"Enemy", hp:enemy.hp, max:enemy.max_hp, ac:enemy.ac,
           actions:Boolean(row.actions), budget:row.actions && [row.actions.action,row.actions.bonus,row.actions.reaction],
           rules:row.actions?.rules.map(rule => sceneRule(row, rule, board)),
-          conditions:enemy.conditions, revealed:Boolean(enemy.revealed), skipped:enemy.hp === 0 && !turnReminders.mayRegenerate(enemy)};
+          conditions:[enemy.conditions, ...(enemy.timers || []).filter(timer => timer.remaining).map(timer => timer.name)].filter(Boolean).join(", "), revealed:Boolean(enemy.revealed), skipped:enemy.hp === 0 && !turnReminders.mayRegenerate(enemy)};
         if (!row.damage_recipient) return {...base, kind:"Companion"};
         const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
         const saves = vitals?.death_saves;
@@ -1368,6 +1368,10 @@ function setupDmInitiative(request, refresh) {
         return true;
       }
       if (action === "next") return board.running && board.current === id && change({kind:"next"});
+      if (action === "end") {
+        const foes = board.rows.filter(item => item.enemy);
+        return board.running && foes.length > 0 && foes.every(item => item.enemy.hp === 0) && change({kind:"end"});
+      }
       // The scene's bell starts a fight that is set up; Classic's Start still handles missing initiative.
       if (action === "start") {
         if (board.running || !board.rows.length) return false;
