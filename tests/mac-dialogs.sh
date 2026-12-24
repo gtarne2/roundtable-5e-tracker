@@ -40,12 +40,15 @@ pgrep -f "caffeinate -i -w $room" >/dev/null || { echo "Nothing keeps the Mac aw
 # The launcher stops waiting for a slow browser after 5 seconds, so the app can be opened again.
 sleep 8
 if pgrep -f "aurora-party player$" >/dev/null; then echo "The launcher still runs"; exit 1; fi
-# Chrome can take over a minute to show its first window on a build machine.
+shown=""
 for _ in $(seq 45); do
-    osascript -e 'tell application "System Events" to get name of windows of process "Google Chrome"' 2>/dev/null | grep "DM dashboard" && break
+    shown="$(osascript -e 'tell application "System Events" to get name of windows of process "Google Chrome"' 2>/dev/null | grep "DM dashboard" || true)"
+    [ -n "$shown" ] && break
     sleep 2
 done
 screencapture -x "$shots/3-dashboard.png" || true
+[ -n "$shown" ] || { echo "Chrome did not show the dashboard"; exit 1; }
+echo "Chrome shows: $shown"
 
 open "$app"
 press "Host as DM" 4-role-again

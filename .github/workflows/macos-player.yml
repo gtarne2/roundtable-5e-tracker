@@ -57,7 +57,10 @@ jobs:
           NODE_PATH="$PWD/target/browser-tools/node_modules" node tests/mac-dm-host.cjs \
             "target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party" target/macos/shots
       - name: Click through the app's own windows
-        run: tests/mac-dialogs.sh "target/macos/package/Roundtable 5e Tracker.app" target/macos/shots
+        run: |
+          # Nobody has opened Chrome on this machine, so macOS would first ask whether to trust it.
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
+          tests/mac-dialogs.sh "target/macos/package/Roundtable 5e Tracker.app" target/macos/shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
