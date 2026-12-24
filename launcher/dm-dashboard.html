@@ -115,13 +115,31 @@
     <div class="dm-controls dm-dialog-actions"><button class="dm-primary">Close</button></div>
   </form>
 </dialog>
+<dialog id="dm-phones" class="dm-phones" aria-labelledby="dm-phones-title">
+  <div class="dm-library-body">
+    <h2 id="dm-phones-title">Phones and tablets</h2>
+    <p class="dm-muted">For a player who keeps a paper sheet. Their phone shows the turn order, keeps their HP and sends you their damage.</p>
+    <div id="dm-phones-on" hidden>
+      <div class="dm-phones-qr"><svg id="dm-phones-qr" role="img" aria-label="QR code for the phone page"></svg></div>
+      <div class="dm-phones-steps">
+        <p>Scan this with the phone's camera, on the same Wi-Fi as this computer.</p>
+        <p>Or type this address into its browser: <strong id="dm-phones-address"></strong></p>
+        <p>Code: <strong id="dm-phones-code" class="dm-phones-code"></strong></p>
+        <p id="dm-phones-closed" class="dm-muted" hidden>Invitations are closed, so nobody new can join. Use Room, then Open invitations.</p>
+      </div>
+    </div>
+    <p id="dm-phones-note" class="dm-waiting-hint">Turning this on opens a page to devices on your Wi-Fi. Joining takes the code, and hidden enemies' names and all enemy HP stay on this computer.</p>
+    <p id="dm-phones-error" role="alert"></p>
+    <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-phones-toggle" class="dm-primary">Turn on</button><button type="button" id="dm-phones-close">Close</button></div>
+  </div>
+</dialog>
 <main class="dm-shell">
   <section class="dm-panel dm-party" aria-labelledby="party-overview-heading">
     <div class="panel-heading">
       <h2 id="party-overview-heading"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg>Party overview</h2>
     </div>
     <div id="dm-empty" class="dm-empty" role="status">Waiting for players to join.</div>
-    <p class="dm-hint" id="dm-join-hint">Use <strong>Copy invite</strong> above and send it to your players. They join from the launcher with <strong>Party… → Join</strong>.</p>
+    <p class="dm-hint" id="dm-join-hint">Use <strong>Copy invite</strong> above and send it to your players. They join from the launcher with <strong>Party… → Join</strong>. For a player with a paper sheet, use <strong>Room → Phones and tablets</strong>.</p>
     <div id="dm-party-list" class="dm-party-list"></div>
     <div id="dm-rest" class="dm-rest" hidden><span class="dm-rest-title">Party rest</span><button type="button" data-party-rest="short" title="Each player's sheet opens its short rest. They spend Hit Dice there."><span class="ri" data-icon="short-rest" aria-hidden="true"></span>Short rest</button><button type="button" data-party-rest="long" title="Each player's sheet opens its long rest."><span class="ri" data-icon="long-rest" aria-hidden="true"></span>Long rest</button><p id="dm-rest-status" class="dm-rest-status" role="status"></p></div>
     <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
