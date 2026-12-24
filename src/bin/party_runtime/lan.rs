@@ -116,6 +116,18 @@ pub struct Packet {
     request: Request,
 }
 
+impl Packet {
+    pub fn new(room: Uuid, command_id: Uuid, credential: Uuid, request: Request) -> Self {
+        Self {
+            version: VERSION,
+            room,
+            command_id,
+            credential,
+            request,
+        }
+    }
+}
+
 pub struct Host {
     pub service: RoomService,
     pub saved: Saved,
@@ -170,15 +182,21 @@ fn message(err: PartyError) -> &'static str {
         _ => "Room storage unavailable",
     }
 }
-type Failure = (StatusCode, &'static str);
+pub type Failure = (StatusCode, &'static str);
 async fn party(State(state): State<Shared>, Json(p): Json<Packet>) -> Result<Json<Value>, Failure> {
-    let mut host = state.lock().await;
     if p.version != VERSION {
         return Err((StatusCode::BAD_REQUEST, "Incompatible party version"));
     }
-    if p.room != host.saved.invite.room {
+    if p.room != state.lock().await.saved.invite.room {
         return Err((StatusCode::NOT_FOUND, "Room unavailable"));
     }
+    dispatch(state, p).await
+}
+
+/// One authenticated player request, from a sheet's helper or a phone (`phone.rs`). The
+/// credential is the only identity either of them has, so both get the same player authority.
+pub async fn dispatch(state: Shared, p: Packet) -> Result<Json<Value>, Failure> {
+    let mut host = state.lock().await;
     let digest = Sha256::digest(p.credential.as_bytes());
     let id = Uuid::from_slice(&digest[..16]).unwrap();
     let who = Principal::Paired(id);
@@ -395,13 +413,7 @@ impl Peer {
         })
     }
     pub async fn call(&self, id: Uuid, request: Request) -> Result<Value, String> {
-        let packet = Packet {
-            version: VERSION,
-            room: self.saved.invite.room,
-            command_id: id,
-            credential: self.saved.credential,
-            request,
-        };
+        let packet = Packet::new(self.saved.invite.room, id, self.saved.credential, request);
         let response = self
             .client
             .post(&self.url)

@@ -1,6 +1,7 @@
 mod lan;
 mod monster_library;
 mod owlbear;
+mod phone;
 pub mod player;
 mod rules;
 mod vault;
@@ -84,6 +85,9 @@ struct Saved {
     credential: Uuid,
     join_id: Uuid,
     invites_open: bool,
+    /// R152: the code phones join with while the DM has the phone page on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    phone_code: Option<String>,
 }
 #[derive(Deserialize)]
 struct Launch {
@@ -116,6 +120,7 @@ struct Local {
     detached: Arc<AtomicBool>,
     publication_revision: Arc<AtomicU64>,
     owlbear: Option<owlbear::Link>,
+    phones: Option<phone::Door>,
 }
 
 #[derive(Deserialize)]
@@ -295,6 +300,15 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
             }
         };
     }
+    // R152: the phone page, from the dashboard's Room menu.
+    if matches!(action, "phones" | "phones_on" | "phones_off") {
+        let door = s.phones.as_ref().ok_or("Phones join DM rooms")?;
+        return match action {
+            "phones_on" => door.open().await,
+            "phones_off" => door.close().await,
+            _ => Ok(door.status().await),
+        };
+    }
     if status["ended"] == true {
         if action == "state" {
             let mut view = status.clone();
@@ -394,6 +408,8 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     let mut next = h.saved.clone();
                     next.invites_open = action == "rotate";
                     next.invite.secret = Uuid::new_v4();
+                    // The old phone code stops working with the old invitation.
+                    next.phone_code = next.phone_code.map(|_| phone::new_code());
                     h.vault.save(&next)?;
                     h.saved = next;
                     return Ok(json!({"ok":true}));
@@ -595,6 +611,7 @@ async fn start(
                         credential: Uuid::new_v4(),
                         join_id: Uuid::new_v4(),
                         invites_open: false,
+                        phone_code: None,
                     },
                     true,
                 )
@@ -621,6 +638,7 @@ async fn start(
                     credential: Uuid::new_v4(),
                     join_id: Uuid::new_v4(),
                     invites_open: true,
+                    phone_code: None,
                 },
                 true,
             )
@@ -661,6 +679,19 @@ async fn start(
         }
         _ => None,
     };
+    let phones = match &side {
+        Side::Host(host) if role == "dm" => {
+            let door = phone::Door::new(host.clone());
+            // A resumed room keeps its phones. The DM can still start without them.
+            if host.lock().await.saved.phone_code.is_some()
+                && let Err(error) = door.open().await
+            {
+                eprintln!("Phone page unavailable: {error}");
+            }
+            Some(door)
+        }
+        _ => None,
+    };
     let cap = Uuid::new_v4().to_string();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let url = format!("http://{}/{cap}", listener.local_addr()?);
@@ -692,6 +723,7 @@ async fn start(
             detached: Arc::new(AtomicBool::new(false)),
             publication_revision: Arc::new(AtomicU64::new(0)),
             owlbear,
+            phones,
         });
     let server = async move {
         axum::serve(listener, app).await?;
