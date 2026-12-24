@@ -21,8 +21,11 @@ press() {
         sleep 0.5
     done
     screencapture -x "$shots/$picture-missing.png" || true
-    osascript -e 'tell application "System Events" to get name of every process whose background only is false' || true
     echo "No window with the button $name"
+    osascript -e 'tell application "System Events" to get name of every process' || true
+    ps -axo pid,ppid,etime,command | grep -i "aurora-party\|osascript\|caffeinate" | grep -v grep || true
+    lsappinfo list | grep -i -A6 "roundtable\|aurora" || true
+    tail -n 20 "$data"/*.log "$data"/*.pid || true
     return 1
 }
 pid() { head -1 "$data/dm-service.pid" 2>/dev/null; }
