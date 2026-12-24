@@ -302,16 +302,20 @@ async function main() {
     assert(ta.maskFor("cylinder") === "disc" && ta.maskFor("cube") === "rect" && ta.maskFor("line") === "line" && ta.maskFor("cone") === "cone", "texture outline per shape");
     const coneSpec = { room: ROOM, id: "c", name: "Cone of Cold", colour: "#ff7043", fill: "#74c0fc", shape: "cone", look: "cold", dpi: 150, ...cone };
     assert(tp.validSpec(coneSpec) && !tp.validSpec({ ...coneSpec, look: "Fire!" }) && !tp.validSpec({ ...coneSpec, shape: "blob" }), "look and shape are checked");
-    const [coneCurve, coneArt] = tp.buildTemplateItems(coneSpec);
+    // Textured art is drawn by each screen for itself (tests/owlbear-effects.cjs), from these items.
+    const artFor = (spec) => ta.artItems(spec, tp.buildTemplate(spec))[0];
+    assert(tp.buildTemplateItems(coneSpec).length === 1, "a textured look shares only its outline");
+    const coneCurve = tp.buildTemplate(coneSpec);
+    const [coneArt] = ta.artItems(coneSpec, coneCurve);
     assert(coneCurve.metadata[tp.TEMPLATE] && !coneArt.metadata[tp.TEMPLATE] && coneArt.metadata[ta.ART].id === "c", "art carries art metadata only");
     assert(coneArt.type === "IMAGE" && coneArt.image.url.endsWith("effects/cold-cone.png") && coneArt.attachedTo === coneCurve.id && coneArt.disableHit === true, "textured look is an attached, click-through image");
     assert(coneArt.grid.offset.x === 0 && coneArt.grid.offset.y === 192 && coneArt.scale.x === 3 && coneArt.scale.y === 3, "cone texture sits on the apex and spans the cone");
     assert(coneArt.zIndex < coneCurve.zIndex && coneArt.rotation === coneCurve.rotation, "art sits under the outline and turns with it");
-    const ballArt = tp.buildTemplateItems({ ...coneSpec, shape: "sphere", look: "radiant", ...ball })[1];
+    const ballArt = artFor({ ...coneSpec, shape: "sphere", look: "radiant", ...ball });
     assert(ballArt.grid.offset.x === 192 && ballArt.image.url.endsWith("radiant-disc.png") && ballArt.scale.x === 1200 / 150, "sphere texture is centred");
     const plain = tp.buildTemplateItems({ ...coneSpec, look: undefined });
     assert(plain.length === 4 && plain.slice(1).every((i) => i.type === "CURVE" && i.fillColor === "#74c0fc" && i.disableHit) && plain[2].points[1].x === 450 * 0.5, "no texture: a stepped fade in the fill colour");
-    const lineArt = tp.buildTemplateItems({ ...coneSpec, shape: "line", look: "lightning", ...north })[1];
+    const lineArt = artFor({ ...coneSpec, shape: "line", look: "lightning", ...north });
     assert(lineArt.image.url.endsWith("lightning-line.png") && lineArt.scale.x === 20 && lineArt.scale.y === 150 / (150 / 8) && lineArt.grid.offset.y === 64, "line texture spans the line");
     const lineFade = tp.buildTemplateItems({ ...coneSpec, look: "slashing", shape: "line", ...north });
     assert(lineFade[3].points[2].x === 3000 * 0.25 && lineFade[3].points[2].y === 75, "a line fades along its length only");
@@ -319,8 +323,8 @@ async function main() {
     // No matched player: the DM's extension draws it at once, on the aimed token.
     await ts.syncTemplates(withTemplates([fireball]), 1000);
     assert(templateItems().length === 1 && templateItems()[0].position.x === wolfToken.position.x, "DM draws an unmatched caster's template at the aim");
-    assert(JSON.stringify(templateItems()[0].metadata) === JSON.stringify({ [tp.TEMPLATE]: { room: ROOM, id: "t1" } }), "template metadata holds only IDs");
-    assert(artItems().length === 1 && artItems()[0].attachedTo === templateItems()[0].id && artItems()[0].image.url.endsWith("fire-disc.png"), "fire texture drawn with the template");
+    assert(JSON.stringify(templateItems()[0].metadata) === JSON.stringify({ [tp.TEMPLATE]: { room: ROOM, id: "t1", look: "fire", shape: "sphere", dpi: 150 } }), "template metadata holds only IDs and how it looks");
+    assert(artItems().length === 0, "no shared texture: every screen draws its own");
     await ts.syncTemplates(withTemplates([fireball]), 2000);
     assert(templateItems().length === 1, "drawn once");
     // Deleted by hand: not redrawn. Dropped by the room: removed.

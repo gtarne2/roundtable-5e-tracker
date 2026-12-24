@@ -1,11 +1,13 @@
 // Background page: owns the DM's connection to the tracker for as long as the room is open,
 // and keeps linked tokens in step with the encounter. The popover and the link picker talk to
 // it over a BroadcastChannel, because they close often.
-import OBR from "./obr-sdk-3.1.0.js";
+import OBR, { buildEffect } from "./obr-sdk-3.1.0.js";
 import { BridgeClient } from "./bridge-client.js";
 import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, sceneTag, syncTokens, tokenSpots, unlinkToken } from "./tokens.js";
 import { autoMatch } from "./players.js";
 import { insideReports, listenForDraws, syncTemplates } from "./template-sync.js";
+import { keepTemplateArt } from "./template-effects.js";
+import { TEMPLATE } from "./templates.js";
 import { TURN_BAR, TURN_BAR_POPOVER, barBox, loadPlace, loadShare, turnBar } from "./turn-order.js";
 import { KILL, KillWatch, MOMENTS, moment, momentSettings } from "./moments.js";
 import { flashTokens, startHeartbeats } from "./moment-effects.js";
@@ -364,6 +366,7 @@ OBR.onReady(async () => {
   state.role = await OBR.player.getRole();
   createRulesMenu();
   startHeartbeats().catch(() => {});
+  keepTemplateArt(OBR, buildEffect, TEMPLATE);
   if (state.role === "GM") {
     client = new BridgeClient({ onChange: () => refresh() });
     createMenus();
