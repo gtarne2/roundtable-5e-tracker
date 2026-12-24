@@ -813,7 +813,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
     group.append(rollButton);
 
     const deals = sends && dealsDamage(asks, asks.text);
-    let damage, damageRoll, diceRolled, typed = kept.damage != null && kept.damage !== "";
+    let damage, damageRoll, diceRolled, typed = kept.damage != null && kept.damage !== "", followed = kept.followed;
     if (sends) {
       damage = field(group, "Damage", number(kept.damage, 1));
       damage.closest("label").classList.add("dm-strike-damage");
@@ -869,17 +869,22 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       advice.textContent = !attacks ? "" : [
         !roll?.digital ? "" : "Rolled " + natural + (roll.digital_total == null ? ". Add the attack bonus." : " for " + roll.digital_total + against + "."),
         maybe ? read(total) + " could be a natural 20 (20 " + signed(bonus) + "). If it was, press Crit." : "",
-        result === "crit" ? (natural === 20 ? "Natural 20: a crit. " : "") + critAdvice(asks.damage) : natural === 1 ? "Natural 1: a miss." : "",
+        result === "crit" ? (natural === 20 ? "Natural 20: a crit. " : "") + (diceRolled ? "" : critAdvice(asks.damage)) : natural === 1 ? "Natural 1: a miss." : "",
         dice && armor == null && result === "table" && (roll || total.value !== "") ? "Their AC isn't shared, so pick Hit or Miss." : ""
       ].filter(Boolean).join(" ");
       advice.hidden = !advice.textContent;
+      // A hit from the d20 rolled here rolls its damage too, once. Clearing that amount leaves it empty.
+      if (roll?.digital && ["hit","crit"].includes(result) && damage && !damageRoll.hidden && !followed) {
+        followed = true;
+        if (!typed) { damageRoll.click(); return; }
+      }
       changed();
     }
     outcome.input.addEventListener("change", () => { byHand = outcome.input.value !== "table"; update(); });
     total.addEventListener("input", update);
     return {update, total, outcome:outcome.input,
       dice:attacks || Boolean(terms && sends),
-      kept:() => ({total:total.value, outcome:outcome.input.value, damage:typed ? damage?.value : "", roll}),
+      kept:() => ({total:total.value, outcome:outcome.input.value, damage:typed ? damage?.value : "", roll, followed}),
       damage:() => !damage || damage.disabled || damage.value === "" ? null : read(damage),
       read:() => {
         update();

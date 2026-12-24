@@ -90,13 +90,18 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   assert.equal(await dashboard.evaluate(()=>dmSettings.get("assistDefault")),true);
   assert.equal(await dialog.getByRole("checkbox").count(),1);
   await first.getByLabel("Target",{exact:true}).selectOption(observerId);
-  await setDice(.98);
+  await setDice(.98,.98);
   await rollAttack(first,-1);
   // A natural 20 is a crit whatever the AC.
   await first.getByText(/Natural 20: a crit/).waitFor();
   assert.equal(await result(first),"crit");
+  // The hit rolled its damage by itself, and a cleared amount stays empty.
+  const firstDamage = first.getByLabel("Damage",{exact:true});
+  assert.equal(await firstDamage.inputValue(),"14");
+  await firstDamage.fill("");
   await first.getByLabel("Target",{exact:true}).selectOption(playerId);
   assert.equal(await result(first),"crit");
+  assert.equal(await firstDamage.inputValue(),"");
   await dialog.getByLabel("Roll for me").uncheck();
   assert.equal(await first.getByLabel("Attack roll").inputValue(),"23");
   await dialog.getByLabel("Roll for me").check();
@@ -129,6 +134,9 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   // The table's own crit rule: full dice plus the roll, bonus once. 1d6 + 2 becomes 6 + 1d6 + 2.
   await dashboard.evaluate(()=>dmSettings.set("critFullDice",true));
   await third.locator('[data-result="crit"]').click();
+  // Once the dice are rolled, the line no longer says to roll them.
+  assert.equal(await third.getByText(/for full dice is already added/).count(),0);
+  await third.getByLabel("Damage",{exact:true}).fill("");
   await third.getByText("Roll 1d6 + 8. The 6 for full dice is already added.").waitFor();
   await setDice(.2);
   await third.getByRole("button",{name:"Roll 1d6 + 8",exact:true}).click();

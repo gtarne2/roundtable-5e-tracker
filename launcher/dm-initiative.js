@@ -139,6 +139,9 @@ function setupDmInitiative(request, refresh) {
       // The edition is only worth reading when the table mixes them.
       if (mixedEditions && !defeated && edition(enemy)) sub.push(edition(enemy));
       if (row.shared?.length) sub.push("with " + row.shared.join(", "));
+      // Legendary actions come at the end of someone else's turn, when another card may be open.
+      const {legendary_left, legendary_max} = enemy && row.actions || {};
+      if (board.running && row.id !== board.current && !defeated && legendary_left) sub.push("Legendary " + legendary_left + " / " + legendary_max);
       if (enemy?.conditions) sub.push(enemy.conditions);
       for (const timer of enemy?.timers || []) sub.push(timer.remaining > 1 ? timer.name + " (" + timer.remaining + ")" : timer.remaining ? timer.name : timer.name + " ended");
       body.append(make("span", sub.join(" · "), "dm-turn-sub"));
