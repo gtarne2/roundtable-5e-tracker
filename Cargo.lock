@@ -57,6 +57,7 @@ dependencies = [
  "axum-server",
  "base64 0.22.1",
  "indexmap",
+ "libc",
  "lopdf",
  "qrcode",
  "rcgen",
