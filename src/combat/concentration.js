@@ -489,7 +489,7 @@ const concentrationControls = (() => {
   castForm.elements.mapPlace.onchange = renderMap;
   castForm.elements.mapShape.onchange = renderMap;
 
-  function openMap(tools, focus) {
+  function openMap(tools, focus, duration) {
     const field = byId("cast-map-field");
     const [shape, size, width] = (tools.dataset.spellArea || "").split(" ");
     // Only spells with an area (or a teleport's reach) offer a template, and only with a map to put it on.
@@ -505,7 +505,8 @@ const concentrationControls = (() => {
       ...partyInitiative.templates.targets().map((row) => new Option(row.name, row.id)));
     const lasts = form.mapLasts;
     lasts.querySelector("[value=concentration]").disabled = !focus;
-    lasts.value = focus ? "concentration" : "turn";
+    // Grease and other spells that last without concentration stay on the map until removed.
+    lasts.value = focus ? "concentration" : /minute|hour|day|until dispelled/i.test(duration || "") ? "removed" : "turn";
     byId("cast-map-note").textContent = "";
     renderMap();
   }
@@ -631,7 +632,8 @@ const concentrationControls = (() => {
       .filter((pool) => !/^(Spell slot|Pact Magic slot):/.test(pool.key) && (state.progress?.used[pool.key] || 0) < pool.capacity)
       .map((pool) => new Option(pool.name, pool.key)));
     openSave(proposal);
-    openMap(tools, Boolean(focus));
+    const duration = [...row.querySelectorAll(".option-facts dt")].find(term => term.textContent.trim() === "Duration");
+    openMap(tools, Boolean(focus), duration?.nextElementSibling?.textContent);
     renderMap();
     if (aim) {
       // Sheet, room and map use different keys. Only select existing choices,

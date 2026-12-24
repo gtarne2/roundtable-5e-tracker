@@ -74,6 +74,41 @@ function reading() {
   assert.deepEqual(ask(toad, "start"), []);
   toad.actions.history = [{round: 1, input: {rule: "pack:actions.swallow"}}];
   assert.deepEqual(titles(ask(toad, "start")), ["Giant Toad: Swallow"]);
+  // Breaking free of a web is the creature's action, so it comes up as its turn starts.
+  const webbed = held({conditions: "Restrained"}), webs = {vitals: {concentration: "Web"}};
+  const [free] = ask(webbed, "start", webs);
+  assert.deepEqual([free.kind, free.title, free.clears], ["free", "Bandit can use its action to break free: Strength check DC 15", ["Restrained"]]);
+  assert.deepEqual(ask(webbed, "end", webs), []);
+  assert.deepEqual(ask(held(), "start", webs), [], "only a creature that is caught");
+  assert.match(ask(webbed, "start", {vitals: {concentration: "Black Tentacles"}})[0].title, /Strength or Dexterity check DC 15$/);
+  assert.match(ask(held({conditions: "Charmed"}), "start", {vitals: {concentration: "Irresistible Dance"}})[0].title, /Wisdom save DC 15$/);
+  const spider = [enemy("s", "5.1", "Giant Spider"), enemy("s2", "5.1", "Giant Spider")];
+  assert.deepEqual(titles(ask(player, "start", {others: spider, vitals: {conditions: ["Restrained"]}})), ["Wren can use their action to break free: Strength check DC 12"]);
+  // Spells whose text words the repeat another way, or hurts each turn.
+  const killer = ask(held({conditions: "Frightened"}), "end", {vitals: {concentration: "Phantasmal Killer"}});
+  assert.deepEqual([killer.length, killer[0].kind, killer[0].damage], [1, "save", {dice: "4d10", type: "psychic"}]);
+  assert.match(ask(held({conditions: "Frightened"}), "end", {vitals: {concentration: "Fear"}})[0].text, /can't see the caster/);
+  const [thorns] = ask(webbed, "start", {vitals: {concentration: "Ensnaring Strike"}});
+  assert.deepEqual([thorns.title, thorns.damage.dice], ["Bandit: Wren's Ensnaring Strike", "1d6"]);
+  assert.match(ask(held({conditions: "Confused"}), "start", {vitals: {concentration: "Confusion"}})[0].text, /roll a d10/);
+
+  // What standing in an area does, by edition: [edges, entering counts, conditions, damage].
+  const area = (version, name) => {
+    const entry = rules.find(entry => entry.kind === "spell" && entry.src === "srd-" + version && entry.name === name);
+    const rule = reminders.areaRule(entry.html.replace(/<[^>]+>/g, " "));
+    return rule && [rule.edges.join(), rule.enters, rule.ability, rule.conditions.join(), rule.damages];
+  };
+  for (const [version, name, expected] of [
+    ["5.1", "Web", ["start", true, "dexterity", "Restrained", false]], ["5.2.1", "Web", ["start", true, "dexterity", "Restrained", false]],
+    ["5.1", "Grease", ["end", true, "dexterity", "Prone", false]], ["5.2.1", "Sleet Storm", ["start", true, "dexterity", "Prone", false]],
+    ["5.1", "Stinking Cloud", ["start", false, "constitution", "", false]], ["5.2.1", "Stinking Cloud", ["start", false, "constitution", "Poisoned", false]],
+    ["5.1", "Gust of Wind", ["start", false, "strength", "", false]], ["5.2.1", "Gust of Wind", ["end", false, "strength", "", false]],
+    ["5.1", "Moonbeam", ["start", true, "constitution", "", true]], ["5.2.1", "Moonbeam", ["end", true, "constitution", "", true]],
+    ["5.1", "Wall of Fire", ["end", true, "dexterity", "", true]], ["5.1", "Flaming Sphere", ["end", false, "dexterity", "", true]],
+    ["5.1", "Black Tentacles", ["start", true, "dexterity", "Restrained", true]], ["5.1", "Spike Growth", ["", true, "", "", true]],
+    ["5.1", "Call Lightning", null], ["5.1", "Entangle", null], ["5.1", "Fear", null], ["5.1", "Fog Cloud", null],
+  ]) assert.deepEqual(area(version, name), expected, version + " " + name);
+
   // An ordinary creature has nothing to say.
   for (const edge of ["start", "end"]) assert.deepEqual(ask(enemy("w", "5.1", "Wolf"), edge), []);
 }
@@ -168,6 +203,53 @@ module.exports = async function turnReminderScreen({launch, pageFor, open, api})
   const wolf = (await row("Wolf")).id;
   await settled(board => board.current === wolf && board.next === wolf);
   assert.match((await row("Troll")).enemy.conditions, /Dead/);
+
+  // Web on the map: the save as a creature starts its turn there, then the way out. The spell
+  // areas and the caster are put into the room's answers, as a player and Owlbear would.
+  await page.evaluate(() => dmSettings.set("turnReminders", true));
+  const caster = "00000000-0000-4000-8000-000000000001";
+  const area = (id, spell, inside, extra) => ({id, spell, shape: "cube", size: 20, lasts: "concentration", member_id: caster, inside, ...extra});
+  let templates = [area("web", "Web", [wolf], {damage: "2d4", damage_type: "fire", save: {ability: "dexterity", dc: 30, on_success: "none"}})];
+  await page.route(/\/state\b/, async route => {
+    const response = await route.fetch();
+    const state = await response.json();
+    if (state.combat) {
+      state.combat.templates = templates;
+      state.members = [...(state.members || []), {member_id: caster, name: "Wren", online: true, inspection: {vitals: {concentration: "Web", conditions: []}}}];
+    }
+    await route.fulfill({response, json: state});
+  });
+  await add("5.1", "Bandit", 5);
+  const zones = page.locator("#dm-zones");
+  await zones.getByText(/Web \(/).first().waitFor();
+  await next("Bandit");
+  assert.equal(await zones.locator(".dm-zone-prompt").count(), 0, "nobody else is in the web");
+  await next("Wolf");
+  const caught = zones.locator(".dm-zone-prompt");
+  await caught.getByText(/Wolf starts its turn in Web .*Dexterity save DC 30 · Restrained/).waitFor();
+  assert.equal(await caught.getByRole("button", {name: /Roll and queue/}).count(), 0, "the 2d4 is for burning webs");
+  await caught.getByRole("button", {name: "Roll it", exact: true}).click();
+  await until(async () => /Restrained/.test((await row("Wolf")).enemy.conditions), "restrained");
+  await caught.waitFor({state: "hidden"});
+  // Next time around it is caught already, so only the way out comes up.
+  await next("Bandit");
+  await next("Wolf");
+  await list.getByText("Wolf can use its action to break free: Strength check").waitFor();
+  assert.equal(await caught.count(), 0);
+  await press(/^Broke free/);
+  await until(async () => !/Restrained/.test((await row("Wolf")).enemy.conditions), "broke free");
+  // Grease and Wall of Fire count when the turn ends, not when it starts.
+  templates = [area("grease", "Grease", [wolf], {lasts: "removed"}), area("fire", "Wall of Fire", [wolf], {damage: "5d8", damage_type: "fire"}), area("storm", "Call Lightning", [wolf], {damage: "3d10", damage_type: "lightning"})];
+  await zones.getByText(/Call Lightning/).waitFor();
+  await next("Bandit");
+  await caught.getByText(/Wolf ended its turn in Grease/).waitFor();
+  await caught.getByText(/Wolf ended its turn in Wall of Fire/).waitFor();
+  assert.equal(await caught.count(), 2);
+  if (process.env.REMINDER_SHOT) await page.screenshot({fullPage: true, path: process.env.REMINDER_SHOT});
+  await caught.getByRole("button", {name: "Failed: Prone"}).click();
+  await until(async () => /Prone/.test((await row("Wolf")).enemy.conditions), "prone");
+  await next("Wolf");
+  assert.equal(await caught.count(), 0, "starting there asks nothing");
   assert.deepEqual(errors, []);
 };
 

@@ -366,6 +366,7 @@ function setupDmInitiative(request, refresh) {
       groupMagicField();
       groupRolled();
     }
+    if (typed?.target) for (const box of groupForm.querySelectorAll("[name=target]")) box.checked = box.value === typed.target;
     groupDialog.showModal();
     const rolled = groupForm.elements.rolled;
     groupForm.elements[rolled.required ? "rolled" : groupPresets.length ? "use" : "amount"].focus();
@@ -1201,7 +1202,7 @@ function setupDmInitiative(request, refresh) {
     try {
       await send(base, edit);
       // Putting the turn right by hand, or loading a fight, ends nobody's turn.
-      if (["correct", "load", "import", "start"].includes(edit.kind)) turnJumped = true;
+      if (["correct", "load", "import", "start"].includes(edit.kind)) { turnJumped = true; table.jump(); }
       status.textContent = edit.kind === "correct" ? "Turn corrected. Each owner can adjust committed effects and turn actions on their sheet." : "";
       return true;
     } catch (error) {
@@ -1215,7 +1216,7 @@ function setupDmInitiative(request, refresh) {
   // Refresh first so an add from a dialog that sat open uses the latest revision.
   setupMonsterLibrary(request, async edit => { await refresh(); return change(edit); });
   if (typeof setupDmRules === "function") setupDmRules(request);
-  const table = setupDmTable({change, shownName, status});
+  const table = setupDmTable({change, shownName, status, spellText, saveBonus, addCondition, conditionsOf: enemy => [...conditionList(enemy), ...(enemy.timers || []).filter(t => t.remaining).map(t => t.name)]});
   // Remember whether the DM keeps the selected enemy's stat block open.
   const statBlockDetails = el("dm-instance-stat-block");
   try { statBlockDetails.open = localStorage.getItem("aurora-dm-stat-block-open") === "true"; } catch {}
@@ -1630,6 +1631,14 @@ function setupDmInitiative(request, refresh) {
     const score = find(details?.ability_scores);
     return Number.isInteger(score) ? Math.floor((score - 10) / 2) : null;
   }
+  // An ability check to break free: "strength", or "strength or dexterity" for the better one.
+  // A listed skill already includes its ability.
+  function checkBonus(row, ability, skill) {
+    const stats = row.enemy?.template?.monster.stats;
+    if (Number.isInteger(stats?.skills?.[skill])) return stats.skills[skill];
+    const scores = ability.split(" or ").map(name => stats?.abilities?.[title(name)]).filter(Number.isInteger);
+    return scores.length ? Math.floor((Math.max(...scores) - 10) / 2) : null;
+  }
   // Spells are magical, so "from nonmagical attacks" clauses do not apply to them.
   // R105: the DM can mark their own group damage as not magical.
   // R112: two damage types are two parts. A save halves each part, then each part meets the
@@ -1917,13 +1926,16 @@ function setupDmInitiative(request, refresh) {
     for (const {row, amount} of results) if (amount > 0) tookDamage(row, areaParts(area).filter(part => part.amount > 0).map(part => part.type));
   }
   // A spell's text and save DC: the caster's shared sheet first, then the rules database.
-  function spellText(member, name) {
+  function spellText(member, name, edition) {
     const sheet = member?.inspection?.details?.spells?.find(spell => spell.name.toLowerCase() === name.toLowerCase());
-    const entry = typeof rulesSearch !== "undefined" ? rulesSearch.find("spell", name) : null;
+    const entry = typeof rulesSearch !== "undefined" ? (rulesSearch.find("spell", name, edition || rulesSearch.preferred())
+      // "Evard's Black Tentacles" is Black Tentacles in the SRD.
+      || rulesSearch.find("spell", name.replace(/^\S+['’]s /, ""), edition || rulesSearch.preferred())) : null;
     if (!sheet && !entry) return null;
     const printed = entry ? entry.html.replace(/<[^>]+>/g, " ") : "";
     const dc = /\bSave DC (\d+)/.exec(sheet?.rules || "");
-    return {text: turnReminders.repeatSave(sheet?.rules) ? sheet.rules : printed || sheet.rules, dc: dc ? Number(dc[1]) : null,
+    const own = sheet && ["repeatSave", "areaRule", "breakFree", "ongoing"].some(read => turnReminders[read](sheet.rules));
+    return {text: own ? sheet.rules : printed || sheet.rules, dc: dc ? Number(dc[1]) : null,
       concentration: entry?.spell ? Boolean(entry.spell.concentration) : /concentration/i.test(sheet?.rules || "")};
   }
   function watchTurns() {
@@ -1943,7 +1955,7 @@ function setupDmInitiative(request, refresh) {
     if (reminders.turn !== turn) {
       const row = id => board.rows.find(r => r.id === id);
       const read = (at, edge) => at ? turnReminders.due({room, row:at, edge, hits:reminders.hits, shownName, spellText}) : [];
-      reminders.open = reminders.open.filter(item => item.kind !== "rule");
+      reminders.open = reminders.open.filter(item => !["rule", "free"].includes(item.kind));
       if (reminders.turn !== null && !turnJumped) add(read(row(reminders.row), "end"));
       add(read(row(board.current), "start"));
       delete reminders.hits[board.current];
@@ -1970,11 +1982,16 @@ function setupDmInitiative(request, refresh) {
     if (!row) return false;
     if (item.kind === "ended") return row.enemy?.timers?.some(t => t.id === item.timer);
     if (item.kind === "regen") return row.enemy?.hp === 0 ? turnReminders.mayRegenerate(row.enemy) : row.enemy?.hp < (row.enemy?.max_hp ?? Infinity);
-    if (item.kind !== "save") return true;
+    if (item.kind !== "save" && item.kind !== "free") return true;
     if (row.enemy?.hp === 0) return false;
     const now = row.enemy ? [...conditionList(row.enemy), ...(row.enemy.timers || []).filter(t => t.remaining).map(t => t.name)]
       : room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals?.conditions || [];
     return item.clears.some(name => now.includes(name));
+  }
+  // R151: what a failed save against an area brings. `brief` ends with the creature's turn.
+  async function addCondition(row, name, brief) {
+    if (brief) return change({kind:"add_timer", id:row.id, timer:{id:crypto.randomUUID(), name, remaining:1, ends:"end"}});
+    return setConditions(row, [...conditionList(row.enemy), name]);
   }
   async function clearConditions(id, names) {
     const find = () => room?.combat?.rows.find(r => r.id === id && r.enemy);
@@ -2029,29 +2046,31 @@ function setupDmInitiative(request, refresh) {
         if (item.stopped) no();
         button("Regain " + item.amount + (item.stopped ? " anyway" : ""), heal, "heal");
         if (!item.stopped) no();
-      } else if (item.kind === "save" && !item.player) {
+      } else if (["save", "free"].includes(item.kind) && !item.player) {
+        const free = item.kind === "free";
         const saved = async said => {
           const row = live();
           if (!row || !await clearConditions(item.row, item.clears)) return;
           drop();
-          status.textContent = shownName(row) + (said || " saved") + ". " + item.clears.join(", ") + " cleared.";
+          status.textContent = shownName(row) + (said || (free ? " broke free" : " saved")) + ". " + item.clears.join(", ") + " cleared.";
         };
-        const row = live(), bonus = item.ability && item.dc && row ? saveBonus(row, item.ability) : null;
+        const row = live(), bonus = item.ability && item.dc && row ? (free && !item.save ? checkBonus : saveBonus)(row, item.ability, item.skill) : null;
+        if (item.damage) button("Damage…", () => openGroup(item.by, item.name, null, {...item.damage, target:item.row}), "damage");
         if (bonus !== null) button("Roll it", async () => {
           const die = monsterAssist.die(20), total = die + bonus;
           const said = " rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
-          if (total >= item.dc) return saved(said + " and saved");
+          if (total >= item.dc) return saved(said + (free ? " and broke free" : " and saved"));
           drop();
           status.textContent = shownName(row) + said + " and failed. Still " + item.clears.join(", ") + ".";
         });
-        button("Saved", () => saved());
-        button("Failed", drop);
-      } else if (item.kind === "save") button("Done", drop);
+        button(free ? "Broke free" : "Saved", () => saved());
+        button(free ? "Not this turn" : "Failed", drop);
+      } else if (["save", "free"].includes(item.kind)) button("Done", drop);
       else if (item.kind === "ended") {
         button("Clear it", async () => { if (await change({kind:"remove_timer", id:item.row, timer:item.timer})) drop(); });
         button("Keep", drop);
       } else {
-        if (item.damage) button("Damage…", () => openGroup(item.by, item.name, null, item.damage), "damage");
+        if (item.damage) button("Damage…", () => openGroup(item.by, item.name, null, item.kind === "rule" && item.id.startsWith("harm/") ? {...item.damage, target:item.row} : item.damage), "damage");
         button("Done", drop);
         const mute = button("Stop reminding", () => { reminders.muted.push(item.mute); reminders.open = reminders.open.filter(other => other.mute !== item.mute); keepReminders(); renderReminders(); });
         mute.className = "dm-reminder-mute";
