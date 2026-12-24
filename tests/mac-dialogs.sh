@@ -40,15 +40,23 @@ pgrep -f "caffeinate -i -w $room" >/dev/null || { echo "Nothing keeps the Mac aw
 # The launcher stops waiting for a slow browser after 5 seconds, so the app can be opened again.
 sleep 8
 if pgrep -f "aurora-party player$" >/dev/null; then echo "The launcher still runs"; exit 1; fi
+# macOS does not list Chrome's windows to scripts, so look for its connection to the room instead:
+# the dashboard only makes one once it is open and running.
+page="$(sed -n 2p "$data/dm-service.pid")"
+port="$(grep -o 'data-party-url="http://127.0.0.1:[0-9]*' "$page" | head -1 | grep -o '[0-9]*$')"
 shown=""
-for _ in $(seq 45); do
-    shown="$(osascript -e 'tell application "System Events" to get name of windows of process "Google Chrome"' 2>/dev/null | grep "DM dashboard" || true)"
+for _ in $(seq 60); do
+    shown="$(lsof -nP -iTCP:"$port" -sTCP:ESTABLISHED 2>/dev/null | grep -i "^google" | head -1 || true)"
     [ -n "$shown" ] && break
-    sleep 2
+    sleep 1
 done
 screencapture -x "$shots/3-dashboard.png" || true
-[ -n "$shown" ] || { echo "Chrome did not show the dashboard"; exit 1; }
-echo "Chrome shows: $shown"
+if [ -z "$shown" ]; then
+    echo "Chrome did not open the dashboard"
+    lsof -nP -iTCP:"$port" || true
+    exit 1
+fi
+echo "Chrome runs the dashboard: $shown"
 
 open "$app"
 press "Host as DM" 4-role-again
