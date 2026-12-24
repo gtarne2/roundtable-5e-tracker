@@ -1159,7 +1159,7 @@ function withConditionRule(element, name) {
   return element;
 }
 
-// R159: rules words inside ability text show what they mean on hover, or on a tap. Conditions take
+// R161: rules words inside ability text show what they mean on hover, or on a tap. Conditions take
 // their text from conditionRules; the rest are written for this app from the SRD (CC BY 4.0).
 // Each entry is the pattern that finds the word, the heading and the text. Words every ability
 // uses and every player knows (saving throw, bonus action) are left out to keep text readable.

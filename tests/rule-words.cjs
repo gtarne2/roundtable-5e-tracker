@@ -1,4 +1,4 @@
-// R159: rules words in ability text, on an imported sheet and over every bundled stat block.
+// R161: rules words in ability text, on an imported sheet and over every bundled stat block.
 const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
 const fs = require("node:fs");
