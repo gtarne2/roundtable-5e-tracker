@@ -18,10 +18,10 @@ const shots = process.env.PHONE_SHOTS;
 if (shots) fs.mkdirSync(shots, {recursive: true});
 
 const helpers = [];
-async function serve(mode) {
+async function serve(mode, launch = {}) {
   const child = spawn(bin, ["serve"], {env: {...process.env, LOCALAPPDATA: data, XDG_DATA_HOME: data, HOME: data}, stdio: ["pipe", "pipe", "inherit"]});
   helpers.push(child);
-  child.stdin.write(JSON.stringify({profile: "dm", mode, name: "Warden", bind: "127.0.0.1"}) + "\n");
+  child.stdin.write(JSON.stringify({profile: "dm", mode, name: "Warden", bind: "127.0.0.1", ...launch}) + "\n");
   const [line] = await once(createInterface({input: child.stdout}), "line");
   const url = JSON.parse(line).url;
   const api = async (action, body) => {
@@ -208,6 +208,46 @@ async function main() {
   assert.equal((await dm.api("phones")).link, door.link, "a resumed room keeps its phone page");
   await mira.getByText("Can't reach the DM's computer").waitFor({state: "hidden"});
   await until("Mira is back", async () => (await vitals("Mira"))?.current_hp === 30);
+
+  // A mixed table: two character sheets on laptops join the same fight by the usual invitation.
+  const {invite} = await dm.api("invite");
+  const laptops = [];
+  for (const [name, score] of [["Tess", 14], ["Orin", 6]]) {
+    const laptop = await serve("join", {profile: name.toLowerCase(), name, invite});
+    await until(name + "'s laptop connects", async () => (await laptop.state()).publication_session);
+    await laptop.api("publish", {sharing: "vitals", vitals: {current_hp: 20, max_hp: 20, temporary_hp: 0, effective_ac: 15, initiative: score, initiative_bonus: 2, conditions: [], concentration: null}});
+    await laptop.edit({kind: "submit", score, companions: []});
+    await mira.getByText(name, {exact: true}).first().waitFor();
+    laptops.push(laptop);
+  }
+  const [tess] = laptops;
+  const seat = async name => (await tess.state()).members.find(m => m.name === name).member_id;
+  const heal = async (to, amount) => tess.api("offer", {room_id, command_id: randomUUID(), command: {kind: "send", action_id: randomUUID(), recipient: await seat(to), source: "Cure Wounds", effect: {kind: "healing", amount}}});
+  await heal("Bram", 7);
+  await until("a laptop heals a phone", async () => (await vitals("Bram")).current_hp === 7);
+  await mira.getByRole("button", {name: /Tess/}).click();
+  await mira.locator("#ally-sheet").getByLabel("Amount").fill("3");
+  await mira.locator("#ally-sheet").getByRole("button", {name: "Heal", exact: true}).click();
+  await until("a phone heals a laptop", async () => (await tess.state()).offers.some(o => o.effect.kind === "healing" && o.effect.amount === 3 && o.status === "pending"));
+
+  // Owlbear gets the same token data for a phone as for a laptop, and its damage reaches the phone.
+  const link = await dm.api("owlbear"), bridge = "http://127.0.0.1:" + link.port;
+  const map = async (action, body) => {
+    const response = await fetch(bridge + "/obr/api/" + action, {method: "POST", headers: {origin: bridge}, body: JSON.stringify(body)});
+    assert.ok(response.ok, action);
+    return response.json();
+  };
+  const {token} = await map("pair", {code: link.code});
+  await mira.getByRole("button", {name: "My character"}).click();
+  await mira.locator("#me-sheet").getByLabel("Class").selectOption({label: "Wizard"});
+  await mira.getByRole("button", {name: "Done"}).click();
+  const onMap = async name => (await map("table", {token})).encounter.rows.find(r => r.kind === "player" && r.name === name);
+  await until("the phone's class picks its token", async () => /wizard/i.test((await onMap("Mira")).look?.class));
+  assert.equal((await onMap("Mira")).hp_fraction, 0.95);
+  assert.ok(await onMap("Tess") && await onMap("Orin") && await onMap("Bram"));
+  await map("hp", {token, row: (await onMap("Mira")).id, amount: 6, healing: false});
+  await until("damage from the map reaches the phone", async () => (await vitals("Mira")).current_hp === 24);
+  for (const laptop of laptops) await laptop.stop();
 
   // Guessing, closing invitations and turning phones off.
   const guess = code => ask(randomUUID(), {kind: "join", code, name: "Guesser"});
