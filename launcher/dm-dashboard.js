@@ -564,6 +564,10 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     }
     return palette.toString();
   };
+  // R158: a smart TV gets the same colours with its data, again whenever the DM picks others.
+  const paint = () => fetch(url + "/tv_colors", {method:"POST", cache:"no-store", referrerPolicy:"no-referrer", body: JSON.stringify(colors())}).catch(() => {});
+  paint();
+  new MutationObserver(paint).observe(document.documentElement, {attributes: true, attributeFilter: ["data-palette"]});
   button.addEventListener("click", async () => {
     try {
       const response = await fetch(url + "/screen", {method:"POST", cache:"no-store", referrerPolicy:"no-referrer"});
@@ -620,5 +624,54 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     request = send;
     dialog.showModal();
     ask("phones");
+  };
+})();
+
+// The table screen on a smart TV (R158): the switch, the address to type and whether a TV has it
+// open. Like the phone page, the party panel opens it from the Room menu.
+;(() => {
+  const el = id => document.getElementById(id);
+  const dialog = el("dm-tv");
+  if (!dialog) return;
+  let request, on = false, timer = null, latest = 0, waiting = 0;
+  function show(state) {
+    on = Boolean(state.on);
+    el("dm-tv-on").hidden = !on;
+    el("dm-tv-note").hidden = on;
+    const toggle = el("dm-tv-toggle");
+    toggle.textContent = on ? "Turn off" : "Turn on";
+    toggle.className = on ? "dm-danger-quiet" : "dm-primary";
+    if (!on) { waiting = 0; return; }
+    el("dm-tv-address").textContent = state.address;
+    const status = state.watching ? "The TV is showing the table screen." : "Waiting for the TV to open it.";
+    if (el("dm-tv-status").textContent !== status) el("dm-tv-status").textContent = status;
+    waiting = state.watching ? 0 : waiting || Date.now();
+    el("dm-tv-help").hidden = !waiting || Date.now() - waiting < 30000 || state.vpn;
+    el("dm-tv-vpn").hidden = !state.vpn;
+  }
+  async function ask(action) {
+    clearTimeout(timer);
+    const mine = ++latest;
+    el("dm-tv-toggle").disabled = action !== "tv";
+    let state, problem = "";
+    try { state = await request(action); }
+    catch (error) { problem = error.message; }
+    // A press overtook this check, so its answer is out of date.
+    if (mine !== latest) return;
+    if (state) show(state);
+    // A failed press keeps its message until the next one.
+    if (problem || action !== "tv") el("dm-tv-error").textContent = problem;
+    el("dm-tv-toggle").disabled = false;
+    if (dialog.open) timer = setTimeout(() => ask("tv"), 2000);
+  }
+  el("dm-tv-toggle").onclick = () => ask(on ? "tv_off" : "tv_on");
+  el("dm-tv-close").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => clearTimeout(timer));
+  window.openSmartTv = send => {
+    request = send;
+    waiting = 0;
+    el("dm-tv-error").textContent = "";
+    dialog.showModal();
+    ask("tv");
   };
 })();

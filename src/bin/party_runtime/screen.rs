@@ -12,15 +12,32 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::get,
 };
+use std::sync::LazyLock;
 
 /// The page is one file. The kill and victory wording is the Owlbear extension's own module,
 /// so the screen and the map say the same thing.
 pub(super) fn page() -> Response {
-    static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        include_str!("screen.html")
-            .replace("/*FONTS*/", include_str!("../../combat/fonts.css"))
-            .replace("/*MOMENTS*/", include_str!("../../../owlbear/moments.js"))
-    });
+    static PAGE: LazyLock<String> = LazyLock::new(|| html(false));
+    serve(PAGE.as_str())
+}
+
+/// The page as a smart TV's own browser gets it (R158).
+pub(super) fn tv_page() -> Response {
+    static PAGE: LazyLock<String> = LazyLock::new(|| html(true));
+    serve(PAGE.as_str())
+}
+
+/// The module is inlined in a plain script, because old TV browsers have no modules.
+fn html(tv: bool) -> String {
+    let moments = include_str!("../../../owlbear/moments.js").replace("\nexport ", "\n");
+    let body = if tv { "<body class=\"tv\">" } else { "<body>" };
+    include_str!("screen.html")
+        .replace("/*FONTS*/", include_str!("../../combat/fonts.css"))
+        .replace("/*MOMENTS*/", &moments)
+        .replace("<body>", body)
+}
+
+fn serve(page: &'static str) -> Response {
     (
         [
             (header::CACHE_CONTROL, "no-store"),
@@ -29,10 +46,10 @@ pub(super) fn page() -> Response {
             (
                 header::CONTENT_SECURITY_POLICY,
                 "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
-                 font-src data:; connect-src 'self'; frame-ancestors 'none'",
+                 font-src data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'",
             ),
         ],
-        Html(PAGE.as_str()),
+        Html(page),
     )
         .into_response()
 }
@@ -80,4 +97,56 @@ pub(super) fn routes() -> Router<Local> {
     Router::new()
         .route("/screen/{key}/", get(screen_page))
         .route("/screen/{key}/state", get(screen_state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 2018 TV stops at the first thing it can't parse and shows nothing at all.
+    #[test]
+    fn the_page_keeps_to_what_old_tv_browsers_read() {
+        let page = html(true);
+        let (_, rest) = page.split_once("<script>").unwrap();
+        let script: String = rest
+            .lines()
+            .filter(|line| !matches!(line.trim_start().get(..2), Some("//" | "/*" | "* ")))
+            .collect();
+        for modern in [
+            "?.",
+            "??",
+            "||=",
+            "&&=",
+            "async ",
+            "await ",
+            "...",
+            "import ",
+            "export ",
+            "replaceChildren",
+            ".append(",
+            ".prepend(",
+            "toggleAttribute",
+            ".flat",
+            ".at(",
+            "globalThis",
+            "padStart",
+            "Object.entries",
+            "Object.values",
+            ".finally(",
+        ] {
+            assert!(!script.contains(modern), "{modern} is newer than Chrome 53");
+        }
+        let style = include_str!("screen.html")
+            .split("</style>")
+            .next()
+            .unwrap();
+        for modern in [
+            "grid", " gap:", "min(", "max(", "clamp(", "inset:", "-block:", "-inline:",
+        ] {
+            let used = style.lines().any(|l| {
+                l.contains(modern) && !l.contains("no grid, flex gap") && !l.contains("2018). So")
+            });
+            assert!(!used, "{modern} is newer than Chrome 53");
+        }
+    }
 }

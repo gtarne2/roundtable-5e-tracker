@@ -748,6 +748,13 @@ function initiativeWriter(request) {
           phones.onclick = () => window.openPhones(request);
           menu.append(phones);
         }
+        // R158: the table screen in a smart TV's own browser.
+        if (!hasSheet && window.openSmartTv) {
+          const tv = document.createElement("button");
+          tv.type = "button"; tv.textContent = "Smart TV";
+          tv.onclick = () => window.openSmartTv(request);
+          menu.append(tv);
+        }
         button("End room","end","End membership for everyone in this room?",menu);
         menu.lastElementChild.classList.add("dm-danger-quiet");
       }

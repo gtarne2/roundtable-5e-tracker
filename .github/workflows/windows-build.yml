@@ -80,6 +80,8 @@ jobs:
           node tests/phone.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/character-form.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/smart-tv.cjs
       # Pull requests only check that the build works; pushes to dev publish it.
       - name: Zip the folder for the release
         if: github.event_name == 'push' || github.ref == 'refs/heads/dev'
