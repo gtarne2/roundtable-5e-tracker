@@ -1842,6 +1842,59 @@ impl Fight {
             .collect()
     }
 
+    /// R153: the table screen's view, in initiative order. It is shown to the players, so it
+    /// holds only what their own turn lists do: a hidden enemy reads "DM turn" and carries no
+    /// alias, condition or status, and no HP number, score or stat block is included. Player
+    /// rows carry `member_id` for the caller to add shared sheet statuses and then remove.
+    pub fn screen_view(&self, bloodied: bool) -> Value {
+        let statuses = self.enemy_statuses(bloodied);
+        let rows: Vec<Value> = self
+            .position
+            .rows
+            .iter()
+            .map(|row| match &row.actor {
+                Participant::Enemy(enemy) => {
+                    let mut view = json!({
+                        "id": row.id, "kind": "enemy", "revealed": enemy.revealed,
+                        "name": if enemy.revealed { enemy.alias.as_str() } else { "DM turn" },
+                        // Turns at 0 HP are skipped, so the screen needs this even when hidden.
+                        "down": enemy.hp == Some(0),
+                    });
+                    for (key, value) in statuses.get(&row.id).into_iter().flatten() {
+                        view[key] = value.clone();
+                    }
+                    if enemy.revealed
+                        && enemy.hp == Some(0)
+                        && let Some(felled) = self.felled(row.id)
+                    {
+                        view["felled"] = felled;
+                    }
+                    view
+                }
+                Participant::Player { member, name, .. } => json!({
+                    "id": row.id, "kind": "player", "member_id": member, "name": name,
+                }),
+                Participant::Companion { name, .. } => json!({
+                    "id": row.id, "kind": "companion", "name": name,
+                }),
+                Participant::Lair(lair) => {
+                    let public = self.lair_public(lair);
+                    let mut view = json!({
+                        "id": row.id, "kind": "lair", "revealed": public,
+                        "name": if public { "Lair" } else { "DM turn" },
+                        "down": defeated(&self.position.rows, row),
+                    });
+                    if public && let Some(action) = lair.this_round(self.position.round) {
+                        view["action"] = json!(action);
+                    }
+                    view
+                }
+            })
+            .collect();
+        json!({"fight": self.id, "running": self.running, "round": self.position.round,
+            "current": self.position.current, "rows": rows})
+    }
+
     /// Map-facing projection for the DM's virtual tabletop link (Owlbear Rodeo): row IDs,
     /// kinds, revealed names, the turn pointer, and for enemies whether they are down plus the
     /// monster template's key, name and size for token art, and whether it is bloodied. No HP

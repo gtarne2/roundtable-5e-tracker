@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Table screen · Roundtable: 5e Tracker</title>
+<style>
+/*FONTS*/
+/* R153: read from across a room. Gold marks only whose turn it is, teal the party, red the
+   other side; everything else is the Ink palette's text and muted tones, or the colours the
+   dashboard passes along. */
+:root {
+  --base: #110f0d; --surface: #25221d; --line: #46423c; --text: #f6f3ef; --muted: #cdc4b7; --faint: #9d9487;
+  --gold: #efc576; --teal: #8bdfc2; --red: #ff9d8f; --bloodied: #ffb05c; --violet: #bba6ee;
+  /* One unit is 1% of a 16:9 screen's height. */
+  --u: min(1vh, .5625vw);
+  --sans: "Roundtable Sans", "Segoe UI", system-ui, sans-serif;
+  --serif: "Roundtable Serif", Georgia, serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+body { background: var(--base); color: var(--text); font-family: var(--sans); font-variant-numeric: lining-nums tabular-nums; }
+body.idle { cursor: none; }
+.label { font-size: calc(var(--u) * 3); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+ul, ol { list-style: none; }
+
+#fight { height: 100%; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: calc(var(--u) * 5); padding: calc(var(--u) * 5) calc(var(--u) * 6); }
+#now-side { min-height: 0; display: flex; flex-direction: column; }
+#round { font-family: var(--serif); font-size: calc(var(--u) * 6); font-weight: 700; color: var(--muted); }
+#now { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: calc(var(--u) * 2.5); padding-bottom: calc(var(--u) * 6); }
+#now.turned { animation: turned .45s ease-out; }
+@keyframes turned { from { opacity: 0; transform: translateY(calc(var(--u) * 3)); } }
+#now-label { color: var(--gold); }
+#now-name { max-width: 100%; font-family: var(--serif); font-weight: 700; line-height: 1.05; color: var(--gold); overflow-wrap: break-word; }
+#now-name[data-hidden] { color: var(--muted); }
+#now .chips { font-size: calc(var(--u) * 4.2); }
+
+#next-side { min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 1.5); border-left: 2px solid var(--line); padding-left: calc(var(--u) * 5); }
+#next { flex: 1; min-height: 0; overflow: hidden; --row: calc(var(--u) * 5.4); font-size: var(--row); }
+#next > li { display: flex; flex-wrap: wrap; align-items: center; gap: .1em .45em; padding: .22em 0 .22em .6em; border-bottom: 1px solid var(--surface); position: relative; line-height: 1.15; }
+/* The bar at the left says whose side a row is on. */
+#next > li::before { content: ""; position: absolute; left: 0; top: .34em; bottom: .34em; width: .16em; border-radius: .1em; background: var(--faint); }
+#next > li[data-side="party"]::before { background: var(--teal); }
+#next > li[data-side="other"]::before { background: var(--red); }
+#next > li.round-mark { padding-block: .5em .1em; border-bottom: 2px solid var(--line); font-size: .5em; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+#next > li.round-mark::before { content: none; }
+#next .name { font-weight: 700; overflow-wrap: anywhere; }
+#next > li[data-side="hidden"] .name { color: var(--faint); font-weight: 400; }
+#next .chips { font-size: .66em; }
+#next .state { font-size: .66em; }
+#next > li.more { color: var(--faint); font-size: .66em; }
+#next > li.more::before { content: none; }
+
+.chips { display: flex; flex-wrap: wrap; gap: .35em; }
+.chips:empty { display: none; }
+.chips li { border: 2px solid var(--line); border-radius: .3em; padding: .02em .4em; font-weight: 500; }
+.chips li[data-kind="concentration"] { color: var(--violet); border-color: currentColor; }
+.state { font-weight: 700; }
+.state[data-state="bloodied"] { color: var(--bloodied); }
+.state:is([data-state="down"], [data-state="dying"], [data-state="dead"]) { color: var(--red); }
+.state[data-state="stable"] { color: var(--teal); }
+#now .state { font-size: calc(var(--u) * 4.2); }
+/* R113: a dying player's row beats until they are stable, healed or dead. */
+.beat .state[data-state="dying"] { animation: beat 1.4s ease-in-out infinite; }
+@keyframes beat { 0%, 45%, 100% { opacity: 1; } 10% { opacity: .35; } 22% { opacity: 1; } 32% { opacity: .55; } }
+
+#fallen { grid-column: 1 / -1; display: flex; gap: .6em; align-items: baseline; font-size: calc(var(--u) * 3.4); color: var(--faint); border-top: 1px solid var(--line); padding-top: calc(var(--u) * 1.6); white-space: nowrap; overflow: hidden; }
+#fallen .label { font-size: calc(var(--u) * 2.6); }
+#fallen span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+#waiting { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(var(--u) * 4); padding: calc(var(--u) * 6); }
+#waiting h1 { font-family: var(--serif); font-size: calc(var(--u) * 11); line-height: 1.1; }
+#waiting p { font-size: calc(var(--u) * 4.4); color: var(--muted); }
+#party { display: flex; flex-wrap: wrap; justify-content: center; gap: .4em 1.4em; font-size: calc(var(--u) * 5.4); font-weight: 700; color: var(--teal); }
+
+/* R113: a kill moment or the victory covers the screen for a few seconds. */
+#moment { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 3); padding: calc(var(--u) * 8); text-align: center; background: var(--base); border: calc(var(--u) * 1.2) solid #c0453a; animation: moment var(--ms, 3s) ease-out both; }
+#moment.victory { border-color: var(--gold); }
+#moment.victory #moment-name { color: var(--gold); }
+#moment-name { font-family: var(--serif); font-size: calc(var(--u) * 14); font-weight: 700; line-height: 1.1; }
+#moment-line { font-size: calc(var(--u) * 6); font-weight: 500; color: var(--muted); }
+@keyframes moment { 0% { opacity: 0; transform: scale(1.04); } 8% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
+
+#notice { position: fixed; left: 50%; bottom: calc(var(--u) * 2.5); transform: translateX(-50%); display: flex; align-items: center; gap: 1em; max-width: 94vw; padding: .5em 1em; background: var(--surface); border: 1px solid var(--line); border-radius: .4em; font-size: max(14px, calc(var(--u) * 2.2)); color: var(--muted); white-space: nowrap; }
+#notice button { font: inherit; font-weight: 700; color: var(--text); background: none; border: 1px solid var(--faint); border-radius: .3em; padding: .2em .8em; cursor: pointer; }
+body.idle #notice.hint { opacity: 0; pointer-events: none; }
+#notice.hint { transition: opacity .4s; }
+
+@media (max-aspect-ratio: 1/1) {
+  :root { --u: min(.9vw, .7vh); }
+  #fight { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  #next-side { border-left: 0; padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { #now.turned, #moment, .beat .state { animation: none !important; } }
+</style>
+</head>
+<body>
+<main id="fight" hidden>
+  <section id="now-side">
+    <p id="round"></p>
+    <div id="now" aria-live="polite">
+      <p class="label" id="now-label">Now</p>
+      <h1 id="now-name"></h1>
+      <p class="state" id="now-state" hidden></p>
+      <ul class="chips" id="now-chips"></ul>
+    </div>
+  </section>
+  <section id="next-side">
+    <h2 class="label">Up next</h2>
+    <ol id="next"></ol>
+  </section>
+  <p id="fallen" hidden><span class="label">Down</span><span id="fallen-names"></span></p>
+</main>
+<section id="waiting">
+  <h1 id="waiting-title">Roundtable</h1>
+  <p id="waiting-line">Connecting…</p>
+  <ul id="party"></ul>
+</section>
+<aside id="moment" hidden aria-live="assertive"><span id="moment-name"></span><span id="moment-line"></span></aside>
+<div id="notice" class="hint"><span id="notice-text">Drag this window to the TV or projector, then press F.</span><button type="button" id="full">Full screen</button></div>
+<script type="module">
+/*MOMENTS*/
+
+const $ = (id) => document.getElementById(id);
+const make = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const isFoe = (row) => row.kind === "enemy" || row.kind === "lair";
+const sideOf = (row) => (isFoe(row) ? (row.revealed ? "other" : "hidden") : "party");
+
+/** What a row's state reads, the same words as the players' turn lists. */
+function stateOf(row) {
+  if (row.down) {
+    if (isFoe(row)) return row.revealed ? "Down" : "";
+    return row.dead ? "Dead" : row.stable ? "Stable" : "Dying";
+  }
+  return row.bloodied ? "Bloodied" : "";
+}
+function chips(list, row) {
+  list.replaceChildren(...(row.conditions || []).map((name) => {
+    const chip = make("li", name);
+    if (/^concentrat/i.test(name)) chip.dataset.kind = "concentration";
+    return chip;
+  }));
+}
+
+/** The turns after the current one, once round the order. Creatures and lairs at 0 HP lose
+ * theirs; players keep theirs for death saves. */
+function upcoming(view, at) {
+  const list = [];
+  let marked = false;
+  for (let step = 1; step < view.rows.length; step += 1) {
+    const index = at + step;
+    const row = view.rows[index % view.rows.length];
+    if (isFoe(row) && row.down) continue;
+    if (index >= view.rows.length && !marked) {
+      marked = true;
+      list.push({ round: view.round + 1 });
+    }
+    list.push(row);
+  }
+  return list;
+}
+
+/** Make the name as large as fits in two lines, and the list small enough to fit whole. */
+function fit() {
+  if ($("fight").hidden) return;
+  const unit = Math.min(innerHeight / 100, innerWidth / 177.8);
+  const name = $("now-name");
+  let size = 17;
+  const tooBig = () => name.scrollWidth > name.clientWidth + 1 || name.offsetHeight > size * unit * 2.3;
+  name.style.fontSize = `${size * unit}px`;
+  while (size > 7 && tooBig()) { size -= 1; name.style.fontSize = `${size * unit}px`; }
+
+  const list = $("next");
+  list.querySelector(".more")?.remove();
+  for (const item of list.children) item.hidden = false;
+  list.style.removeProperty("--row");
+  let row = 5.4;
+  while (row > 3.4 && list.scrollHeight > list.clientHeight + 1) { row -= 0.2; list.style.setProperty("--row", `${row * unit}px`); }
+  // Still too long (a very big fight): show what fits and count the rest.
+  if (list.scrollHeight > list.clientHeight + 1) {
+    const more = make("li", "", "more");
+    list.append(more);
+    let left = 0;
+    for (const item of [...list.children].reverse().slice(1)) {
+      if (list.scrollHeight <= list.clientHeight + 1) break;
+      item.hidden = true;
+      if (!item.classList.contains("round-mark")) left += 1;
+      more.textContent = `and ${left} more`;
+    }
+  }
+}
+
+let turn = null;
+function draw(view) {
+  const at = view.running ? view.rows.findIndex((row) => row.id === view.current) : -1;
+  $("fight").hidden = at < 0;
+  $("waiting").hidden = at >= 0;
+  if (at < 0) {
+    turn = null;
+    $("waiting-title").textContent = "Roundtable";
+    $("waiting-line").textContent = "Waiting for the fight to start";
+    $("party").replaceChildren(...(view.party || []).map((name) => make("li", name)));
+    return;
+  }
+  const now = view.rows[at];
+  $("round").textContent = `Round ${view.round}`;
+  // R111: on the lair's turn, the big name is what the lair does.
+  $("now-label").textContent = now.action ? "Lair action" : "Now";
+  $("now-name").textContent = now.action || now.name;
+  $("now-name").toggleAttribute("data-hidden", sideOf(now) === "hidden");
+  const state = stateOf(now);
+  $("now-state").hidden = !state;
+  $("now-state").textContent = state;
+  $("now-state").dataset.state = state.toLowerCase();
+  $("now").classList.toggle("beat", state === "Dying" && view.moments.pulse);
+  chips($("now-chips"), now);
+
+  $("next").replaceChildren(...upcoming(view, at).map((row) => {
+    if (!row.kind) return make("li", `Round ${row.round}`, "round-mark");
+    const item = make("li");
+    item.dataset.side = sideOf(row);
+    item.append(make("span", row.name, "name"));
+    const state = stateOf(row);
+    if (state) {
+      const mark = make("span", state, "state");
+      mark.dataset.state = state.toLowerCase();
+      item.append(mark);
+    }
+    if (state === "Dying" && view.moments.pulse) item.classList.add("beat");
+    const list = make("ul", undefined, "chips");
+    chips(list, row);
+    item.append(list);
+    return item;
+  }));
+
+  const fallen = view.rows.filter((row) => row.kind === "enemy" && row.revealed && row.down).map((row) => row.name);
+  $("fallen").hidden = fallen.length === 0;
+  $("fallen-names").textContent = fallen.join(", ");
+
+  const key = `${view.fight}/${view.round}/${now.id}`;
+  if (turn !== null && turn !== key) {
+    $("now").classList.remove("turned");
+    void $("now").offsetWidth;
+    $("now").classList.add("turned");
+  }
+  turn = key;
+  fit();
+}
+
+// R113: kill moments and the victory, worded as on the map.
+const watch = new KillWatch();
+let momentTimer = null;
+function moments(view) {
+  const kills = watch.update({ encounter: { id: view.fight, running: view.running, rows: view.rows } });
+  const victory = watch.victory && view.moments.victory;
+  const shown = view.moments.kills ? kills : [];
+  if (!shown.length && !victory) return;
+  const told = banner(moment(shown, {}, null, victory));
+  if (!told) return;
+  const box = $("moment");
+  box.classList.toggle("victory", Boolean(told.victory));
+  $("moment-name").textContent = told.names;
+  $("moment-line").textContent = told.line;
+  box.style.setProperty("--ms", `${told.ms}ms`);
+  box.hidden = true;
+  void box.offsetWidth;
+  box.hidden = false;
+  clearTimeout(momentTimer);
+  momentTimer = setTimeout(() => { box.hidden = true; }, told.ms);
+}
+
+/** A notice along the bottom: the first-run hint, or what went wrong. */
+const hint = $("notice-text").textContent;
+function notice(problem) {
+  $("notice-text").textContent = problem || hint;
+  $("notice").classList.toggle("hint", !problem);
+  $("full").hidden = Boolean(problem);
+  $("notice").hidden = !problem && Boolean(document.fullscreenElement);
+}
+
+let last = "";
+let misses = 0;
+async function poll() {
+  try {
+    const response = await fetch("state", { cache: "no-store" });
+    if (!response.ok) throw new Error(response.status);
+    const text = await response.text();
+    misses = 0;
+    if (text !== last) {
+      last = text;
+      const view = JSON.parse(text);
+      if (view.ended) {
+        $("fight").hidden = true;
+        $("waiting").hidden = false;
+        $("waiting-line").textContent = "The room has ended";
+        $("party").replaceChildren();
+      } else {
+        draw(view);
+        moments(view);
+      }
+      notice("");
+      if (view.ended) $("notice").hidden = true;
+    } else if (!$("notice").classList.contains("hint")) {
+      notice("");
+    }
+  } catch {
+    // One dropped request is nothing; a few in a row mean the helper has gone.
+    if (++misses >= 4) notice("Lost the connection. Press Table screen on the DM dashboard again.");
+  }
+  setTimeout(poll, 1000);
+}
+
+/** The dashboard passes its own palette in the address, so the screen matches it. */
+function palette() {
+  const colors = new URLSearchParams(location.hash.slice(1));
+  for (const name of ["base", "surface", "line", "text", "muted", "faint", "gold", "teal", "red", "violet"]) {
+    const value = colors.get(name);
+    if (/^#[0-9a-f]{3,8}$/i.test(value || "")) document.documentElement.style.setProperty(`--${name}`, value);
+  }
+}
+
+function fullScreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+}
+$("full").addEventListener("click", fullScreen);
+addEventListener("keydown", (event) => { if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey) fullScreen(); });
+addEventListener("dblclick", fullScreen);
+addEventListener("fullscreenchange", () => { if ($("notice").classList.contains("hint")) $("notice").hidden = Boolean(document.fullscreenElement); fit(); });
+
+let idle = null;
+function awake() {
+  document.body.classList.remove("idle");
+  clearTimeout(idle);
+  idle = setTimeout(() => document.body.classList.add("idle"), 4000);
+}
+addEventListener("pointermove", awake);
+addEventListener("keydown", awake);
+addEventListener("resize", fit);
+addEventListener("hashchange", palette);
+
+// Keep the TV from going to sleep in the middle of a fight, where the browser allows it.
+const stayOn = () => navigator.wakeLock?.request("screen").catch(() => {});
+addEventListener("visibilitychange", () => { if (!document.hidden) stayOn(); });
+
+palette();
+awake();
+stayOn();
+document.fonts.ready.then(fit);
+poll();
+</script>
+</body>
+</html>

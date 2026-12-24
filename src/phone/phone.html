@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#110f0d">
+<title>Roundtable</title>
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+<noscript>This page needs JavaScript.</noscript>
+
+<form id="join" hidden autocomplete="off">
+  <h1>Join the table</h1>
+  <p class="hint">Keep playing on paper. Your phone shows the turn order and shares your HP with the DM.</p>
+  <label id="join-code-field">Code on the DM's screen <input name="code" maxlength="6" autocapitalize="characters" autocorrect="off" spellcheck="false" required></label>
+  <label>Character name <input name="name" maxlength="60" autocapitalize="words" required></label>
+  <div class="pair">
+    <label>Max HP <input name="max" type="number" inputmode="numeric" min="1" max="9999" required></label>
+    <label>AC (optional) <input name="ac" type="number" inputmode="numeric" min="0" max="99"></label>
+  </div>
+  <button class="main">Join</button>
+  <p id="join-error" class="error" role="alert"></p>
+</form>
+
+<div id="ended" hidden>
+  <h1>That's a wrap</h1>
+  <p class="hint">The DM closed this game. Your HP and conditions are saved on this phone for next time.</p>
+  <button type="button" id="ended-again">Join another game</button>
+</div>
+
+<div id="game" hidden>
+  <header id="turn">
+    <p id="turn-round" class="hint"></p>
+    <h1 id="turn-name" aria-live="polite"></h1>
+    <p id="turn-next" class="hint"></p>
+    <p id="connection" role="status" hidden></p>
+  </header>
+  <main>
+    <section id="prompts" aria-label="Needs your answer" aria-live="polite"></section>
+    <form id="roll" hidden autocomplete="off">
+      <label for="roll-score">Your initiative</label>
+      <input id="roll-score" name="score" type="number" inputmode="numeric" min="-20" max="99" placeholder="Total" required>
+      <button class="main">Join the fight</button>
+    </form>
+    <ol id="order" aria-label="Turn order"></ol>
+    <p id="order-hint" class="hint"></p>
+  </main>
+  <footer id="dock">
+    <div id="notices" role="status"></div>
+    <div id="death" hidden>
+      <span id="death-title">Death saves</span>
+      <button type="button" id="death-pass">Passed <b></b></button>
+      <button type="button" id="death-fail">Failed <b></b></button>
+      <button type="button" id="death-stable">Stable</button>
+    </div>
+    <div class="me">
+      <button type="button" id="me-open" aria-label="My character">
+        <span id="me-name"></span>
+        <span id="me-hp"><b></b><span id="me-max"></span><span id="me-temp"></span></span>
+        <span id="me-status"></span>
+      </button>
+      <button type="button" id="hurt">I'm hit</button>
+      <button type="button" id="heal">I'm healed</button>
+    </div>
+    <button type="button" id="end-turn" class="main" hidden>End my turn</button>
+  </footer>
+</div>
+
+<dialog id="hp-sheet" aria-labelledby="hp-title">
+  <form autocomplete="off">
+    <h2 id="hp-title"></h2>
+    <label>Amount <input name="amount" class="big" type="number" inputmode="numeric" min="1" max="99999" required></label>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="main"></button></div>
+  </form>
+</dialog>
+
+<dialog id="hit-sheet" aria-labelledby="hit-title">
+  <form autocomplete="off">
+    <h2 id="hit-title">Damage</h2>
+    <fieldset id="hit-targets"><legend>Who did you hit?</legend></fieldset>
+    <label>Damage you rolled <input name="amount" class="big" type="number" inputmode="numeric" min="0" max="99999" required></label>
+    <div class="pair">
+      <label>Type <select name="type"></select></label>
+      <label>With (optional) <input name="source" maxlength="60" placeholder="Longsword"></label>
+    </div>
+    <details id="hit-save">
+      <summary>They make a saving throw</summary>
+      <div class="pair">
+        <label>Save <select name="ability"></select></label>
+        <label>Your save DC <input name="dc" type="number" inputmode="numeric" min="1" max="40"></label>
+      </div>
+      <label>If they pass <select name="pass"><option value="half">Half damage</option><option value="none">No damage</option></select></label>
+    </details>
+    <p class="hint">The DM checks it and takes off the HP.</p>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="main">Send to the DM</button></div>
+  </form>
+</dialog>
+
+<dialog id="ally-sheet" aria-labelledby="ally-title">
+  <form autocomplete="off">
+    <h2 id="ally-title"></h2>
+    <label>Amount <input name="amount" class="big" type="number" inputmode="numeric" min="1" max="99999" required></label>
+    <div class="actions"><button type="button" data-close>Cancel</button><button type="submit" value="temporary_hp" class="temp">Temp HP</button><button type="submit" value="healing" class="heal">Heal</button></div>
+  </form>
+</dialog>
+
+<dialog id="me-sheet" aria-labelledby="me-title">
+  <form autocomplete="off">
+    <h2 id="me-title"></h2>
+    <div class="trio">
+      <label>HP <input name="hp" type="number" inputmode="numeric" min="0" max="9999"></label>
+      <label>Max HP <input name="max" type="number" inputmode="numeric" min="1" max="9999"></label>
+      <label>Temp HP <input name="temp" type="number" inputmode="numeric" min="0" max="9999"></label>
+    </div>
+    <label>Concentrating on <input name="concentration" maxlength="60" placeholder="Nothing"></label>
+    <fieldset id="me-conditions"><legend>Conditions</legend></fieldset>
+    <label class="tick"><input name="inspiration" type="checkbox"> Heroic Inspiration</label>
+    <div class="trio">
+      <label>AC <input name="ac" type="number" inputmode="numeric" min="0" max="99"></label>
+      <label>Initiative bonus <input name="init" type="number" min="-20" max="50"></label>
+      <label>Class <select name="class"></select></label>
+    </div>
+    <div class="actions"><button type="button" id="leave" class="danger">Leave the game</button><button class="main">Done</button></div>
+  </form>
+</dialog>
+
+<script src="/phone.js"></script>
+</body>
+</html>

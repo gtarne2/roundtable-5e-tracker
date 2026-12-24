@@ -512,3 +512,77 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   refresh();
   setInterval(refresh, 3000);
 })();
+
+// R153: the table screen, a page the helper serves for a TV or projector. It opens in its own
+// window in this dashboard's colours; pressing the button again brings it up to date.
+;(() => {
+  const button = document.getElementById("dm-screen-open");
+  const url = document.body.dataset.partyUrl;
+  if (!button || !url) return;
+  const colors = () => {
+    const style = getComputedStyle(document.documentElement);
+    const palette = new URLSearchParams();
+    for (const name of ["base", "surface", "line", "text", "muted", "faint", "gold", "teal", "red", "violet"]) {
+      const value = style.getPropertyValue("--" + name).trim();
+      if (value) palette.set(name, value);
+    }
+    return palette.toString();
+  };
+  button.addEventListener("click", async () => {
+    try {
+      const response = await fetch(url + "/screen", {method:"POST", cache:"no-store", referrerPolicy:"no-referrer"});
+      if (!response.ok) throw new Error(await response.text());
+      const screen = (await response.json()).url;
+      window.open(screen + "#" + colors(), "roundtable-table-screen", "popup,width=1280,height=720")?.focus();
+    } catch (error) {
+      button.title = error.message;
+    }
+  });
+})();
+
+// Phones and tablets (R152): the switch, address, code and QR code for the phone page. The
+// party panel opens it from the Room menu and passes its own request function.
+;(() => {
+  const el = id => document.getElementById(id);
+  const dialog = el("dm-phones");
+  if (!dialog) return;
+  let request, on = false;
+  function show(state) {
+    on = Boolean(state.on);
+    el("dm-phones-on").hidden = !on;
+    el("dm-phones-note").hidden = on;
+    const toggle = el("dm-phones-toggle");
+    toggle.textContent = on ? "Turn off" : "Turn on";
+    toggle.className = on ? "dm-danger-quiet" : "dm-primary";
+    if (!on) return;
+    el("dm-phones-address").textContent = state.address;
+    el("dm-phones-code").textContent = state.code;
+    el("dm-phones-closed").hidden = state.invites_open;
+    const svg = el("dm-phones-qr");
+    svg.replaceChildren();
+    svg.parentElement.hidden = !state.qr;
+    if (!state.qr) return;
+    svg.setAttribute("viewBox", "0 0 " + state.qr.size + " " + state.qr.size);
+    const draw = (tag, attributes) => {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+      svg.append(node);
+    };
+    draw("rect", {width: state.qr.size, height: state.qr.size, fill: "#fff"});
+    draw("path", {d: state.qr.path, fill: "#000"});
+  }
+  async function ask(action) {
+    el("dm-phones-toggle").disabled = true;
+    el("dm-phones-error").textContent = "";
+    try { show(await request(action)); }
+    catch (error) { el("dm-phones-error").textContent = error.message; }
+    finally { el("dm-phones-toggle").disabled = false; }
+  }
+  el("dm-phones-toggle").onclick = () => ask(on ? "phones_off" : "phones_on");
+  el("dm-phones-close").onclick = () => dialog.close();
+  window.openPhones = send => {
+    request = send;
+    dialog.showModal();
+    ask("phones");
+  };
+})();
