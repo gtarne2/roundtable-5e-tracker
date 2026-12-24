@@ -2,9 +2,10 @@
 // works out where they go, and the caster's own extension draws them so the caster owns the
 // drawing. If the caster's extension does not answer, the DM's extension draws it instead.
 //
-// Template metadata holds only the tracker room and template IDs.
+// Template metadata holds the tracker room and template IDs, and for a textured look what each
+// screen needs to draw it: the look, the shape and the grid size.
 import { buildCurve } from "./obr-sdk-3.1.0.js";
-import { LOOK_NAME, artItems, outlineStyle } from "./template-art.js";
+import { LOOK_NAME, artItems, lookFor, outlineStyle } from "./template-art.js";
 
 export const TEMPLATE = "com.aurora-tracker/template";
 export const CHANNEL = "com.aurora-tracker/templates";
@@ -157,15 +158,22 @@ export function buildTemplate(spec) {
     // Set here so the art drawn under the outline can sit just below it.
     .zIndex(Date.now())
     .locked(false)
-    .metadata({ [TEMPLATE]: { room: spec.room, id: spec.id } });
+    .metadata({
+      [TEMPLATE]: {
+        room: spec.room,
+        id: spec.id,
+        ...(lookFor(spec.look).texture ? { look: spec.look, shape: spec.shape, dpi: spec.dpi || 150 } : {}),
+      },
+    });
   if (spec.attachedTo) builder = builder.attachedTo(spec.attachedTo);
   return builder.build();
 }
 
-/** The template outline and the art drawn under it, ready for one addItems call. */
+/** The template outline and any shared art under it, ready for one addItems call. Textured
+ *  looks have none here: every screen draws its own, moving or still (template-effects.js). */
 export function buildTemplateItems(spec) {
   const curve = buildTemplate(spec);
-  return [curve, ...artItems(spec, curve)];
+  return lookFor(spec.look).texture ? [curve] : [curve, ...artItems(spec, curve)];
 }
 
 export function isShape(shape) {
