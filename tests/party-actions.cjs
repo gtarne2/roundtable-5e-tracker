@@ -58,8 +58,8 @@ module.exports = async function reviewActions({host, hostPage, guest, guestPage,
   await showSession(hostPage);
   await offer(hostPage,"Protector").getByText(/Accepted$/).waitFor();
   await offer(hostPage,"Protector").getByText(/Declined$/).waitFor();
-  await offer(hostPage,"Protector").getByRole("button",{name:"Request reversal"}).click();
-  await offer(guestPage,"Protector").getByText(/sender requests a correction/).waitFor();
+  await offer(hostPage,"Protector").getByRole("button",{name:"Ask to undo"}).click();
+  await guestPage.locator("#party-offer-rail [data-kind=reversal]").getByText(/wants to take back 7 temporary HP/).waitFor();
   const protectOffers = (await state(host)).offers.filter(o => o.source.includes("Protector"));
   assert.equal(protectOffers.length,2);
   assert.equal(new Set(protectOffers.map(o => o.action_id)).size,1);

@@ -157,13 +157,15 @@ const monsterAssist = (() => {
       save: {ability: ability[2].toLowerCase(), dc: Number(ability[1]),
         on_success: /half as much|success:\s*half/i.test(t) ? "half" : "none"}};
   }
+  // An ability's name without "(Recharge 5–6)", "(Costs 2 Actions)" or "(3/Day)".
+  const useName = name => String(name || "").replace(/\s*\((recharge|costs|\d+\/day)[^)]*\)/ig, "").trim();
   function savePresets(template) {
     const stats = template?.monster?.stats;
     if (!stats) return [];
     const out = [];
     const blocks = ["traits", "actions", "bonus_actions", "reactions", "legendary_actions"].flatMap(key => stats[key] || []);
     for (const block of blocks) {
-      const name = String(block.name || "").replace(/\s*\((recharge|costs|\d+\/day)[^)]*\)/ig, "").trim();
+      const name = useName(block.name);
       if (/spellcasting/i.test(block.name || "")) {
         const dc = /spell save DC\s*(\d+)/i.exec(block.text || "");
         if (!dc) continue;
@@ -202,7 +204,9 @@ const monsterAssist = (() => {
   // it. Damage that comes later ("at the start of each of its turns", "for every 10 feet") is not
   // part of this roll. "damage of the type chosen" has no type.
   const LATER = /\b(?:at the (?:start|end) of|each time|whenever|for (?:every|each)|subtracts?)\b/i;
-  const AMOUNT = "(?:(?:(\\d+)\\s*)?\\(\\s*(\\d+d\\d+(?:\\s*[+\\u2212\\u2013-]\\s*\\d+)?)\\s*\\)|\\b(\\d+d\\d+(?:[+-]\\d+)?)|\\b(\\d+))\\s+(?:([a-z]+)\\s+)?damage\\b";
+  const AMOUNT = "(?:(?:(\\d+)\\s*)?\\(\\s*(\\d+d\\d+(?:\\s*[+\\u2212\\u2013-]\\s*\\d+)?)\\s*\\)|\\b(\\d+d\\d+(?:[+-]\\d+)?)|\\b(\\d+))\\s+(?:([a-z]+(?:\\s+or\\s+[a-z]+)?)\\s+)?damage\\b";
+  // "or 8 (1d10 + 3) … if used with two hands", up to any "plus" that comes on top of either amount.
+  const ALTERNATIVE = new RegExp("^(?:[,\\u2014]\\s*|\\s+)or\\s+" + AMOUNT + "((?:(?![,\\u2014\\s]plus\\b).)*)", "is");
   function printedDamage(text) {
     for (const sentence of String(text || "").split(/\.\s+(?=[A-Z])/)) {
       const first = new RegExp(AMOUNT, "i").exec(sentence);
@@ -210,12 +214,21 @@ const monsterAssist = (() => {
       if (LATER.test(sentence)) return [];
       const parts = [];
       let rest = sentence.slice(first.index);
-      for (let match = first; match && parts.length < 4; match = new RegExp("^,?\\s*(?:plus|and)\\s+" + AMOUNT, "i").exec(rest)) {
+      for (let match = first; match && parts.length < 4; match = new RegExp("^[,\\u2014]?\\s*(?:plus|and)\\s+" + AMOUNT, "i").exec(rest)) {
         const [, average, inBrackets, bare, flat, word] = match, dice = inBrackets || bare;
         const type = String(word || "").toLowerCase();
-        parts.push({average: average ?? flat ? Number(average ?? flat) : null, dice: dice ? minus(dice) : null,
-          damage_type: DAMAGE_TYPES.includes(type) ? type : ""});
+        const part = {average: average ?? flat ? Number(average ?? flat) : null, dice: dice ? minus(dice) : null,
+          damage_type: type.split(/\s+or\s+/).every(name => DAMAGE_TYPES.includes(name)) ? type : ""};
         rest = rest.slice(match[0].length);
+        // "plus 2 (1d4) … if the attack roll had Advantage" is for the DM to add.
+        if (parts.length && /^\s+if\b/i.test(rest)) continue;
+        parts.push(part);
+        const other = ALTERNATIVE.exec(rest);
+        if (!other) continue;
+        rest = rest.slice(other[0].length);
+        if (/^\s+if the swarm (?:is bloodied|has half of its hit points or fewer)/i.test(other[6])) {
+          part.bloodied = {average: Number(other[1] ?? other[4]) || null, dice: other[2] || other[3] ? minus(other[2] || other[3]) : null};
+        }
       }
       return parts;
     }
@@ -232,6 +245,17 @@ const monsterAssist = (() => {
     const named = list.split(/,?\s+(?:using|requiring|in response)\b/i)[0];
     const left = QUIET.reduce((rest, spell) => rest.replace(new RegExp("\\b" + spell + "\\b", "g"), "#"), named);
     return left.includes("#") && !/\b[A-Z]/.test(left);
+  }
+  // "casts Fear": one named spell that deals no damage and asks a saving throw, going by the
+  // loaded rules database, with the DC the stat block prints. Anything less certain stays open.
+  function castSave(cast, text, rules) {
+    const named = /^\s*([A-Z][A-Za-z'’]*(?: (?:of|[A-Z][A-Za-z'’]*))*)(?:\s+on [a-z]+)?\s*(?:\([^)]*\))?\s*(?:,?\s*(?:requiring|using)\b.*)?$/.exec(cast)?.[1];
+    const html = named && typeof rulesSearch !== "undefined" ? rulesSearch.find("spell", named)?.html : null;
+    if (!html || /\d+d\d+|spell attack/i.test(html)) return null;
+    const ability = new RegExp("(?:succeed on|makes?) an? " + ABILITY + " saving throw", "i").exec(html)?.[1];
+    const dc = [text, ...rules.filter(rule => /spellcasting/i.test(rule.name)).map(rule => rule.text)]
+      .map(block => /spell save DC\s*(\d+)/i.exec(block)?.[1]).find(Boolean);
+    return ability && dc ? {ability: ability.toLowerCase(), dc: Number(dc), on_failure: "full", on_success: "none"} : null;
   }
   function needs(power, rules = []) {
     const text = String(power?.text || ""), name = String(power?.name || ""), mechanics = power?.mechanics || {};
@@ -273,10 +297,12 @@ const monsterAssist = (() => {
     // casts a spell") is not something this ability asks for.
     const own = text.replace(/^(?:trigger\s*:|when)[^.]*\./i, "").replace(/\buntil\b[^.]*/gi, "");
     const cast = /\bcasts?\b((?:\([^)]*\)|[^.(])*)/i.exec(own)?.[1];
+    const spell = cast && !quietSpells(cast) && !/\battacks?\b/i.test(own) && castSave(cast, text, rules);
+    if (spell) return result("save", {damage: [], save: spell});
     if (mechanics.save_dc != null || /^manual:/.test(power?.id || "") || cast && !quietSpells(cast)
       || /\bmakes (?:one|two|three|four|five|six|a|an|\d+)\b[^.]*\battacks?\b|(?<!escape |successful )\bDC\s*\d+|\bone of the following\b|\bdetailed below\b/i.test(cast ? own.replace(cast, "") : own)) return result("open");
     return result("none");
   }
 
-  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, saveSpellTable};
+  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, useName, saveSpellTable};
 })();

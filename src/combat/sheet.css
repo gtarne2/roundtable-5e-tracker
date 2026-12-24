@@ -85,7 +85,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 }
 .overview {
   grid-area: overview; display: grid; align-items: stretch; gap: 8px 12px;
-  grid-template-columns: minmax(150px, 230px) minmax(335px, 400px) minmax(195px, 255px) minmax(300px, 375px) minmax(max-content, 1fr);
+  grid-template-columns: minmax(150px, 320px) minmax(335px, 400px) minmax(195px, 255px) minmax(300px, 375px) minmax(min-content, 1fr);
   grid-template-areas: "identity vitals focus abilities undo" "resources resources resources resources resources";
   padding: 10px 12px 8px;
   background: var(--surface);
@@ -190,7 +190,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .quiet-button { font-size: 13px; background: transparent; color: var(--muted); }
 .resource-strip .quiet-button { flex: none; padding-block: 2px; }
 .compact-combat #encounter-resources .unpinned-resource { display: none; }
-.compact-combat #encounter-resources { flex-wrap: nowrap; max-height: none; overflow-x: auto; }
+.compact-combat #encounter-resources { max-height: none; }
 .compact-combat #encounter-resources li { flex: none; }
 #combat-turn-order, .resource-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
 #combat-turn-order { max-height: 112px; margin-bottom: 5px; }
@@ -227,7 +227,7 @@ article { min-width: 0; overflow-wrap: anywhere; }
 }
 @media (min-width: 1250px) {
   .compact-combat .overview {
-    grid-template-columns: minmax(150px, 215px) minmax(375px, 465px) minmax(225px, 340px) minmax(290px, 390px) minmax(max-content, 1fr);
+    grid-template-columns: minmax(150px, 320px) minmax(375px, 465px) minmax(225px, 340px) minmax(290px, 390px) minmax(min-content, 1fr);
   }
   .compact-combat .health-actions { display: flex; }
 }
@@ -321,8 +321,12 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 }
 .option-badges :is(.spell-level, .focus-badge) { white-space: nowrap; }
 .option-badges :is(.focus-badge, .row-quantity) { background: #172c30; border-color: #40665f; color: var(--teal); }
-.option-badges .unavailable-badge, .option-unavailable .row-quantity { background: #3a2c2e; border-color: #765054; color: #f4c1be; }
+.option-badges .unavailable-badge { background: #3a2c2e; border-color: #765054; color: #f4c1be; }
 .option-badges .unavailable-badge.turn-badge { background: transparent; border-color: transparent; color: var(--muted); font-style: italic; padding-inline: 0; }
+/* A spent action's tag takes the dimmed button's place, so no row changes height. */
+.pick-option { position: relative; }
+.option-row .turn-badge { position: absolute; left: 100%; top: 50%; translate: 0 -50%; width: 99px; text-align: center; font-size: 13px; pointer-events: none; }
+.option-row:has(.turn-badge:not([hidden])) .option-execute button:disabled { color: transparent; }
 .option-unavailable .option-title { color: var(--muted); }
 .show-unprepared { margin-left: auto; display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
 #encounter-resources .resource-name[data-resource-detail] { background: transparent; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; text-align: left; }
@@ -338,8 +342,8 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
   .option-row.selected-option [data-bind-charge] { display: block; margin-top: 3px; }
 }
 .option-execute button { font-size: 13px; font-weight: 650; padding: 3px 6px; }
-.option-execute button:not(:disabled) { color: var(--gold); border-color: #846b44; background: #332b22; }
-.option-execute button:hover:not(:disabled) { color: #fff0ca; border-color: var(--gold); background: #493a28; }
+.option-execute button:not(:disabled), .feature-controls [data-feature-use]:not(:disabled) { color: var(--gold); border-color: #846b44; background: #332b22; }
+.option-execute button:hover:not(:disabled), .feature-controls [data-feature-use]:hover:not(:disabled) { color: #fff0ca; border-color: var(--gold); background: #493a28; }
 .option-execute .quick-pin:not(:disabled) { background: transparent; border-color: var(--line); color: var(--muted); }
 .option-execute .quick-pin[aria-pressed="true"] { color: var(--teal); }
 .option-availability { color: var(--muted); font-size: 13px; }
@@ -361,9 +365,14 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 #cast-warning, #cast-slot-notice { color: var(--gold); margin: 6px 0; }
 #cast-roll-preview { margin-top: 5px; color: var(--teal); font-weight: 650; }
 .reaction-trigger { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 500; }
-#spell-filter-form > label, #cast-targets label, #ongoing-spell-targets label { display: block; margin-top: 4px; }
+#spell-filter-form > label, #cast-targets label, #ongoing-spell-targets label, #cast-healing-targets label { display: block; margin-top: 4px; }
+#cast-slot-field select, #cast-free-pool select { margin-left: 6px; }
 #cast-save-targets { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 8px; }
 #cast-save-field > label { display: block; }
+#cast-save-targets p { flex-basis: 100%; margin: 0; }
+:is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=other] { color: #ff9d8f; }
+:is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=ally] { color: var(--teal); }
+:root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=other] { color: #a7453a; }
 #cast-save-field input[name=saveDamage], #cast-save-field input[name=saveExtra] { width: 140px; margin-left: 6px; }
 #cast-target-field { max-height: 24vh; overflow: auto; border: 1px solid var(--line); }
 #cast-map-field { border: 1px solid var(--line); }
@@ -486,7 +495,6 @@ dd { overflow-wrap: anywhere; }
 #ability-attack-options { min-width: 0; padding: 6px 10px 10px; }
 .rest-checklist { display: grid; gap: 3px; padding: 6px; max-height: 35vh; overflow: auto; }
 .rest-checklist label { display: flex; gap: 5px; align-items: center; }
-#playbook-status { color: var(--teal); margin-top: 4px; font-size: 11px; }
 #bonus-followups { padding: 4px; }
 #bonus-followups > h3 { color: var(--gold); margin-bottom: 4px; }
 #bonus-followup-list article { display: flex; justify-content: space-between; align-items: center; gap: 6px; border: 1px solid var(--line); padding: 5px; margin-bottom: 4px; border-radius: 4px; }
@@ -610,14 +618,19 @@ dialog::backdrop { background: #0a0906bb; }
   #inspector-divider:is(:hover, :focus-visible), .resizing #inspector-divider { background: var(--line-hover); }
   #inspector-divider:focus-visible { outline-offset: -2px; }
   .option-list, .option-inspector, .sidebar-reference, .sheet-page { overflow: auto; scrollbar-color: var(--line-strong) var(--well); }
-  .combat-sidebar #encounter { flex: none; }
-  .sidebar-reference { display: flex; flex-direction: column; }
+  /* The turn list keeps its height until the effects below are down to their minimum, which
+     still shows the concentration spell and its End button. Then it scrolls. */
+  .combat-sidebar #encounter { overflow: auto; scrollbar-color: var(--line-strong) var(--well); }
+  .combat-sidebar #combat-turn-order { flex: none; }
+  .sidebar-reference { display: flex; flex-direction: column; flex-shrink: 1000; min-height: clamp(170px, 24vh, 260px); }
+  .sidebar-reference:has(> .effects-empty) { min-height: 76px; }
   .sidebar-reference > section {
     /* No overscroll containment here: a section that can't scroll itself must pass wheel and
        touchpad scrolling on to the sidebar around it. */
     min-height: 76px; overflow: auto; scroll-padding-top: 36px;
     scrollbar-color: var(--line-strong) var(--well);
   }
+  .sidebar-reference > #effects:not(.effects-empty) { min-height: 165px; }
   .sidebar-reference > section > .rail-heading { position: sticky; top: 0; z-index: 1; background: var(--panel); }
   .sidebar-reference > .effects-empty:not(:has(#ended-effects[open]:not([hidden]))) { flex-shrink: 0; }
   .option-list, .option-inspector, .sheet-page { overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -653,7 +666,7 @@ dialog::backdrop { background: #0a0906bb; }
 }
 @media (max-width: 1249px) {
   .overview {
-    grid-template-columns: minmax(145px, 230px) minmax(335px, 400px) minmax(185px, 255px) minmax(max-content, 1fr);
+    grid-template-columns: minmax(145px, 320px) minmax(335px, 400px) minmax(185px, 255px) minmax(min-content, 1fr);
     grid-template-areas: "identity vitals focus undo" "abilities abilities abilities abilities" "resources resources resources resources";
   }
   .overview > .saves-card { max-width: 375px; }
@@ -714,12 +727,13 @@ body:is(:not(.has-companions, .show-empty-roster), [data-session-page="companion
 #no-companions { color: var(--muted); }
 .companion-card { border: 1px solid var(--line); background: var(--well); padding: 4px 7px; border-radius: 3px; min-width: 0; }
 .companion-card[open] { border-color: #736448; }
-.companion-card-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 6px; }
-.companion-card-toolbar [data-companion-action="advance"],
-.companion-card-toolbar:not(:has([data-companion-action="economy"])) [data-companion-action="remove"] { grid-column: 1 / -1; }
+.companion-card[aria-current] { background: color-mix(in srgb, var(--gold) 16%, var(--panel)); box-shadow: inset 3px 0 var(--gold); }
+.companion-card[aria-current] > summary strong { color: var(--gold); }
+.companion-card-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 4px; }
 .companion-card > summary strong { color: var(--text); font-weight: 650; }
 .companion-card > summary small { display: block; color: var(--teal); font-size: 12px; margin-top: 2px; }
 .companion-card > summary .status-chips { margin: 4px 0 0; }
+.companion-card .companion-down { color: var(--red); }
 .companion-card meter { display: block; width: 100%; height: 10px; margin: 2px 0; }
 .companion-card meter::-webkit-meter-bar { height: 7px; background: var(--line); border: 0; border-radius: 4px; }
 .companion-card meter::-webkit-meter-optimum-value { background: #62bda0; }
@@ -728,6 +742,7 @@ body:is(:not(.has-companions, .show-empty-roster), [data-session-page="companion
 .companion-card dl { margin-top: 7px; }
 .companion-card dl > div { display: grid; grid-template-columns: minmax(55px, auto) minmax(0, 2fr); gap: 5px; font-size: 12px; }
 .companion-resource-list { display: grid; gap: 4px; }
+#economy-controls > p { display: grid; grid-template-columns: minmax(0, 1fr) 110px; align-items: center; gap: 8px; margin: 0; }
 .companion-resource-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; }
 .companion-resource-list .resource-name { text-align: left; }
 .companion-resource-list strong { color: var(--text); white-space: nowrap; }
@@ -935,7 +950,7 @@ body {
 .action-tabs a[data-current] { box-shadow: inset 0 -2px 0 var(--gold); }
 .option-category > h3 { background: var(--line-soft); border-left: 3px solid #8d6f45; }
 .option-row { transition: background-color .1s; }
-.option-execute button:not(:disabled) { background: #3d3224; }
+.option-execute button:not(:disabled), .feature-controls [data-feature-use]:not(:disabled) { background: #3d3224; }
 .option-execute button[data-record-attack] { --icon: var(--gi-blade); }
 .option-execute button[data-cast-spell] { --icon: var(--gi-wand); }
 .option-execute button:is([data-record-attack], [data-cast-spell])::before { display: inline-block; width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; }
@@ -1150,11 +1165,12 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-offer-rail[hidden] { display: none; }
 .party-offer-card { background: var(--surface); box-shadow: 0 0 0 1px #efc57655; }
 .party-offer-card > p { font-size: .9em; opacity: .9; }
-.party-offer-notice { margin: 0; font-size: .85em; color: var(--muted, #b7b1a6); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.party-offer-notice { margin: 0; font-size: .85em; color: var(--muted, #b7b1a6); display: flex; align-items: center; gap: 4px; }
+.party-offer-notice > span { flex: 1; min-width: 0; }
 .party-offer-notice button { padding: 1px 8px; min-height: 0; }
 .party-card[data-earlier] { opacity: .7; }
 .party-offers-more { justify-self: start; }
-.party-offer-accept { font-weight: 700; color: #22170a; background: var(--gold); border-color: #f6d79d; }
+.party-offer-accept { font-weight: 700; }
 
 /* R89: death saves on the HP card while at 0 HP */
 .death-saves { margin-top: 6px; padding: 6px 7px; border: 1px solid #6b3a3a; border-radius: 3px; background: #241a1f; }
@@ -1289,7 +1305,14 @@ h1, h2, h3 { text-wrap: balance; }
 .has-rule { cursor: help; }
 /* R102: the player who is up next. */
 #combat-turn-order li[data-next] { box-shadow: inset 3px 0 color-mix(in srgb, var(--gold) 45%, transparent); }
-#combat-turn-order li[data-next] .initiative-name::after { content: " · next"; white-space: pre; color: var(--muted, #a9a39a); font-size: .85em; }
+/* Read out, not shown: the marker already says it. */
+#combat-turn-order li[data-next] .initiative-name::after { content: " · next"; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Away from the Combat page, its tab says when it is your turn. */
+body[data-my-turn] #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
+body[data-my-turn] #combat-nav:not([aria-current])::after { content: " · Your turn"; white-space: pre; }
+/* A question still waiting on the Encounter rail wins over "Your turn". */
+body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
+body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current])::after { content: " · DM asks"; white-space: pre; }
 
 /* R103: the player's own map outline colour. */
 .settings-group label.settings-choice { display: grid; gap: 4px; }
@@ -1467,21 +1490,24 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .option-title { color: var(--text); }
 :root[data-palette="light"] .option-badges > span { background-color: var(--raised); border-color: var(--line-hover); color: #282016; }
 :root[data-palette="light"] .option-badges :is(.focus-badge, .row-quantity) { background-color: #dce6e8; border-color: #83aba3; color: var(--teal); }
-:root[data-palette="light"] .option-badges .unavailable-badge, :root[data-palette="light"] .option-unavailable .row-quantity { background-color: #e2dadb; border-color: #c2979b; color: #46201f; }
+:root[data-palette="light"] .option-badges .unavailable-badge { background-color: #e2dadb; border-color: #c2979b; color: #46201f; }
 :root[data-palette="light"] .option-badges .unavailable-badge.turn-badge { background-color: transparent; border-color: transparent; color: var(--muted); }
+:root[data-palette="light"] .option-row:has(.turn-badge:not([hidden])) .option-execute button:disabled { color: transparent; }
 :root[data-palette="light"] .option-unavailable .option-title { color: var(--muted); }
 :root[data-palette="light"] .show-unprepared { color: var(--muted); }
 :root[data-palette="light"] #encounter-resources .resource-name[data-resource-detail] { background-color: transparent; border-color: currentcolor; text-decoration-color: currentcolor; }
 :root[data-palette="light"] .selected-option .option-title { color: var(--gold); }
 :root[data-palette="light"] .option-meta { color: var(--muted); }
-:root[data-palette="light"] .option-execute button:not(:disabled) { color: var(--gold); border-color: #9e8155; background-color: #e4e0db; }
-:root[data-palette="light"] .option-execute button:hover:not(:disabled) { color: #1f1600; border-color: var(--gold); background-color: #d2cac2; }
+:root[data-palette="light"] .option-execute button:not(:disabled), :root[data-palette="light"] .feature-controls [data-feature-use]:not(:disabled) { color: var(--gold); border-color: #9e8155; background-color: #e4e0db; }
+:root[data-palette="light"] .option-execute button:hover:not(:disabled), :root[data-palette="light"] .feature-controls [data-feature-use]:hover:not(:disabled) { color: #1f1600; border-color: var(--gold); background-color: #d2cac2; }
 :root[data-palette="light"] .option-execute .quick-pin:not(:disabled) { background-color: transparent; border-color: var(--line); color: var(--muted); }
 :root[data-palette="light"] .option-execute .quick-pin[aria-pressed="true"] { color: var(--teal); }
 :root[data-palette="light"] .option-availability { color: var(--muted); }
 :root[data-palette="light"] #cast-warning, :root[data-palette="light"] #cast-slot-notice { color: var(--gold); }
 :root[data-palette="light"] #cast-roll-preview { color: var(--teal); }
 :root[data-palette="light"] .reaction-trigger { color: var(--muted); }
+:root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=other] { color: #a7453a; }
+:root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=ally] { color: var(--teal); }
 :root[data-palette="light"] #cast-target-field { border-color: var(--line); }
 :root[data-palette="light"] #cast-map-field { border-color: var(--line); }
 :root[data-palette="light"] .party-template { border-color: var(--line); border-left-color: var(--teal); }
@@ -1516,7 +1542,6 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .infusion-list summary small { color: var(--teal); }
 :root[data-palette="light"] .infusion-target small, :root[data-palette="light"] .firearm-toggle small { color: var(--teal); }
 :root[data-palette="light"] .firearm-toggle { border-color: var(--line); }
-:root[data-palette="light"] #playbook-status { color: var(--teal); }
 :root[data-palette="light"] #bonus-followups > h3 { color: var(--gold); }
 :root[data-palette="light"] #bonus-followup-list article { border-color: var(--line); }
 :root[data-palette="light"] #bonus-followup-list article p { color: var(--muted); }
@@ -1548,6 +1573,7 @@ h1, h2, h3 { text-wrap: balance; }
   :root[data-palette="light"] #inspector-divider::after { background-color: #746c60; }
   :root[data-palette="light"] #inspector-divider:is(:hover, :focus-visible), :root[data-palette="light"] .resizing #inspector-divider { background-color: var(--line-hover); }
   :root[data-palette="light"] .option-list, :root[data-palette="light"] .option-inspector, :root[data-palette="light"] .sidebar-reference, :root[data-palette="light"] .sheet-page { scrollbar-color: var(--line-strong) var(--well); }
+  :root[data-palette="light"] .combat-sidebar #encounter { scrollbar-color: var(--line-strong) var(--well); }
   :root[data-palette="light"] .sidebar-reference > section { scrollbar-color: var(--line-strong) var(--well); }
   :root[data-palette="light"] .sidebar-reference > section > .rail-heading { background-color: var(--panel); }
   :root[data-palette="light"] .option-inspector { background-color: var(--panel); }
@@ -1558,8 +1584,11 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] #no-companions { color: var(--muted); }
 :root[data-palette="light"] .companion-card { border-color: var(--line); background-color: var(--well); }
 :root[data-palette="light"] .companion-card[open] { border-color: #a39376; }
+:root[data-palette="light"] .companion-card[aria-current] { background-color: color-mix(in srgb, var(--gold) 16%, var(--panel)); box-shadow: inset 3px 0 var(--gold); }
+:root[data-palette="light"] .companion-card[aria-current] > summary strong { color: var(--gold); }
 :root[data-palette="light"] .companion-card > summary strong { color: var(--text); }
 :root[data-palette="light"] .companion-card > summary small { color: var(--teal); }
+:root[data-palette="light"] .companion-card .companion-down { color: var(--red); }
 :root[data-palette="light"] .companion-card meter::-webkit-meter-bar { background-color: var(--line); border-color: currentcolor; }
 :root[data-palette="light"] .companion-card meter::-webkit-meter-optimum-value { background-color: #137b61; }
 :root[data-palette="light"] .companion-card details { border-top-color: var(--line); }
@@ -1651,7 +1680,7 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .slot-pips i.available { box-shadow: 0 0 4px #86620e66; }
 :root[data-palette="light"] .action-tabs a[data-current] { box-shadow: inset 0 -2px 0 var(--gold); }
 :root[data-palette="light"] .option-category > h3 { background-color: var(--line-soft); border-left-color: #9c7a4b; }
-:root[data-palette="light"] .option-execute button:not(:disabled) { background-color: #dcd6cf; }
+:root[data-palette="light"] .option-execute button:not(:disabled), :root[data-palette="light"] .feature-controls [data-feature-use]:not(:disabled) { background-color: #dcd6cf; }
 :root[data-palette="light"] .option-execute button[data-record-attack] { --icon: var(--gi-blade); }
 :root[data-palette="light"] .option-execute button[data-cast-spell] { --icon: var(--gi-wand); }
 :root[data-palette="light"] #next-turn, :root[data-palette="light"] #start-encounter { background-color: var(--gold); border-color: #826423; }
@@ -1721,7 +1750,6 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .party-recap { border-color: var(--line); }
 :root[data-palette="light"] .party-offer-card { background-color: var(--surface); box-shadow: 0 0 0 1px #86620e55; }
 :root[data-palette="light"] .party-offer-notice { color: var(--muted, #474239); }
-:root[data-palette="light"] .party-offer-accept { color: #f7f0e9; background-color: var(--gold); border-color: #826423; }
 :root[data-palette="light"] .death-saves { border-color: #daafae; background-color: #f2ecef; }
 :root[data-palette="light"] .death-saves[data-state=stable] { border-color: #55976f; background-color: #e4ece8; }
 :root[data-palette="light"] .death-saves[data-state=dead] { border-color: #aeaeae; background-color: var(--panel); }
@@ -1782,7 +1810,8 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .ri[data-icon=thunder] { --ri: var(--ri-thunder); }
 :root[data-palette="light"] .ri[data-icon=unconscious] { --ri: var(--ri-unconscious); }
 :root[data-palette="light"] #combat-turn-order li[data-next] { box-shadow: inset 3px 0 color-mix(in srgb, var(--gold) 45%, transparent); }
-:root[data-palette="light"] #combat-turn-order li[data-next] .initiative-name::after { color: var(--muted, #524d45); }
+:root[data-palette="light"] body[data-my-turn] #combat-nav:not([aria-current]) { color: var(--gold); }
+:root[data-palette="light"] body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current]) { color: var(--gold); }
 :root[data-palette="light"] .outline-swatch { border-color: var(--line); }
 :root[data-palette="light"] .outline-swatch.is-auto { background: conic-gradient(#d00618, #b140c4, #076db0, #0f7683, #137f25, #d00618) !important; }
 :root[data-palette="light"] .party-save { border-left-color: #ad4202; }
@@ -1906,8 +1935,8 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .command-nav :is(a, button)[aria-current], :root[data-palette="light"] .action-tabs a[data-current] { border-color: var(--gold); color: var(--text); }
 :root[data-palette="light"] .command-nav :is(a, button):hover, :root[data-palette="light"] .action-tabs a:hover { background-color: var(--surface); }
 :root[data-palette="light"] .action-tabs { border-bottom-color: var(--line-strong); }
-:root[data-palette="light"] .dm-primary, :root[data-palette="light"] .gold-button:not(:disabled), :root[data-palette="light"] #next-turn, :root[data-palette="light"] #start-encounter, :root[data-palette="light"] .party-template-send { background-color: var(--gold); border-color: var(--gold); color: var(--on-gold); }
-:root[data-palette="light"] .dm-primary:hover:not(:disabled), :root[data-palette="light"] .gold-button:hover:not(:disabled), :root[data-palette="light"] #next-turn:hover:not(:disabled) { background-color: color-mix(in srgb, var(--gold) 82%, #0f0f0f); border-color: var(--gold); }
+:root[data-palette="light"] .dm-primary, :root[data-palette="light"] .gold-button:not(:disabled), :root[data-palette="light"] #next-turn, :root[data-palette="light"] #start-encounter, :root[data-palette="light"] .party-template-send:not(:disabled), :root[data-palette="light"] .party-offer-accept:not(:disabled) { background-color: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+:root[data-palette="light"] .dm-primary:hover:not(:disabled), :root[data-palette="light"] .gold-button:hover:not(:disabled), :root[data-palette="light"] #next-turn:hover:not(:disabled), :root[data-palette="light"] :is(.party-template-send, .party-offer-accept, #start-encounter, #end-my-turn, .party-join button, .party-call > button:not([type=button])):hover:not(:disabled) { background-color: color-mix(in srgb, var(--gold) 82%, #0f0f0f); border-color: var(--gold); }
 :root[data-palette="light"] .dm-primary:disabled { background-color: var(--surface); border-color: var(--line); color: var(--faint); }
 :root[data-palette="light"] button .icon { color: var(--faint); }
 :root[data-palette="light"] .dm-primary .icon { color: var(--on-gold); }
@@ -1962,7 +1991,7 @@ h1, h2, h3 { text-wrap: balance; }
 :root[data-palette="light"] .option-badges > span { background: none; border-color: var(--line-strong); color: var(--muted); }
 :root[data-palette="light"] .option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--text); }
 :root[data-palette="light"] .option-badges .focus-badge { color: var(--violet); }
-:root[data-palette="light"] .option-badges .unavailable-badge, :root[data-palette="light"] .option-unavailable .row-quantity { background: none; border-color: var(--red); color: var(--red); }
+:root[data-palette="light"] .option-badges .unavailable-badge { background: none; border-color: var(--red); color: var(--red); }
 :root[data-palette="light"] .reference-card { background: none; border-color: var(--line-strong); }
 :root[data-palette="light"] #combat-turn-order li[aria-current] { background-color: color-mix(in srgb, var(--gold) 16%, var(--panel)); }
 :root[data-palette="light"] dialog { border-color: var(--line-strong); }

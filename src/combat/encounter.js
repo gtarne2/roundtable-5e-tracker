@@ -108,13 +108,15 @@ const previewEncounter = (() => {
   function refresh() {
     const focused = document.activeElement;
     const area = focused.closest("article, form, [data-followup-key], #combat-turn-order");
+    // A mouse user didn't ask for the search box: typing "/" would then land in it.
+    const keyboard = focused.matches(":focus-visible");
     document.dispatchEvent(new Event("preview-encounter-change"));
     if (focused === document.body || !focused.matches("button, input, select") || (document.activeElement !== focused && document.activeElement !== document.body)) return;
     if (focused.isConnected && !focused.matches(":disabled") && focused.getClientRects().length) return;
     const fallback = [...(area?.querySelectorAll("button:not(:disabled), input:not(:disabled), summary") || [])]
       .find((control) => control.getClientRects().length && !control.closest("[inert]"));
     (fallback || (focused.closest("#combat-turn-order") ? document.getElementById("manage-initiative")
-      : document.querySelector("#option-search:not([hidden])")))?.focus({preventScroll: true});
+      : keyboard ? document.querySelector("#option-search:not([hidden])") : null))?.focus({preventScroll: true});
   }
 
   function write(draft, previous, ledger = delivery) {
@@ -274,7 +276,7 @@ const previewEncounter = (() => {
       history = retained || remaining;
       if (!retained) persisted = false;
       status.textContent = entry.label ? "Combat update undone · " + entry.label + "." : "Combat update undone.";
-      document.dispatchEvent(new Event("preview-encounter-undo"));
+      document.dispatchEvent(new CustomEvent("preview-encounter-undo", {detail: entry.id}));
       return true;
     }).catch(() => { status.textContent = "Could not undo the update. Try again."; return false; });
   }

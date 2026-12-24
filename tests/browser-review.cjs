@@ -56,7 +56,9 @@ async function main() {
     assert.equal(await rail.evaluate((node) => node.clientWidth), railWidth);
     const turnActions = await cannon.locator('[data-companion-action="economy"]').boundingBox();
     const remove = await cannon.locator('[data-companion-action="remove"]').boundingBox();
-    assert.equal(turnActions.y, remove.y);
+    const edit = await cannon.locator('[data-companion-action="edit"]').boundingBox();
+    assert.equal(edit.y, remove.y);
+    assert.ok(turnActions.y < remove.y);
     const hp = Number((await cannon.locator("meter").getAttribute("value")));
     assert.ok(hp > 0);
     await cannon.getByLabel("HP adjustment").fill(String(hp));

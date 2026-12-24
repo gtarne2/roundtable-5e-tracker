@@ -49,6 +49,61 @@ pub struct Policy {
     pub recharge: Option<Recharge>,
 }
 
+/// The bracketed notes of a printed name, such as "Recharge 5–6" in "Fire Breath (Recharge 5–6)".
+/// Most packs carry these counters only here, not as structured data.
+fn notes(name: &str) -> impl Iterator<Item = &str> {
+    name.split('(')
+        .skip(1)
+        .filter_map(|part| part.split_once(')'))
+        .map(|(note, _)| note.trim())
+}
+
+fn leading_number(text: &str) -> Option<(u32, &str)> {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    Some((text[..end].parse().ok()?, &text[end..]))
+}
+
+fn printed_recharge(name: &str) -> Option<Recharge> {
+    notes(name).find_map(|note| {
+        let (minimum, rest) = leading_number(note.strip_prefix("Recharge ")?)?;
+        matches!(rest, "" | "–6" | "-6")
+            .then_some(Recharge { die: 6, minimum })
+            .filter(valid_die)
+    })
+}
+
+/// "3/Day", and the first figure of "3/Day, or 4/Day in Lair".
+fn printed_uses(name: &str) -> Option<u32> {
+    notes(name).find_map(|note| {
+        let (count, rest) = leading_number(note)?;
+        rest.starts_with("/Day").then_some(count)
+    })
+}
+
+fn printed_cost(name: &str) -> Option<u32> {
+    notes(name).find_map(|note| {
+        let (cost, rest) = leading_number(note.strip_prefix("Costs ")?)?;
+        (cost > 0 && rest.starts_with(" Action")).then_some(cost)
+    })
+}
+
+/// "Legendary Action Uses: 3 (4 in Lair)" or "can take 3 legendary actions".
+fn printed_budget(preamble: &str) -> Option<u32> {
+    let text = preamble.to_ascii_lowercase();
+    let after = |marker: &str| {
+        let (_, rest) = text.split_once(marker)?;
+        leading_number(rest.trim_start())
+    };
+    if let Some((count, _)) = after("legendary action uses:") {
+        return Some(count);
+    }
+    after("can take ")
+        .filter(|(_, rest)| rest.starts_with(" legendary action"))
+        .map(|(count, _)| count)
+}
+
 impl Policy {
     fn printed(action: &Action, cost: Cost) -> Self {
         let uses = action.uses.as_ref();
@@ -59,13 +114,19 @@ impl Policy {
                     .resolution
                     .as_ref()
                     .and_then(|r| r.legendary_cost)
+                    .or_else(|| printed_cost(&action.name))
                     .unwrap_or(1)
             } else {
                 0
             },
-            uses: uses.map(|Uses { count, .. }| *count),
+            uses: uses
+                .map(|Uses { count, .. }| *count)
+                .or_else(|| printed_uses(&action.name)),
             reset: Reset::printed(uses.and_then(|u| u.reset.as_deref())),
-            recharge: action.recharge.clone(),
+            recharge: action
+                .recharge
+                .clone()
+                .or_else(|| printed_recharge(&action.name)),
         }
     }
 
@@ -262,6 +323,25 @@ impl Default for Actions {
 }
 
 impl Actions {
+    /// A new enemy, with the legendary budget its stat block prints.
+    pub(super) fn for_snapshot(snapshot: Option<&Snapshot>) -> Self {
+        let mut actions = Self::default();
+        actions.seed_legendary(snapshot);
+        actions
+    }
+    /// Fills an unset legendary budget, such as on a fight prepared before budgets were read.
+    pub(super) fn seed_legendary(&mut self, snapshot: Option<&Snapshot>) {
+        if self.legendary_max > 0 {
+            return;
+        }
+        let budget = snapshot
+            .map(|snapshot| &snapshot.monster.stats)
+            .filter(|stats| !stats.legendary_actions.is_empty())
+            .and_then(|stats| stats.details.as_ref()?.legendary_preamble.as_deref())
+            .and_then(printed_budget)
+            .unwrap_or(0);
+        (self.legendary_max, self.legendary_left) = (budget, budget);
+    }
     pub(super) fn review(
         &mut self,
         action: Uuid,
@@ -625,6 +705,11 @@ impl Actions {
         let strikes = Self::strikes(rule, &rules);
         let choices = Self::choices(rule, &rules);
         let manual = strikes == [rule.id.clone()];
+        // A multiattack the pack gives no list for is recorded as the attacks it names.
+        let named = |id: &String| {
+            rule.name.starts_with("Multiattack")
+                && rules.iter().any(|r| r.id == *id && r.strikes.is_empty())
+        };
         // Alternatives used in place of a listed strike count toward the stat block's limit.
         let swapped = rule.swaps.map_or(0, |swaps| {
             action
@@ -646,7 +731,7 @@ impl Actions {
             || !manual && strikes.len() != action.strikes.len()
             || action.strikes.iter().enumerate().any(|(i, strike)| {
                 (if manual {
-                    &rule.id != &strike.rule
+                    rule.id != strike.rule && !named(&strike.rule)
                 } else {
                     !choices[i].contains(&strike.rule)
                 }) || strike.id.is_nil()
@@ -663,11 +748,28 @@ impl Actions {
         {
             return Err(invalid);
         }
-        let mut counter = self.counter(rule);
-        let policy = &rule.policy;
-        if counter.remaining == Some(0) || counter.spent {
-            return Err(Rejection::InvalidTransition);
+        // A breath used in place of a strike spends its own counter, once per listed strike. In a
+        // hand-built multiattack the same ability again is another target of the same use.
+        let mut used = vec![rule];
+        for strike in &action.strikes {
+            if strike.rule != rule.id && !(manual && used.iter().any(|r| r.id == strike.rule)) {
+                used.extend(rules.iter().find(|r| {
+                    r.id == strike.rule && (r.policy.uses.is_some() || r.policy.recharge.is_some())
+                }));
+            }
         }
+        let mut counters = BTreeMap::new();
+        for used in used {
+            let counter = counters
+                .entry(used.id.clone())
+                .or_insert_with(|| self.counter(used));
+            if counter.remaining == Some(0) || counter.spent {
+                return Err(Rejection::InvalidTransition);
+            }
+            counter.remaining = counter.remaining.map(|n| n - 1);
+            counter.spent = used.policy.recharge.is_some();
+        }
+        let policy = &rule.policy;
         match policy.cost {
             Cost::Action if current && self.action => self.action = false,
             Cost::Bonus if current && self.bonus => self.bonus = false,
@@ -678,9 +780,7 @@ impl Actions {
             Cost::Manual => {}
             _ => return Err(Rejection::InvalidTransition),
         }
-        counter.remaining = counter.remaining.map(|n| n - 1);
-        counter.spent = policy.recharge.is_some();
-        self.counters.insert(rule.id.clone(), counter);
+        self.counters.extend(counters);
         self.history.push(Recorded {
             input: action.clone(),
             source: policy.clone(),
@@ -698,5 +798,218 @@ impl Actions {
             ),
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::monsters::Pack;
+
+    #[test]
+    fn counters_are_read_from_printed_names() {
+        for name in ["Breath (Recharge 5–6)", "Breath (Recharge 5-6)"] {
+            assert_eq!(
+                printed_recharge(name).map(|r| (r.die, r.minimum)),
+                Some((6, 5))
+            );
+        }
+        assert_eq!(
+            printed_recharge("Web (Recharge 6)").map(|r| r.minimum),
+            Some(6)
+        );
+        for name in [
+            "Rest (Recharges after a Short or Long Rest)",
+            "Rest (Recharge after a Short or Long Rest)",
+            "Bite",
+            "Odd (Recharge 9)",
+        ] {
+            assert!(printed_recharge(name).is_none(), "{name}");
+        }
+        assert_eq!(printed_uses("Charm (1/Day; Requires Soul Bag)"), Some(1));
+        assert_eq!(printed_uses("Resist (3/Day, or 4/Day in Lair)"), Some(3));
+        assert_eq!(printed_uses("Bite (2d6)"), None);
+        assert_eq!(printed_cost("Wing Attack (Costs 2 Actions)"), Some(2));
+        assert_eq!(
+            printed_budget("Legendary Action Uses: 3 (4 in Lair)."),
+            Some(3)
+        );
+        assert_eq!(
+            printed_budget("The lich can take 3 legendary actions, choosing below."),
+            Some(3)
+        );
+        assert_eq!(printed_budget("It can take two legendary actions."), None);
+    }
+
+    #[test]
+    fn a_dms_correction_wins_over_the_printed_counters() {
+        let action: Action = serde_json::from_value(json!(
+            {"id":"a","name":"Breath (Recharge 5–6)","text":"Fire."}
+        ))
+        .unwrap();
+        let printed = Policy::printed(&action, Cost::Action);
+        assert_eq!(printed.recharge.as_ref().map(|r| r.minimum), Some(5));
+        let mut actions = Actions::default();
+        actions.policies.insert(
+            "pack:a".into(),
+            Policy {
+                recharge: None,
+                ..printed
+            },
+        );
+        let manual: Actions =
+            serde_json::from_value(serde_json::to_value(&actions).unwrap()).unwrap();
+        assert!(manual.policies["pack:a"].recharge.is_none());
+    }
+
+    #[test]
+    fn every_bundled_legendary_creature_gets_a_budget() {
+        for text in [
+            include_str!("../../content/monster-packs/srd-5.1-monsters.json"),
+            include_str!("../../content/monster-packs/srd-5.2.1-monsters.json"),
+        ] {
+            let pack: Pack = serde_json::from_str(text).unwrap();
+            let missing: Vec<_> = pack
+                .monsters
+                .iter()
+                .filter(|m| !m.stats.legendary_actions.is_empty())
+                .filter(|m| {
+                    m.stats
+                        .details
+                        .as_ref()
+                        .and_then(|d| d.legendary_preamble.as_deref())
+                        .and_then(printed_budget)
+                        .is_none()
+                })
+                .map(|m| m.name.as_str())
+                .collect();
+            assert!(missing.is_empty(), "{missing:?}");
+        }
+    }
+
+    #[test]
+    fn an_unlisted_multiattack_is_recorded_as_the_attacks_it_names() {
+        let manual: Actions = serde_json::from_value(json!({"manual":[
+            {"id":"00000000-0000-0000-0000-00000000000a","name":"Multiattack","text":"Two bites."},
+            {"id":"00000000-0000-0000-0000-00000000000b","name":"Bite","text":"Hit."}
+        ]}))
+        .unwrap();
+        let record = |rule: &str, strike: &str| {
+            let input: ActionInput = serde_json::from_value(json!({
+                "id":Uuid::from_u128(1), "rule":rule, "note":"",
+                "strikes":[{"id":Uuid::from_u128(2), "rule":strike, "target":null,
+                    "target_note":"", "total":null, "outcome":"hit"}]
+            }))
+            .unwrap();
+            let mut actions = manual.clone();
+            actions.action = true;
+            actions
+                .record(None, &input, 1, true, &BTreeMap::new())
+                .is_ok()
+        };
+        assert!(record(
+            "manual:00000000-0000-0000-0000-00000000000a",
+            "manual:00000000-0000-0000-0000-00000000000b"
+        ));
+        // Any other action still records only itself.
+        assert!(!record(
+            "manual:00000000-0000-0000-0000-00000000000b",
+            "manual:00000000-0000-0000-0000-00000000000a"
+        ));
+    }
+
+    #[test]
+    fn a_breath_in_place_of_a_strike_spends_the_breath() {
+        let snapshot = |swaps: Value| -> Snapshot {
+            let action = |id: &str, name: &str| json!({"id":id, "name":name, "text":"Text."});
+            let mut multi = action("multi", "Multiattack");
+            for (key, value) in swaps.as_object().unwrap() {
+                multi[key] = value.clone();
+            }
+            serde_json::from_value(json!({
+                "revision":Uuid::nil(), "pack":{"id":"test", "edition":"Test", "source":"Test", "attribution":"Test"},
+                "monster":{"id":"beast", "name":"Beast", "stats":{"hp":10, "defenses":{"ac":10},
+                    "actions":[multi, action("claw", "Claw"),
+                        action("breath", "Breath (Recharge 5–6)"), action("roar", "Roar (2/Day)")]}}
+            }))
+            .unwrap()
+        };
+        let mut next = 0;
+        let mut record = |actions: &mut Actions,
+                          snapshot: &Snapshot,
+                          rule: &str,
+                          strikes: &[&str]| {
+            let mut id = || {
+                next += 1;
+                Uuid::from_u128(next)
+            };
+            let input = serde_json::from_value(json!({
+                "id":id(), "rule":format!("pack:{rule}"), "note":"",
+                "strikes":strikes.iter().map(|strike| json!({"id":id(), "rule":format!("pack:{strike}"),
+                    "target":null, "target_note":"", "total":null, "outcome":"table"})).collect::<Vec<_>>()
+            }))
+            .unwrap();
+            actions.action = true;
+            let edit = ActionEdit::Record { action: input };
+            actions
+                .edit(Some(snapshot), &edit, 1, true, &BTreeMap::new())
+                .is_ok()
+        };
+        let counter = |actions: &Actions, id: &str| actions.counters[&format!("pack:{id}")].clone();
+
+        let listed = snapshot(json!({"multiattack":["claw", "claw"],
+            "strike_options":[["breath", "roar"], ["breath", "roar"]]}));
+        let mut actions = Actions::default();
+        // One recharge ability can't fill two strikes, and a refused record spends nothing.
+        assert!(!record(
+            &mut actions,
+            &listed,
+            "multi",
+            &["breath", "breath"]
+        ));
+        assert!(actions.action && actions.counters.is_empty());
+        assert!(record(&mut actions, &listed, "multi", &["claw", "breath"]));
+        assert!(counter(&actions, "breath").spent);
+        assert!(!record(&mut actions, &listed, "multi", &["claw", "breath"]));
+        assert!(!record(&mut actions, &listed, "breath", &["breath"]));
+        assert!(record(&mut actions, &listed, "multi", &["claw", "claw"]));
+        // It recharges, or is corrected, like a breath used by itself.
+        let roll = ActionEdit::QueueRoll {
+            rule: "pack:breath".into(),
+            roll: Some(5),
+        };
+        assert!(actions
+            .edit(Some(&listed), &roll, 1, true, &BTreeMap::new())
+            .is_ok());
+        actions.boundary(Some(&listed), Reset::Start);
+        assert!(!counter(&actions, "breath").spent);
+        assert!(record(&mut actions, &listed, "breath", &["breath"]));
+        // Each strike takes one of the daily uses.
+        assert!(record(&mut actions, &listed, "multi", &["roar", "claw"]));
+        assert!(!record(&mut actions, &listed, "multi", &["roar", "roar"]));
+        assert_eq!(counter(&actions, "roar").remaining, Some(1));
+        let mut fresh = Actions::default();
+        assert!(record(&mut fresh, &listed, "multi", &["roar", "roar"]));
+        assert_eq!(counter(&fresh, "roar").remaining, Some(0));
+
+        // Without a printed list, the same ability again is another target of one use.
+        let unlisted = snapshot(json!({}));
+        let mut actions = Actions::default();
+        assert!(record(
+            &mut actions,
+            &unlisted,
+            "multi",
+            &["claw", "breath", "breath", "roar", "roar"]
+        ));
+        assert!(counter(&actions, "breath").spent);
+        assert_eq!(counter(&actions, "roar").remaining, Some(1));
+        assert!(!record(
+            &mut actions,
+            &unlisted,
+            "multi",
+            &["claw", "breath"]
+        ));
+        assert!(record(&mut actions, &unlisted, "roar", &["roar", "roar"]));
+        assert_eq!(counter(&actions, "roar").remaining, Some(0));
     }
 }

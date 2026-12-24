@@ -44,10 +44,11 @@ body, body.dm-page { background-image: none; }
 .action-tabs { border-bottom-color: var(--line-strong); }
 
 /* Buttons: flat, square-shouldered; one solid gold for the main action on screen. */
-.dm-primary, .gold-button:not(:disabled), #next-turn, #start-encounter, .party-template-send {
+.dm-primary, .gold-button:not(:disabled), #next-turn, #start-encounter, .party-template-send:not(:disabled), .party-offer-accept:not(:disabled) {
   background: var(--gold); border-color: var(--gold); color: var(--on-gold); font-weight: 700;
 }
-.dm-primary:hover:not(:disabled), .gold-button:hover:not(:disabled), #next-turn:hover:not(:disabled) {
+.dm-primary:hover:not(:disabled), .gold-button:hover:not(:disabled), #next-turn:hover:not(:disabled),
+:is(.party-template-send, .party-offer-accept, #start-encounter, #end-my-turn, .party-join button, .party-call > button:not([type=button])):hover:not(:disabled) {
   background: color-mix(in srgb, var(--gold) 82%, #fff); border-color: var(--gold);
 }
 .dm-primary:disabled { background: var(--surface); border-color: var(--line); color: var(--faint); }
@@ -127,7 +128,7 @@ h2 { font-size: 19px; }
 .dm-stat-details > summary { padding-inline: 0; }
 .dm-stat { background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 10px; }
 
-.dm-party-list { gap: 0; }
+.dm-party-list { gap: 0 24px; }
 .dm-member {
   background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0;
 }
@@ -170,7 +171,7 @@ h2 { font-size: 19px; }
 .option-badges > span { background: none; border-color: var(--line-strong); color: var(--muted); font-weight: 500; }
 .option-badges :is(.focus-badge, .row-quantity) { background: none; border-color: var(--line-strong); color: var(--text); }
 .option-badges .focus-badge { color: var(--violet); }
-.option-badges .unavailable-badge, .option-unavailable .row-quantity { background: none; border-color: var(--red); color: var(--red); }
+.option-badges .unavailable-badge { background: none; border-color: var(--red); color: var(--red); }
 
 .reference-card { background: none; border-width: 2px 0 0; border-radius: 0; border-color: var(--line-strong); padding-inline: 2px; }
 .journal-columns > div { border-radius: var(--round); }

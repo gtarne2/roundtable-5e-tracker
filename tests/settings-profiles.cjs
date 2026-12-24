@@ -88,7 +88,7 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   await hit(4);
   await page.locator("#dm-concentration").getByText("Rolled 11 + 5 = 16. Concentration holds.").waitFor(); // Troll CON 20
   await hit(40);
-  await page.locator("#dm-concentration").getByText("Rolled 11 + 5 = 16. Concentration breaks: clear it on their card.").waitFor();
+  await page.locator("#dm-concentration").getByText("Rolled 11 + 5 = 16. Concentration breaks.").waitFor();
 
   // The player sheet has its own profile.
   const invite = (await (await api(dm,"invite")).json()).invite;
