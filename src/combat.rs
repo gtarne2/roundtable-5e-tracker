@@ -750,7 +750,12 @@ impl CombatSheet {
             }
             option.cast_previews = preview.slots;
         } else if damage.is_none() && !summons {
-            let dice = dice_in(&text);
+            // Web's 2d4 is for webs that are set alight, not for casting it or being caught.
+            let own: String = text
+                .split_inclusive('.')
+                .filter(|sentence| !sentence.contains("exposed to fire"))
+                .collect();
+            let dice = dice_in(&own);
             if !dice.is_empty() {
                 option.detail("Dice in description", Some(dice.join(" · ")));
             }

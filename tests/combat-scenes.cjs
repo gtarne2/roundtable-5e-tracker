@@ -9,7 +9,7 @@ const buildScenes = require("../tools/build-combat-scenes.cjs");
 const sceneId = process.argv.includes("--skywell") ? "skywell" : "wishing-pool";
 const skywellWebgl = sceneId === "skywell" && process.argv.includes("--webgl");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-const js = ["launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-monsters",
+const js = ["launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-reminders", "launcher/dm-monsters",
   "launcher/dm-monster-assist", "launcher/dm-monster-actions", "launcher/dm-table",
   "src/combat/rules-search", "launcher/dm-rules", "src/combat/party"].map(file => read(file + ".js")).join("\n");
 // A second frame with no Wishing Pool markup, art or combat code. It runs
