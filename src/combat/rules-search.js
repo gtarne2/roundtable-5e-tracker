@@ -119,6 +119,7 @@ const rulesSearch = (() => {
     const all = entries.filter(e => e.kind === kind && nameKey(e.name) === k);
     return all.find(e => e.edition === edition) || all[0];
   };
+  const preferred = () => prefs().preferred;
   // Damaging save spells for the DM's "Damage several" form: base dice, dice per slot level
   // above the spell's own, damage type, save and what a success does.
   function saveSpells(edition) {
@@ -257,7 +258,7 @@ const rulesSearch = (() => {
     return {element: bar, value: () => ({kind: group.querySelector("[aria-checked=true]")?.dataset.kind || "all", edition: edition.value})};
   }
 
-  const api = {setLoader, ready, loaded, addPack, setEntries, search, get, find, saveSpells, renderDetail, resultButton,
+  const api = {setLoader, ready, loaded, addPack, setEntries, search, get, find, preferred, saveSpells, renderDetail, resultButton,
     filterBar, safeHtml, KIND_LABELS, sources: () => [...sources.values()], count: () => entries.length, nameKey};
   return api;
 })();
