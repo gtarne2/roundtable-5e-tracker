@@ -9,13 +9,32 @@ shots="$2"
 data="$HOME/Library/Application Support/Aurora Combat Tracker"
 mkdir -p "$shots"
 
-# Waits for a window with one of these buttons, takes a picture of it, and clicks the button.
+# Looks for a button in the windows of every osascript process, and clicks it when asked to. The
+# script that looks is an osascript process too, so "the first one" is not always the app's dialog.
+button() {
+    osascript - "$1" "$2" <<'SCRIPT'
+on run {wanted, act}
+    tell application "System Events"
+        repeat with candidate in (every process whose name is "osascript")
+            try
+                set found to first button of window 1 of candidate whose name is wanted
+                if act is "click" then click found
+                return true
+            end try
+        end repeat
+    end tell
+    return false
+end run
+SCRIPT
+}
+
+# Waits for a window with this button, takes a picture of it, and clicks the button.
 press() {
     local name="$1" picture="$2"
-    for _ in $(seq 40); do
-        if osascript -e 'tell application "System Events" to exists (first button of window 1 of (first process whose name is "osascript") whose name is "'"$name"'")' 2>/dev/null | grep -q true; then
+    for _ in $(seq 60); do
+        if button "$name" look 2>/dev/null | grep -q true; then
             screencapture -x "$shots/$picture.png" || true
-            osascript -e 'tell application "System Events" to click (first button of window 1 of (first process whose name is "osascript") whose name is "'"$name"'")' >/dev/null
+            button "$name" click >/dev/null
             return
         fi
         sleep 0.5

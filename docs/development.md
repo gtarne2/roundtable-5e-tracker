@@ -64,6 +64,7 @@ Use a check that reaches the affected entry point. Add only the neighboring chec
 | Settings profiles and defaults | `node tests/party-launcher.cjs --profiles` |
 | Roll for me and damage suggestions | `node tests/party-launcher.cjs --monster-assist`. Add `--assist` to the strike-window and damage suites to exercise their flows with it on. |
 | What each stat block ability asks for | `node tests/monster-abilities.cjs` reads every action in both bundled packs. It needs no app or browser. |
+| Rules words on hover (R161) | `cargo build --bins`, then `node tests/rule-words.cjs`. It checks the word finder on sample text and both bundled packs, then the card on an imported sheet. |
 | Turn reminders | `node tests/turn-reminders.cjs` reads stat blocks and spells without an app. `node tests/party-launcher.cjs --reminders` presses the answers on the DM screen, with a stand-in for a caster's sheet and for Owlbear's "who is inside" lists. `cargo test --locked --test turn_flow` covers a troll at 0 HP. |
 | Monster library or encounter snapshots | `node tests/party-launcher.cjs --monsters`. |
 | Smart TV page (R158) | `cargo build --bins`, then `node tests/smart-tv.cjs`. `TV_SHOTS=<folder>` saves screenshots. `TV_CHROME=<path>` also opens the page in an old Chromium; builds 60 (464701) and 69 (575458) from `chromium-browser-snapshots` stand in for 2019 and 2020 TVs. A unit test in `screen.rs` refuses script and CSS newer than Chrome 53. |
