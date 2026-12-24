@@ -7,6 +7,8 @@ default-run = "combat-sheet"
 
 [dependencies]
 indexmap = { version = "2", features = ["serde"] }
+# Reads the form fields of character sheet PDFs.
+lopdf = { version = "0.48", default-features = false }
 roxmltree = "0.21"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

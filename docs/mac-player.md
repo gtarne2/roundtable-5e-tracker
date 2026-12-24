@@ -1,6 +1,6 @@
 # Roundtable: 5e Tracker for Mac (players)
 
-This app lets a player on a Mac open their Aurora character sheet and join the DM's party.
+This app lets a player on a Mac open their character sheet and join the DM's party.
 The DM still hosts from the Windows app. Hosting a room from a Mac is not supported.
 
 ## What you need
@@ -8,7 +8,9 @@ The DM still hosts from the Windows app. Hosting a room from a Mac is not suppor
 - A Mac with macOS 11 (Big Sur) or later. Apple silicon and Intel both work.
 - Google Chrome (recommended). The sheet opens in Chrome when it is installed. Safari is used
   otherwise, and has not been tested.
-- Your character's Aurora save (`.dnd5e`), and the Aurora content folder it was built with.
+- Your character file. D&D Beyond, Foundry VTT, Fight Club 5e and Fantasy Grounds characters need
+  one exported file; see [Characters from other apps](../README.md#characters-from-other-apps).
+- For an Aurora character, the save (`.dnd5e`) and the Aurora content folder it was built with.
   Aurora itself only runs on Windows, so copy these from a PC that has Aurora:
   the save is usually in `Documents\5e Character Builder`, and the content is the
   `custom` folder next to it. Copy the whole folder.
@@ -33,8 +35,8 @@ step once.
 
 ## Joining a party
 
-1. Open the app. Choose your `.dnd5e` save, then **Choose folder…** for your content folder
-   (you can add more than one, in Aurora's load order). The app remembers these next time.
+1. Open the app. Choose your character file. For an Aurora save, then **Choose folder…** for your content
+   folder (you can add more than one, in Aurora's load order). The app remembers these next time.
 2. Choose **Join a party**, check your display name, and paste the invitation the DM copied
    from their dashboard (send it over Discord, text or email).
    Playing from a different home or network? Install [Tailscale](https://tailscale.com/download)
@@ -46,8 +48,8 @@ step once.
 Next session, open the app and choose **Rejoin last party** to return to the same room without
 a new invitation. **Play solo** opens the sheet without a party.
 
-To pick up changes to your character, copy the new `.dnd5e` over the old file, then use
-**Session → Refresh from Aurora** on the sheet.
+To pick up changes to your character, copy the new file over the old one, then use
+**Session → Refresh character** on the sheet.
 
 ## If something goes wrong
 

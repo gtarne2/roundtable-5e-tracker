@@ -38,6 +38,15 @@ struct CurrencyEdit {
 impl AuroraCurrency {
     pub(crate) const MAX: u32 = i32::MAX as u32;
 
+    /// Coins from a file that is not an Aurora save, so there is no save to write them back to.
+    pub(crate) fn balances_only(balances: [u32; DENOMINATIONS.len()]) -> Self {
+        Self {
+            balances: balances.map(|amount| Some(amount.min(Self::MAX))),
+            filename: String::new(),
+            parts: Arc::new([]),
+        }
+    }
+
     pub(super) fn read(xml: &str, build: Node<'_, '_>, path: &Path) -> Option<Self> {
         let input = unique_child(build, "input").ok()??;
         let currency = unique_child(input, "currency").ok()?;

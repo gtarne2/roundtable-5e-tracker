@@ -6,7 +6,7 @@
 //! while the sheet checks in. Hosting a room stays on the Windows launcher.
 
 use super::{Error, Launch, vault::Vault};
-use aurora_combat_tracker::preview;
+use aurora_combat_tracker::{import::EXTENSIONS, preview};
 use axum::{
     Router,
     body::Bytes,
@@ -248,7 +248,7 @@ impl Bridge {
         let destination = self.previews.join(format!("{}.html", built.profile));
         let mut state = self.state.lock().unwrap();
         if state.preview.as_ref().is_some_and(|p| p != &destination) {
-            return Err("The Aurora save resolved to a different tracker session.".into());
+            return Err("The character file resolved to a different tracker session.".into());
         }
         state.preview = Some(destination);
         state.pending = Some((revision.clone(), html.clone()));
@@ -354,20 +354,24 @@ fn choose_files(directory: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>, Err
             _ => return Ok(None),
         }
     }
-    let Some(save) = ask::file("Select your Aurora character (.dnd5e)")? else {
+    let prompt = "Select your character: an Aurora save (.dnd5e), a D&D Beyond PDF, or a file \
+        exported from Foundry VTT, Fight Club 5e or Fantasy Grounds";
+    let Some(save) = ask::file(prompt)? else {
         return Ok(None);
     };
-    if !save
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("dnd5e"))
-    {
-        return Err("Select an Aurora character save ending in .dnd5e".into());
+    let is = |known: &str| {
+        save.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(known))
+    };
+    if !EXTENSIONS.into_iter().any(is) {
+        return Err("Select a character file ending in .dnd5e, .pdf, .json or .xml".into());
     }
     let mut sources = Vec::new();
     let message = "Choose the folder with the Aurora content (XML) files this character uses. \
         On a Windows PC with Aurora it is Documents\\5e Character Builder\\custom. \
         Subfolders are included.";
-    loop {
+    // Only an Aurora save keeps its rules text in other files.
+    while is("dnd5e") {
         let more = if sources.is_empty() {
             ask::buttons(message, &["No content", "Choose folder…"])?
         } else {

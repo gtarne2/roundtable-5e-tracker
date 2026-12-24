@@ -603,7 +603,7 @@ async function main() {
         fs.writeFileSync(stagedXml, xmlBefore.replace("</elements>", `<element id="ID_TEST_ITEM_ROD" type="Magic Item" name="Signal Rod"><description><p>As an action, spend one charge for a custom light.</p></description><sheet usage="${nextCharges}/Day" /></element></elements>`));
         const beforeStage = fs.readFileSync(preview, "utf8");
         await openSession();
-        await session.getByRole("button", {name: "Refresh from Aurora"}).click();
+        await session.getByRole("button", {name: "Refresh character"}).click();
         await expectText(launched.locator("#import-changes li"), `Character name: ${beforeName} → ${nextName}`);
         await expectText(launched.locator("#import-changes li"), "Definition changed: Signal Rod");
         assert.equal(fs.readFileSync(preview, "utf8"), beforeStage);
@@ -613,7 +613,7 @@ async function main() {
         const applied = fs.readFileSync(preview, "utf8");
         fs.writeFileSync(stagedXml, "<elements>");
         await openSession();
-        await session.getByRole("button", {name: "Refresh from Aurora"}).click();
+        await session.getByRole("button", {name: "Refresh character"}).click();
         await expectText(launched.locator("#aurora-refresh-status"), "Refresh failed");
         assert.equal(fs.readFileSync(preview, "utf8"), applied);
         await session.getByRole("button", {name: "Close"}).click();

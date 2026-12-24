@@ -8,8 +8,8 @@ use std::{
 };
 
 use crate::{
-    aurora::import_character_with_content,
     combat::{CombatSheet, render_html_with_profile},
+    import::import_file,
 };
 
 /// A rendered sheet and the browser storage key it uses.
@@ -35,7 +35,7 @@ pub fn render(save: &Path, sources: &[PathBuf]) -> Result<Preview, Box<dyn std::
         }
     }
     let paths: Vec<_> = files.iter().map(PathBuf::as_path).collect();
-    let character = import_character_with_content(save, &paths)?;
+    let character = import_file(save, &paths)?;
     let sheet = CombatSheet::from_character(&character);
     let profile = profile_key(save)?;
     let html = render_html_with_profile(&sheet, &profile);

@@ -9,7 +9,7 @@ use super::{ActionGroup, CombatOption, CombatSheet, ConsumableAmount, OptionKind
 
 /// Sets the saved colour palette (R107) on `<html>`. The DM dashboard has the same line.
 /// R108: built by tools/build-rules-db.cjs; JSON with `</` escaped, safe inside a script block.
-const RULES_DB: &str = include_str!("../../content/rules/srd-rules.json");
+pub(crate) const RULES_DB: &str = include_str!("../../content/rules/srd-rules.json");
 const PALETTE_EARLY: &str = r#"<script>try{const p=localStorage.getItem("roundtable-palette-v1");if(p&&p!=="midnight")document.documentElement.dataset.palette=p}catch{}</script>"#;
 
 /// Renders a standalone preview without a network connection or client-side dependencies.
@@ -389,6 +389,11 @@ fn render_currency(html: &mut String, currency: Option<&AuroraCurrency>) {
             html.push_str(" placeholder=\"Unknown\"");
         }
         html.push_str("></label>");
+    }
+    // Only an Aurora save can be written back out.
+    if currency.filename.is_empty() {
+        html.push_str("</div></fieldset></form>");
+        return;
     }
     html.push_str("</div><div class=\"currency-save\"><button type=\"submit\">Export Aurora copy</button><p id=\"currency-save-status\" role=\"status\"></p></div></fieldset></form>");
     html.push_str("<script type=\"application/json\" id=\"aurora-currency-file\">[");
@@ -1152,7 +1157,7 @@ fn render_modifier(html: &mut String, name: &str, index: usize, roll: RollModifi
     html.push_str("</dl>");
     if roll.total().is_none() {
         html.push_str(
-            "<p class=\"roll-note\">Required Aurora data or rule inputs are unavailable.</p>",
+            "<p class=\"roll-note\">The character file does not hold everything this needs.</p>",
         );
     }
     html.push_str("</details>");
@@ -1172,7 +1177,7 @@ fn render_layout(html: &mut String, sheet: &CombatSheet) {
             <button type=\"button\" data-move=\"-1\" aria-label=\"Move {label} earlier\">↑</button>\
             <button type=\"button\" data-move=\"1\" aria-label=\"Move {label} later\">↓</button></li>").unwrap();
     }
-    html.push_str("</ul><form id=\"stat-settings\"><h2>Stat overrides</h2><p>Leave a field blank to use the Aurora value when available.</p><div class=\"stat-inputs\">");
+    html.push_str("</ul><form id=\"stat-settings\"><h2>Stat overrides</h2><p>Leave a field blank to use the value from your character file.</p><div class=\"stat-inputs\">");
     for (key, label) in [("hp", "HP"), ("ac", "Armor Class"), ("speed", "Speed")]
         .into_iter()
         .chain(SAVE_KEYS.into_iter().zip(ABILITIES))

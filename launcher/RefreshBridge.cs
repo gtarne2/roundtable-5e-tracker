@@ -64,7 +64,7 @@ internal sealed class RefreshBridge : IDisposable
             if (partyUrl != null) html = html.Replace("</head>", PartySession.CombatScenes() + "</head>");
             var destination = Path.Combine(previews, Path.GetFileName(generated));
             if (preview != null && preview != destination)
-                throw new InvalidOperationException("The Aurora save resolved to a different tracker session.");
+                throw new InvalidOperationException("The character file resolved to a different tracker session.");
             if (stopped) throw new InvalidOperationException("The refresh service has stopped.");
             DiscardStaged();
             var candidate = Path.Combine(previews, ".refresh-" + revision + ".tmp");

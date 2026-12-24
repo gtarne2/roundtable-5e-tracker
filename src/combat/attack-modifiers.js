@@ -57,7 +57,7 @@ const attackModifiers = (() => {
     note.textContent = bonus.damage
       ? `${signed(bonus.attack)} to hit and ${signed(bonus.damage)} damage`
       : `${signed(bonus.attack)} to spell attacks`;
-    select.title = "Use No extra bonus when this is on someone else or Aurora already included it.";
+    select.title = "Use No extra bonus when this is on someone else or your character file already included it.";
     label.append("Apply to my attacks", select, note);
     select.addEventListener("change", () => {
       const choice = select.value;

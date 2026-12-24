@@ -22,6 +22,8 @@ TARGETS = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwi
 NO_FILE_OK = {
     "MIT OR Apache-2.0": "Used under Apache-2.0; the full Apache-2.0 text is printed below.",
 }
+# Published without its license file, which is in this crate from the same repository.
+SAME_REPOSITORY = {"alloc-stdlib": "alloc-no-stdlib"}
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "unlicense")
 
 HEADER = """Roundtable: 5e Tracker: third-party notices
@@ -235,6 +237,11 @@ def render():
         lic = p.get("license") or "see license file"
         lines.append(f"{p['name']} {p['version']}  ({lic})")
         texts = license_texts(p)
+        sibling = SAME_REPOSITORY.get(p["name"])
+        if not texts and sibling:
+            texts = next(
+                (license_texts(q) for q in packages
+                 if q["name"] == sibling and q["repository"] == p["repository"]), [])
         if not texts:
             if lic not in NO_FILE_OK:
                 missing.append(p["name"])

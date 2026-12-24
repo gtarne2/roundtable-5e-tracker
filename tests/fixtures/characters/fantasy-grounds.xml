@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!-- A made-up cleric in the layout Fantasy Grounds exports. No rules text from any book. -->
+<root version="4.7" dataversion="20241002" release="8.1|CoreRPG:7">
+<character>
+<name type="string">Renée Holt</name>
+<abilities>
+<strength><bonus type="number">2</bonus><save type="number">2</save><saveprof type="number">0</saveprof><score type="number">14</score></strength>
+<dexterity><save type="number">3</save><saveprof type="number">0</saveprof><score type="number">16</score></dexterity>
+<constitution><save type="number">1</save><saveprof type="number">0</saveprof><score type="number">12</score></constitution>
+<intelligence><save type="number">0</save><saveprof type="number">0</saveprof><score type="number">10</score></intelligence>
+<wisdom><save type="number">6</save><saveprof type="number">1</saveprof><score type="number">16</score></wisdom>
+<charisma><save type="number">2</save><saveprof type="number">1</saveprof><score type="number">8</score></charisma>
+</abilities>
+<alignment type="string">Neutral Good</alignment>
+<background type="string">Acolyte</background>
+<race type="string">Human</race>
+<classes><id-00001><hddie type="dice">d8</hddie><level type="number">5</level><name type="string">Cleric</name><specialization type="string">Sample Domain</specialization>
+<shortcut type="windowreference"><class>reference_class</class><recordname>reference.classdata.cleric@Sample Module</recordname></shortcut></id-00001></classes>
+<coins><id-00001><amount type="number">12</amount><name type="string">GP</name></id-00001><id-00002><amount type="number">3</amount><name type="string">SP</name></id-00002></coins>
+<defenses><ac><total type="number">17</total></ac></defenses>
+<hp><total type="number">38</total><wounds type="number">5</wounds></hp>
+<initiative><total type="number">3</total></initiative>
+<perception type="number">16</perception>
+<profbonus type="number">3</profbonus>
+<senses type="string">Darkvision 60 ft.</senses>
+<speed><total type="number">30</total></speed>
+<skilllist>
+<id-00001><name type="string">Perception</name><prof type="number">1</prof><stat type="string">wisdom</stat><total type="number">6</total></id-00001>
+<id-00002><name type="string">Religion</name><prof type="number">2</prof><stat type="string">intelligence</stat><total type="number">6</total></id-00002>
+<id-00003><name type="string">Stealth</name><prof type="number">0</prof><misc type="number">1</misc><stat type="string">dexterity</stat><total type="number">4</total></id-00003>
+</skilllist>
+<languagelist><id-00001><name type="string">Common</name></id-00001><id-00002><name type="string">Celestial</name></id-00002></languagelist>
+<proficiencylist><id-00001><name type="string">Tool: Herbalism kit, Dice set</name></id-00001><id-00002><name type="string">Weapon: Simple weapons</name></id-00002></proficiencylist>
+<traitlist><id-00001><name type="string">Sample Resolve</name><source type="string">Human</source><text type="formattedtext"><p>Steady <b>under</b> fire.</p><list><li>One</li><li>Two</li></list></text></id-00001></traitlist>
+<featlist><id-00001><name type="string">Sample Feat</name><text type="formattedtext"><p>A made-up feat.</p></text></id-00001></featlist>
+<featurelist>
+<id-00001><name type="string">Channel Divinity</name><source type="string">Cleric</source><level type="number">2</level><text type="formattedtext"><p>Sample text.</p></text></id-00001>
+<id-00002><name type="string">Sample Blessing</name><source type="string"></source><text type="formattedtext"><h>Heading</h><p>A made-up domain feature.</p></text></id-00002>
+<id-00003><name type="string">Shelter</name><source type="string">acolyte</source><text type="formattedtext"><p>A made-up background feature.</p></text></id-00003>
+</featurelist>
+<inventorylist>
+<id-00001><carried type="number">2</carried><count type="number">1</count><isidentified type="number">1</isidentified><name type="string">Dagger</name><type type="string">Weapon</type><damage type="string">1d4 piercing</damage></id-00001>
+<id-00002><carried type="number">1</carried><count type="number">1</count><isidentified type="number">0</isidentified><name type="string">Ring of Secret Doom</name><nonid_name type="string">Plain silver ring</nonid_name><description type="formattedtext"><p>The GM has not told you this.</p></description></id-00002>
+<id-00003><carried type="number">1</carried><count type="number">3</count><isidentified type="number">1</isidentified><name type="string">Potion of Healing</name><type type="string">Potion</type></id-00003>
+</inventorylist>
+<weaponlist>
+<id-00001><attackbonus type="number">0</attackbonus><damagelist><id-00001><bonus type="number">0</bonus><dice type="dice">d4</dice><stat type="string">base</stat><type type="string">piercing</type></id-00001></damagelist><name type="string">Dagger</name><prof type="number">1</prof><properties type="string">Finesse, light, thrown (range 20/60)</properties><type type="number">0</type></id-00001>
+<id-00002><attackbonus type="number">0</attackbonus><damagelist><id-00001><bonus type="number">0</bonus><dice type="dice">d4</dice><stat type="string">base</stat><type type="string">piercing</type></id-00001></damagelist><name type="string">Dagger</name><prof type="number">1</prof><properties type="string">Finesse, light, thrown (range 20/60)</properties><type type="number">2</type></id-00002>
+<id-00003><attackbonus type="number">1</attackbonus><damagelist><id-00001><bonus type="number">1</bonus><dice type="dice">d6,d6</dice><stat type="string">base</stat><type type="string">bludgeoning,magic</type></id-00001><id-00002><bonus type="number">0</bonus><dice type="dice">d8</dice><stat type="string"></stat><type type="string">radiant</type></id-00002></damagelist><name type="string">Sample Maul</name><prof type="number">0</prof><properties type="string">Heavy, two-handed</properties><type type="number">0</type></id-00003>
+</weaponlist>
+<powergroup><id-00001><castertype type="string">memorization</castertype><name type="string">Spells (Cleric)</name><stat type="string">wisdom</stat><savemod type="number">1</savemod></id-00001><id-00002><name type="string">Cleric</name></id-00002></powergroup>
+<powermeta><spellslots1><max type="number">4</max></spellslots1><spellslots2><max type="number">3</max></spellslots2><spellslots3><max type="number">2</max></spellslots3><pactmagicslots1><max type="number">0</max></pactmagicslots1></powermeta>
+<powers>
+<id-00001><name type="string">Sacred Flame (60)</name><group type="string">Spells (Cleric)</group><level type="number">0</level><castingtime type="string">1 action</castingtime><components type="string">V, S</components><range type="string">60 feet</range><duration type="string">Instantaneous</duration><school type="string">Evocation</school><description type="formattedtext"><p>Sample text. The target makes a Dexterity saving throw.</p></description></id-00001>
+<id-00002><name type="string">Bless (C) =</name><group type="string">Spells (Cleric)</group><level type="number">1</level><prepared type="number">1</prepared><castingtime type="string">1 action</castingtime><components type="string">V, S, M (a sprinkling of sample water)</components><range type="string">30 feet</range><duration type="string">Concentration, up to 1 minute</duration><school type="string">Enchantment</school></id-00002>
+<id-00003><name type="string">Detect Magic</name><group type="string">Spells (Cleric)</group><level type="number">1</level><prepared type="number">0</prepared><ritual type="number">1</ritual><components type="string">V, S</components></id-00003>
+<id-00004><name type="string">Channel Divinity</name><group type="string">Cleric</group><level type="number">0</level><prepared type="number">1</prepared><usesperiod type="string">enc</usesperiod></id-00004>
+<id-00005><name type="string">Sample Rally</name><group type="string">Cleric</group><level type="number">0</level><prepared type="number">2</prepared></id-00005>
+<id-00006><name type="string">Potion of Healing</name><group type="string">Items</group><prepared type="number">3</prepared><usesperiod type="string">once</usesperiod></id-00006>
+</powers>
+</character>
+</root>
