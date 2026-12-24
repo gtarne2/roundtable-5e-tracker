@@ -145,6 +145,17 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
         c.bezierCurveTo(w * .3, y + bend, w * .6, y - bend, w, y + bend * .5); c.stroke();
       }
     }));
+    // The first tag or note on a new browser can stop the picture while Chrome prepares
+    // their shadows and blends, so both are painted once, all but unseen, at opening.
+    const rehearsal = document.createElement("div");
+    rehearsal.inert = true;
+    rehearsal.setAttribute("aria-hidden", "true");
+    rehearsal.style.cssText = "position:fixed;inset:0;overflow:hidden;opacity:.01;pointer-events:none";
+    rehearsal.innerHTML = `<section class="aloft cedar" data-side="foe" data-tie="left"><h1>Tag</h1>
+        <p class="health"><strong>10</strong></p><div class="carve"><input value="1"><button class="brand harm">Damage</button><button class="brand mend">Heal</button></div></section>
+      <section class="aloft washi"><h1>Note</h1><div class="run"><p>Note</p><div class="stamps"><button class="seal-stamp">Done</button></div></div></section>`;
+    document.querySelector("main").append(rehearsal);
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => rehearsal.remove(), 600)));
     document.addEventListener("pointerdown", event => {
       if (event.target.closest?.("button,.aloft,#scroll,#tools,input,label")) return;
       if (plaque) closePlaque();

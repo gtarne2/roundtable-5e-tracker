@@ -46,6 +46,8 @@ function distantLanterns(s) {
   const flotilla=new T.InstancedMesh(geo,mat,moorings.length);
   flotilla.frustumCulled=false;
   flotilla.layers.set(1);
+  // Its shader reads a colour for each lantern, even before the first one arrives.
+  flotilla.setColorAt(0,new T.Color());
   flotilla.count=0;
   scene.add(flotilla);
   const tile=new T.Object3D(),tint=new T.Color(),point=V();
@@ -55,7 +57,7 @@ function distantLanterns(s) {
   const haze=new T.InstancedMesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({
     map:s.lightMap,transparent:true,opacity:.57,depthWrite:false,blending:T.AdditiveBlending
   }),moorings.length);
-  haze.layers.set(1);haze.frustumCulled=false;haze.count=0;scene.add(haze);
+  haze.layers.set(1);haze.frustumCulled=false;haze.setColorAt(0,new T.Color());haze.count=0;scene.add(haze);
   function layout(previous,step){
     const old=boats;
     // A departing lantern rounds the left bank, then follows its own

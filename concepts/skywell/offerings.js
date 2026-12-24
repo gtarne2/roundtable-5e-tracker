@@ -172,7 +172,9 @@ function poolReactions(s){
   const particles=[petal,spark].map((shape,i)=>{
     const mat=new T.MeshBasicMaterial({side:T.DoubleSide,blending:i?T.AdditiveBlending:T.NormalBlending,transparent:!!i,depthWrite:!i});
     const batch=new T.InstancedMesh(shape,mat,capacity);
-    batch.frustumCulled=false;batch.count=0;batch.layers.set(1);
+    batch.frustumCulled=false;batch.layers.set(1);
+    // Coloured from the start, so the shader made at opening is the one a hit uses.
+    batch.setColorAt(0,new T.Color());batch.count=0;
     scene.add(batch);
     return batch;
   });
@@ -181,6 +183,7 @@ function poolReactions(s){
     map:s.lightMap,transparent:true,blending:T.AdditiveBlending,depthWrite:false
   }),18);
   halos.layers.set(1);halos.frustumCulled=false;
+  halos.setColorAt(0,new T.Color());halos.count=0;
   scene.add(halos);
   const temp=new T.Object3D(),color=new T.Color();
   function rise(age){

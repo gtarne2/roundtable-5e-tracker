@@ -662,6 +662,23 @@ function moonLens(s){
       gl_FragColor=vec4(color,1.);
     }`});
   screen.add(new T.Mesh(new T.PlaneGeometry(2,2),material));
+  // Chrome stops the picture to prepare a shader the first time it draws with it.
+  // So the opening frame draws everything once, hidden things too, and then the
+  // frame proper paints over it. A hit or a victory has nothing left to prepare.
+  let rehearsed=false;
+  function rehearse(){
+    const held=[];
+    scene.traverse(o=>{
+      held.push([o,o.visible,o.frustumCulled,o.count]);
+      o.visible=true;o.frustumCulled=false;
+      if(o.isInstancedMesh&&!o.count)o.count=1;
+    });
+    renderer.setRenderTarget(target);renderer.render(scene,camera);
+    for(const [o,visible,culled,count] of held){
+      o.visible=visible;o.frustumCulled=culled;
+      if(o.isInstancedMesh)o.count=count;
+    }
+  }
   return (focus,quality)=>{
     const {width,height}=renderer.domElement;
     const samples=quality>=.99?Math.min(4,renderer.capabilities.maxSamples):0;
@@ -672,6 +689,7 @@ function moonLens(s){
     target.setSize(width,height);
     uniforms.focus.value=focus;
     uniforms.pixel.value.set(1/width,1/height);
+    if(!rehearsed){rehearsed=true;rehearse()}
     renderer.setRenderTarget(target);renderer.render(scene,camera);
     renderer.setRenderTarget(null);renderer.render(screen,lens);
   };
