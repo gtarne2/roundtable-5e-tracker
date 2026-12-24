@@ -92,9 +92,9 @@ struct Saved {
     /// R152: the code phones join with while the DM has the phone page on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     phone_code: Option<String>,
-    /// R158: the DM has the table screen open to smart TVs.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    tv: bool,
+    /// R158: the port smart TVs open the table screen on, while the DM has that on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tv_port: Option<u16>,
 }
 #[derive(Deserialize)]
 struct Launch {
@@ -640,7 +640,7 @@ async fn start(
                         join_id: Uuid::new_v4(),
                         invites_open: false,
                         phone_code: None,
-                        tv: false,
+                        tv_port: None,
                     },
                     true,
                 )
@@ -668,7 +668,7 @@ async fn start(
                     join_id: Uuid::new_v4(),
                     invites_open: true,
                     phone_code: None,
-                    tv: false,
+                    tv_port: None,
                 },
                 true,
             )
@@ -727,7 +727,7 @@ async fn start(
         (Side::Host(host), Some(link)) => {
             let door = tv::Door::new(host.clone(), room, link.clone(), detached.clone());
             // As with phones, a resumed room keeps it and can start without it.
-            if host.lock().await.saved.tv
+            if host.lock().await.saved.tv_port.is_some()
                 && let Err(error) = door.open().await
             {
                 eprintln!("Smart TV page unavailable: {error}");

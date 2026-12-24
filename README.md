@@ -59,6 +59,8 @@ backups. To move an existing tracker session to an Aurora copy, open that copy a
 
 If your table uses paper maps or no map, press **Table screen** on the DM dashboard, drag the new window to a TV or projector and press **F**. It shows the round, whose turn it is, who is next and everyone's conditions. Hidden enemies read only "DM turn", and no HP numbers appear.
 
+A smart TV can open the same screen in its own web browser, with no cable. Press **Room → Smart TV** on the DM dashboard, turn it on, and type the address it shows into the TV's browser with the remote. The TV has to be on the same Wi-Fi, and any device on that Wi-Fi can open the page while it is on. Roku devices have no web browser.
+
 ## Play on a Mac
 
 The DM and players can each use a Mac with `Roundtable 5e Tracker.app`, and mix with Windows PCs in one room. [Download the latest Mac build](https://github.com/gtarne2/roundtable-5e-tracker/releases/download/dev-build-mac/Roundtable-5e-Tracker-Mac.zip), made by GitHub Actions from `dev`. It is unsigned, so the first launch needs one extra step. See [Roundtable for Mac](docs/mac-player.md).

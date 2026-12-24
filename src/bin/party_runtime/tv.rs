@@ -14,7 +14,7 @@ use axum::{
     routing::get,
 };
 use std::time::Instant;
-use tokio::{net::TcpListener, sync::Mutex, task::JoinHandle};
+use tokio::{net::TcpListener, sync::Mutex};
 
 /// Port 80 needs no number in the address. A Mac keeps it for the system, and another web server
 /// may have it.
@@ -40,7 +40,7 @@ struct Screen {
 #[derive(Clone)]
 pub struct Door {
     screen: Screen,
-    running: Arc<Mutex<Option<(SocketAddr, JoinHandle<()>)>>>,
+    running: Arc<Mutex<Option<SocketAddr>>>,
 }
 
 /// What the browser shows and sends as `Host`: port 80 goes unsaid.
@@ -49,6 +49,11 @@ fn shown(address: SocketAddr) -> String {
         80 => address.ip().to_string(),
         _ => address.to_string(),
     }
+}
+
+/// Tailscale's range (100.64.0.0/10), where a group playing remotely hosts. A TV can't join it.
+fn tailscale(address: SocketAddr) -> bool {
+    matches!(address, SocketAddr::V4(v4) if v4.ip().octets()[0] == 100 && v4.ip().octets()[1] & 0xC0 == 64)
 }
 
 impl Door {
@@ -73,21 +78,28 @@ impl Door {
 
     pub async fn status(&self) -> Value {
         let running = self.running.lock().await;
-        let Some((address, _)) = running.as_ref() else {
+        let on = self.screen.host.lock().await.saved.tv_port.is_some();
+        let Some(address) = running.as_ref().filter(|_| on) else {
             return json!({"on": false});
         };
         let seen = *self.screen.seen.lock().unwrap();
-        json!({"on": true, "address": shown(*address),
+        json!({"on": true, "address": shown(*address), "vpn": tailscale(*address),
             "watching": seen.is_some_and(|at| at.elapsed() < WATCHING)})
     }
 
     pub async fn open(&self) -> Result<Value, Error> {
         {
             let mut running = self.running.lock().await;
-            if running.is_none() {
-                let ip = self.screen.host.lock().await.saved.invite.endpoint.ip();
+            if let Some(address) = *running {
+                self.remember(Some(address.port())).await?;
+            } else {
+                let (ip, last) = {
+                    let saved = &self.screen.host.lock().await.saved;
+                    (saved.invite.endpoint.ip(), saved.tv_port)
+                };
                 let mut bound = None;
-                for port in PORTS {
+                // Last session's port first: the TV may still have the page open.
+                for port in last.into_iter().chain(PORTS) {
                     if let Ok(listener) = TcpListener::bind((ip, port)).await {
                         bound = Some(listener);
                         break;
@@ -95,23 +107,21 @@ impl Door {
                 }
                 let listener = bound.ok_or("This computer has no free port for the TV")?;
                 let address = listener.local_addr()?;
-                self.remember(true).await?;
+                self.remember(Some(address.port())).await?;
                 let app = routes(self.screen.clone(), shown(address));
-                let server = tokio::spawn(async move {
+                tokio::spawn(async move {
                     let _ = axum::serve(listener, app).await;
                 });
-                *running = Some((address, server));
+                *running = Some(address);
             }
         }
         Ok(self.status().await)
     }
 
+    /// The listener stays until the app ends and `guard` turns everyone away, so a TV left on the
+    /// page can say what happened, and turning it back on keeps the address.
     pub async fn close(&self) -> Result<Value, Error> {
-        // Connections already open outlive the listener; `guard` refuses them.
-        self.remember(false).await?;
-        if let Some((_, server)) = self.running.lock().await.take() {
-            server.abort();
-        }
+        self.remember(None).await?;
         *self.screen.seen.lock().unwrap() = None;
         Ok(json!({"on": false}))
     }
@@ -125,10 +135,10 @@ impl Door {
         Ok(json!({"ok": true}))
     }
 
-    async fn remember(&self, on: bool) -> Result<(), Error> {
+    async fn remember(&self, port: Option<u16>) -> Result<(), Error> {
         let mut host = self.screen.host.lock().await;
         let mut next = host.saved.clone();
-        next.tv = on;
+        next.tv_port = port;
         host.vault.save(&next)?;
         host.saved = next;
         Ok(())
@@ -145,7 +155,7 @@ fn routes(screen: Screen, address: String) -> Router {
             if host.and_then(|v| v.to_str().ok()) != Some(address.as_str()) {
                 return StatusCode::FORBIDDEN.into_response();
             }
-            if !screen.host.lock().await.saved.tv {
+            if screen.host.lock().await.saved.tv_port.is_none() {
                 return (StatusCode::NOT_FOUND, "The table screen is turned off").into_response();
             }
             next.run(request).await

@@ -168,17 +168,20 @@ async function main() {
   // The DM's computer restarts: the same address, and the TV carries on by itself.
   await dm.stop();
   await tv.getByText("Can't reach the DM's computer. Still trying.").waitFor();
+  const clear = () => tv.evaluate(() => document.getElementById("fight").lastElementChild.getBoundingClientRect().bottom <= document.getElementById("notice").getBoundingClientRect().top);
+  assert.ok(await clear(), "the notice covers nothing");
   await shot("3-lost");
   dm = await serve("resume");
   assert.equal((await dm.api("tv")).address, address, "a resumed room keeps the TV's address");
   await tv.getByText("Can't reach the DM's computer").waitFor({state: "hidden"});
 
   await dm.api("tv_off");
-  await assert.rejects(get(address, "/"), "the port is closed");
+  for (const route of ["/", "/state"]) assert.equal((await get(address, route)).status, 404, "nothing is served while it is off");
   assert.deepEqual(await dm.api("tv"), {on: false});
-  await tv.getByText("Can't reach the DM's computer").waitFor();
-  await dm.api("tv_on");
-  await tv.getByText("Can't reach the DM's computer").waitFor({state: "hidden"});
+  await tv.getByText("The DM turned this screen off").waitFor();
+  assert.equal(await tv.locator("#fight").isVisible(), false, "no old fight stays up");
+  assert.equal((await dm.api("tv_on")).address, address, "turning it back on keeps the address");
+  await until("the fight comes back", () => tv.locator("#fight").isVisible());
   await dm.api("end");
   await tv.getByText("The room has ended").waitFor();
   assert.deepEqual(errors, []);

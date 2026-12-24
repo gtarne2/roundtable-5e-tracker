@@ -90,7 +90,7 @@ ul, ol { list-style: none; }
 #moment-line { margin-top: calc(var(--u) * 3); font-size: calc(var(--u) * 6); font-weight: 500; color: var(--muted); }
 @keyframes moment { 0% { opacity: 0; transform: scale(1.04); } 8% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
 
-#notice { position: fixed; left: 50%; bottom: calc(var(--u) * 2.5); transform: translateX(-50%); display: flex; align-items: center; max-width: 94vw; padding: .5em 1em; background: var(--surface); border: 1px solid var(--line); border-radius: .4em; font-size: var(--small, 14px); color: var(--muted); white-space: nowrap; }
+#notice { position: fixed; left: 50%; bottom: calc(var(--u) * 2.5); transform: translateX(-50%); display: flex; align-items: center; max-width: 94vw; padding: .5em 1em; background: var(--surface); border: 1px solid var(--line); border-radius: .4em; font-size: var(--small, 14px); color: var(--muted); width: max-content; }
 #notice button { margin-left: 1em; font: inherit; font-weight: 700; color: var(--text); background: none; border: 1px solid var(--faint); border-radius: .3em; padding: .2em .8em; cursor: pointer; }
 body.idle #notice.hint { opacity: 0; pointer-events: none; }
 #notice.hint { transition: opacity .4s; }
@@ -98,6 +98,7 @@ body.idle #notice.hint { opacity: 0; pointer-events: none; }
 /* R158: across a room, a TV's notice needs the size of its labels. The remote is its button. */
 .tv #notice { font-size: calc(var(--u) * 3.4); }
 .tv #notice button { display: none; }
+body.noticed #fight { padding-bottom: calc(var(--u) * 12); }
 /* Behind the page: see stayOn(). */
 #awake { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -2; }
 #cover { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; background: var(--base); }
@@ -135,7 +136,7 @@ body.idle #notice.hint { opacity: 0; pointer-events: none; }
   <ul id="party"></ul>
 </section>
 <aside id="moment" hidden aria-live="assertive"><span id="moment-name"></span><span id="moment-line"></span></aside>
-<div id="notice" class="hint"><span id="notice-text">Drag this window to the TV or projector, then press F.</span><button type="button" id="full">Full screen</button></div>
+<div id="notice" class="hint"><span id="notice-text">Drag this window to the TV or projector, then press F. No cable? A smart TV can open it itself: on the dashboard, press Room, then Smart TV.</span><button type="button" id="full">Full screen</button></div>
 <script>
 "use strict";
 /*MOMENTS*/
@@ -318,6 +319,15 @@ function notice(problem) {
   $("notice").classList.toggle("hint", !problem);
   $("full").hidden = Boolean(problem);
   $("notice").hidden = !problem && (filled() || !canFill);
+  makeRoom();
+}
+/** A notice that stays, or any on a TV, gets its own strip so it never covers a turn. */
+function makeRoom() {
+  const isHint = $("notice").classList.contains("hint");
+  const shown = !$("notice").hidden && !(isHint && (!tv || document.body.classList.contains("idle")));
+  if (document.body.classList.contains("noticed") === shown) return;
+  document.body.classList.toggle("noticed", shown);
+  fit();
 }
 
 let last = "";
@@ -326,6 +336,8 @@ let heard = Date.now();
 const ask = () => new Promise((done, fail) => {
   setTimeout(() => fail(new Error("No answer")), 5000);
   fetch("state", { cache: "no-store" }).then((response) => {
+    // The DM pressed Turn off, and may turn it on again.
+    if (tv && response.status === 404) return '{"off":true}';
     if (!response.ok) throw new Error(response.status);
     return response.text();
   }).then(done, fail);
@@ -339,19 +351,21 @@ function update(text) {
   last = text;
   const view = JSON.parse(text);
   if (view.colors) palette(view.colors);
-  if (view.ended) {
+  if (view.ended || view.off) {
     $("fight").hidden = true;
     $("waiting").hidden = false;
-    $("waiting-line").textContent = "The room has ended";
+    $("waiting-line").textContent = view.off ? "The DM turned this screen off" : "The room has ended";
     fill($("party"), []);
   } else {
     draw(view);
     moments(view);
   }
   notice("");
-  if (view.ended) $("notice").hidden = true;
+  if (view.ended || view.off) $("notice").hidden = true;
 }
 function poll() {
+  // A TV may pause the video by itself, for one of its own menus.
+  if (tv) startVideo();
   ask().then(update).catch(() => {
     // One dropped request is nothing; a few seconds of them mean the helper has gone.
     if (Date.now() - heard < 4000) return;
@@ -396,14 +410,15 @@ if (tv) {
 addEventListener("keydown", (event) => { if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey) fullScreen(); });
 if (!tv) addEventListener("dblclick", fullScreen);
 for (const name of ["fullscreenchange", "webkitfullscreenchange"]) {
-  addEventListener(name, () => { if ($("notice").classList.contains("hint")) $("notice").hidden = filled() || !canFill; fit(); });
+  addEventListener(name, () => { if ($("notice").classList.contains("hint")) $("notice").hidden = filled() || !canFill; makeRoom(); fit(); });
 }
 
 let idle = null;
 function awake() {
   document.body.classList.remove("idle");
+  makeRoom();
   clearTimeout(idle);
-  idle = setTimeout(() => document.body.classList.add("idle"), tv ? 30000 : 4000);
+  idle = setTimeout(() => { document.body.classList.add("idle"); makeRoom(); }, tv ? 30000 : 4000);
 }
 addEventListener("pointermove", awake);
 addEventListener("keydown", awake);

@@ -597,7 +597,7 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   const el = id => document.getElementById(id);
   const dialog = el("dm-tv");
   if (!dialog) return;
-  let request, on = false, timer = null, latest = 0;
+  let request, on = false, timer = null, latest = 0, waiting = 0;
   function show(state) {
     on = Boolean(state.on);
     el("dm-tv-on").hidden = !on;
@@ -605,10 +605,13 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     const toggle = el("dm-tv-toggle");
     toggle.textContent = on ? "Turn off" : "Turn on";
     toggle.className = on ? "dm-danger-quiet" : "dm-primary";
-    if (!on) return;
+    if (!on) { waiting = 0; return; }
     el("dm-tv-address").textContent = state.address;
     const status = state.watching ? "The TV is showing the table screen." : "Waiting for the TV to open it.";
     if (el("dm-tv-status").textContent !== status) el("dm-tv-status").textContent = status;
+    waiting = state.watching ? 0 : waiting || Date.now();
+    el("dm-tv-help").hidden = !waiting || Date.now() - waiting < 30000 || state.vpn;
+    el("dm-tv-vpn").hidden = !state.vpn;
   }
   async function ask(action) {
     clearTimeout(timer);
@@ -620,7 +623,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     // A press overtook this check, so its answer is out of date.
     if (mine !== latest) return;
     if (state) show(state);
-    el("dm-tv-error").textContent = problem;
+    // A failed press keeps its message until the next one.
+    if (problem || action !== "tv") el("dm-tv-error").textContent = problem;
     el("dm-tv-toggle").disabled = false;
     if (dialog.open) timer = setTimeout(() => ask("tv"), 2000);
   }
@@ -629,6 +633,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   dialog.addEventListener("close", () => clearTimeout(timer));
   window.openSmartTv = send => {
     request = send;
+    waiting = 0;
+    el("dm-tv-error").textContent = "";
     dialog.showModal();
     ask("tv");
   };
