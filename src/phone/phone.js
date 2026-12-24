@@ -30,13 +30,43 @@ function uuid() {
 // The character lives on this phone. `received` holds what each of the DM's offers changed, so
 // a retried delivery never lands twice and a take-back reverses exactly what it did.
 const EMPTY = {credential: null, joined: false, name: "", hp: 0, max: 0, temp: 0, ac: null, init: null, class: "",
-  concentration: "", inspiration: false, conditions: [], saves: null, received: {}, takenBack: [], change: 0, last: {}};
+  concentration: "", inspiration: false, conditions: [], saves: null, received: {}, takenBack: [], change: 0, last: {},
+  copy: null, code: "", spent: ""};
 let me = load();
 function load() {
   try { return {...EMPTY, ...JSON.parse(localStorage.getItem(STORE) || "{}")}; } catch { return {...EMPTY}; }
 }
 function save() {
+  keepLink();
   try { localStorage.setItem(STORE, JSON.stringify(me)); return true; } catch { return false; }
+}
+
+// The page's address is #CODE, and #CODE~character once joined. An iPhone gives a page saved to
+// the home screen empty storage of its own and opens the address it was saved from, so the
+// character travels there (R159). Only a home-screen page reads it: a link sent to a friend
+// brings them the code and nothing else.
+const homeScreen = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const CARRIED = ["credential", "joined", "code", "name", "hp", "max", "temp", "ac", "init", "class", "concentration", "inspiration", "conditions", "saves"];
+let link = readLink();
+function readLink() {
+  const [, code = "", packed] = location.hash.match(/^#([0-9A-Za-z]{6})(?:~([\w-]+))?$/) || [];
+  let character = null;
+  try {
+    const bytes = Uint8Array.from(atob(packed.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    const read = JSON.parse(new TextDecoder().decode(bytes));
+    if (read.credential && Array.isArray(read.conditions)) character = Object.fromEntries(CARRIED.map(name => [name, read[name] ?? EMPTY[name]]));
+  } catch {}
+  return {code: code.toUpperCase(), character};
+}
+function keepLink() {
+  if (homeScreen) return;
+  let hash = link.code;
+  if (me.joined && me.code) {
+    const bytes = new TextEncoder().encode(JSON.stringify(Object.fromEntries(CARRIED.map(name => [name, me[name]]))));
+    hash = me.code + "~" + btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  // Safari refuses more than 100 changes in half a minute. The next save catches up.
+  try { if (location.hash.slice(1) !== hash) history.replaceState(null, "", location.pathname + (hash && "#" + hash)); } catch {}
 }
 // Another tab may have changed the character, so every change starts from what is stored.
 function update(change) {
@@ -67,13 +97,37 @@ async function deliver(request) {
   for (let attempt = 0; ; attempt++) {
     try { return await call(request, id); }
     catch (error) {
-      if (error.message === "Resume required") await call({kind: "resume"});
+      if (error.message === "Resume required") await takeSeat();
       else if (definite.test(error.message)) throw error;
       if (attempt === 3) throw new Error("Can't reach the DM's computer. Try again.");
       await wait(400 * (attempt + 1));
     }
   }
 }
+// One player can have two copies of this page with separate storage: the browser tab and the
+// home-screen icon. The room answers to the copy that resumed last, which gets the HP the other
+// one left off with. Tabs of one browser share their storage and count as one copy.
+let seated = false, elsewhere = false;
+const myCopy = () => load().copy || me.copy;
+async function takeSeat() {
+  const answer = await call({kind: "resume", copy: myCopy()});
+  seated = true;
+  const left = answer.left_off;
+  if (left) update(who => {
+    Object.assign(who, {hp: left.current_hp ?? who.hp, max: left.max_hp ?? who.max, temp: left.temporary_hp ?? 0, ac: left.effective_ac ?? null,
+      init: left.initiative_bonus ?? null, conditions: left.conditions || [], concentration: left.concentration || "",
+      inspiration: Boolean(left.inspiration), saves: left.death_saves || null});
+    who.change += 1;
+    return true;
+  });
+}
+function useHere() {
+  if (!elsewhere) return;
+  elsewhere = seated = false;
+  render();
+  poll();
+}
+$("elsewhere-here").onclick = useHere;
 async function refresh() {
   // From the first event the room answers at once. The loop below keeps its own place.
   view = await call({kind: "poll", cursor: 0});
@@ -98,7 +152,9 @@ async function poll() {
     polling = new AbortController();
     const patience = setTimeout(() => polling.abort(), 8000);
     try {
+      if (!seated) await takeSeat();
       const next = await call({kind: "poll", cursor}, uuid(), polling.signal);
+      if (next.holder && next.holder !== myCopy()) { elsewhere = true; render(); return; }
       view = next;
       cursor = next.cursor;
       online = true;
@@ -107,11 +163,9 @@ async function poll() {
       settle();
     } catch (error) {
       online = false;
-      if (error.message === "Membership unavailable") { me.joined = false; save(); view = null; render(); return; }
+      if (error.message === "Membership unavailable") { lost(); return; }
       if (error.message === "Room closed") { ended = true; render(); return; }
-      if (error.message === "Resume required") {
-        try { await call({kind: "resume"}); continue; } catch {}
-      }
+      if (error.message === "Resume required" && seated) { seated = false; continue; }
       render();
       if (!document.hidden) await wait(1200);
       else await wait(5000);
@@ -119,13 +173,17 @@ async function poll() {
   }
 }
 // A phone that slept may be holding a dead connection.
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !online) polling?.abort(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (elsewhere) useHere();
+  else if (!online) polling?.abort();
+});
 
 // What the DM sees: the same Vitals a character sheet shares.
 let sent = null, publishing = false, revision = 0;
 async function publish() {
   const session = view?.publication_session;
-  if (!session || !me.joined || publishing) return;
+  if (!session || !me.joined || publishing || elsewhere) return;
   const row = mine();
   const vitals = {current_hp: me.hp, max_hp: me.max || null, temporary_hp: me.temp, effective_ac: me.ac,
     initiative: row?.score ?? null, initiative_bonus: me.init, conditions: me.conditions, concentration: me.concentration || null,
@@ -137,7 +195,7 @@ async function publish() {
   try {
     // The clock keeps this ahead of what the page sent before a reload.
     revision = Math.max(revision + 1, Date.now());
-    await call({kind: "publish", session, revision, vitals});
+    await call({kind: "publish", session, revision, vitals, copy: myCopy()});
     await call({kind: "token", class: me.class}).catch(() => {});
     sent = signature;
   } catch {} // The next poll tries again.
@@ -278,12 +336,18 @@ const side = row => row.lair_turn ? "lair" : row.member_id ? "party" : row.score
 const enemies = () => rows().filter(row => side(row) === "enemy");
 const myTurn = () => view?.combat?.running && rows().find(row => row.id === view.combat.current && (row.key === "owner" || row.key.startsWith("companion:")));
 
+const ICON_HINT = homeScreen ? "" : /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
+  ? "For a Roundtable 5e icon on your Home Screen, tap Share (on some iPhones it is under ⋯), then Add to Home Screen."
+  : /Android/.test(navigator.userAgent) ? "For a Roundtable 5e icon on your Home screen, open the browser's ⋮ menu, then tap Add to Home screen." : "";
+$("icon-hint").textContent = ICON_HINT;
+
 let wasMyTurn = false, shownCurrent = null, orderKey = "", promptKey = "";
 function render() {
   $("join").hidden = me.joined || ended;
   $("ended").hidden = !ended;
-  $("game").hidden = !me.joined || ended;
-  if (!me.joined || ended) return;
+  $("elsewhere").hidden = !me.joined || ended || !elsewhere;
+  $("game").hidden = !me.joined || ended || elsewhere;
+  if (!me.joined || ended || elsewhere) return;
   const combat = view?.combat;
   const running = Boolean(combat?.running);
   // The room shares its log with players only once a fight has ended.
@@ -318,6 +382,7 @@ function render() {
   $("death-fail").querySelector("b").textContent = saves.failures + "/3";
   for (const id of ["death-pass", "death-fail", "death-stable"]) $(id).disabled = Boolean(saves.dead || saves.stable);
 
+  $("icon-hint").hidden = running || !ICON_HINT;
   renderOrder(combat, running);
   renderPrompts(combat);
 }
@@ -663,13 +728,20 @@ $("leave").onclick = async () => {
   view = null;
   showJoin();
 };
-$("ended-again").onclick = () => { ended = false; me.joined = false; me.credential = null; save(); view = null; showJoin(); };
+// The room is gone or gave up this seat, so its code is no use for the next one.
+function lost() {
+  Object.assign(me, {joined: false, spent: me.code});
+  save();
+  view = null;
+  showJoin();
+}
+$("ended-again").onclick = () => { ended = false; me.credential = null; lost(); };
 
 // Joining. The QR code carries the code after the #, so nobody types it.
 const joinForm = $("join");
-const linkCode = () => (location.hash.slice(1).match(/^[0-9A-Za-z]{6}$/) || [""])[0].toUpperCase();
 function showJoin() {
-  const fields = joinForm.elements, code = linkCode();
+  // A home-screen icon keeps the code it was saved with, which a new game doesn't take.
+  const fields = joinForm.elements, code = link.code === me.spent ? "" : link.code;
   fields.code.value = code;
   $("join-code-field").hidden = Boolean(code);
   fields.name.value = me.name;
@@ -677,7 +749,7 @@ function showJoin() {
   fields.ac.value = me.ac ?? "";
   render();
 }
-window.addEventListener("hashchange", () => { if (!me.joined) showJoin(); });
+window.addEventListener("hashchange", () => { link = readLink(); if (!me.joined) showJoin(); });
 joinForm.onsubmit = async event => {
   event.preventDefault();
   const fields = joinForm.elements, button = joinForm.querySelector("button");
@@ -689,14 +761,14 @@ joinForm.onsubmit = async event => {
     me.credential ||= uuid();
     // Kept before asking, so a lost reply finds the same seat again.
     save();
-    await deliver({kind: "join", code: fields.code.value, name});
+    const code = fields.code.value.trim().toUpperCase();
+    await deliver({kind: "join", code, name, copy: myCopy()});
     // A returning character keeps the HP it left with.
     const returning = me.name === name && me.max;
-    Object.assign(me, {joined: true, name, max, ac: whole(fields.ac, 0), hp: returning ? Math.min(me.hp, max) : max},
+    Object.assign(me, {joined: true, code, spent: "", name, max, ac: whole(fields.ac, 0), hp: returning ? Math.min(me.hp, max) : max},
       returning ? {} : {temp: 0, conditions: [], concentration: "", inspiration: false, saves: null, last: {}});
     if (!save()) notice("This phone isn't saving. Turn off private browsing to keep your HP.", {tone: "error"});
-    ended = false; cursor = 0; sent = null;
-    history.replaceState(null, "", location.pathname + location.hash);
+    ended = elsewhere = false; seated = true; cursor = 0; sent = null;
     render();
     poll();
   } catch (error) {
@@ -705,6 +777,27 @@ joinForm.onsubmit = async event => {
   } finally { button.disabled = false; }
 };
 
-if (me.joined && me.credential) { render(); poll(); }
-else showJoin();
+// The DM's computer can get a new address between games, and a browser then sees a new site: no
+// character, and a home-screen icon that leads nowhere. Its name stays the same, so a phone that
+// can reach it by name moves there before joining. Older Android phones can't, and stay.
+async function moveToName() {
+  $("finding").hidden = false;
+  const soon = new AbortController();
+  const patience = setTimeout(() => soon.abort(), 2000);
+  try {
+    const ask = async origin => (await fetch(origin + "/here", {cache: "no-store", signal: soon.signal})).json();
+    const {id, name} = await ask("");
+    if (!name || name === location.host || (await ask("http://" + name)).id !== id) return false;
+    location.replace("http://" + name + "/" + location.hash);
+    return true;
+  } catch { return false; }
+  finally { clearTimeout(patience); $("finding").hidden = true; }
+}
+(async () => {
+  if (homeScreen && link.character && !me.credential && !me.name) Object.assign(me, link.character);
+  me.copy ||= uuid();
+  save();
+  if (me.joined && me.credential) { render(); poll(); }
+  else if (homeScreen || me.name || !(await moveToName())) showJoin();
+})();
 })();

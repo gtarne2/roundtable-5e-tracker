@@ -556,6 +556,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     toggle.className = on ? "dm-danger-quiet" : "dm-primary";
     if (!on) return;
     el("dm-phones-address").textContent = state.address;
+    el("dm-phones-named").hidden = !state.name;
+    el("dm-phones-name").textContent = state.name || "";
     el("dm-phones-code").textContent = state.code;
     el("dm-phones-closed").hidden = state.invites_open;
     const svg = el("dm-phones-qr");
