@@ -166,18 +166,25 @@ function body(html) {
   edit(" if(!bOpen){if(sel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(sel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[sel],sel);bookPrev=sel;bookDirty=false}else turnTo(sel,sel>bookPrev?1:-1)}",
     " if(!bOpen){if(bookSel!==bookPrev){bookPrev=-1;bookDirty=true}}\n else if(bookSel!==bookPrev&&turnK<0){if(bookPrev<0){drawSpread(F[bookSel],bookSel);bookPrev=bookSel;bookDirty=false}else turnTo(bookSel,bookSel>bookPrev?1:-1)}");
   edit(" else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[sel],sel)}}", " else if(bookDirty&&bOpen){bookDirty=false;drawSpread(F[bookSel],bookSel)}}");
-  edit("function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o)return;", "function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o&&!(rtHistOn&&i===F.length)){bookPrev=i;bookDirty=true;return}");
+  edit("function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o)return;", "function turnTo(i,dir){if(turnK>=0)return;const o=F[i];if(!o&&!rtExtra(i)){bookPrev=i;bookDirty=true;return}");
   edit("if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){const n=F.length,j=(sel+(side=='L'?n-1:1))%n;sel=j;hud();return true}",
-    "if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)){bookStep(side=='L'?-1:1);return true}");
+    "if(cy>BPY-130&&(side=='L'?cx<240:cx>BPX-240)&&!bookHits.some(q=>q.side==side&&cx>=q.x0&&cx<=q.x1&&cy>=q.y0&&cy<=q.y1)){bookStep(side=='L'?-1:1);return true}");
   edit("if(hb){sel=hb.object.userData.i;sfx('clink',F[sel]);hud()}else bookDown()}", "if(hb){bookPage(F[hb.object.userData.i]);}else bookDown()}");
   edit("else if(e.key=='Enter'){setHP(F[sel],-bookAmt);sfx('scratch')}", "else if(e.key=='Enter'){bookHP('damage')}");
   edit("else if(e.key=='ArrowLeft'||e.key=='ArrowRight'){e.preventDefault();const n=F.length;sel=(sel+(e.key=='ArrowLeft'?n-1:1))%n;hud()}});",
     "else if(e.key=='ArrowLeft'||e.key=='ArrowRight'){e.preventDefault();bookStep(e.key=='ArrowLeft'?-1:1)}});");
 
+  edit("_bp.set(0,-.022,-.3)", "_bp.set(0,-.022,-.3+rtBookNear(dt))");
+
   // Lifting a bottle is a look, never a target or an action; masked turns stay on the sill.
   edit("function liftCard(o){", "function liftCardDemo(o){");
   // R125: the parchment's rows and the letters run on Roundtable's abilities, prompts and forms.
   edit("function useAbility(j,point){", "function useAbilityDemo(j,point){");
+  // A line has more than one place to tap (R143): the open book beside it, and More and Back share the footer.
+  edit("const rowAt=cy=>rows.findIndex(r=>cy>=r.y0&&cy<r.y1);", "const rowAt=(cy,cx)=>rows.findIndex(r=>cy>=r.y0&&cy<r.y1&&(!r.hit||cx>=r.hit.x0&&cx<r.hit.x1));");
+  edit("else r=hiddenFor(caster)?-1:rowAt(ph.cy)}", "else r=hiddenFor(caster)?-1:rowAt(ph.cy,ph.cx)}");
+  edit("else{const r=rowAt(ph.cy);if(r>=0)", "else{const r=rowAt(ph.cy,ph.cx);if(r>=0)");
+  edit("paperHLF.value.set(50/PW,(r.y0+4)/PH,(PW-50)/PW,(r.y1-4)/PH)", "paperHLF.value.set((r.hit?r.hit.x0:50)/PW,(r.y0+4)/PH,(r.hit?r.hit.x1:PW-50)/PW,(r.y1-4)/PH)");
   edit("function useSkill(s,point){", "function useSkillDemo(s,point){");
   edit("function ltDraw(L){", "function ltDrawDemo(L){");
   edit("function ltResult(L){", "function ltResultDemo(L){");

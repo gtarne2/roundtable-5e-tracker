@@ -14,6 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
     path::Path,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 use wire::*;
@@ -74,7 +75,12 @@ pub struct RoomService {
     /// Rooms whose DM shows Bloodied (R135). The dashboard sends the choice again after a
     /// restart, so it stays in memory; until then nobody sees it.
     bloodied: BTreeSet<Uuid>,
+    /// When the DM's map bridge last asked for each room's table (R140). Memory only.
+    mapped: BTreeMap<Uuid, Instant>,
 }
+
+/// A bridge that has not asked for this long is closed, matching the dashboard's "Linked".
+const MAP_QUIET: Duration = Duration::from_secs(15);
 
 /// One linked token's spot, from the DM's tabletop extension.
 #[derive(Debug, Clone, Deserialize)]
@@ -122,6 +128,7 @@ impl RoomService {
             inside: BTreeMap::new(),
             spots: BTreeMap::new(),
             bloodied: BTreeSet::new(),
+            mapped: BTreeMap::new(),
         })
     }
 
@@ -351,6 +358,14 @@ impl RoomService {
                 .then(|| self.live[&(room_id, id)].publication_session),
             combat: (room.mode == HostMode::Dm).then(|| {
                 let mut combat = room.combat(id, dm);
+                // R140: sheets offer a map template by default only while a map is there.
+                if self
+                    .mapped
+                    .get(&room_id)
+                    .is_some_and(|at| at.elapsed() < MAP_QUIET)
+                {
+                    combat["map_linked"] = true.into();
+                }
                 if !dm {
                     self.add_statuses(&room, room_id, id, &mut combat);
                 }
@@ -411,6 +426,41 @@ impl RoomService {
         Ok(serde_json::json!({"room_id": room_id, "encounter": encounter}))
     }
 
+    /// R153: the DM's table screen, a page players read on a TV or projector. Only the DM's
+    /// own helper may ask, and everything in the answer is safe to show the table.
+    pub fn screen_view(
+        &self,
+        principal: Principal,
+        room_id: Uuid,
+    ) -> Result<serde_json::Value, PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        let mut view = room.fight.screen_view(self.bloodied.contains(&room_id));
+        if let Some(rows) = view["rows"].as_array_mut() {
+            for row in rows.iter_mut().filter(|row| row["kind"] == "player") {
+                if let Some(vitals) = self.row_vitals(room_id, row) {
+                    add_sheet_status(row, vitals);
+                }
+                if let Some(row) = row.as_object_mut() {
+                    row.remove("member_id");
+                }
+            }
+        }
+        // Who is at the table, for the screen between fights.
+        let dm = room.identity(Principal::LocalHost)?;
+        view["party"] = serde_json::json!(
+            room.members
+                .iter()
+                .filter(|(id, m)| m.active && **id != dm)
+                .map(|(_, m)| m.name.as_str())
+                .collect::<Vec<_>>()
+        );
+        Ok(view)
+    }
+
     /// The vitals the player in this row shares, if any.
     fn row_vitals(&self, room_id: Uuid, row: &serde_json::Value) -> Option<&Vitals> {
         let member = row["member_id"].as_str()?.parse::<Uuid>().ok()?;
@@ -420,6 +470,11 @@ impl RoomService {
             }
             Publication::PartyNameOnly => None,
         }
+    }
+
+    /// The DM's map bridge asked for this room's table just now (R140).
+    pub fn saw_map(&mut self, room_id: Uuid) {
+        self.mapped.insert(room_id, Instant::now());
     }
 
     /// The DM's Bloodied setting (R91), which also covers the players' turn lists (R135).

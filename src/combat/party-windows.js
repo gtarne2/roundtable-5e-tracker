@@ -8,7 +8,10 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
   const forms = document.createElement("div");
   section.append(status, correction, forms);
   section.hidden = true;
-  panel.append(section);
+  // A question waiting for this player belongs on the Encounter rail, not in the Party window.
+  const rail = document.getElementById("party-calls");
+  if (rail) rail.before(section);
+  else panel.append(section);
   const answers = {
     attack:{pass:"Pass", hit:"Hit", miss:"Miss"},
     magic_missile:{pass:"Pass", hit:"Damage applies", miss:"Damage prevented"},
@@ -17,7 +20,7 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
   const headings = {
     attack:"Does the attack hit?",
     magic_missile:"Does Magic Missile deal damage?",
-    save:"What was the saving throw result?"
+    save:"The DM asks for your save"
   };
   const key = window => "window:" + window.id + "/" + window.version;
   const reactionKey = option => JSON.stringify([option.key, option.pool]);
@@ -68,10 +71,11 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
 
   function makeCard(window, question, {room_id: room, self_id: player}, number, received) {
     const form = document.createElement("form");
-    form.className = "focus-form party-card party-question";
+    form.className = "focus-form party-card party-call party-question";
     form.dataset.windowId = window.id;
     const heading = document.createElement("strong");
-    heading.textContent = "Question " + number + " · " + headings[question];
+    const save = question === "save";
+    heading.textContent = (save ? "" : "Question " + number + " · ") + headings[question];
     form.append(heading);
     if (received) {
       form.append(" · Reply saved. Sending to the DM.");
@@ -86,20 +90,36 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
       return node;
     }
     const choice = document.createElement("select");
+    // No preselected answer: one stray click must not send one.
+    choice.required = true;
+    const unanswered = new Option("Choose", "", true, true);
+    unanswered.disabled = true;
+    choice.add(unanswered);
     for (const [value, label] of Object.entries(answers[question])) choice.add(new Option(label, value));
-    field("Table answer", choice);
     const reaction = document.createElement("select");
     reaction.required = true;
     reaction.add(new Option("No reaction", noReaction));
-    const reactionField = field("Use reaction", reaction);
-    const submit = document.createElement("button");
-    submit.textContent = "Send reply";
+    // A save has no reaction to spend, so each answer is its own button.
+    const saveButtons = save ? [["save_success", "Saved"], ["save_failure", "Failed"], ["pass", "No answer"]]
+      .map(([value, label]) => {
+        const button = Object.assign(document.createElement("button"), {type: "button", textContent: label});
+        button.onclick = () => reply(value);
+        return button;
+      }) : [];
+    let reactionField, submit;
+    if (!save) {
+      field("Answer", choice);
+      reactionField = field("Use reaction", reaction);
+      submit = document.createElement("button");
+      submit.textContent = "Send reply";
+    }
+    const buttons = save ? saveButtons : [submit];
     const reactionStatus = document.createElement("p");
     reactionStatus.hidden = true;
     reactionStatus.id = "party-reaction-status-" + number;
     reactionStatus.setAttribute("role", "status");
     reaction.setAttribute("aria-describedby", reactionStatus.id);
-    form.append(submit, reactionStatus);
+    form.append(...buttons, reactionStatus);
 
     let reactions = [];
     let reactionSignature;
@@ -118,6 +138,7 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
         reaction.prepend(placeholder);
       }
       reaction.value = needsChoice ? "" : chosen;
+      if (save) return;
       reactionStatus.hidden = !needsChoice;
       reactionStatus.textContent = needsChoice
         ? "That reaction or spell slot is no longer available. Choose an available reaction or No reaction." : "";
@@ -131,16 +152,19 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
         reactionField.hidden = true;
       }
     };
-    form.onsubmit = async event => {
+    form.onsubmit = event => {
       event.preventDefault();
+      if (!save && choice.value) reply(choice.value);
+    };
+    async function reply(answer) {
       if (busy || !reaction.value) return;
       const selected = reactions.find(option => reactionKey(option) === reaction.value);
-      const answer = choice.value;
       if (selected && answer === "pass") {
         status.textContent = "Choose the outcome after the reaction, or pass without spending it.";
         return;
       }
-      busy = submit.disabled = true;
+      busy = true;
+      for (const button of buttons) button.disabled = true;
       try {
         await previewEncounter.withWriter(async () => {
           if (restoreEpoch !== previewEncounter.restoreEpoch()) throw Error("A backup was restored. Resume the party from the launcher.");
@@ -165,10 +189,11 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
         status.textContent = error.message === "Window no longer open"
           ? "This window has closed. Give the DM your ruling at the table." : error.message;
       } finally {
-        busy = submit.disabled = false;
+        busy = false;
+        for (const button of buttons) button.disabled = false;
         await refresh();
       }
-    };
+    }
     return {form, number, received, updateReactions};
   }
 

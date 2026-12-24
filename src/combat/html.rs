@@ -390,7 +390,7 @@ fn render_currency(html: &mut String, currency: Option<&AuroraCurrency>) {
         }
         html.push_str("></label>");
     }
-    html.push_str("</div><div class=\"currency-save\"><button class=\"gold-button\" type=\"submit\">Export Aurora copy</button><p id=\"currency-save-status\" role=\"status\"></p></div></fieldset></form>");
+    html.push_str("</div><div class=\"currency-save\"><button type=\"submit\">Export Aurora copy</button><p id=\"currency-save-status\" role=\"status\"></p></div></fieldset></form>");
     html.push_str("<script type=\"application/json\" id=\"aurora-currency-file\">[");
     json_string(html, &currency.filename);
     html.push_str(",[");
@@ -665,7 +665,9 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
         }
         html.push_str("</span>");
     } else if let Some(cost) = detail("Cost").or_else(|| detail("Uses")) {
-        html.push_str("<span class=\"option-badge\">");
+        html.push_str("<span class=\"option-badge\" data-option-uses=\"");
+        escape(html, cost);
+        html.push_str("\">");
         escape(html, cost);
         html.push_str("</span>");
     }
@@ -680,10 +682,11 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
         .or_else(|| detail("Save DC").map(|value| format!("DC {value}")));
     let damage = detail("Damage").or_else(|| detail("Dice in description"));
     let healing = detail("Healing").map(|value| format!("{value} healing"));
+    let temporary = detail("Temporary HP").map(|value| format!("{value} temp HP"));
     for (index, value) in roll
         .as_deref()
         .into_iter()
-        .chain(damage.or(healing.as_deref()))
+        .chain(damage.or(healing.as_deref()).or(temporary.as_deref()))
         .enumerate()
     {
         if index != 0 {
@@ -742,6 +745,9 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
         roll_attribute(html, "data-spell-save", Some(&save.attribute()));
     }
     roll_attribute(html, "data-damage-type", spell.damage_type);
+    if spell.upcasts_damage {
+        html.push_str(" data-upcasts-damage");
+    }
     if let Some((dice, kind)) = &spell.extra_damage {
         roll_attribute(html, "data-extra-damage", Some(&format!("{dice} {kind}")));
     }
@@ -1438,7 +1444,7 @@ fn escape_with_damage_icon(html: &mut String, text: &str) {
                 "<span class=\"ri\" data-icon=\"{name}\" role=\"img\" aria-label=\"{name}\" title=\"{name}\"></span>"
             )
             .unwrap();
-            escape(html, &text[at + name.len()..]);
+            escape_with_damage_icon(html, &text[at + name.len()..]);
         }
         None => escape(html, text),
     }

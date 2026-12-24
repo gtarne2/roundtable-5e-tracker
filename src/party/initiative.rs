@@ -39,6 +39,24 @@ impl Enemy {
             (Some(hp), Some(max)) if hp > 0 && u64::from(hp) * 2 <= u64::from(max))
     }
 
+    /// R151: a creature at 0 HP that isn't dead yet, because it dies only if it starts its turn
+    /// there and doesn't regenerate (a troll). It keeps its turn until the DM marks it Dead.
+    fn may_regenerate(&self) -> bool {
+        let marked_dead = self
+            .conditions
+            .split([',', ';', '\n'])
+            .any(|name| name.trim().eq_ignore_ascii_case("dead"));
+        !marked_dead
+            && self.template.as_deref().is_some_and(|template| {
+                template.monster.stats.traits.iter().any(|entry| {
+                    entry
+                        .text
+                        .to_lowercase()
+                        .contains("dies only if it starts its turn with 0 hit points")
+                })
+            })
+    }
+
     /// Condition names for map markers: the free-text list (split on commas, semicolons and
     /// new lines) and the timers still running, without duplicates, in that order.
     pub fn marker_conditions(&self) -> Vec<String> {
@@ -839,17 +857,17 @@ fn monster_rows(
                     template: Some(Box::new(template.clone())),
                     timers: vec![],
                 }),
-                actions: Actions::default(),
+                actions: Actions::for_snapshot(Some(template)),
             }
         })
         .collect())
 }
 
-/// An enemy at 0 HP. Its turn is skipped (R102). Players and companions at 0 HP keep their
+/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R151). Players and companions at 0 HP keep their
 /// turns, for death saves.
 fn defeated(rows: &[Row], row: &Row) -> bool {
     match &row.actor {
-        Participant::Enemy(e) => e.hp == Some(0),
+        Participant::Enemy(e) => e.hp == Some(0) && !e.may_regenerate(),
         // R111: a lair acts only while its creature is up.
         Participant::Lair(lair) => lair
             .owner
@@ -1822,6 +1840,59 @@ impl Fight {
                 _ => None,
             })
             .collect()
+    }
+
+    /// R153: the table screen's view, in initiative order. It is shown to the players, so it
+    /// holds only what their own turn lists do: a hidden enemy reads "DM turn" and carries no
+    /// alias, condition or status, and no HP number, score or stat block is included. Player
+    /// rows carry `member_id` for the caller to add shared sheet statuses and then remove.
+    pub fn screen_view(&self, bloodied: bool) -> Value {
+        let statuses = self.enemy_statuses(bloodied);
+        let rows: Vec<Value> = self
+            .position
+            .rows
+            .iter()
+            .map(|row| match &row.actor {
+                Participant::Enemy(enemy) => {
+                    let mut view = json!({
+                        "id": row.id, "kind": "enemy", "revealed": enemy.revealed,
+                        "name": if enemy.revealed { enemy.alias.as_str() } else { "DM turn" },
+                        // Turns at 0 HP are skipped, so the screen needs this even when hidden.
+                        "down": enemy.hp == Some(0),
+                    });
+                    for (key, value) in statuses.get(&row.id).into_iter().flatten() {
+                        view[key] = value.clone();
+                    }
+                    if enemy.revealed
+                        && enemy.hp == Some(0)
+                        && let Some(felled) = self.felled(row.id)
+                    {
+                        view["felled"] = felled;
+                    }
+                    view
+                }
+                Participant::Player { member, name, .. } => json!({
+                    "id": row.id, "kind": "player", "member_id": member, "name": name,
+                }),
+                Participant::Companion { name, .. } => json!({
+                    "id": row.id, "kind": "companion", "name": name,
+                }),
+                Participant::Lair(lair) => {
+                    let public = self.lair_public(lair);
+                    let mut view = json!({
+                        "id": row.id, "kind": "lair", "revealed": public,
+                        "name": if public { "Lair" } else { "DM turn" },
+                        "down": defeated(&self.position.rows, row),
+                    });
+                    if public && let Some(action) = lair.this_round(self.position.round) {
+                        view["action"] = json!(action);
+                    }
+                    view
+                }
+            })
+            .collect();
+        json!({"fight": self.id, "running": self.running, "round": self.position.round,
+            "current": self.position.current, "rows": rows})
     }
 
     /// Map-facing projection for the DM's virtual tabletop link (Owlbear Rodeo): row IDs,
@@ -3352,7 +3423,10 @@ impl Fight {
                         matches!(r.actor, Participant::Enemy(_) | Participant::Lair(_))
                     });
                     for row in &mut saved.rows {
-                        row.actions = Actions::default();
+                        row.actions = Actions::for_snapshot(match &row.actor {
+                            Participant::Enemy(enemy) => enemy.template.as_deref(),
+                            _ => None,
+                        });
                         if let Participant::Lair(lair) = &mut row.actor {
                             lair.used.clear();
                         }
@@ -3404,6 +3478,11 @@ impl Fight {
                     SaveKind::Roster => self.position = saved,
                     SaveKind::Prepared => {
                         saved.assign_fresh_ids();
+                        for row in &mut saved.rows {
+                            if let Participant::Enemy(enemy) = &row.actor {
+                                row.actions.seed_legendary(enemy.template.as_deref());
+                            }
+                        }
                         if self.running {
                             if rows.len() + saved.rows.len() > MAX_IMPORT_ROWS {
                                 return Err(Rejection::InvalidInput);

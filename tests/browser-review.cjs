@@ -56,7 +56,9 @@ async function main() {
     assert.equal(await rail.evaluate((node) => node.clientWidth), railWidth);
     const turnActions = await cannon.locator('[data-companion-action="economy"]').boundingBox();
     const remove = await cannon.locator('[data-companion-action="remove"]').boundingBox();
-    assert.equal(turnActions.y, remove.y);
+    const edit = await cannon.locator('[data-companion-action="edit"]').boundingBox();
+    assert.equal(edit.y, remove.y);
+    assert.ok(turnActions.y < remove.y);
     const hp = Number((await cannon.locator("meter").getAttribute("value")));
     assert.ok(hp > 0);
     await cannon.getByLabel("HP adjustment").fill(String(hp));
@@ -124,6 +126,7 @@ async function main() {
     await companionForm.getByLabel("Name", {exact: true}).fill("Round owl");
     await companionForm.getByLabel("Current HP").fill("6");
     await companionForm.getByLabel("Maximum HP").fill("6");
+    await page.locator("#companion-more").evaluate(node => node.open = true);
     await companionForm.getByLabel("Remaining duration").fill("2");
     await companionForm.getByLabel("Turn", {exact: true}).selectOption("separate");
     await companionForm.getByLabel("Companion initiative").fill("9");
@@ -179,6 +182,7 @@ async function main() {
     await houndSummary.click();
     await hound.getByText("With owner",{exact:true}).waitFor();
     await hound.getByRole("button",{name:"Edit Warden Hound",exact:true}).click();
+    await page.locator("#companion-more").evaluate(node => node.open = true);
     await companionForm.getByLabel("Command costs").fill("Uses the owner's action (table note)");
     await companionForm.getByRole("button",{name:"Save companion"}).click();
     await hound.getByText("Uses the owner's action (table note)").first().waitFor();

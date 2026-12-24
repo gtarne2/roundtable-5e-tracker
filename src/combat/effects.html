@@ -7,7 +7,7 @@
     <button type="button" data-dialog="dawn-dialog">Advance to dawn</button>
     <form id="effect-clock" class="focus-form">
       <label>Elapsed game time <input name="elapsed" type="number" min="1" max="4294967295" value="1" required></label>
-      <label for="effect-clock-unit">Game time unit</label>
+      <label for="effect-clock-unit" class="visually-hidden">Game time unit</label>
       <select id="effect-clock-unit" name="unit"><option value="1">Seconds</option><option value="60">Minutes</option><option value="3600">Hours</option><option value="rounds">Rounds (6 seconds each)</option></select>
       <button>Advance game time</button>
     </form>
@@ -26,7 +26,8 @@
     <div class="focus-form"><label>Effect preset <select name="preset"></select></label><button type="button" id="save-effect-preset">Save as preset</button><button type="button" id="delete-effect-preset">Delete preset</button></div>
     <p id="effect-preset-feedback" role="status"></p>
     <div class="companion-fields">
-      <label>Effect name <input name="name" maxlength="120" placeholder="Berserk" required></label>
+      <label>Effect name <input name="name" maxlength="120" placeholder="Berserk" list="effect-conditions" autocomplete="off" required></label>
+      <datalist id="effect-conditions"><option>Blinded</option><option>Charmed</option><option>Deafened</option><option>Exhaustion</option><option>Frightened</option><option>Grappled</option><option>Incapacitated</option><option>Invisible</option><option>Paralyzed</option><option>Petrified</option><option>Poisoned</option><option>Prone</option><option>Restrained</option><option>Stunned</option><option>Unconscious</option></datalist>
       <label>Type <select name="category"><option value="effect">Effect</option><option value="condition">Condition</option></select></label>
       <div><label for="effect-target">Applies to</label><select id="effect-target" name="target"></select></div>
       <div><label for="effect-kind">Ends after</label>

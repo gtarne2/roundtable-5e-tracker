@@ -810,3 +810,16 @@ fn players_see_conditions_and_bloodied_on_revealed_enemies_only() {
     assert_eq!(row["stable"], false);
     assert!(row.get("hp_fraction").is_none());
 }
+
+#[test]
+fn the_combat_view_says_when_a_map_is_linked() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    room_with_wolves(&mut service, room);
+    let linked = |service: &RoomService| {
+        service.poll(PLAYER, room, 0).unwrap().combat.unwrap()["map_linked"] == json!(true)
+    };
+    assert!(!linked(&service));
+    service.saw_map(room);
+    assert!(linked(&service));
+}

@@ -19,7 +19,7 @@ const csc=path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.3
 const harness=path.join(pkg,"PartyHarness.exe");
 const dmAssets=["html","js","css"].map(ext=>"/resource:"+path.join(root,"launcher","dm-dashboard."+ext)+",dm-dashboard."+ext);
 dmAssets.push("/resource:"+path.join(scratch,"combat-scenes.html")+",combat-scenes.html");
-for (const file of ["dm-initiative.js","dm-monsters.js","dm-monster-assist.js","dm-monster-actions.js","dm-table.js","dm-rules.js"]) dmAssets.push("/resource:"+path.join(root,"launcher",file)+","+file);
+for (const file of ["dm-initiative.js","dm-monsters.js","dm-monster-assist.js","dm-monster-actions.js","dm-reminders.js","dm-table.js","dm-rules.js"]) dmAssets.push("/resource:"+path.join(root,"launcher",file)+","+file);
 for (const file of ["rules-search.js","rules-search.css","fonts.css","theme.css"]) dmAssets.push("/resource:"+path.join(root,"src","combat",file)+","+file);
 execFileSync(csc,["/nologo","/main:PartyHarness","/out:"+harness,"/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Web.Extensions.dll","/resource:"+path.join(root,"src","combat","party.js")+",party.js",...dmAssets,...["tests/PartyHarness.cs","launcher/TrackerLauncher.cs","launcher/RefreshBridge.cs","launcher/PartySession.cs"].map(f=>path.join(root,f))],{cwd:root});
 const processes=new Map(), profiles=[];
@@ -249,9 +249,10 @@ async function reviewOffers(host, hostPage, guest, guestPage, invite) {
     ["Saved-table cure","Restore and apply","Restore and decline"].includes(offer.source));
   for (const offer of stale) await command(guest,active.room_id,"claim",offer.offer_id);
   await session(guestPage).locator("#import-session").setInputFiles({name:"baseline.json",mimeType:"application/json",buffer:baseline});
-  await session(guestPage).getByRole("button",{name:"Replace current tracker session"}).click();
-  await guestPage.waitForLoadState();
-  if (!await session(guestPage).evaluate(el=>el.open)) await reopen(guestPage);
+  // The sheet reloads after a restore; wait for the new page, not the one already loaded.
+  await Promise.all([guestPage.waitForEvent("load"),
+    session(guestPage).getByRole("button",{name:"Replace current tracker session"}).click()]);
+  await reopen(guestPage);
   await party(guestPage).getByText(/Party detached/).waitFor();
   await expectHp(guestPage,17,9);
   assert.equal((await readEnvelope(guestPage)).partyDelivery.receipts[receiptId],true);
@@ -413,6 +414,10 @@ async function main(){
     await require("./monster-assist.cjs")({launch,pageFor,api});
     return;
   }
+  if (process.argv.includes("--reminders")) {
+    await require("./turn-reminders.cjs")({launch,pageFor,open,api});
+    return;
+  }
   if (process.argv.includes("--profiles")) {
     await require("./settings-profiles.cjs")({launch,pageFor,open,api});
     return;
@@ -521,7 +526,7 @@ async function main(){
   await assert.rejects(launch("guest","join",encode({...different,room:parsed.room})),/identity changed/i);
   await assert.rejects(launch("fresh","join",encode({...parsed,endpoint:different.endpoint})),/identity/i);
   guestPage.on("dialog",d=>d.accept());await guestPage.getByRole("button",{name:"Leave party"}).click();
-  await guestPage.getByText("Left party",{exact:true}).waitFor();
+  await guestPage.locator("#party-controls").getByText("Left party",{exact:true}).waitFor();
   await hostPage.getByRole("button",{name:"Open invitations"}).click();
   await hostPage.getByRole("button",{name:"Copy invite"}).waitFor();
   const replacement=(await (await api(host,"invite")).json()).invite;

@@ -1,8 +1,12 @@
+#[cfg(not(windows))]
+mod host;
 mod lan;
 mod monster_library;
 mod owlbear;
+mod phone;
 pub mod player;
 mod rules;
+mod screen;
 mod vault;
 use aurora_combat_tracker::party::initiative::FightEdit;
 use aurora_combat_tracker::party::interruptions::{Reply, WindowRef};
@@ -84,6 +88,9 @@ struct Saved {
     credential: Uuid,
     join_id: Uuid,
     invites_open: bool,
+    /// R152: the code phones join with while the DM has the phone page on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    phone_code: Option<String>,
 }
 #[derive(Deserialize)]
 struct Launch {
@@ -116,6 +123,10 @@ struct Local {
     detached: Arc<AtomicBool>,
     publication_revision: Arc<AtomicU64>,
     owlbear: Option<owlbear::Link>,
+    /// R153: the read-only table screen's own key and address.
+    screen_key: String,
+    screen_url: String,
+    phones: Option<phone::Door>,
 }
 
 #[derive(Deserialize)]
@@ -196,6 +207,13 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
             Ok(json!({"state":"Party detached. Resume from the launcher.","ended":true}))
         } else {
             Err("Resume the party from the launcher".into())
+        };
+    }
+    // R153: the table screen is for DM rooms, which are the ones with a map link.
+    if action == "screen" {
+        return match s.owlbear {
+            Some(_) => Ok(json!({"url": s.screen_url})),
+            None => Err("The table screen is for DM rooms".into()),
         };
     }
     if action == "clock" {
@@ -293,6 +311,15 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     op
                 )?))
             }
+        };
+    }
+    // R152: the phone page, from the dashboard's Room menu.
+    if matches!(action, "phones" | "phones_on" | "phones_off") {
+        let door = s.phones.as_ref().ok_or("Phones join DM rooms")?;
+        return match action {
+            "phones_on" => door.open().await,
+            "phones_off" => door.close().await,
+            _ => Ok(door.status().await),
         };
     }
     if status["ended"] == true {
@@ -394,6 +421,8 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     let mut next = h.saved.clone();
                     next.invites_open = action == "rotate";
                     next.invite.secret = Uuid::new_v4();
+                    // The old phone code stops working with the old invitation.
+                    next.phone_code = next.phone_code.map(|_| phone::new_code());
                     h.vault.save(&next)?;
                     h.saved = next;
                     return Ok(json!({"ok":true}));
@@ -595,6 +624,7 @@ async fn start(
                         credential: Uuid::new_v4(),
                         join_id: Uuid::new_v4(),
                         invites_open: false,
+                        phone_code: None,
                     },
                     true,
                 )
@@ -621,6 +651,7 @@ async fn start(
                     credential: Uuid::new_v4(),
                     join_id: Uuid::new_v4(),
                     invites_open: true,
+                    phone_code: None,
                 },
                 true,
             )
@@ -661,9 +692,24 @@ async fn start(
         }
         _ => None,
     };
+    let phones = match &side {
+        Side::Host(host) if role == "dm" => {
+            let door = phone::Door::new(host.clone());
+            // A resumed room keeps its phones. The DM can still start without them.
+            if host.lock().await.saved.phone_code.is_some()
+                && let Err(error) = door.open().await
+            {
+                eprintln!("Phone page unavailable: {error}");
+            }
+            Some(door)
+        }
+        _ => None,
+    };
     let cap = Uuid::new_v4().to_string();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let url = format!("http://{}/{cap}", listener.local_addr()?);
+    let screen_key = Uuid::new_v4().to_string();
+    let screen_url = format!("http://{}/screen/{screen_key}/", listener.local_addr()?);
     let monster_library = (role == "dm").then(|| directory.join("monster-library.sqlite3"));
     let bestiary = Arc::new(std::sync::Mutex::new(Value::Null));
     let sources = cfg.bestiary;
@@ -680,6 +726,7 @@ async fn start(
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
         .merge(monster_library::routes())
         .merge(rules::routes())
+        .merge(screen::routes())
         .with_state(Local {
             cap,
             side,
@@ -692,6 +739,9 @@ async fn start(
             detached: Arc::new(AtomicBool::new(false)),
             publication_revision: Arc::new(AtomicU64::new(0)),
             owlbear,
+            screen_key,
+            screen_url,
+            phones,
         });
     let server = async move {
         axum::serve(listener, app).await?;

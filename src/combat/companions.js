@@ -196,7 +196,14 @@ const companionControls = (() => {
     const parent = byId(inSidebar ? "companion-roster-home" : "companion-roster-body");
     const roster = byId("companions");
     if (roster.parentElement !== parent) parent.append(roster);
+    for (const [id, {element}] of rendered) openHere(element, id);
     setCollapsed();
+  }
+  // Cards start open on the Companions page and closed in the sidebar; each place keeps its own choice.
+  function openHere(card, id) {
+    card.dataset.viewDisclosure = (inSidebar ? "companion:" : "companion-page:") + id;
+    card.open = !inSidebar;
+    sessionView.restoreDisclosure(card);
   }
   function showCard(id) {
     const card = rendered.get(id)?.element;
@@ -266,16 +273,21 @@ const companionControls = (() => {
     const panel = node("details");
     panel.className = "companion-card";
     panel.dataset.companionId = card.id;
-    panel.dataset.viewDisclosure = "companion:" + card.id;
-    panel.open = old?.open || false;
-    if (!old) sessionView.restoreDisclosure(panel);
+    openHere(panel, card.id);
+    if (old) panel.open = old.open;
     const hp = card.currentHp == null
       ? card.maxHp == null ? "HP unavailable" : card.maxHp + " max HP"
       : "HP " + card.currentHp + (card.maxHp == null ? "" : " / " + card.maxHp);
     const summary = node("summary");
     summary.dataset.pickCompanion = card.id;
     const stats = [hp, card.temporary > 0 ? "+" + card.temporary + " temp HP" : "", card.armor ? "AC " + card.armor : ""];
-    summary.append(node("strong", card.name), node("small", stats.filter(Boolean).join(" · ")));
+    const line = node("small", stats.filter(Boolean).join(" · "));
+    if (card.currentHp === 0) {
+      const down = node("span", hp);
+      down.className = "companion-down";
+      line.replaceChildren(down, line.textContent.slice(hp.length));
+    }
+    summary.append(node("strong", card.name), line);
     if (card.maxHp > 0 && card.currentHp != null) {
       const health = node("meter");
       health.max = card.maxHp;
@@ -293,21 +305,23 @@ const companionControls = (() => {
         : duration.amount + (duration.amount === 1 ? " round" : " rounds");
       chips.append(node("span", remaining + " left"));
     }
-    if (state.progress?.current === "companion:" + card.id) chips.append(node("span", "Current turn"));
+    if (state.progress?.current === "companion:" + card.id) panel.setAttribute("aria-current", "true");
     for (const item of chips.children) item.className = "status-chip";
     chips.append(...effectControls.indicators(effects, 3));
     if (chips.childElementCount) summary.append(chips);
     const controls = node("div");
     controls.className = "companion-card-actions companion-card-toolbar";
     controls.append(button("Edit", "edit", "Edit " + card.name), button("Duplicate", "duplicate", "Duplicate " + card.name));
-    if (available(card)) controls.append(button("Turn actions", "economy", "Track turn actions: " + card.name));
     const remove = button("Remove", "remove", "Remove " + card.name);
     remove.className = "danger-outline";
     controls.append(remove);
+    const turn = node("div");
+    turn.className = "companion-card-actions";
+    if (available(card)) turn.append(button("Turn actions", "economy", "Track turn actions: " + card.name));
     if (duration.unit === "rounds" && duration.amount > 0 && available(card)) {
-      controls.append(button("−1 round", "advance", "Advance one round: " + card.name));
+      turn.append(button("−1 round", "advance", "Advance one round: " + card.name));
     }
-    panel.append(summary, controls, hpControls(card));
+    panel.append(summary, hpControls(card));
 
     if (command) {
       const row = node("div");
@@ -327,8 +341,10 @@ const companionControls = (() => {
       row.append(node("dt", label), node("dd", value));
       details.append(row);
     }
+    if (card.attacks) panel.append(disclosure("Attacks", node("p", card.attacks), expanded));
+    if (turn.childElementCount) panel.append(turn);
     panel.append(details);
-    for (const [label, value] of [["Attacks", card.attacks], ["Abilities", card.abilities], ["Other stats", card.stats]]) {
+    for (const [label, value] of [["Abilities", card.abilities], ["Other stats", card.stats]]) {
       if (value) panel.append(disclosure(label, node("p", value), expanded));
     }
     panel.append(disclosure("Resources and charges", resourceControls(card), expanded));
@@ -346,8 +362,9 @@ const companionControls = (() => {
     }
     status.append(effectButtons);
     panel.append(disclosure("Conditions and effects", status, expanded));
+    panel.append(controls);
     for (const section of panel.querySelectorAll("[data-companion-section]")) {
-      section.dataset.viewDisclosure = panel.dataset.viewDisclosure + ":" + section.dataset.companionSection;
+      section.dataset.viewDisclosure = "companion:" + card.id + ":" + section.dataset.companionSection;
       if (!old) sessionView.restoreDisclosure(section);
     }
     return panel;
@@ -402,6 +419,14 @@ const companionControls = (() => {
     return amount > 0 && amount <= 0xffffffff ? {unit: kind === "round" ? "rounds" : "seconds", amount} : null;
   }
 
+  function nextName(name) {
+    const base = name.replace(/ \d+$/, "").slice(0, 76);
+    const taken = new Set(previewEncounter.current().companions?.cards.map((card) => card.name));
+    let number = 2;
+    while (taken.has(base + " " + number)) number += 1;
+    return base + " " + number;
+  }
+
   function openEditor(values, id = null) {
     edit = { id, templateId: values.templateId || null, resources: values.resources };
     const duration = timer(values);
@@ -412,6 +437,9 @@ const companionControls = (() => {
       form.elements.namedItem(name).value = (name === "remaining" ? duration.amount : values[name]) ?? (name === "turn" ? "owner" : "");
     }
     turnFields();
+    // Open the fold only when something in it is already set.
+    byId("companion-more").open = ["duration", "remaining", "command", "stats"].some(name => form.elements.namedItem(name).value !== "")
+      || form.elements.turn.value === "separate" || (!isCannon(values) && form.elements.zeroHp.value === "vanish");
     editor.showModal();
   }
 
@@ -517,7 +545,7 @@ const companionControls = (() => {
     if (action === "edit") openEditor(card, id);
     else if (action === "economy") actionEconomy.open(`companion:${id}`);
     else if (action === "duplicate") openEditor({
-      ...card, currentHp: card.maxHp, temporary: 0,
+      ...card, name: nextName(card.name), currentHp: card.maxHp, temporary: 0,
       ...(templates.has(card.templateId) ? {timerUnit: templates.get(card.templateId).timerUnit, remaining: templates.get(card.templateId).remaining} : {}),
       resources: card.resources?.map((entry) => ({...entry, remaining: entry.capacity})),
     });

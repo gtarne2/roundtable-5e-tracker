@@ -173,6 +173,10 @@ impl Link {
     pub fn markers(&self) -> Value {
         json!(*self.markers.lock().unwrap())
     }
+    /// The same choices for the table screen (R153), with the defaults until they arrive.
+    pub fn marker_settings(&self) -> TokenMarkers {
+        self.markers.lock().unwrap().unwrap_or_default()
+    }
     /// The dashboard's Settings changed (or it just opened): the extension follows on its next poll.
     pub fn set_markers(&self, markers: TokenMarkers) -> Value {
         *self.markers.lock().unwrap() = Some(markers);
@@ -313,6 +317,7 @@ async fn api(
     let result = match action.as_str() {
         "status" => Ok(json!({"room_id": link.room, "role": "dm", "paired": true})),
         "table" => table(&host.service, link.room).map(|mut view| {
+            host.service.saw_map(link.room);
             view["selected"] = link.selection();
             view["markers"] = link.markers();
             view

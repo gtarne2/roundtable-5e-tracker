@@ -1,18 +1,20 @@
-# Roundtable: 5e Tracker for Mac (players)
+# Roundtable: 5e Tracker for Mac
 
-This app lets a player on a Mac open their Aurora character sheet and join the DM's party.
-The DM still hosts from the Windows app. Hosting a room from a Mac is not supported.
+This app lets a DM host the table from a Mac, and lets a player open their Aurora character sheet
+and join a party. Macs and Windows PCs can share one room.
 
 ## What you need
 
 - A Mac with macOS 11 (Big Sur) or later. Apple silicon and Intel both work.
-- Google Chrome (recommended). The sheet opens in Chrome when it is installed. Safari is used
-  otherwise, and has not been tested.
-- Your character's Aurora save (`.dnd5e`), and the Aurora content folder it was built with.
+- Google Chrome, or a browser built on the same engine: Opera, Edge, Brave, Vivaldi or Arc. The app
+  opens in your Mac's default browser when it is one of these, and in Chrome otherwise. Chrome is the
+  one we test with. Safari and Firefox are untested. Stay with one browser, because your HP and other
+  changes are saved in it.
+- Everyone on the same Wi-Fi network (or see [Tailscale](https://tailscale.com/download) below).
+- **Players only:** your character's Aurora save (`.dnd5e`), and the Aurora content folder it was built with.
   Aurora itself only runs on Windows, so copy these from a PC that has Aurora:
   the save is usually in `Documents\5e Character Builder`, and the content is the
   `custom` folder next to it. Copy the whole folder.
-- The same Wi-Fi network as the DM's PC.
 
 ## Install and first launch
 
@@ -31,17 +33,44 @@ The DM still hosts from the Windows app. Hosting a room from a Mac is not suppor
 macOS remembers this, so later launches open normally. A new version of the app needs the same
 step once.
 
+## Hosting as the DM
+
+1. Open the app and choose **Host as DM**. You don't need a character file.
+2. Check your name and click **Host**. If the Mac is on more than one network, pick the one your
+   players use: **Wi-Fi** at one table, or **Tailscale** when people play from different homes.
+3. The DM dashboard opens in the browser. Click **Copy invite** and send it to your players. They
+   choose **Party… → Join** on Windows, or **Open my character → Join a party** on a Mac.
+4. If macOS asks whether Roundtable may accept incoming connections, click **Allow**. It only asks
+   when the Mac's firewall is on.
+
+The room keeps running in the background, and the Mac won't fall asleep by itself while it does.
+Closing the lid still puts it to sleep and disconnects the players.
+
+- **Closed the dashboard by accident?** Open the app, choose **Host as DM**, then **Open the dashboard**.
+- **Finished?** Do the same and choose **Stop hosting**. The room also stops by itself once
+  everyone has left and the dashboard has been closed for half an hour.
+- **Next session:** choose **Resume last room** to get the same players and fights back. If the
+  app says the Mac's address changed, send a fresh invitation.
+
+5etools monsters are imported from the dashboard's **Monster library**, and stay there. Owlbear
+Rodeo pairs with the code on the dashboard, the same as on Windows. Use Chrome for Owlbear.
+
 ## Joining a party
 
-1. Open the app. Choose your `.dnd5e` save, then **Choose folder…** for your content folder
+1. Open the app and choose **Open my character**. Choose your `.dnd5e` save, then **Choose folder…** for your content folder
    (you can add more than one, in Aurora's load order). The app remembers these next time.
 2. Choose **Join a party**, check your display name, and paste the invitation the DM copied
    from their dashboard (send it over Discord, text or email).
+   If macOS asks to let Roundtable find devices on your local network, click **Allow**. If joining
+   failed while it was asking, open the app and join again.
    Playing from a different home or network? Install [Tailscale](https://tailscale.com/download)
    and join the DM's tailnet first, then paste the invitation as usual.
 3. Your sheet opens in the browser and connects to the DM. The app has no window of its own:
    it keeps running in the background while the sheet is open, and quits by itself about five
    minutes after you close the sheet.
+
+To play a fight in a scene such as Skywell, choose it under **Combat scene** in the sheet's
+settings, then **Open scene**. Scenes need a party.
 
 Next session, open the app and choose **Rejoin last party** to return to the same room without
 a new invitation. **Play solo** opens the sheet without a party.
@@ -52,13 +81,15 @@ To pick up changes to your character, copy the new `.dnd5e` over the old file, t
 ## If something goes wrong
 
 - **"Could not connect" / stays on Reconnecting:** check you are on the same Wi-Fi as the DM, and
-  that the DM's Windows firewall allows the Roundtable party helper (other players on PCs need the
-  same). If you are not on the DM's network, everyone (DM included) needs to be signed in to the
+  that the DM's firewall allows Roundtable (on a Mac: **System Settings → Network → Firewall →
+  Options**; on Windows: the Roundtable party helper). On your own Mac, check **System Settings →
+  Privacy & Security → Local Network**. If you are not on the DM's network, everyone (DM included) needs to be signed in to the
   DM's [Tailscale](https://tailscale.com/download) network, and the DM must host on the Tailscale
   adapter. See the multiplayer section of the main [README](../README.md).
 - **"Invalid invitation" or "Incompatible party version":** ask the DM for a fresh invitation,
-  and make sure your Mac app and the DM's Windows app come from the same build.
-- Errors also go to `~/Library/Application Support/Aurora Combat Tracker/player-service.log`.
+  and make sure your app and the DM's come from the same build.
+- Errors also go to `~/Library/Application Support/Aurora Combat Tracker/player-service.log`,
+  or `dm-service.log` when hosting.
 - Your party bindings, previews and settings live in
   `~/Library/Application Support/Aurora Combat Tracker` (the folder keeps the app's old name).
   Unlike Windows, macOS has no DPAPI here, so the party binding file is protected by file permissions (only your user can read it).

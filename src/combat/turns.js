@@ -87,6 +87,13 @@ const encounterTracker = (() => {
     return [...all.values()].filter((resource) => includeRemoved || !progress.removedResources?.includes(resource.key));
   }
 
+  const slotPool = /^(Spell slot|Pact Magic slot):/;
+  // With nothing pinned the bar shows every slot level, then other pools up to eight in total.
+  function barPools(progress) {
+    return resourceList(progress).sort((a, b) => slotPool.test(b.key) - slotPool.test(a.key));
+  }
+  const defaultPins = (pools) => pools.filter((pool, index) => index < 8 || slotPool.test(pool.key)).map((pool) => pool.key);
+
   function initialHp(baseline = hpBaseline) {
     const match = /^(\d+)(?:\s*\/\s*(\d+)|(?:\s+max)?)$/i.exec(baseline.trim());
     if (!match) return null;
@@ -227,6 +234,9 @@ const encounterTracker = (() => {
     current.textContent = current.hidden ? "" : !party && rows.length === 1 ? "Solo turn"
       : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + active.name;
     current.classList.toggle("is-mine", party && mine(active));
+    // In a shared fight the turn list shows this; the text stays for screen readers.
+    current.classList.toggle("visually-hidden", party);
+    document.body.toggleAttribute("data-my-turn", Boolean(party && running && mine(active)));
     byId("encounter-owner").hidden = byId("combatant-panel").hidden = party;
     byId("end-encounter").hidden = !running || party;
     byId("next-turn").hidden = !running || party;
@@ -247,8 +257,8 @@ const encounterTracker = (() => {
       const joined = sharedClock || sharedBoard?.joined;
       const join = byId("party-join-form");
       join.hidden = Boolean(joined);
-      if (!joined && document.activeElement !== join.elements.score && join.elements.score.value === "")
-        join.elements.score.value = state.companions?.owner ?? "";
+      // The last fight's roll is no use for the next one.
+      if (joined) join.elements.score.value = "";
       const note = byId("party-encounter-note");
       if (!note.dataset.error) note.textContent = !joined ? "Roll initiative to join. The DM can also add you."
         : !running ? "You're in. The DM starts the encounter."
@@ -261,8 +271,10 @@ const encounterTracker = (() => {
     }
     document.body.classList.toggle("party-encounter-active", party);
     const lastAttack = byId("last-attack");
-    lastAttack.hidden = !progress.lastAttack;
-    lastAttack.textContent = progress.lastAttack
+    const attack = progress.lastAttack;
+    // Only during the turn it was made in; an attack from a fight goes when the fight ends.
+    lastAttack.hidden = !attack || attack.turn !== (progress.turnSequence || 0) || (attack.round != null && !running);
+    lastAttack.textContent = !lastAttack.hidden
       ? ["Last attack", progress.lastAttack.name, progress.lastAttack.roll, progress.lastAttack.round == null ? "" : `Round ${progress.lastAttack.round}`].filter(Boolean).join(" · ") : "";
     const undo = byId("undo-turn");
     undo.disabled = !previewEncounter.canUndo();
@@ -276,6 +288,7 @@ const encounterTracker = (() => {
     const hp = progress.hp || initialHp();
     byId("encounter-hp").textContent = displayHp(hp);
     const temporary = hp?.temporary ? ` · ${hp.temporary} temporary HP` : "";
+    byId("damage-hp").dataset.unset = String(!hp);
     byId("damage-hp").textContent = hp ? `Current HP: ${displayHp(hp)}${temporary}` : "Set HP on the combat sheet to apply damage to it.";
     hpForm.elements.current.value = hp?.current ?? "";
     hpForm.elements.max.value = hp?.max ?? "";
@@ -354,13 +367,13 @@ const encounterTracker = (() => {
     const focusList = allResources.contains(focused) ? allResources : resources.contains(focused) ? resources : null;
     resources.replaceChildren();
     allResources.replaceChildren();
-    const pools = resourceList(progress);
-    const shown = new Set(pinnedResources ?? pools.slice(0, 3).map((resource) => resource.key));
+    const pools = barPools(progress);
+    const shown = new Set(pinnedResources ?? defaultPins(pools));
     for (const resource of pools) {
       const used = progress.used[resource.key] || 0;
       const remaining = Math.max(0, resource.capacity - used);
       const item = html("li");
-      const spellSlot = /^(Spell slot|Pact Magic slot):/.test(resource.key);
+      const spellSlot = slotPool.test(resource.key);
       item.classList.toggle("spell-slot-pool", spellSlot);
       const label = html(resource.key.startsWith("Feature:") || resource.key === moxieKey ? "button" : "span", resource.name);
       if (label.tagName === "BUTTON") {
@@ -647,7 +660,7 @@ const encounterTracker = (() => {
     if (!control) return;
     const {action, key} = control.dataset;
     if (action === "pin") {
-      const pins = new Set(layoutPreferences.pinnedResources() ?? resourceList(get(previewEncounter.current())).slice(0, 3).map((pool) => pool.key));
+      const pins = new Set(layoutPreferences.pinnedResources() ?? defaultPins(barPools(get(previewEncounter.current()))));
       if (!pins.delete(key)) pins.add(key);
       layoutPreferences.setPinnedResources([...pins]);
       render();

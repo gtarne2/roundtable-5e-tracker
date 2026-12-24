@@ -24,6 +24,8 @@ and `.\launcher\build.cmd`, then open the launcher in `target\release`.
 
 For multiplayer, open **Party…** in the launcher. Choose **Host Party** with a character or **Host as DM** for a lobby without a save. Select the host's Wi-Fi adapter. In **Session → Party** (or the DM lobby), click **Copy invite**. Each player selects their character, chooses **Party… → Join**, and pastes the invitation. Use **Resume party** or **Resume DM room** after restarting the launcher.
 
+A player who prefers paper can join from a phone or tablet on the same Wi-Fi. The DM opens **Room → Phones and tablets**, turns it on, and the player scans the QR code. Their phone shows the turn order, keeps their HP and sends their damage to the DM.
+
 The party room works on one local network. If players are in different homes or on different networks, use [Tailscale](https://tailscale.com/download) (free, works like Hamachi). The DM creates a tailnet, every player installs Tailscale and joins it, and everyone stays signed in during the session. When hosting, the DM selects the **Tailscale** adapter (its address starts with `100.`) instead of Wi-Fi, then copies the invite as usual; the invitation carries the DM's Tailscale address, so players paste it the same way. If the room was first hosted on Wi-Fi, choose the Tailscale adapter when resuming and send a fresh invitation. The DM's Windows firewall still needs to allow the Roundtable party helper (`aurora-party.exe`). Do not forward ports on your router to expose the party room to the internet.
 
 Use the same current package on every computer. For an **Incompatible party version** message, update the helpers, resume the host room, and copy a current invitation if a player needs to join. The updated package can resume saved memberships.
@@ -53,9 +55,13 @@ the character in Aurora, open **Session → Refresh from Aurora** and review the
 them. Use the launcher to edit the content file list. **Session** also exports and restores tracker
 backups. To move an existing tracker session to an Aurora copy, open that copy and restore the backup there.
 
+### Table screen
+
+If your table uses paper maps or no map, press **Table screen** on the DM dashboard, drag the new window to a TV or projector and press **F**. It shows the round, whose turn it is, who is next and everyone's conditions. Hidden enemies read only "DM turn", and no HP numbers appear.
+
 ## Play on a Mac
 
-Players on a Mac can open their sheet and join a Windows DM's party with `Roundtable 5e Tracker.app`. GitHub Actions builds it ("macOS player build" workflow, under the run's Artifacts). It is unsigned, so the first launch needs one extra step. See [Roundtable for Mac](docs/mac-player.md).
+The DM and players can each use a Mac with `Roundtable 5e Tracker.app`, and mix with Windows PCs in one room. [Download the latest Mac build](https://github.com/gtarne2/roundtable-5e-tracker/releases/download/dev-build-mac/Roundtable-5e-Tracker-Mac.zip), made by GitHub Actions from `dev`. It is unsigned, so the first launch needs one extra step. See [Roundtable for Mac](docs/mac-player.md).
 
 ## Generate a sheet from the command line
 

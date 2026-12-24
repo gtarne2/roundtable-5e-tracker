@@ -112,7 +112,9 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   await dialog.getByRole("button",{name:"Close",exact:true}).click();
   await row(id).getByText("11 / 25",{exact:true}).waitFor();
   await row(id).getByText("19",{exact:true}).waitFor();
+  await dmPage.getByRole("button",{name:"Settings",exact:true}).click();
   await dmPage.getByLabel("Show AC in overview").uncheck();
+  await dmPage.locator("#dm-settings").getByRole("button",{name:"Close",exact:true}).click();
   assert.equal(await row(id).getByText("19",{exact:true}).count(),0);
   await dmPage.reload();
   assert.equal(await dmPage.getByLabel("Show AC in overview").isChecked(),false);
@@ -146,7 +148,7 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   await inspect(id).waitFor();
   await guest.stop();
   diagnostics.push(guest.logs());
-  await row(id).getByText("Offline · stale",{exact:true}).waitFor();
+  await row(id).getByText("Offline",{exact:true}).waitFor();
   guest = await launch("guest","resume");
   await open(guestPage,guest);
   await row(id).getByText("Online",{exact:true}).waitFor();

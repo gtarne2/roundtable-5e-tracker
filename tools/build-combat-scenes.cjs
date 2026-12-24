@@ -19,7 +19,7 @@ function poolScene(id) {
   // Share the stage, artwork and instruments with the study. Only the host owns combat.
   const layout = source("index.html").split("<!-- embedded data -->")[0]
     .replace(/^\s*<button data-action="(?:table|victory|credits|undo|fullscreen)".*$/gm, "")
-    .replace('<link rel="stylesheet" href="pool.css">', () => "<style>" + css + read("src/scenes/wishing-pool.css") + "</style>")
+    .replace('<link rel="stylesheet" href="pool.css">', () => "<style>" + css + read("src/scenes/wishing-pool.css") + (skywell ? read("src/scenes/skywell.css") : "") + "</style>")
     .replace('src="art/pool.webp"', () => 'src="' + data("art/pool.webp") + '"')
     .replace('<body class="approach">', '<body class="approach skywell">')
     .replace('<section id="scroll"', '<section hidden id="scroll"')
@@ -27,10 +27,10 @@ function poolScene(id) {
   const scripts = [
     "ornaments", "procession", "vendor/three.min", "weather", "stage", "groom", "sculpt", "body", "ruff",
     "behavior", "kitsune", "garden", ...(skywell ? ["alpine", "cliff"] : []),
-    "valley", "offerings", "shoal", "channel", "river", "shrine",
+    "valley", "offerings", ...(skywell ? ["courier"] : []), "shoal", "channel", "river", "shrine",
     "guardian", "pond", "wildlife", "atmosphere"
   ].map(name => source(name + ".js"));
-  scripts.push(...sceneClientScripts(), read("src/scenes/wishing-pool.js"));
+  scripts.push(...sceneClientScripts(), ...(skywell ? [read("src/scenes/skywell.js")] : []), read("src/scenes/wishing-pool.js"));
   return layout + '<script type="application/json" id="notices">' + JSON.stringify(notices).replaceAll("<", "\\u003c")
     + "</script>\n" + scripts.map(js => "<script>\n" + js + "\n</script>").join("\n") + "</body></html>";
 }
@@ -52,7 +52,7 @@ function buildScenes(additionalScenes = []) {
     {id:"wishing-pool", name:"Wishing Pool", html:poolScene("wishing-pool")},
     {id:"potion-archway", name:"Potion Archway", html:potionArchway(), letters:true},
     {id:"potion-archway-original", name:"Potion Archway (original)", html:potionArchwayOriginal(), letters:true},
-    {id:"skywell", name:"Skywell", html:poolScene("skywell")},
+    {id:"skywell", name:"Skywell", html:poolScene("skywell"), letters:true},
     ...additionalScenes
   ].map(({id,name,html,letters}) => ({id,name,html:Buffer.from(html).toString("base64"), ...(letters ? {letters:true} : {})}));
   return "<style>" + read("src/scenes/host.css") + "</style><script>\n"

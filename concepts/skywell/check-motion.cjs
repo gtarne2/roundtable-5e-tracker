@@ -105,7 +105,7 @@ const V = (...xyz) => new T.Vector3(...xyz);
 const surfaces = [];
 const tails = vm.runInNewContext(read("kitsune.js") + "\nmoonTails", {plumeFibres:()=>()=>{}});
 const sweep = tails({
-  V, mesh:()=>({}),
+  V, mesh:()=>({}), shadeNormals(){},
   ease(a,b,x) {
     const u = Math.min(1, Math.max(0, (x-a)/(b-a)));
     return u*u*(3-2*u);
@@ -113,7 +113,7 @@ const sweep = tails({
   grid(cols,rows) {
     const position = new T.BufferAttribute(new Float32Array(3*(cols+1)*(rows+1)),3);
     surfaces.push({cols,rows,position});
-    return {attributes:{position},computeVertexNormals(){}};
+    return {attributes:{position}};
   }
 }, {});
 const fox = controller();

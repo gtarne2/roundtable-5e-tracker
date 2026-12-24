@@ -4,7 +4,6 @@ const playbook = (() => {
   const form = byId("ability-form");
   const rest = byId("rest-dialog");
   const list = byId("ability-list");
-  const status = byId("playbook-status");
   const followupList = byId("bonus-followup-list");
   const protector = byId("protector-dialog");
   const protectorForm = byId("protector-form");
@@ -30,11 +29,17 @@ const playbook = (() => {
   const moxieFeatures = new Map();
   const optionTimings = new Map();
   const importedUses = new Map();
+  // Second Wind and the like: "regain 1d10 + 9 Hit Points", or 2024's "Hit Points equal to 1d10 plus your level".
+  const ownDice = "(\\d+d\\d+(?:\\s*(?:\\+|plus)\\s*(?:\\d+|your \\w+ (?:level|modifier)))?)";
+  const ownHealing = new Map();
+  const regains = new RegExp(`\\bregain (?:${ownDice} hit points|(?:a number of )?hit points equal to ${ownDice})`, "i");
   for (const row of document.querySelectorAll("#action-groups [data-pin]")) {
     const body = row.querySelector(".option-body");
     const timing = row.querySelector("[data-turn-cost]:not([data-feature-level-blocked])");
     if (!optionTimings.has(row.dataset.pin) && timing) optionTimings.set(row.dataset.pin, timing.dataset.turnCost);
     const prepared = body.dataset.prepared;
+    const healing = body.dataset.feature && regains.exec([body.dataset.featureSummary, body.textContent].join(" ").replace(/\s+/g, " "));
+    if (healing) ownHealing.set(row.dataset.pin, (healing[1] || healing[2]).replace(/\s*\+\s*/, " + "));
     const name = row.querySelector(".option-title").textContent;
     if (prepared !== undefined) {
       const level = row.querySelector(".spell-level")?.textContent;
@@ -93,6 +98,11 @@ const playbook = (() => {
   function useFeedback(message) {
     byId("encounter-status").textContent = message;
   }
+  // Action Surge gives back the action already taken this turn.
+  function regainAction(state, name) {
+    if (name === "Action Surge") delete state.progress?.economyUsed?.owner?.action;
+  }
+
   function activate(id, timing) {
     updateAbility(id, (ability, _progress, state) => {
       if (ability.kind !== "use" && ability.active) {
@@ -108,6 +118,7 @@ const playbook = (() => {
       }
       ability.uses = (ability.uses || 0) + 1;
       ability.active = ability.kind !== "use";
+      regainAction(state, ability.name);
       useFeedback(ability.name + (ability.active ? " activated." : " used."));
       return "using " + ability.name;
     });
@@ -179,7 +190,7 @@ const playbook = (() => {
   }
 
   function recordImportedUse(key, timing, amount, recipient) {
-    previewEncounter.transact((state) => {
+    const recorded = previewEncounter.transact((state) => {
       const current = featureUse(key, state);
       if (!current || current.ability || current.reason) {
         useFeedback(current?.reason || "The feature changed. Choose it again.");
@@ -195,11 +206,14 @@ const playbook = (() => {
         useFeedback("Healing recipient unavailable. Choose the feature again.");
         return false;
       }
+      regainAction(state, name);
       const cost = current.resourceKey ? " · " + (amount ?? current.cost) + " from " + current.pool.name : "";
       useFeedback(name + " used" + cost + ".");
       previewEncounter.log(state, "action", "Used " + name + cost, "option:" + key);
       return "using " + name;
     });
+    const dice = ownHealing.get(key);
+    if (dice) consumableCards.askRoll(recorded, dice, "Heal");
   }
   byId("cancel-feature-amount").onclick = () => amountDialog.close();
   amountForm.onsubmit = (event) => {
@@ -518,7 +532,7 @@ const playbook = (() => {
       else sessionView.restoreDisclosure(details);
     }
     list.replaceChildren();
-    if (!tracked.length) list.append(make("p", "Track a trait, effect, or imbuement."));
+    if (!tracked.length) list.append(make("p", "Nothing tracked."));
     const activeInfusions = state.progress?.infusions || [];
     byId("known-infusion-heading").textContent = `Artificer infusions · ${knownInfusions.filter(([id]) => activeInfusions.includes(id)).length} active`;
     const infusionList = byId("known-infusion-list");
@@ -668,6 +682,13 @@ const playbook = (() => {
   for (const control of document.querySelectorAll("[data-rest]")) {
     control.addEventListener("click", () => openRest(control.dataset.rest));
   }
+  // The boxes start at 0, so typing replaces it.
+  rest.addEventListener("focusin", (event) => {
+    if (event.target.matches("input[type=number]")) event.target.select();
+  });
+  rest.addEventListener("mouseup", (event) => {
+    if (event.target.matches("input[type=number]")) event.preventDefault();
+  });
   byId("cancel-rest").addEventListener("click", () => rest.close());
   byId("rest-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -742,8 +763,7 @@ const playbook = (() => {
       }
       progress.followupUses = {};
       recharge.push(...characterTrackers.applyRest(state, kind));
-      status.textContent = [kind === "long" ? "Long rest completed." : "Short rest completed.", ...recharge].join(" ");
-      byId("encounter-status").textContent = status.textContent;
+      byId("encounter-status").textContent = [kind === "long" ? "Long rest completed." : "Short rest completed.", ...recharge].join(" ");
       return true;
     });
     rest.close();

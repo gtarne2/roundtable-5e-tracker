@@ -180,7 +180,12 @@
         feature.setAttribute("aria-label", use.label + " " + title);
         unavailable = Boolean(use.reason);
         reason = use.reason || use.summary;
-        if (unavailable) summary = "No uses";
+        const uses = card.querySelector("[data-option-uses]");
+        const recovery = /^\s*\d+\s*\/\s*(.+)/.exec(uses?.dataset.optionUses)?.[1];
+        const left = uses && use.pool && (recovery || use.imported?.cost === null)
+          ? Math.max(0, use.pool.capacity - (state.progress?.used[use.pool.key] || 0)) : null;
+        if (uses) uses.textContent = left == null ? uses.dataset.optionUses : [left + " left", recovery].filter(Boolean).join(" · ");
+        if (unavailable && left !== 0) summary = "No uses";
       }
       if (tools.hasAttribute("data-feature-level-blocked")) {
         feature.disabled = true;
@@ -348,10 +353,23 @@
         category.querySelector("h3 span").textContent = count;
       }
     }
-    matches += showFollowups(term);
+    const followups = showFollowups(term);
+    matches += followups;
+    for (const section of active.filter((section) => section.matches("[data-group]"))) {
+      section.classList.toggle("search-hidden", Boolean(term || filteringSpells)
+        && !section.querySelector(".option-row:not(.search-hidden), .stat-card:not(.search-hidden)")
+        && !(section.id === "bonus-action" && followups));
+    }
     byId("no-options").textContent = term ? "No matching options." : "No options to display.";
     byId("no-options").hidden = matches > 0 || (!filteringSpells && !term && (!byId("no-groups").hidden
       || shown === "pinned" || active.some((section) => section.querySelector(":scope > .empty"))));
+    // A view with nothing in it says so once, not once per empty group.
+    active.flatMap((section) => [...section.querySelectorAll(":scope > .empty")])
+      .filter((note) => note.textContent.startsWith("No options"))
+      .forEach((note, index) => {
+        if (matches === 0) note.hidden = Boolean(term) || index > 0;
+        else if (!note.closest("#bonus-action")) note.hidden = false;
+      });
     byId("no-groups").classList.toggle("view-hidden", shown === "pinned");
     const previous = sessionView.get("selection:" + shown);
     const preferred = previous && candidates.find((card) => optionKey(card) === previous);
