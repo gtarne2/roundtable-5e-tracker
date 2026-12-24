@@ -1,0 +1,24 @@
+# TEMPORARY: prints saved screenshots to the log. Not for merging.
+name: Mac screenshot debug
+on:
+  push:
+    branches: [claude/project-thread-ee2oyd]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m pip install -q pillow
+          for run in 51558132153 51614370712 51614863607; do
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n macOS-screenshots -D "s/$run" || continue
+          done
+          find s -type f
+          find s -name '*.png' | while read -r f; do
+            python3 -c "import sys;from PIL import Image;i=Image.open(sys.argv[1]).convert('RGB');i.thumbnail((1000,700));i.save('/tmp/o.jpg',quality=60)" "$f"
+            echo "SHOT $(echo "$f" | tr '/ ' '__') $(base64 -w0 /tmp/o.jpg)"
+          done
