@@ -8,6 +8,7 @@ The Windows Forms launcher invokes `combat-sheet` to generate a local player she
 | --- | --- | --- |
 | Aurora import and refresh | `src/bin/combat-sheet.rs`, `src/aurora.rs`, and `src/aurora/` resolve the save against ordered XML definitions. `launcher/RefreshBridge.cs` stages and applies an updated sheet. | [Import](#aurora-content-import) · [Re-import](#re-importing-a-character) |
 | Characters from other apps | `src/import.rs` tells the file apart and hands an Aurora save to `src/aurora/`. `src/import/` reads the others into one `Sheet`, which `sheet.rs` turns into the same `ImportedCharacter`. | [Other apps](#characters-from-other-apps) |
+| Typed-in characters | `src/import/form.rs` holds the file format and works out the numbers. `src/bin/party_runtime/character_form.rs` and `character-form.html` are the page and its loopback server. `launcher/CharacterForm.cs` and `player.rs` start it. | [Typed-in characters](#typed-in-characters) |
 | Player combat and persistence | `src/combat.rs` projects the imported character. `src/combat/html.rs` embeds `src/combat/` HTML, CSS, and ordered JavaScript. `encounter.js` owns browser writes and undo. `src/session.rs` and the Rust combat modules provide a separate testable core. | [Combat sheet](#combat-sheet) · [Encounter tracking](#encounter-tracking) · [Backups and controls](#session-portability-and-combat-controls) |
 | Native launch and connection | `launcher/TrackerLauncher.cs` and `PartySession.cs` own file selection, lifecycle, and lobby generation. `src/bin/aurora-party.rs` and `src/bin/party_runtime/` handle loopback, LAN, credential storage, and publication. | [Launcher and transport](#windows-launcher-and-party-transport) |
 | Room protocol and storage | `src/party.rs` exposes `RoomService`. `src/party/` handles wire types, room state, persistence, and shared initiative. Player-side `src/combat/party*.js` modules publish allowed data and apply addressed updates through the sheet writer. | [Room service](#home-wi-fi-multiplayer) · [HP delivery](#recipient-owned-healing-and-temporary-hp) · [Shared turns](#shared-initiative-and-turn-boundaries) |
@@ -344,6 +345,16 @@ Each reader (`pdf.rs`, `foundry.rs`, `fight_club.rs`, `fantasy_grounds.rs`) fill
 - **Not carried over:** companions and vehicles, portraits, and current HP or spent uses. An imported character has no Aurora save, so Inventory shows currency without **Export Aurora copy**.
 
 Left out: Roll20 and Demiplane offer players no documented character file. The official 2024 fillable PDF names its boxes `Text1`, `Text2` and so on, which says nothing about their meaning.
+
+## Typed-in characters
+
+The form (R157) writes a small JSON file (`"format": "roundtable-character"`) that `import_file` reads like any other character. Everything after import is shared, so there is no second kind of sheet.
+
+- **The file keeps only what was typed.** `Form::sheet` works out the rest from the SRD on every read, so a new level is one changed number and better rules data reaches old characters. An empty value means "worked out"; a typed one wins.
+- **One place for the sums.** The page has no rules of its own. It posts the form to `numbers`, and `Form::worked_out` runs the same steps as the import, so a grey number on the page is the number on the sheet.
+- **A page in the browser, not a native window.** Windows and the Mac share it. `aurora-party character` serves it on 127.0.0.1 behind a random path, writes the file atomically, reports where it went as one JSON line and exits. It closes itself after 30 minutes without the page. A draft stays in the browser's local storage until it is saved.
+- **Editing from the sheet** goes through the refresh bridge (`edit`). The sheet applies the refreshed character itself when it regains focus, because the player has just reviewed the change on the form.
+- **Names are matched loosely** (`library::same_subclass`), so "Fiend" finds "The Fiend" and the other edition's subclass names work. Everything else that is not in the SRD is kept as written and never guessed.
 
 ## Saving currency
 

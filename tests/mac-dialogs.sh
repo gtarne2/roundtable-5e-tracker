@@ -69,4 +69,12 @@ press "Host as DM" 6-role
 press "Resume last room" 7-resume
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 kill "$(pid)"
+
+# A character without a file: the form's own service starts and its page answers.
+open "$app"
+press "Open my character" 8-role
+press "Type it in" 9-character
+for _ in $(seq 40); do pgrep -f "player --form-service" >/dev/null && break; sleep 0.5; done
+form="$(pgrep -f "player --form-service" | head -1)" || { echo "The character form did not start"; exit 1; }
+kill "$form"
 echo "Mac windows: ok"

@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     combat::{CombatSheet, render_html_with_profile},
-    import::import_file,
+    import::{import_file, made_here},
 };
 
 /// A rendered sheet and the browser storage key it uses.
@@ -38,7 +38,12 @@ pub fn render(save: &Path, sources: &[PathBuf]) -> Result<Preview, Box<dyn std::
     let character = import_file(save, &paths)?;
     let sheet = CombatSheet::from_character(&character);
     let profile = profile_key(save)?;
-    let html = render_html_with_profile(&sheet, &profile);
+    let mut html = render_html_with_profile(&sheet, &profile);
+    // The sheet offers "Edit character" for one made in the tracker's own form.
+    if made_here(save) {
+        let body = format!("<body data-profile=\"{profile}\"");
+        html = html.replacen(&body, &format!("{body} data-character-form"), 1);
+    }
     Ok(Preview { profile, html })
 }
 

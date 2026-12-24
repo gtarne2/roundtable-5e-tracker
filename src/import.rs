@@ -1,6 +1,6 @@
 //! Reads a character from whichever app the player made it in: an Aurora save, a character
 //! sheet PDF (D&D Beyond's export or the official fillable sheet), a Foundry VTT actor, or a
-//! Fight Club 5e or Fantasy Grounds character file. Everything happens on the player's own
+//! Fight Club 5e or Fantasy Grounds character file, or the tracker's own form. Everything happens on the player's own
 //! file; nothing is fetched from an app or a website.
 
 use std::{fs, path::Path};
@@ -10,6 +10,7 @@ use crate::aurora::{ImportError, ImportedCharacter, import_character_with_conten
 mod enrich;
 mod fantasy_grounds;
 mod fight_club;
+pub mod form;
 mod formula;
 mod foundry;
 mod library;
@@ -18,6 +19,13 @@ mod pdf;
 mod sheet;
 mod text;
 mod xml;
+
+/// True for a character made in the tracker's own form, which can open it again.
+pub fn made_here(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        && fs::read(path).is_ok_and(|bytes| form::is_form(&decode(&bytes)))
+}
 
 /// The files a player can pick, by extension.
 pub const EXTENSIONS: [&str; 4] = ["dnd5e", "pdf", "json", "xml"];
@@ -36,7 +44,14 @@ pub fn import_file(path: &Path, content_paths: &[&Path]) -> Result<ImportedChara
     let mut sheet = match App::of(&bytes, path) {
         App::Aurora => return import_character_with_content(path, content_paths),
         App::Pdf => pdf::read(&bytes),
-        App::Json => foundry::read(&decode(&bytes)),
+        App::Json => {
+            let text = decode(&bytes);
+            if form::is_form(&text) {
+                form::read(&text)
+            } else {
+                foundry::read(&text)
+            }
+        }
         App::FightClub => fight_club::read(&xml::repair(decode(&bytes))),
         App::FantasyGrounds => fantasy_grounds::read(&xml::repair(decode(&bytes))),
         App::Unknown => Err(

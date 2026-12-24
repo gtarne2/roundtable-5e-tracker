@@ -62,6 +62,8 @@ Rodeo pairs with the code on the dashboard, the same as on Windows. Use Chrome f
 1. Open the app and choose **Open my character**, then pick your character file. For an Aurora save,
    also choose **Choose folder…** for your content folder (you can add more than one, in Aurora's
    load order). The app remembers these next time.
+   No file? Choose **Type it in** and fill in the page that opens in your browser. The character is
+   saved in `Roundtable Characters` in your home folder.
 2. Choose **Join a party**, check your display name, and paste the invitation the DM copied
    from their dashboard (send it over Discord, text or email).
    If macOS asks to let Roundtable find devices on your local network, click **Allow**. If joining
@@ -79,7 +81,8 @@ Next session, open the app and choose **Rejoin last party** to return to the sam
 a new invitation. **Play solo** opens the sheet without a party.
 
 To pick up changes to your character, copy the new file over the old one, then use
-**Session → Refresh character** on the sheet.
+**Session → Refresh character** on the sheet. A character you typed in has **Session → Edit
+character** instead.
 
 ## If something goes wrong
 

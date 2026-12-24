@@ -1,3 +1,4 @@
+pub mod character_form;
 #[cfg(not(windows))]
 mod host;
 mod lan;

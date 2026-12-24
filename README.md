@@ -18,7 +18,7 @@ Extract the Windows package and double-click **Roundtable 5e Tracker.exe**.
 If you are running from source, first run `cargo build --release --bins`
 and `.\launcher\build.cmd`, then open the launcher in `target\release`.
 
-1. Click **Browse** and select your character file. See [Characters from other apps](#characters-from-other-apps) for how to get one.
+1. Click **Browse** and select your character file. See [Characters from other apps](#characters-from-other-apps) for how to get one. No file? Click **New character...** and [type it in](#characters-without-a-file).
 2. For an Aurora save, click **Add folder** to scan a parent folder and all its subfolders for XML each time you open the sheet. You can also use **Add files** for individual XML files or open the sheet with the save alone. Files inside a folder load in path order. To give an override priority, add it separately and move it below the folder.
 3. Click **Open Combat Sheet** to open it in your default browser.
 
@@ -57,6 +57,14 @@ The official 2014 fillable character sheet PDF works too. The tracker reads only
 Numbers come from the file, or are worked out from it when the app does not store them. Look the sheet over once before you play. Rules text comes from the file as well, and from the free SRD when the file has none; a spell or feature from another book then shows only its name and numbers. Companions and pets are not in these files in a usable form, so add them under **Companions**.
 
 After levelling up, export again, save it over the old file with the same name, and use **Session → Refresh character**. A file with another name opens as a new character with its own HP and notes.
+
+### Characters without a file
+
+If you only have a paper sheet, click **New character...** in the launcher (**Type it in** on a Mac). A page opens in your browser. Type your name, class, level, Armor Class, Hit Points, ability scores, weapons and spells, then click **Save and open my sheet**. **Save and join a party** goes on to the invitation instead.
+
+The free SRD rules of 2014 or 2024 fill in the rest: saving throws, spell slots, class and species features, weapon numbers, and rules texts. The numbers they work out are grey, and you can type over any of them. Names from other books work too, but only show what you type, so look their text up in your book.
+
+The character is saved in `Documents\Roundtable Characters` (`Roundtable Characters` in your home folder on a Mac). To level up or fix something, use **Session → Edit character** on the sheet or **Edit...** in the launcher. Your open sheet takes the change when you go back to it.
 
 ### Owlbear Rodeo
 

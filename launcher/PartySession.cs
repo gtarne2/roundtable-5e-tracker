@@ -43,11 +43,7 @@ internal sealed class PartySession : IDisposable
                 session.helperJob.Dispose();
                 session.helperJob = null;
             }
-            // ASCII JSON escapes keep display names independent of the Windows console code page.
-            var line = new StringBuilder();
-            foreach (char c in serializer.Serialize(options))
-                line.Append(c < 128 ? c.ToString() : "\\u" + ((int)c).ToString("x4"));
-            proc.StandardInput.WriteLine(line.ToString());
+            proc.StandardInput.WriteLine(Ascii(options));
             proc.StandardInput.Flush();
             var errors = proc.StandardError.ReadToEndAsync();
             var read = proc.StandardOutput.ReadLineAsync();
@@ -59,6 +55,16 @@ internal sealed class PartySession : IDisposable
             return session;
         } catch { session.Dispose(); throw; }
     }
+
+    // ASCII JSON escapes keep names and paths independent of the Windows console code page.
+    internal static string Ascii(object value)
+    {
+        var line = new StringBuilder();
+        foreach (char c in new JavaScriptSerializer().Serialize(value))
+            line.Append(c < 128 ? c.ToString() : "\\u" + ((int)c).ToString("x4"));
+        return line.ToString();
+    }
+
     internal async Task<bool> HasActiveRoom()
     {
         if (helper == null || helper.HasExited) return false;
