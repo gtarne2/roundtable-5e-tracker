@@ -25,4 +25,3 @@ jobs:
             sips -s format jpeg -s formatOptions 45 -Z 900 "$f" --out /tmp/s.jpg >/dev/null
             echo "SHOT $(basename "$f") $(base64 -i /tmp/s.jpg | tr -d '\n')"
           done
-          log show --last 5m --style compact --predicate 'eventMessage CONTAINS "aurora-combat-tracker"' | tail -60 | cut -c1-300

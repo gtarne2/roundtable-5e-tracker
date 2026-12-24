@@ -575,20 +575,37 @@ pub(super) fn open_browser(sheet: &Path) {
     #[cfg(target_os = "macos")]
     {
         let opened = preferred_browser(default_browser().as_deref()).is_some_and(|browser| {
-            std::process::Command::new("open")
-                .args(["-b", browser])
-                .arg(sheet)
-                .status()
-                .is_ok_and(|status| status.success())
+            open_with(
+                std::process::Command::new("open")
+                    .args(["-b", browser])
+                    .arg(sheet),
+            )
         });
         if !opened {
-            let _ = std::process::Command::new("open").arg(sheet).status();
+            open_with(std::process::Command::new("open").arg(sheet));
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = std::process::Command::new("xdg-open").arg(sheet).status();
     }
+}
+
+/// Runs `open` and returns whether the browser took the page. A browser that is slow to start
+/// counts as taken: while this launcher waits, macOS would not open the app a second time.
+#[cfg(target_os = "macos")]
+fn open_with(command: &mut std::process::Command) -> bool {
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    for _ in 0..50 {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => return false,
+        }
+    }
+    true
 }
 
 /// The default browser when it shares Chrome's engine, which is the one the pages are tested in.
