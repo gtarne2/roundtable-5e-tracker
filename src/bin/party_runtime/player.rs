@@ -574,12 +574,14 @@ pub(super) fn open_browser(sheet: &Path) {
     }
     #[cfg(target_os = "macos")]
     {
-        // Chrome is the tested browser. Safari is used only when Chrome is not installed.
-        let chrome = std::process::Command::new("open")
-            .args(["-a", "Google Chrome"])
-            .arg(sheet)
-            .status();
-        if !chrome.is_ok_and(|status| status.success()) {
+        let opened = preferred_browser(default_browser().as_deref()).is_some_and(|browser| {
+            std::process::Command::new("open")
+                .args(["-b", browser])
+                .arg(sheet)
+                .status()
+                .is_ok_and(|status| status.success())
+        });
+        if !opened {
             let _ = std::process::Command::new("open").arg(sheet).status();
         }
     }
@@ -587,6 +589,59 @@ pub(super) fn open_browser(sheet: &Path) {
     {
         let _ = std::process::Command::new("xdg-open").arg(sheet).status();
     }
+}
+
+/// The default browser when it shares Chrome's engine, which is the one the pages are tested in.
+/// Otherwise Chrome. When Chrome is not installed either, the page opens in the default anyway.
+#[cfg(any(target_os = "macos", test))]
+fn preferred_browser(default: Option<&str>) -> Option<&str> {
+    const CHROMIUM: [&str; 7] = [
+        "com.google.chrome",
+        "org.chromium.chromium",
+        "com.operasoftware.opera", // Opera, Opera GX and Opera Air.
+        "com.microsoft.edgemac",
+        "com.brave.browser",
+        "com.vivaldi.vivaldi",
+        "company.thebrowser.browser", // Arc.
+    ];
+    default
+        .filter(|id| {
+            let id = id.to_ascii_lowercase();
+            CHROMIUM.iter().any(|known| id.starts_with(known))
+        })
+        .or(Some("com.google.Chrome"))
+}
+
+/// The bundle identifier of the browser macOS opens web pages in.
+#[cfg(target_os = "macos")]
+fn default_browser() -> Option<String> {
+    const SCRIPT: &str = "ObjC.import('AppKit'); \
+        const app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString('https://example.com')); \
+        $.NSBundle.bundleWithURL(app).bundleIdentifier.js";
+    let output = std::process::Command::new("osascript")
+        .args(["-l", "JavaScript", "-e", SCRIPT])
+        .output()
+        .ok()?;
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (output.status.success() && !id.is_empty()).then_some(id)
+}
+
+#[cfg(test)]
+#[test]
+fn a_default_browser_with_chromes_engine_is_followed() {
+    let chrome = Some("com.google.Chrome");
+    for id in [
+        "com.operasoftware.Opera",
+        "com.operasoftware.OperaGX",
+        "com.microsoft.edgemac",
+    ] {
+        assert_eq!(preferred_browser(Some(id)), Some(id));
+    }
+    assert_eq!(preferred_browser(Some("com.apple.Safari")), chrome);
+    assert_eq!(preferred_browser(Some("org.mozilla.firefox")), chrome);
+    assert_eq!(preferred_browser(None), chrome);
+    #[cfg(target_os = "macos")]
+    assert!(default_browser().is_some_and(|id| id.contains('.')));
 }
 
 /// Shows an error the user would otherwise never see (the app has no terminal).

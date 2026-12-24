@@ -6,8 +6,10 @@ and join a party. Macs and Windows PCs can share one room.
 ## What you need
 
 - A Mac with macOS 11 (Big Sur) or later. Apple silicon and Intel both work.
-- Google Chrome. The app opens in Chrome when it is installed. Safari is used otherwise, and has
-  not been tested.
+- Google Chrome, or a browser built on the same engine: Opera, Edge, Brave, Vivaldi or Arc. The app
+  opens in your Mac's default browser when it is one of these, and in Chrome otherwise. Chrome is the
+  one we test with. Safari and Firefox are untested. Stay with one browser, because your HP and other
+  changes are saved in it.
 - Everyone on the same Wi-Fi network (or see [Tailscale](https://tailscale.com/download) below).
 - **Players only:** your character's Aurora save (`.dnd5e`), and the Aurora content folder it was built with.
   Aurora itself only runs on Windows, so copy these from a PC that has Aurora:
@@ -51,7 +53,7 @@ Closing the lid still puts it to sleep and disconnects the players.
   app says the Mac's address changed, send a fresh invitation.
 
 5etools monsters are imported from the dashboard's **Monster library**, and stay there. Owlbear
-Rodeo pairs with the code on the dashboard, the same as on Windows, in Chrome.
+Rodeo pairs with the code on the dashboard, the same as on Windows. Use Chrome for Owlbear.
 
 ## Joining a party
 
