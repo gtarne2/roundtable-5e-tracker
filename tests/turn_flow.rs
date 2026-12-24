@@ -57,6 +57,10 @@ fn edit(service: &mut RoomService, room: Uuid, who: Principal, edit: Value) {
 }
 
 fn wolf() -> Value {
+    monster("ID_SRD51_MONSTER_WOLF")
+}
+
+fn monster(id: &str) -> Value {
     let pack: Value = serde_json::from_str(include_str!(
         "../content/monster-packs/srd-5.1-monsters.json"
     ))
@@ -65,7 +69,7 @@ fn wolf() -> Value {
         .as_array()
         .unwrap()
         .iter()
-        .find(|m| m["id"] == "ID_SRD51_MONSTER_WOLF")
+        .find(|m| m["id"] == id)
         .unwrap()
         .clone();
     json!({"schema_version":pack["schema_version"],"pack":pack["info"],"revision":Uuid::new_v4(),"monster":monster})
@@ -204,6 +208,37 @@ fn defeated_enemies_lose_their_turn_and_players_keep_theirs() {
     );
     assert_eq!(name_of(&service, id, "current"), "Wolf 1");
     assert_eq!(name_of(&service, id, "next"), "Wolf 2");
+}
+
+/// R151: a troll dies only if it starts its turn at 0 HP and doesn't regenerate, so its turn
+/// still comes, until the DM marks it Dead.
+#[test]
+fn a_troll_at_0_hp_keeps_its_turn_until_it_is_dead() {
+    let (_db, mut service) = open();
+    let id = Uuid::new_v4();
+    room(&mut service, id, json!({}));
+    edit(
+        &mut service,
+        id,
+        HOST,
+        json!({"kind":"add_monsters","template":monster("ID_SRD51_MONSTER_TROLL"),"count":1,"score":1}),
+    );
+    edit(&mut service, id, HOST, json!({"kind":"start"}));
+    for row in rows(&service, id) {
+        if row.get("enemy").is_some() {
+            set_hp(&mut service, id, &row, 0);
+        }
+    }
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    assert_eq!(name_of(&service, id, "current"), "Wren");
+    assert_eq!(name_of(&service, id, "next"), "Troll");
+    let mut troll = rows(&service, id)
+        .into_iter()
+        .find(|r| r["name"] == "Troll")
+        .unwrap();
+    troll["enemy"]["conditions"] = json!("Prone, dead");
+    set_hp(&mut service, id, &troll, 0);
+    assert_eq!(name_of(&service, id, "next"), "Lark");
 }
 
 #[test]

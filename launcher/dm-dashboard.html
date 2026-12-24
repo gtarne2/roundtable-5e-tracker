@@ -55,6 +55,8 @@
       <label><input type="checkbox" id="dm-show-ac" checked> Show AC in overview</label>
       <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
       <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
+      <label><input type="checkbox" data-dm-setting="turnReminders"> Remind me when a turn starts or ends</label>
+      <p class="dm-waiting-hint">Regeneration, saves to repeat, conditions that ran out and stat block rules about a turn, each with a button to apply it. They sit under Next Turn.</p>
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Assists</legend>
@@ -180,6 +182,7 @@
         <p id="dm-start-check-text"></p>
         <div class="dm-controls"><button type="button" id="dm-start-anyway" class="dm-secondary">Roll for them and start</button><button type="button" id="dm-start-wait">Wait</button></div>
       </div>
+      <ul id="dm-reminders" class="dm-concentration" aria-label="Turn reminders" aria-live="polite" hidden></ul>
       <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>
       <div id="dm-row-hp" class="dm-row-hp" role="group" aria-label="Damage or heal from the turn list" hidden></div>
@@ -228,7 +231,7 @@
         <div id="dm-call-list"></div>
       </section>
       <section id="dm-zones" class="dm-areas dm-zones" aria-labelledby="dm-zones-title" hidden>
-        <h3 id="dm-zones-title" title="A creature takes the damage the first time on a turn that it enters the area or when it starts its turn there. Queue it, then resolve it with the other area spells.">Lasting spell areas</h3>
+        <h3 id="dm-zones-title" title="Asks when a creature enters the area, or starts or ends its turn there, as the spell says. Queue damage, then resolve it with the other area spells.">Lasting spell areas</h3>
         <div id="dm-zone-list"></div>
       </section>
       <section id="dm-areas" class="dm-areas" aria-labelledby="dm-areas-title" hidden>

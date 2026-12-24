@@ -618,6 +618,10 @@ button.dm-pill:hover:not(:disabled) { filter: brightness(1.25); }
 ul.dm-concentration { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
 .dm-concentration-check { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #8d6f45; border-radius: 3px; background: #2a2318; }
 .dm-concentration-check span { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.dm-reminder { flex-wrap: wrap; }
+.dm-reminder > span { flex: 1 0 100%; }
+.dm-reminder-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#dm-initiative .dm-reminder-mute { border-color: transparent; background: none; color: var(--faint); }
 .dm-concentration-check strong { color: var(--gold); }
 .dm-concentration-check small { color: var(--muted); overflow-wrap: anywhere; }
 /* Reaction calls, lasting areas, difficulty and recap (R82, R84–R86). */
@@ -707,7 +711,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 #dm-initiative[data-focused] .dm-tracker { display: flex; flex-direction: column; }
 #dm-initiative[data-focused] .dm-tracker > * { order: 2; }
 #dm-initiative[data-focused] .dm-turn-controls { display: contents; }
-#dm-initiative[data-focused] .dm-tracker > :is(.panel-heading, .dm-start-check, #dm-concentration, #dm-calls, #dm-zones, #dm-areas, #dm-initiative-status),
+#dm-initiative[data-focused] .dm-tracker > :is(.panel-heading, .dm-start-check, #dm-reminders, #dm-concentration, #dm-calls, #dm-zones, #dm-areas, #dm-initiative-status),
 #dm-initiative[data-focused] .dm-turn-controls > :is([data-edit=next], [data-edit=start]) { order: 1; }
 #dm-initiative[data-focused] .dm-turn-controls > button { margin: 12px 0 4px; }
 #dm-initiative[data-focused] .dm-turn-controls > [data-edit=end] { order: 3; margin: 14px 0 0; align-self: flex-start; padding: 6px 12px; }
@@ -1351,6 +1355,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-more > summary { color: var(--faint); }
 :root[data-palette="light"] .dm-settings-group { border-color: var(--line); }
 :root[data-palette="light"] .dm-concentration-check { border-color: #9c7a4b; background-color: #ebe7e1; }
+:root[data-palette="light"] #dm-initiative .dm-reminder-mute { border-color: transparent; background: none; color: var(--faint); }
 :root[data-palette="light"] .dm-concentration-check strong { color: var(--gold); }
 :root[data-palette="light"] .dm-concentration-check small { color: var(--muted); }
 :root[data-palette="light"] .dm-call-form > summary { color: var(--gold); }
