@@ -79,7 +79,17 @@ async function main() {
   assert.equal((await ask(stranger, {kind: "poll", cursor: 0})).text, "Membership unavailable");
   assert.equal((await ask(stranger, {kind: "clock", after: 0})).status, 422, "requests outside the phone's list are refused");
 
-  const browser = await chromium.launch();
+  // Saved to a home screen, the page is an app with the Roundtable 5e name and logo.
+  for (const tag of ['<meta name="apple-mobile-web-app-title" content="Roundtable 5e">', '<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">']) assert.ok(page.text.includes(tag), tag);
+  for (const size of [180, 192]) {
+    const icon = Buffer.from(await (await fetch("http://" + door.address + "/icon-" + size + ".png")).arrayBuffer());
+    assert.deepEqual([icon.toString("latin1", 1, 4), icon.readUInt32BE(16), icon.readUInt32BE(20)], ["PNG", size, size]);
+  }
+  assert.match(door.name, /^[a-z0-9-]+\.local:\d+$/);
+  const [named] = door.name.split(":");
+
+  // These phones can't look the computer up by name, so they stay at its address.
+  const browser = await chromium.launch({args: ["--host-resolver-rules=MAP " + named + " ~NOTFOUND"]});
   const errors = [];
   const phone = async (device, name, max, ac, options = {}) => {
     const context = await browser.newContext({...device, ...options});
@@ -209,6 +219,44 @@ async function main() {
   await mira.getByText("Can't reach the DM's computer").waitFor({state: "hidden"});
   await until("Mira is back", async () => (await vitals("Mira"))?.current_hp === 30);
 
+  // Added to the home screen, the page opens with empty storage of its own from the saved address.
+  const app = async (from, link) => {
+    const context = await from.newContext(devices["iPhone 14"]);
+    await context.addInitScript(() => Object.defineProperty(navigator, "standalone", {value: true}));
+    const tab = await context.newPage();
+    tab.on("pageerror", error => errors.push("icon: " + error.message));
+    await tab.goto(link);
+    return tab;
+  };
+  const hp = tab => tab.locator("#me-hp b");
+  const saved = mira.url();
+  assert.ok(saved.startsWith(door.link + "~"), "the address carries the character");
+  await mira.getByText("add to Home Screen").waitFor({state: "hidden"});
+  const icon = await app(browser, saved);
+  await icon.getByText("Mira (you)").waitFor();
+  assert.equal(await hp(icon).textContent(), "30");
+  await mira.getByRole("heading", {name: "Open somewhere else"}).waitFor();
+  await icon.getByRole("button", {name: "I'm hit"}).click();
+  await icon.locator("#hp-sheet").getByLabel("Amount").fill("5");
+  await icon.getByRole("button", {name: "Take damage"}).click();
+  await until("the icon shares HP", async () => (await vitals("Mira")).current_hp === 25);
+  assert.equal((await dm.state()).members.filter(m => m.name === "Mira").length, 1, "the icon is the same player");
+  await mira.getByRole("button", {name: "Use it here"}).click();
+  await until("the browser tab catches up", async () => await hp(mira).textContent() === "25");
+  await icon.getByRole("heading", {name: "Open somewhere else"}).waitFor();
+  await mira.getByRole("button", {name: "I'm healed"}).click();
+  await mira.locator("#hp-sheet").getByLabel("Amount").fill("5");
+  await mira.locator("#hp-sheet button.main").click();
+  await until("healed", async () => (await vitals("Mira")).current_hp === 30);
+
+  // A friend who is sent that address gets the code, not the character.
+  const friend = await (await browser.newContext(devices["iPhone 14"])).newPage();
+  await friend.goto(saved);
+  await friend.locator("#join").getByLabel("Character name").waitFor();
+  assert.equal(await friend.locator("#join").getByLabel("Character name").inputValue(), "");
+  assert.equal(friend.url(), door.link);
+  await friend.close();
+
   // A mixed table: two character sheets on laptops join the same fight by the usual invitation.
   const {invite} = await dm.api("invite");
   const laptops = [];
@@ -250,7 +298,7 @@ async function main() {
   for (const laptop of laptops) await laptop.stop();
 
   // Guessing, closing invitations and turning phones off.
-  const guess = code => ask(randomUUID(), {kind: "join", code, name: "Guesser"});
+  const guess = code => ask(randomUUID(), {kind: "join", code, name: "Guesser", copy: randomUUID()});
   assert.equal((await guess("AAAAAA")).status, 403);
   await dm.api("seal");
   const sealed = (await dm.api("phones")).code;
@@ -261,6 +309,47 @@ async function main() {
   await dm.api("phones_off");
   await assert.rejects(raw(door.address, {path: "/", headers: {host: door.address}, agent: false}), "the port is closed");
   await until("Mira goes offline", async () => (await dm.state()).members.find(m => m.name === "Mira").online === false || null);
+
+  // A phone that can look the computer up by name moves there before joining, so its icon and
+  // character still work after the computer's address changes.
+  const byName = await chromium.launch({args: ["--host-resolver-rules=MAP " + named + " 127.0.0.1"]});
+  await dm.stop();
+  dm = await serve("dm");
+  const next = await dm.api("phones_on");
+  const lena = await (await byName.newContext(devices["iPhone 14"])).newPage();
+  lena.on("pageerror", error => errors.push("Lena: " + error.message));
+  await lena.goto(next.link);
+  await lena.waitForURL("http://" + next.name + "/#" + next.code);
+  await lena.locator("#join").getByLabel("Character name").fill("Lena");
+  await lena.locator("#join").getByLabel("Max HP").fill("22");
+  await lena.getByRole("button", {name: "Join", exact: true}).click();
+  await lena.getByText("tap Share").waitFor();
+  await shot(lena, "11-icon-hint");
+  const lenasIcon = await app(byName, lena.url());
+  await lenasIcon.getByText("No fight yet").waitFor();
+  await lenasIcon.getByRole("button", {name: "I'm hit"}).click();
+  await lenasIcon.locator("#hp-sheet").getByLabel("Amount").fill("4");
+  await lenasIcon.getByRole("button", {name: "Take damage"}).click();
+  await until("Lena's HP", async () => (await vitals("Lena"))?.current_hp === 18);
+  await lena.close();
+
+  // Another night with a new game: the icon knows the character and asks only for the new code.
+  await dm.stop();
+  dm = await serve("dm");
+  const later = await dm.api("phones_on");
+  assert.equal(later.name, next.name);
+  assert.notEqual(later.code, next.code);
+  const form = lenasIcon.locator("#join");
+  await form.getByLabel("Code on the DM's screen").waitFor();
+  assert.equal(await form.getByLabel("Code on the DM's screen").inputValue(), "");
+  assert.equal(await form.getByLabel("Character name").inputValue(), "Lena");
+  await shot(lenasIcon, "12-new-game");
+  await form.getByLabel("Code on the DM's screen").fill(later.code);
+  await lenasIcon.getByRole("button", {name: "Join", exact: true}).click();
+  await until("Lena keeps her HP", async () => (await vitals("Lena"))?.current_hp === 18);
+  await lenasIcon.reload();
+  await lenasIcon.getByText("No fight yet").waitFor();
+  await byName.close();
 
   assert.deepEqual(errors.filter(e => !/ERR_CONNECTION|Failed to load resource/.test(e)), []);
   await browser.close();
