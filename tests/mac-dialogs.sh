@@ -32,11 +32,16 @@ press() {
 role() {
     local window='window 1 of (first process whose name is "osascript")'
     for _ in $(seq 40); do
-        osascript -e "tell application \"System Events\" to exists button \"OK\" of $window" 2>/dev/null | grep -q true && break
+        if osascript -e "tell application \"System Events\" to select row $1 of table 1 of scroll area 1 of $window" >/dev/null 2>&1; then
+            press "OK" "$2"
+            return
+        fi
         sleep 0.5
     done
-    osascript -e "tell application \"System Events\" to select row $1 of table 1 of scroll area 1 of $window" >/dev/null
-    press "OK" "$2"
+    screencapture -x "$shots/$2-missing.png" || true
+    echo "No list for $2"
+    ps -axo pid,ppid,etime,command | grep -i "aurora-party\|osascript" | grep -v grep || true
+    return 1
 }
 pid() { head -1 "$data/dm-service.pid" 2>/dev/null; }
 
@@ -79,6 +84,8 @@ role 1 6-role
 press "Resume last room" 7-resume
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 kill "$(pid)"
+# While the launcher still waits for the browser, opening the app would only bring that one forward.
+for _ in $(seq 40); do pgrep -f "aurora-party player$" >/dev/null || break; sleep 0.5; done
 
 # A practice fight asks nothing more.
 open "$app"
