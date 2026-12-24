@@ -7,6 +7,7 @@ mod phone;
 pub mod player;
 mod rules;
 mod screen;
+mod tv;
 mod vault;
 use aurora_combat_tracker::party::initiative::FightEdit;
 use aurora_combat_tracker::party::interruptions::{Reply, WindowRef};
@@ -91,6 +92,9 @@ struct Saved {
     /// R152: the code phones join with while the DM has the phone page on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     phone_code: Option<String>,
+    /// R158: the DM has the table screen open to smart TVs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    tv: bool,
 }
 #[derive(Deserialize)]
 struct Launch {
@@ -127,6 +131,7 @@ struct Local {
     screen_key: String,
     screen_url: String,
     phones: Option<phone::Door>,
+    tv: Option<tv::Door>,
 }
 
 #[derive(Deserialize)]
@@ -320,6 +325,16 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
             "phones_on" => door.open().await,
             "phones_off" => door.close().await,
             _ => Ok(door.status().await),
+        };
+    }
+    // R158: the table screen for a smart TV, from the same menu, and the dashboard's colours for it.
+    if matches!(action, "tv" | "tv_on" | "tv_off" | "tv_colors") {
+        let tv = s.tv.as_ref().ok_or("The table screen is for DM rooms")?;
+        return match action {
+            "tv_on" => tv.open().await,
+            "tv_off" => tv.close().await,
+            "tv_colors" => tv.paint(serde_json::from_slice(body)?),
+            _ => Ok(tv.status().await),
         };
     }
     if status["ended"] == true {
@@ -625,6 +640,7 @@ async fn start(
                         join_id: Uuid::new_v4(),
                         invites_open: false,
                         phone_code: None,
+                        tv: false,
                     },
                     true,
                 )
@@ -652,6 +668,7 @@ async fn start(
                     join_id: Uuid::new_v4(),
                     invites_open: true,
                     phone_code: None,
+                    tv: false,
                 },
                 true,
             )
@@ -705,6 +722,20 @@ async fn start(
         }
         _ => None,
     };
+    let detached = Arc::new(AtomicBool::new(false));
+    let tv = match (&side, &owlbear) {
+        (Side::Host(host), Some(link)) => {
+            let door = tv::Door::new(host.clone(), room, link.clone(), detached.clone());
+            // As with phones, a resumed room keeps it and can start without it.
+            if host.lock().await.saved.tv
+                && let Err(error) = door.open().await
+            {
+                eprintln!("Smart TV page unavailable: {error}");
+            }
+            Some(door)
+        }
+        _ => None,
+    };
     let cap = Uuid::new_v4().to_string();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let url = format!("http://{}/{cap}", listener.local_addr()?);
@@ -736,12 +767,13 @@ async fn start(
             monster_library,
             bestiary,
             vault,
-            detached: Arc::new(AtomicBool::new(false)),
+            detached,
             publication_revision: Arc::new(AtomicU64::new(0)),
             owlbear,
             screen_key,
             screen_url,
             phones,
+            tv,
         });
     let server = async move {
         axum::serve(listener, app).await?;

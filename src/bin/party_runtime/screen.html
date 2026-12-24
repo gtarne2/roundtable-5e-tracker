@@ -8,12 +8,14 @@
 /*FONTS*/
 /* R153: read from across a room. Gold marks only whose turn it is, teal the party, red the
    other side; everything else is the Ink palette's text and muted tones, or the colours the
-   dashboard passes along. */
+   dashboard passes along.
+   R158: the same page opens in a smart TV's own browser, which can be as old as Chrome 53 (LG,
+   2018). So no grid, flex gap, min(), max(), inset or :is() here, and ES2015 in the script. */
 :root {
   --base: #110f0d; --surface: #25221d; --line: #46423c; --text: #f6f3ef; --muted: #cdc4b7; --faint: #9d9487;
   --gold: #efc576; --teal: #8bdfc2; --red: #ff9d8f; --bloodied: #ffb05c; --violet: #bba6ee;
-  /* One unit is 1% of a 16:9 screen's height. */
-  --u: min(1vh, .5625vw);
+  /* One unit is 1% of a 16:9 screen's height. The script measures it. */
+  --u: 1vh;
   --sans: "Roundtable Sans", "Segoe UI", system-ui, sans-serif;
   --serif: "Roundtable Serif", Georgia, serif;
   color-scheme: dark;
@@ -26,78 +28,91 @@ body.idle { cursor: none; }
 .label { font-size: calc(var(--u) * 3); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
 ul, ol { list-style: none; }
 
-#fight { height: 100%; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: calc(var(--u) * 5); padding: calc(var(--u) * 5) calc(var(--u) * 6); }
-#now-side { min-height: 0; display: flex; flex-direction: column; }
+#fight { height: 100%; display: flex; flex-direction: column; padding: calc(var(--u) * 5) calc(var(--u) * 6); }
+#turns { flex: 1; min-height: 0; display: flex; }
+#now-side { flex: none; width: calc(55% - var(--u) * 2.75); min-height: 0; margin-right: calc(var(--u) * 5); display: flex; flex-direction: column; }
 #round { font-family: var(--serif); font-size: calc(var(--u) * 6); font-weight: 700; color: var(--muted); }
-#now { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: calc(var(--u) * 2.5); padding-bottom: calc(var(--u) * 6); }
+#now { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-bottom: calc(var(--u) * 6); }
+#now > * + * { margin-top: calc(var(--u) * 2.5); }
 #now.turned { animation: turned .45s ease-out; }
 @keyframes turned { from { opacity: 0; transform: translateY(calc(var(--u) * 3)); } }
 #now-label { color: var(--gold); }
 #now-name { max-width: 100%; font-family: var(--serif); font-weight: 700; line-height: 1.05; color: var(--gold); overflow-wrap: break-word; }
-#now-name[data-hidden] { color: var(--muted); }
+#now-name.masked { color: var(--muted); }
 #now .chips { font-size: calc(var(--u) * 4.2); }
 
-#next-side { min-height: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 1.5); border-left: 2px solid var(--line); padding-left: calc(var(--u) * 5); }
-#next { flex: 1; min-height: 0; overflow: hidden; --row: calc(var(--u) * 5.4); font-size: var(--row); }
-#next > li { display: flex; flex-wrap: wrap; align-items: center; gap: .1em .45em; padding: .22em 0 .22em .6em; border-bottom: 1px solid var(--surface); position: relative; line-height: 1.15; }
+#next-side { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 2px solid var(--line); padding-left: calc(var(--u) * 5); }
+#next { flex: 1; min-height: 0; margin-top: calc(var(--u) * 1.5); overflow: hidden; --row: calc(var(--u) * 5.4); font-size: var(--row); }
+#next > li { display: flex; flex-wrap: wrap; align-items: center; padding: .17em 0 .17em .6em; border-bottom: 1px solid var(--surface); position: relative; line-height: 1.15; }
 /* The bar at the left says whose side a row is on. */
 #next > li::before { content: ""; position: absolute; left: 0; top: .34em; bottom: .34em; width: .16em; border-radius: .1em; background: var(--faint); }
 #next > li[data-side="party"]::before { background: var(--teal); }
 #next > li[data-side="other"]::before { background: var(--red); }
-#next > li.round-mark { padding-block: .5em .1em; border-bottom: 2px solid var(--line); font-size: .5em; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+#next > li.round-mark { padding-top: .5em; padding-bottom: .1em; border-bottom: 2px solid var(--line); font-size: .5em; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
 #next > li.round-mark::before { content: none; }
-#next .name { font-weight: 700; overflow-wrap: anywhere; }
+#next > li > * { margin: .05em .45em .05em 0; max-width: 100%; }
+#next .name { font-weight: 700; overflow-wrap: break-word; }
 #next > li[data-side="hidden"] .name { color: var(--faint); font-weight: 400; }
 #next .chips { font-size: .66em; }
 #next .state { font-size: .66em; }
 #next > li.more { color: var(--faint); font-size: .66em; }
 #next > li.more::before { content: none; }
 
-.chips { display: flex; flex-wrap: wrap; gap: .35em; }
+.chips { display: flex; flex-wrap: wrap; }
 .chips:empty { display: none; }
-.chips li { border: 2px solid var(--line); border-radius: .3em; padding: .02em .4em; font-weight: 500; }
+.chips li { margin: .12em .35em .12em 0; border: 2px solid var(--line); border-radius: .3em; padding: .02em .4em; font-weight: 500; }
 .chips li[data-kind="concentration"] { color: var(--violet); border-color: currentColor; }
 .state { font-weight: 700; }
 .state[data-state="bloodied"] { color: var(--bloodied); }
-.state:is([data-state="down"], [data-state="dying"], [data-state="dead"]) { color: var(--red); }
+.state[data-state="down"], .state[data-state="dying"], .state[data-state="dead"] { color: var(--red); }
 .state[data-state="stable"] { color: var(--teal); }
 #now .state { font-size: calc(var(--u) * 4.2); }
 /* R113: a dying player's row beats until they are stable, healed or dead. */
 .beat .state[data-state="dying"] { animation: beat 1.4s ease-in-out infinite; }
 @keyframes beat { 0%, 45%, 100% { opacity: 1; } 10% { opacity: .35; } 22% { opacity: 1; } 32% { opacity: .55; } }
 
-#fallen { grid-column: 1 / -1; display: flex; gap: .6em; align-items: baseline; font-size: calc(var(--u) * 3.4); color: var(--faint); border-top: 1px solid var(--line); padding-top: calc(var(--u) * 1.6); white-space: nowrap; overflow: hidden; }
-#fallen .label { font-size: calc(var(--u) * 2.6); }
+#fallen { display: flex; align-items: baseline; font-size: calc(var(--u) * 3.4); color: var(--faint); border-top: 1px solid var(--line); padding-top: calc(var(--u) * 1.6); white-space: nowrap; overflow: hidden; }
+#fallen .label { font-size: calc(var(--u) * 2.6); margin-right: .8em; }
 #fallen span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
-#waiting { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(var(--u) * 4); padding: calc(var(--u) * 6); }
+#waiting { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: calc(var(--u) * 6); }
+#waiting > * + * { margin-top: calc(var(--u) * 4); }
 #waiting h1 { font-family: var(--serif); font-size: calc(var(--u) * 11); line-height: 1.1; }
 #waiting p { font-size: calc(var(--u) * 4.4); color: var(--muted); }
-#party { display: flex; flex-wrap: wrap; justify-content: center; gap: .4em 1.4em; font-size: calc(var(--u) * 5.4); font-weight: 700; color: var(--teal); }
+#party { display: flex; flex-wrap: wrap; justify-content: center; font-size: calc(var(--u) * 5.4); font-weight: 700; color: var(--teal); }
+#party li { margin: .2em .7em; }
 
 /* R113: a kill moment or the victory covers the screen for a few seconds. */
-#moment { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 3); padding: calc(var(--u) * 8); text-align: center; background: var(--base); border: calc(var(--u) * 1.2) solid #c0453a; animation: moment var(--ms, 3s) ease-out both; }
+#moment { position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: calc(var(--u) * 8); text-align: center; background: var(--base); border: calc(var(--u) * 1.2) solid #c0453a; animation: moment var(--ms, 3s) ease-out both; }
 #moment.victory { border-color: var(--gold); }
 #moment.victory #moment-name { color: var(--gold); }
 #moment-name { font-family: var(--serif); font-size: calc(var(--u) * 14); font-weight: 700; line-height: 1.1; }
-#moment-line { font-size: calc(var(--u) * 6); font-weight: 500; color: var(--muted); }
+#moment-line { margin-top: calc(var(--u) * 3); font-size: calc(var(--u) * 6); font-weight: 500; color: var(--muted); }
 @keyframes moment { 0% { opacity: 0; transform: scale(1.04); } 8% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
 
-#notice { position: fixed; left: 50%; bottom: calc(var(--u) * 2.5); transform: translateX(-50%); display: flex; align-items: center; gap: 1em; max-width: 94vw; padding: .5em 1em; background: var(--surface); border: 1px solid var(--line); border-radius: .4em; font-size: max(14px, calc(var(--u) * 2.2)); color: var(--muted); white-space: nowrap; }
-#notice button { font: inherit; font-weight: 700; color: var(--text); background: none; border: 1px solid var(--faint); border-radius: .3em; padding: .2em .8em; cursor: pointer; }
+#notice { position: fixed; left: 50%; bottom: calc(var(--u) * 2.5); transform: translateX(-50%); display: flex; align-items: center; max-width: 94vw; padding: .5em 1em; background: var(--surface); border: 1px solid var(--line); border-radius: .4em; font-size: var(--small, 14px); color: var(--muted); white-space: nowrap; }
+#notice button { margin-left: 1em; font: inherit; font-weight: 700; color: var(--text); background: none; border: 1px solid var(--faint); border-radius: .3em; padding: .2em .8em; cursor: pointer; }
 body.idle #notice.hint { opacity: 0; pointer-events: none; }
 #notice.hint { transition: opacity .4s; }
 
+/* R158: across a room, a TV's notice needs the size of its labels. The remote is its button. */
+.tv #notice { font-size: calc(var(--u) * 3.4); }
+.tv #notice button { display: none; }
+/* Behind the page: see stayOn(). */
+#awake { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -2; }
+#cover { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; background: var(--base); }
+
 @media (max-aspect-ratio: 1/1) {
-  :root { --u: min(.9vw, .7vh); }
-  #fight { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
-  #next-side { border-left: 0; padding-left: 0; }
+  #turns { flex-direction: column; }
+  #now-side { width: auto; margin-right: 0; }
+  #next-side { flex: 1; border-left: 0; padding-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { #now.turned, #moment, .beat .state { animation: none !important; } }
 </style>
 </head>
 <body>
 <main id="fight" hidden>
+  <div id="turns">
   <section id="now-side">
     <p id="round"></p>
     <div id="now" aria-live="polite">
@@ -111,6 +126,7 @@ body.idle #notice.hint { opacity: 0; pointer-events: none; }
     <h2 class="label">Up next</h2>
     <ol id="next"></ol>
   </section>
+  </div>
   <p id="fallen" hidden><span class="label">Down</span><span id="fallen-names"></span></p>
 </main>
 <section id="waiting">
@@ -120,9 +136,12 @@ body.idle #notice.hint { opacity: 0; pointer-events: none; }
 </section>
 <aside id="moment" hidden aria-live="assertive"><span id="moment-name"></span><span id="moment-line"></span></aside>
 <div id="notice" class="hint"><span id="notice-text">Drag this window to the TV or projector, then press F.</span><button type="button" id="full">Full screen</button></div>
-<script type="module">
+<script>
+"use strict";
 /*MOMENTS*/
 
+// R158: served to a smart TV's browser rather than to a window on the DM's computer.
+const tv = document.body.classList.contains("tv");
 const $ = (id) => document.getElementById(id);
 const make = (tag, text, className) => {
   const element = document.createElement(tag);
@@ -130,6 +149,10 @@ const make = (tag, text, className) => {
   if (className) element.className = className;
   return element;
 };
+function fill(parent, children) {
+  parent.textContent = "";
+  for (const child of children) parent.appendChild(child);
+}
 const isFoe = (row) => row.kind === "enemy" || row.kind === "lair";
 const sideOf = (row) => (isFoe(row) ? (row.revealed ? "other" : "hidden") : "party");
 
@@ -142,7 +165,7 @@ function stateOf(row) {
   return row.bloodied ? "Bloodied" : "";
 }
 function chips(list, row) {
-  list.replaceChildren(...(row.conditions || []).map((name) => {
+  fill(list, (row.conditions || []).map((name) => {
     const chip = make("li", name);
     if (/^concentrat/i.test(name)) chip.dataset.kind = "concentration";
     return chip;
@@ -167,6 +190,14 @@ function upcoming(view, at) {
   return list;
 }
 
+/** The page's unit, in pixels: 1% of a 16:9 screen's height, or smaller on an upright screen. */
+function measure() {
+  const upright = innerWidth <= innerHeight;
+  const unit = upright ? Math.min(innerWidth * .009, innerHeight * .007) : Math.min(innerHeight * .01, innerWidth * .005625);
+  document.documentElement.style.setProperty("--u", `${unit}px`);
+  document.documentElement.style.setProperty("--small", `${Math.max(14, unit * 2.2)}px`);
+}
+
 /** Make the name as large as fits in two lines, and the list small enough to fit whole. */
 function fit() {
   if ($("fight").hidden) return;
@@ -178,7 +209,8 @@ function fit() {
   while (size > 7 && tooBig()) { size -= 1; name.style.fontSize = `${size * unit}px`; }
 
   const list = $("next");
-  list.querySelector(".more")?.remove();
+  const old = list.querySelector(".more");
+  if (old) old.remove();
   for (const item of list.children) item.hidden = false;
   list.style.removeProperty("--row");
   let row = 5.4;
@@ -186,9 +218,9 @@ function fit() {
   // Still too long (a very big fight): show what fits and count the rest.
   if (list.scrollHeight > list.clientHeight + 1) {
     const more = make("li", "", "more");
-    list.append(more);
+    list.appendChild(more);
     let left = 0;
-    for (const item of [...list.children].reverse().slice(1)) {
+    for (const item of Array.from(list.children).reverse().slice(1)) {
       if (list.scrollHeight <= list.clientHeight + 1) break;
       item.hidden = true;
       if (!item.classList.contains("round-mark")) left += 1;
@@ -206,7 +238,7 @@ function draw(view) {
     turn = null;
     $("waiting-title").textContent = "Roundtable";
     $("waiting-line").textContent = "Waiting for the fight to start";
-    $("party").replaceChildren(...(view.party || []).map((name) => make("li", name)));
+    fill($("party"), (view.party || []).map((name) => make("li", name)));
     return;
   }
   const now = view.rows[at];
@@ -214,7 +246,7 @@ function draw(view) {
   // R111: on the lair's turn, the big name is what the lair does.
   $("now-label").textContent = now.action ? "Lair action" : "Now";
   $("now-name").textContent = now.action || now.name;
-  $("now-name").toggleAttribute("data-hidden", sideOf(now) === "hidden");
+  $("now-name").classList.toggle("masked", sideOf(now) === "hidden");
   const state = stateOf(now);
   $("now-state").hidden = !state;
   $("now-state").textContent = state;
@@ -222,21 +254,21 @@ function draw(view) {
   $("now").classList.toggle("beat", state === "Dying" && view.moments.pulse);
   chips($("now-chips"), now);
 
-  $("next").replaceChildren(...upcoming(view, at).map((row) => {
+  fill($("next"), upcoming(view, at).map((row) => {
     if (!row.kind) return make("li", `Round ${row.round}`, "round-mark");
     const item = make("li");
     item.dataset.side = sideOf(row);
-    item.append(make("span", row.name, "name"));
+    item.appendChild(make("span", row.name, "name"));
     const state = stateOf(row);
     if (state) {
       const mark = make("span", state, "state");
       mark.dataset.state = state.toLowerCase();
-      item.append(mark);
+      item.appendChild(mark);
     }
     if (state === "Dying" && view.moments.pulse) item.classList.add("beat");
     const list = make("ul", undefined, "chips");
     chips(list, row);
-    item.append(list);
+    item.appendChild(list);
     return item;
   }));
 
@@ -277,49 +309,60 @@ function moments(view) {
 }
 
 /** A notice along the bottom: the first-run hint, or what went wrong. */
+if (tv) $("notice-text").textContent = "Press OK on the remote to fill the screen.";
+const canFill = Boolean(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+const filled = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
 const hint = $("notice-text").textContent;
 function notice(problem) {
   $("notice-text").textContent = problem || hint;
   $("notice").classList.toggle("hint", !problem);
   $("full").hidden = Boolean(problem);
-  $("notice").hidden = !problem && Boolean(document.fullscreenElement);
+  $("notice").hidden = !problem && (filled() || !canFill);
 }
 
 let last = "";
-let misses = 0;
-async function poll() {
-  try {
-    const response = await fetch("state", { cache: "no-store" });
+let heard = Date.now();
+/** The page's data, or a failure after five seconds: a sleeping computer never answers. */
+const ask = () => new Promise((done, fail) => {
+  setTimeout(() => fail(new Error("No answer")), 5000);
+  fetch("state", { cache: "no-store" }).then((response) => {
     if (!response.ok) throw new Error(response.status);
-    const text = await response.text();
-    misses = 0;
-    if (text !== last) {
-      last = text;
-      const view = JSON.parse(text);
-      if (view.ended) {
-        $("fight").hidden = true;
-        $("waiting").hidden = false;
-        $("waiting-line").textContent = "The room has ended";
-        $("party").replaceChildren();
-      } else {
-        draw(view);
-        moments(view);
-      }
-      notice("");
-      if (view.ended) $("notice").hidden = true;
-    } else if (!$("notice").classList.contains("hint")) {
-      notice("");
-    }
-  } catch {
-    // One dropped request is nothing; a few in a row mean the helper has gone.
-    if (++misses >= 4) notice("Lost the connection. Press Table screen on the DM dashboard again.");
+    return response.text();
+  }).then(done, fail);
+});
+function update(text) {
+  heard = Date.now();
+  if (text === last) {
+    if (!$("notice").classList.contains("hint")) notice("");
+    return;
   }
-  setTimeout(poll, 1000);
+  last = text;
+  const view = JSON.parse(text);
+  if (view.colors) palette(view.colors);
+  if (view.ended) {
+    $("fight").hidden = true;
+    $("waiting").hidden = false;
+    $("waiting-line").textContent = "The room has ended";
+    fill($("party"), []);
+  } else {
+    draw(view);
+    moments(view);
+  }
+  notice("");
+  if (view.ended) $("notice").hidden = true;
+}
+function poll() {
+  ask().then(update).catch(() => {
+    // One dropped request is nothing; a few seconds of them mean the helper has gone.
+    if (Date.now() - heard < 4000) return;
+    notice(tv ? "Can't reach the DM's computer. Still trying." : "Lost the connection. Press Table screen on the DM dashboard again.");
+  }).then(() => setTimeout(poll, 1000));
 }
 
-/** The dashboard passes its own palette in the address, so the screen matches it. */
-function palette() {
-  const colors = new URLSearchParams(location.hash.slice(1));
+/** The dashboard passes its own palette, in the address of its window or with a TV's data, so the
+ * screen matches it. */
+function palette(text) {
+  const colors = new URLSearchParams(text);
   for (const name of ["base", "surface", "line", "text", "muted", "faint", "gold", "teal", "red", "violet"]) {
     const value = colors.get(name);
     if (/^#[0-9a-f]{3,8}$/i.test(value || "")) document.documentElement.style.setProperty(`--${name}`, value);
@@ -327,30 +370,76 @@ function palette() {
 }
 
 function fullScreen() {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen().catch(() => {});
+  const page = document.documentElement;
+  if (filled()) {
+    if (document.exitFullscreen) document.exitFullscreen();
+    else document.webkitExitFullscreen();
+  } else if (page.requestFullscreen) {
+    const asked = page.requestFullscreen();
+    if (asked) asked.catch(() => {});
+  } else if (canFill) {
+    page.webkitRequestFullscreen();
+  }
 }
-$("full").addEventListener("click", fullScreen);
+if (tv) {
+  // A remote's OK is Enter on most TVs and a click at the pointer on others. Back leaves.
+  addEventListener("click", () => { startVideo(); if (!filled()) fullScreen(); });
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    startVideo();
+    if (!filled()) fullScreen();
+  });
+} else {
+  $("full").addEventListener("click", fullScreen);
+}
 addEventListener("keydown", (event) => { if (event.key.toLowerCase() === "f" && !event.ctrlKey && !event.metaKey) fullScreen(); });
-addEventListener("dblclick", fullScreen);
-addEventListener("fullscreenchange", () => { if ($("notice").classList.contains("hint")) $("notice").hidden = Boolean(document.fullscreenElement); fit(); });
+if (!tv) addEventListener("dblclick", fullScreen);
+for (const name of ["fullscreenchange", "webkitfullscreenchange"]) {
+  addEventListener(name, () => { if ($("notice").classList.contains("hint")) $("notice").hidden = filled() || !canFill; fit(); });
+}
 
 let idle = null;
 function awake() {
   document.body.classList.remove("idle");
   clearTimeout(idle);
-  idle = setTimeout(() => document.body.classList.add("idle"), 4000);
+  idle = setTimeout(() => document.body.classList.add("idle"), tv ? 30000 : 4000);
 }
 addEventListener("pointermove", awake);
 addEventListener("keydown", awake);
-addEventListener("resize", fit);
-addEventListener("hashchange", palette);
+addEventListener("resize", () => { measure(); fit(); });
+addEventListener("hashchange", () => palette(location.hash.slice(1)));
 
 // Keep the TV from going to sleep in the middle of a fight, where the browser allows it.
-const stayOn = () => navigator.wakeLock?.request("screen").catch(() => {});
-addEventListener("visibilitychange", () => { if (!document.hidden) stayOn(); });
+function stayOn() {
+  if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {});
+}
+// Browsers offer that lock to https pages only, and a TV reads this one over plain http. A TV holds
+// its screen saver off while a video plays, so a silent black one loops behind the page.
+function startVideo() {
+  const video = $("awake");
+  if (!video || !video.paused) return;
+  const started = video.play();
+  if (started) started.catch(() => {});
+}
+if (tv) {
+  const video = make("video");
+  video.id = "awake";
+  video.muted = true;
+  video.loop = true;
+  video.setAttribute("playsinline", "");
+  video.src = "awake.mp4";
+  const cover = make("div");
+  cover.id = "cover";
+  document.body.appendChild(video);
+  document.body.appendChild(cover);
+  startVideo();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { stayOn(); startVideo(); } });
 
-palette();
+measure();
+palette(location.hash.slice(1));
+notice("");
 awake();
 stayOn();
 document.fonts.ready.then(fit);

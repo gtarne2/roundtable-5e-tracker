@@ -135,6 +135,21 @@
     <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-phones-toggle" class="dm-primary">Turn on</button><button type="button" id="dm-phones-close">Close</button></div>
   </div>
 </dialog>
+<dialog id="dm-tv" class="dm-phones" aria-labelledby="dm-tv-title">
+  <div class="dm-library-body">
+    <h2 id="dm-tv-title">Table screen on a smart TV</h2>
+    <p class="dm-muted">Shows the turn order in the TV's own web browser, with no cable.</p>
+    <div id="dm-tv-on" class="dm-phones-steps" hidden>
+      <p>Open the web browser on the TV, on the same Wi-Fi as this computer, and type:</p>
+      <p><strong id="dm-tv-address" class="dm-tv-address"></strong></p>
+      <p class="dm-muted">If the TV searches for it instead, type http:// in front.</p>
+      <p id="dm-tv-status" role="status"></p>
+    </div>
+    <p id="dm-tv-note" class="dm-waiting-hint">Turning this on lets any device on your Wi-Fi open the page, without a code. It shows only what players see in their own turn lists. A Roku has no web browser, so use a cable and <strong>Table screen</strong> with one.</p>
+    <p id="dm-tv-error" class="dm-tv-error" role="alert"></p>
+    <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-tv-toggle" class="dm-primary">Turn on</button><button type="button" id="dm-tv-close">Close</button></div>
+  </div>
+</dialog>
 <main class="dm-shell">
   <section class="dm-panel dm-party" aria-labelledby="party-overview-heading">
     <div class="panel-heading">
