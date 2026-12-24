@@ -4,6 +4,7 @@ mod owlbear;
 mod phone;
 pub mod player;
 mod rules;
+mod screen;
 mod vault;
 use aurora_combat_tracker::party::initiative::FightEdit;
 use aurora_combat_tracker::party::interruptions::{Reply, WindowRef};
@@ -120,6 +121,9 @@ struct Local {
     detached: Arc<AtomicBool>,
     publication_revision: Arc<AtomicU64>,
     owlbear: Option<owlbear::Link>,
+    /// R153: the read-only table screen's own key and address.
+    screen_key: String,
+    screen_url: String,
     phones: Option<phone::Door>,
 }
 
@@ -201,6 +205,13 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
             Ok(json!({"state":"Party detached. Resume from the launcher.","ended":true}))
         } else {
             Err("Resume the party from the launcher".into())
+        };
+    }
+    // R153: the table screen is for DM rooms, which are the ones with a map link.
+    if action == "screen" {
+        return match s.owlbear {
+            Some(_) => Ok(json!({"url": s.screen_url})),
+            None => Err("The table screen is for DM rooms".into()),
         };
     }
     if action == "clock" {
@@ -695,6 +706,8 @@ async fn start(
     let cap = Uuid::new_v4().to_string();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let url = format!("http://{}/{cap}", listener.local_addr()?);
+    let screen_key = Uuid::new_v4().to_string();
+    let screen_url = format!("http://{}/screen/{screen_key}/", listener.local_addr()?);
     let monster_library = (role == "dm").then(|| directory.join("monster-library.sqlite3"));
     let bestiary = Arc::new(std::sync::Mutex::new(Value::Null));
     let sources = cfg.bestiary;
@@ -711,6 +724,7 @@ async fn start(
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
         .merge(monster_library::routes())
         .merge(rules::routes())
+        .merge(screen::routes())
         .with_state(Local {
             cap,
             side,
@@ -723,6 +737,8 @@ async fn start(
             detached: Arc::new(AtomicBool::new(false)),
             publication_revision: Arc::new(AtomicU64::new(0)),
             owlbear,
+            screen_key,
+            screen_url,
             phones,
         });
     let server = async move {

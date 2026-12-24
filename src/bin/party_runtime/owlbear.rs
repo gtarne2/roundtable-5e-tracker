@@ -173,6 +173,10 @@ impl Link {
     pub fn markers(&self) -> Value {
         json!(*self.markers.lock().unwrap())
     }
+    /// The same choices for the table screen (R153), with the defaults until they arrive.
+    pub fn marker_settings(&self) -> TokenMarkers {
+        self.markers.lock().unwrap().unwrap_or_default()
+    }
     /// The dashboard's Settings changed (or it just opened): the extension follows on its next poll.
     pub fn set_markers(&self, markers: TokenMarkers) -> Value {
         *self.markers.lock().unwrap() = Some(markers);
