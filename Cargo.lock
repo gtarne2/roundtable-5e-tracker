@@ -25,6 +25,7 @@ dependencies = [
  "axum-server",
  "base64 0.22.1",
  "indexmap",
+ "libc",
  "rcgen",
  "reqwest",
  "roxmltree",

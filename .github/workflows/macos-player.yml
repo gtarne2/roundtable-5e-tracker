@@ -1,6 +1,7 @@
-# Build the macOS player app (join a DM's party from a Mac). Nobody on the project has a Mac
-# build setup, so GitHub's macOS runner builds it. Download the zip from the run's Artifacts.
-name: macOS player build
+# Build the macOS app (host as the DM, or join a party from a Mac). Nobody on the project has a Mac
+# build setup, so GitHub's macOS runner builds it. The zip is in the run's Artifacts, and a push to dev
+# also publishes it to the rolling "dev-build-mac" pre-release (always the same link).
+name: macOS app build
 
 on:
   push:
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -48,6 +49,20 @@ jobs:
             | HOME="$RUNNER_TEMP/home" "$app" serve | head -1 | grep '"role":"dm"'
       - name: Join a room and check the sheet has the combat scenes
         run: node tests/mac-player-scenes.cjs "target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party"
+      - name: Host as the DM in Chrome, join, and resume the room
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: |
+          npm install --prefix target/browser-tools --no-save --no-package-lock playwright@1.62.1
+          NODE_PATH="$PWD/target/browser-tools/node_modules" node tests/mac-dm-host.cjs \
+            "target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party" target/macos/shots
+      - name: Click through the app's own windows
+        run: tests/mac-dialogs.sh "target/macos/package/Roundtable 5e Tracker.app" target/macos/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macOS-screenshots
+          path: target/macos/shots
       - name: Zip
         run: |
           cd target/macos/package
@@ -58,3 +73,16 @@ jobs:
         with:
           name: Roundtable-5e-Tracker-macOS-${{ github.sha }}
           path: target/macos/dist/
+      # Pull requests only check that the build works; pushes to dev publish it.
+      - name: Publish the dev-build-mac pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          cp target/macos/dist/app.zip target/Roundtable-5e-Tracker-Mac.zip
+          gh release delete dev-build-mac --yes --cleanup-tag || true
+          gh release create dev-build-mac target/Roundtable-5e-Tracker-Mac.zip "target/macos/dist/READ ME FIRST.txt" \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Latest dev build for Mac ($short)" \
+            --notes "Mac build of dev at $short, made by GitHub Actions. Read READ ME FIRST for the one-time step to open it. Replaced on every push to dev."

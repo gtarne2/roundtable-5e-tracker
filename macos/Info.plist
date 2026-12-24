@@ -22,5 +22,8 @@
     <!-- The app shows only dialogs and the browser sheet, so it stays out of the Dock. -->
     <key>LSUIElement</key>
     <true/>
+    <!-- macOS 15 and later ask before an app may connect to another computer on the network. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Roundtable connects to your DM's computer to join the party.</string>
 </dict>
 </plist>

@@ -1,3 +1,5 @@
+#[cfg(not(windows))]
+mod host;
 mod lan;
 mod monster_library;
 mod owlbear;

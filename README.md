@@ -55,7 +55,7 @@ backups. To move an existing tracker session to an Aurora copy, open that copy a
 
 ## Play on a Mac
 
-Players on a Mac can open their sheet and join a Windows DM's party with `Roundtable 5e Tracker.app`. GitHub Actions builds it ("macOS player build" workflow, under the run's Artifacts). It is unsigned, so the first launch needs one extra step. See [Roundtable for Mac](docs/mac-player.md).
+The DM and players can each use a Mac with `Roundtable 5e Tracker.app`, and mix with Windows PCs in one room. [Download the latest Mac build](https://github.com/gtarne2/roundtable-5e-tracker/releases/download/dev-build-mac/Roundtable-5e-Tracker-Mac.zip), made by GitHub Actions from `dev`. It is unsigned, so the first launch needs one extra step. See [Roundtable for Mac](docs/mac-player.md).
 
 ## Generate a sheet from the command line
 
