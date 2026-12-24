@@ -333,7 +333,8 @@ function initiativeWriter(request) {
     perform(() => decide(called.room, called.offer, "handled").then(() => {
         // Only the latest rest notice stays.
         for (let i = notices.length - 1; i >= 0; i--) if (notices[i].rest) notices.splice(i, 1);
-        notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.");
+        notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.",
+          null, partyInitiative.untilMyTurnEnds());
         notices.at(-1).rest = true;
       }));
   });
@@ -502,8 +503,8 @@ function initiativeWriter(request) {
         const grant = offer.effect.kind === "grant" && offer.effect.amount;
         const buff = offer.effect.kind === "buff" && offer.effect.amount;
         const rest = offer.effect.kind === "rest" && offer.effect.amount;
-        const mechanics = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
-        heading.textContent = `${offer.source} · ${mechanics}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
+        const what = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
+        heading.textContent = `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
         row.append(heading);
         function action(label, work) {
           const control = document.createElement("button");

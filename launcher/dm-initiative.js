@@ -1801,6 +1801,9 @@ function setupDmInitiative(request, refresh) {
   function watchConcentration() {
     const seen = new Set();
     if (wasRunning && !room.combat.running) checks.length = 0;
+    // A player answers on their own sheet, so their reminder is over with the turn it came in.
+    const turn = room.combat.round + ":" + room.combat.current;
+    for (const old of checks.filter(check => !check.enemy && check.turn !== turn)) checks.splice(checks.indexOf(old), 1);
     for (const row of room.combat.rows) {
       let hp, focus = "", name = shownName(row);
       if (row.enemy) {
@@ -1827,7 +1830,7 @@ function setupDmInitiative(request, refresh) {
         roll = "Rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total
           + (total >= dc ? ". Concentration holds." : ". Concentration breaks.");
       }
-      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), focus,
+      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), focus, turn,
         text: name + " took " + damage + " damage while " + focus + ".", dc, roll});
     }
     for (const id of [...lastHp.keys()]) if (!seen.has(id)) lastHp.delete(id);
@@ -1882,6 +1885,11 @@ function setupDmInitiative(request, refresh) {
     const rests = (room?.offers || []).filter(offer => offer.effect.kind === "rest" && offer.sender === room.self_id);
     const latest = rests.find(offer => offer.action_id === lastRest);
     if (!latest || restBusy) return;
+    // Once everyone has answered, the next fight clears the line.
+    if (room.combat?.running && !rests.some(offer => ["pending", "claimed"].includes(offer.status))) {
+      restStatus.textContent = lastRest = "";
+      return;
+    }
     const batch = rests.filter(offer => offer.action_id === latest.action_id);
     const name = id => room.members?.find(m => m.member_id === id)?.name || "A player who left";
     const group = statuses => batch.filter(offer => statuses.includes(offer.status)).map(offer => name(offer.recipient));
