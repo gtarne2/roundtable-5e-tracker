@@ -11,7 +11,7 @@
     <setters><set name="level">3</set><set name="time">1 action</set><set name="range">150 feet</set><set name="school">Evocation</set></setters>
   </element>
   <element type="Spell" id="ID_TEST_SPELL_WEB" name="Web" source="Homebrew Workshop">
-    <description><p>Sticky strands fill a 15-foot cube.</p></description>
+    <description><p>Sticky strands fill a 15-foot cube. A patch exposed to fire burns away and deals 2d4 damage to anyone in it.</p></description>
     <setters><set name="level">2</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Conjuration</set></setters>
   </element>
   <element type="Spell" id="ID_TEST_SPELL_SHATTER" name="Shatter">
