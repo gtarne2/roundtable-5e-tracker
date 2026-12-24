@@ -183,6 +183,54 @@ const TOGETHER: [(&str, &str, &[&str]); 4] = [
 ];
 const MONK: [&str; 3] = ["Flurry of Blows", "Patient Defense", "Step of the Wind"];
 
+/// True for the ways people write a subclass: "Fiend" for "The Fiend" or "Fiend Patron",
+/// "Devotion" for "Oath of Devotion", and the other edition's name for the same one.
+fn same_subclass(typed: &str, known: &str, class: &str) -> bool {
+    const FILLER: [&str; 17] = [
+        "of",
+        "the",
+        "way",
+        "warrior",
+        "circle",
+        "college",
+        "oath",
+        "path",
+        "school",
+        "domain",
+        "patron",
+        "sorcery",
+        "bloodline",
+        "origin",
+        "tradition",
+        "archetype",
+        "subclass",
+    ];
+    let words = |name: &str| -> Vec<String> {
+        let name = name.split('(').next().unwrap_or_default().to_lowercase();
+        name.split(|ch: char| !ch.is_alphanumeric())
+            .filter(|word| {
+                !word.is_empty() && !FILLER.contains(word) && !word.eq_ignore_ascii_case(class)
+            })
+            .map(|word| if word == "evoker" { "evocation" } else { word }.to_owned())
+            .collect()
+    };
+    let typed_words = words(typed);
+    key(typed) == key(known) || !typed_words.is_empty() && typed_words == words(known)
+}
+
+/// The subclass of the free rules that was meant, if they have it.
+pub(super) fn subclass(class: &str, typed: &str, modern: bool) -> Option<&'static str> {
+    let names = names(modern);
+    let (_, known) = names
+        .classes
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(class))?;
+    known
+        .iter()
+        .find(|known| same_subclass(typed, known, class))
+        .copied()
+}
+
 /// Everything a class gives up to a level. The second value is true for the subclass's own.
 pub(super) fn class_features(
     class: &str,
@@ -201,7 +249,8 @@ pub(super) fn class_features(
         let from = owner
             .split_once('(')
             .map(|(_, name)| name.trim_end_matches(')'));
-        let own = from.is_none_or(|from| subclass.is_some_and(|name| key(name) == key(from)));
+        let own =
+            from.is_none_or(|from| subclass.is_some_and(|name| same_subclass(name, from, class)));
         let again = found.iter().any(|(known, _)| known.name == entry.name);
         if !own
             || again

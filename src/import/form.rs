@@ -189,6 +189,22 @@ pub(super) fn read(text: &str) -> Result<Sheet, String> {
     Ok(form.sheet())
 }
 
+impl FormClass {
+    /// A row the player started. A new row says level 1 by itself.
+    fn filled(&self) -> bool {
+        !self.name.trim().is_empty() || !self.subclass.trim().is_empty() || self.level > 1
+    }
+}
+
+impl FormAttack {
+    fn filled(&self) -> bool {
+        self.bonus.is_some()
+            || [&self.name, &self.damage, &self.range]
+                .iter()
+                .any(|text| !text.trim().is_empty())
+    }
+}
+
 impl Form {
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a form is plain data")
@@ -204,13 +220,13 @@ impl Form {
             trim(&mut class.name);
             trim(&mut class.subclass);
         }
-        self.classes.retain(|class| !class.name.is_empty());
+        self.classes.retain(FormClass::filled);
         for attack in &mut self.attacks {
             for text in [&mut attack.name, &mut attack.damage, &mut attack.range] {
                 trim(text);
             }
         }
-        self.attacks.retain(|attack| !attack.name.is_empty());
+        self.attacks.retain(FormAttack::filled);
         self.spells
             .iter_mut()
             .for_each(|spell| trim(&mut spell.name));
@@ -234,6 +250,10 @@ impl Form {
         };
         if self.name.trim().is_empty() {
             return problem("name", "Your character needs a name.");
+        }
+        let nameless = |class: &FormClass| class.name.trim().is_empty() && class.filled();
+        if let Some(index) = self.classes.iter().position(nameless) {
+            return problem(&format!("class-{index}"), "This class needs a name.");
         }
         let within = |value: Option<i32>, low: i32, high: i32| {
             value.is_some_and(|value| (low..=high).contains(&value))
@@ -259,6 +279,10 @@ impl Form {
                     &format!("{} goes from 1 to 30.", ABILITIES[index]),
                 );
             }
+        }
+        let nameless = |attack: &FormAttack| attack.name.trim().is_empty() && attack.filled();
+        if let Some(index) = self.attacks.iter().position(nameless) {
+            return problem(&format!("attack-{index}"), "This attack needs a name.");
         }
         // The numbers the player typed over. They are added to others, so they stay sensible.
         let odd = |value: &Option<i32>| value.is_some_and(|value| !(-99..=999).contains(&value));
@@ -357,10 +381,15 @@ impl Form {
                 }
             })
             .collect();
+        for item in &self.items {
+            if let Some(index) = coin(&item.name) {
+                sheet.coins[index] = sheet.coins[index].saturating_add(item.quantity);
+            }
+        }
         sheet.items = self
             .items
             .iter()
-            .filter(|item| !item.name.trim().is_empty())
+            .filter(|item| !item.name.trim().is_empty() && coin(&item.name).is_none())
             .map(|item| Item {
                 name: item.name.trim().to_owned(),
                 quantity: Some(item.quantity.clamp(1, 9999)),
@@ -378,8 +407,22 @@ impl Form {
             for (entry, from_subclass) in
                 library::class_features(&class.name, subclass, class.level, modern)
             {
+                let known = |feature: &Feature| feature.name == entry.name;
+                let again = sheet.features.iter().any(known);
+                // A second class's attacks don't add up. Its other features read differently.
+                if again && ["Extra Attack", "Evasion"].contains(&entry.name.as_str()) {
+                    continue;
+                }
+                let (name, text) = if again {
+                    let mut text = html(&entry.html);
+                    text.push(entry.credit());
+                    (format!("{} ({})", entry.name, class.name), text)
+                } else {
+                    (entry.name.clone(), Vec::new())
+                };
                 sheet.features.push(Feature {
-                    name: entry.name.clone(),
+                    name,
+                    text,
                     origin: if from_subclass {
                         Origin::Subclass(class.name.clone())
                     } else {
@@ -425,10 +468,10 @@ impl Form {
             if name.is_empty() {
                 continue;
             }
-            let class = sheet
-                .classes
-                .iter()
-                .find(|class| library::class_feature(name, &class.name, modern).is_some());
+            let class = sheet.classes.iter().find(|class| {
+                library::class_feature(name, &class.name, modern).is_some()
+                    || counted(name, class, modern)
+            });
             let origin = match class {
                 Some(class) => Origin::Class(class.name.clone()),
                 None if library::origin(name, modern).is_some() => Origin::Feat,
@@ -505,11 +548,25 @@ impl Form {
             first.dc = self.spell_dc;
             first.attack = self.spell_attack;
         }
+        let blast = sheet
+            .feature_named("Agonizing Blast")
+            .then(|| sheet.modifier(5).filter(|charisma| *charisma > 0))
+            .flatten()
+            .map(|charisma| agonizing_blast(sheet.level(), charisma));
         sheet.spells = named
             .into_iter()
             .map(|spell| {
-                let name = spell.name.trim();
-                let entry = library::spell(name, modern);
+                (
+                    spell.name.trim(),
+                    library::spell(spell.name.trim(), modern),
+                    spell,
+                )
+            })
+            // Divine Smite is a spell in 2024 and a class feature in 2014.
+            .filter(|(name, entry, _)| {
+                entry.is_none_or(|entry| entry.modern() == modern) || !sheet.feature_named(name)
+            })
+            .map(|(name, entry, spell)| {
                 let owner = casters
                     .iter()
                     .find(|class| {
@@ -537,6 +594,9 @@ impl Form {
                         time.next().unwrap_or("Action").to_owned()
                     }),
                     prepared: prepares.then_some(true),
+                    damage: blast
+                        .clone()
+                        .filter(|_| library::key(name) == "eldritchblast"),
                     caster: owner,
                     ..Default::default()
                 }
@@ -613,7 +673,26 @@ impl Form {
         let character = sheet.into_character();
         let stats = &character.profile.stats;
         let caster = character.spellcasting.first();
+        // Names the free rules don't have. The page says so, in case it is a typing mistake.
+        let known: Vec<_> = self
+            .classes
+            .iter()
+            .map(|class| {
+                let name = class_name(&class.name, modern);
+                let listed = name == "Artificer"
+                    || library::names(modern)
+                        .classes
+                        .iter()
+                        .any(|(known, _)| *known == name);
+                json!({
+                    "name": listed,
+                    "subclass": library::subclass(&name, &class.subclass, modern).is_some(),
+                })
+            })
+            .collect();
         json!({
+            "classes": known,
+            "race": !library::ancestry(&self.race, modern).is_empty(),
             "proficiency": character.profile.rolls.proficiency_bonus,
             "modifiers": stats.modifiers,
             "saves": character.profile.rolls.saves.map(|save| json!({
@@ -671,6 +750,49 @@ fn class_name(name: &str, modern: bool) -> String {
         .iter()
         .find(|(known, _)| known.eq_ignore_ascii_case(name))
         .map_or_else(|| name.to_owned(), |(known, _)| (*known).to_owned())
+}
+
+/// True for a feature whose uses the app knows although the free rules don't have its text,
+/// such as Combat Superiority.
+fn counted(name: &str, class: &Class, modern: bool) -> bool {
+    let build = numbers::Build {
+        class: &class.name,
+        level: class.level,
+        modern,
+        proficiency: 2,
+        modifiers: [0; 6],
+    };
+    numbers::feature(name, &build) != numbers::FeatureNumbers::default()
+}
+
+/// Eldritch Blast with Charisma on each beam, written the way the sheet writes its beams.
+fn agonizing_blast(level: u32, charisma: i32) -> String {
+    let beams = match level {
+        0..=4 => "",
+        5..=10 => "2 beams · ",
+        11..=16 => "3 beams · ",
+        _ => "4 beams · ",
+    };
+    format!("{beams}1d10+{charisma} per beam")
+}
+
+/// Where "gp" or "Gold pieces" goes among the sheet's coins.
+fn coin(name: &str) -> Option<usize> {
+    let name = library::key(name);
+    let name = name
+        .strip_suffix("pieces")
+        .or(name.strip_suffix("piece"))
+        .or(name.strip_suffix("coins"))
+        .unwrap_or(&name);
+    [
+        ["cp", "copper"],
+        ["sp", "silver"],
+        ["ep", "electrum"],
+        ["gp", "gold"],
+        ["pp", "platinum"],
+    ]
+    .iter()
+    .position(|names| names.contains(&name))
 }
 
 fn proficiency(sheet: &Sheet) -> i32 {
@@ -736,7 +858,12 @@ fn weapon(name: &str, sheet: &Sheet) -> Option<Attack> {
         modifier(0)
     };
     let archery = ranged && sheet.feature_named("Archery");
-    let damage = |printed: &str, kind: &str| {
+    let dueling = !ranged
+        && !two_handed
+        && ["Dueling", "Fighting Style: Dueling"]
+            .iter()
+            .any(|name| sheet.feature_named(name));
+    let damage = |printed: &str, kind: &str, extra: i32| {
         let die = printed
             .strip_prefix("1d")
             .and_then(|die| die.parse::<u32>().ok());
@@ -744,7 +871,7 @@ fn weapon(name: &str, sheet: &Sheet) -> Option<Attack> {
             (Some(own), Some(die)) if own > die => format!("1d{own}"),
             _ => printed.to_owned(),
         };
-        with_bonus(&dice, modifier.unwrap_or(0) + magic, kind)
+        with_bonus(&dice, modifier.unwrap_or(0) + magic + extra, kind)
     };
     let (dice, kind) = entry
         .fact("Damage")
@@ -768,7 +895,10 @@ fn weapon(name: &str, sheet: &Sheet) -> Option<Attack> {
         })
         .collect();
     if let Some(both) = entry.fact("Versatile") {
-        notes.push(format!("{} with two hands", damage(both, kind)));
+        notes.push(format!("{} with two hands", damage(both, kind, 0)));
+    }
+    if dueling {
+        notes.push("Includes Dueling".into());
     }
     if let Some(mastery) = entry.fact("Mastery")
         && sheet.feature_named("Weapon Mastery")
@@ -780,7 +910,7 @@ fn weapon(name: &str, sheet: &Sheet) -> Option<Attack> {
         range: Some(range),
         bonus: modifier
             .map(|modifier| modifier + proficiency(sheet) + magic + if archery { 2 } else { 0 }),
-        damage: (!dice.is_empty()).then(|| damage(dice, kind)),
+        damage: (!dice.is_empty()).then(|| damage(dice, kind, if dueling { 2 } else { 0 })),
         notes: (!notes.is_empty()).then(|| notes.join(", ")),
     })
 }

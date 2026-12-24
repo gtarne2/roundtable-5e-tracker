@@ -1080,7 +1080,7 @@ fn without_text(spell: &Spell) -> Vec<ContentNode> {
         vec![element(
             "em",
             vec![ContentNode::Text(format!(
-                "The full text is not in the imported file or the free rules. Look it up in {place}."
+                "The free rules don't have this spell's full text. Look it up in {place}."
             ))],
         )],
     ));

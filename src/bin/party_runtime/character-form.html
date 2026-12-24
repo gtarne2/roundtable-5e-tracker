@@ -17,6 +17,8 @@
   --serif: "Roundtable Serif", "Palatino Linotype", Georgia, serif;
   font: 16px/1.4 var(--sans); font-size-adjust: .5; font-variant-numeric: lining-nums tabular-nums;
 }
+/* The bar at the bottom must not cover the box that Tab moves to. */
+html { scroll-padding-bottom: 90px; }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 body { background: var(--base); color: var(--text); padding-bottom: 90px; }
@@ -49,6 +51,10 @@ section { margin-top: 30px; }
 
 #who { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
 .row { display: grid; gap: 12px; margin-top: 12px; align-items: end; }
+.hint { font-size: 14px; color: var(--faint); margin-top: 3px; }
+.hint button { border: 0; background: none; padding: 0; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.class-row, #body-row { align-items: start; }
+.class-row > .remove { height: 38px; margin-top: 23px; }
 .class-row { grid-template-columns: 1fr 1fr 74px; }
 .class-row:has(.remove) { grid-template-columns: 1fr 1fr 74px 30px; }
 .class-row + .class-row { margin-top: 8px; }
@@ -56,15 +62,17 @@ section { margin-top: 30px; }
 #body-row { grid-template-columns: 110px 130px 1fr 100px 100px; }
 #another-class { margin-top: 4px; }
 
+/* All six scores come before the saves, so Tab goes down a paper sheet's column. */
 #scores { display: grid; grid-template-columns: repeat(6, 1fr); }
-.score { padding: 0 14px; border-left: 1px solid var(--line-soft); }
-.score:first-child { padding-left: 0; border-left: 0; }
-.score:last-child { padding-right: 0; }
+#scores > * { padding: 0 14px; border-left: 1px solid var(--line-soft); }
+#scores > :nth-child(6n+1) { padding-left: 0; border-left: 0; }
+#scores > :nth-child(6n) { padding-right: 0; }
 .score b { display: block; margin-bottom: 4px; }
 .pair { display: grid; grid-template-columns: 1fr 44px; align-items: center; gap: 6px; }
 .pair input { text-align: center; font-size: 20px; font-weight: 700; padding: 5px 4px; }
 .pair output { font-size: 20px; font-weight: 700; text-align: center; color: var(--muted); }
-.save { display: grid; grid-template-columns: auto 1fr 48px; align-items: center; gap: 7px; margin-top: 8px; font-size: 15px; color: var(--muted); }
+.save { display: grid; grid-template-columns: auto 1fr 48px; align-items: center; gap: 7px; font-size: 15px; color: var(--muted); }
+#scores > .save { padding-top: 8px; }
 .save input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--muted); }
 .save input[type=text] { padding: 3px; text-align: center; }
 
@@ -77,6 +85,7 @@ section { margin-top: 30px; }
 
 .attack { display: grid; grid-template-columns: 1.4fr 84px 1.2fr 1fr 34px; gap: 8px; margin-top: 7px; }
 .titles { display: grid; grid-template-columns: 1.4fr 84px 1.2fr 1fr 34px; gap: 8px; font-size: 14px; color: var(--muted); }
+.attack .hint { grid-column: 1 / -1; margin: -4px 0 0; }
 .remove { padding: 0; height: 100%; min-height: 34px; min-width: 30px; border-color: transparent; background: none; color: var(--faint); font-size: 19px; line-height: 1; }
 .remove:hover { color: var(--red); }
 
@@ -92,7 +101,7 @@ section { margin-top: 30px; }
 .chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 2px; padding-left: 9px; min-height: 30px; }
 .chip .remove { min-height: 28px; height: 28px; }
 .chip select, .chip input { width: auto; padding: 2px 4px; margin-left: 8px; }
-.chip input { width: 52px; text-align: center; }
+.chip input { width: 66px; text-align: center; }
 #items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .feature { display: grid; grid-template-columns: 200px 1fr 150px 84px 150px 34px; gap: 8px; margin-top: 8px; align-items: start; }
 .feature textarea { min-height: 38px; resize: vertical; field-sizing: content; }
@@ -115,8 +124,10 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
 
 @media (max-width: 820px) {
   main { padding: 16px; }
-  #scores { grid-template-columns: repeat(3, 1fr); gap: 18px 0; }
-  .score:nth-child(4) { padding-left: 0; border-left: 0; }
+  #scores { grid-template-columns: repeat(3, 1fr); }
+  #scores > * { grid-area: var(--row) / var(--column); }
+  #scores > :nth-child(3n+1) { padding-left: 0; border-left: 0; }
+  #scores > .score:nth-child(n+4) { padding-top: 18px; }
   #skills { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(9, auto); }
   #body-row { grid-template-columns: repeat(2, 1fr); }
   .two, #who { grid-template-columns: 1fr; }
@@ -136,12 +147,12 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
   </header>
   <div id="who">
     <label><span>Name</span><input id="name" autocomplete="off" maxlength="80"></label>
-    <div><div id="classes"></div><button type="button" id="another-class" class="plain">+ Another class</button></div>
+    <div><div id="classes" data-next="another-class"></div><button type="button" id="another-class" class="plain">+ Another class</button></div>
   </div>
   <div class="row" id="body-row">
     <label><span>Armor Class</span><input id="armorClass" inputmode="numeric" autocomplete="off"></label>
     <label><span>Max Hit Points</span><input id="maxHp" inputmode="numeric" autocomplete="off"></label>
-    <label><span id="race-label">Species</span><input id="race" autocomplete="off" maxlength="80"></label>
+    <div><label><span id="race-label">Species</span><input id="race" autocomplete="off" maxlength="80"></label></div>
     <label><span>Speed</span><input id="speed" inputmode="numeric" autocomplete="off"></label>
     <label><span>Initiative</span><input id="initiative" autocomplete="off"></label>
   </div>
@@ -159,7 +170,7 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
   <section>
     <div class="head"><h2>Attacks</h2><p class="quiet">Pick a weapon and the rest fills in. Type over anything that differs.</p></div>
     <div class="titles"><span>Weapon</span><span>To hit</span><span>Damage</span><span>Range</span></div>
-    <div id="attacks"></div>
+    <div id="attacks" data-next="new-attack"></div>
   </section>
 
   <section>
@@ -170,21 +181,21 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
       <div id="own-slots"><span class="label">Spell slots, 1st to 9th level</span><div id="slots"></div></div>
     </div>
     <input id="add-spell" autocomplete="off" aria-label="Add a spell" placeholder="Add a spell, or paste several with commas">
-    <dl class="listed" id="spells"></dl>
+    <dl class="listed" id="spells" data-next="add-spell"></dl>
   </section>
 
   <div class="two">
     <section>
       <div class="head"><h2>Gear</h2></div>
       <input id="add-item" autocomplete="off" aria-label="Add an item" placeholder="Potion of Healing, rope…">
-      <div id="items"></div>
+      <div id="items" data-next="add-item"></div>
     </section>
     <section>
       <div class="head"><h2>Features and feats</h2></div>
       <input id="add-feature" autocomplete="off" aria-label="Add a feature or feat" placeholder="Anything your class and species don't already give you">
     </section>
   </div>
-  <div id="features"></div>
+  <div id="features" data-next="add-feature"></div>
   <p class="quiet" id="given" style="margin-top:12px"></p>
 </main>
 <footer id="bar"><div>
@@ -221,9 +232,17 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
   const remove = (what, act) => {
     const button = make("button", {type: "button", className: "remove", textContent: "×", title: "Remove"});
     button.setAttribute("aria-label", "Remove " + what);
-    button.onclick = act;
+    button.onclick = () => {
+      // The keyboard stays in the list: on the next row, or on the box that adds one.
+      const list = button.closest("[data-next]"), at = [...list.querySelectorAll(".remove")].indexOf(button);
+      act();
+      const left = list.querySelectorAll(".remove");
+      (left[Math.min(at, left.length - 1)] || byId(list.dataset.next)).focus();
+    };
     return button;
   };
+  /** A number with something in it already: typing replaces it, so 1 does not become 13. */
+  const replaced = (input) => { input.onfocus = input.onclick = () => input.select(); return input; };
   const choice = (label, options, value, act) => {
     const pick = make("select", {}, ...options.map(([known, shown]) => make("option", {value: known, textContent: shown || known})));
     pick.value = value;
@@ -236,6 +255,45 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     const found = text.replace("−", "-").match(/[+-]?\d+/);
     return found ? Number(found[0]) : null;
   };
+
+  // ---- Typing mistakes
+  function distance(a, b) {
+    let row = Array.from({length: b.length + 1}, (_, index) => index);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1]));
+      row = next;
+    }
+    return row[b.length];
+  }
+  /** The name that was probably meant: one or two letters off. */
+  function near(text, list) {
+    const wanted = key(text);
+    if (wanted.length < 4) return null;
+    const limit = wanted.length < 7 ? 1 : 2;
+    const [best] = list.map((name) => [Math.abs(key(name).length - wanted.length) > limit ? 9 : distance(wanted, key(name)), name]).sort((a, b) => a[0] - b[0]);
+    return best && best[0] && best[0] <= limit ? best[1] : null;
+  }
+  const meant = (name, act) => {
+    const line = make("p", {className: "hint"}, "Did you mean ");
+    line.append(make("button", {type: "button", textContent: name + "?", onclick: act}));
+    return line;
+  };
+  /** Says under a box that its name is not in the free rules, once the player has left the box. */
+  function check(input, known, list, act) {
+    const home = input.closest("label").parentElement;
+    let line = home.querySelector(`[data-for="${input.id}"]`);
+    const text = input.value.trim(), quiet = known || !text || document.activeElement === input;
+    const guess = quiet ? null : near(text, list);
+    const says = quiet ? "" : guess || "-";
+    if ((line?.dataset.says || "") === says) return;
+    line?.remove();
+    if (!says) return;
+    line = guess ? meant(guess, () => { input.value = guess; act(guess); input.focus(); }) : make("p", {className: "hint", textContent: "Not in the free rules"});
+    line.dataset.for = input.id;
+    line.dataset.says = says;
+    input.closest("label").after(line);
+  }
 
   // ---- A text box with suggestions. Any other text is fine too.
   // `find(query)` gives [{name, note}]. With `add`, a pick empties the box and the list stays open.
@@ -280,10 +338,13 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     };
     const several = () => {
       const text = input.value.trim();
-      if (!add || !/[,\n;]/.test(text) || find(text).some((option) => key(option.name) === key(text))) return false;
+      // The comma in "1,250 gp" is part of the number.
+      const parts = text.split(/[\n;]|,(?!\d{3}\b)/);
+      if (!add || parts.length < 2 || find(text).some((option) => key(option.name) === key(text))) return false;
       input.value = "";
-      add(text.split(/[,\n;]/).map((part) => part.trim()).filter(Boolean));
-      open();
+      add(parts.map((part) => part.trim()).filter(Boolean));
+      // The list would cover what was just added.
+      close();
       return true;
     };
     input.onfocus = open;
@@ -306,10 +367,13 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
         if (!list.hidden && options[active]) choose(options[active]);
         else close();
       } else if (event.key === "Escape") close();
-      else if (event.key === "Tab" && pick && input.value.trim()) {
-        // "wiz" and Tab is enough when only one name starts that way.
-        const starts = options.filter((option) => option.name.toLowerCase().startsWith(input.value.trim().toLowerCase()));
-        if (starts.length === 1) { input.value = starts[0].name; pick(starts[0].name); }
+      else if (event.key === "Tab" && input.value.trim() && !list.hidden && options[active]) {
+        // "wiz" and Tab is enough. A list also takes names of the player's own, so there only
+        // when a single name starts that way.
+        const starts = options.filter((option) => !option.raw && key(option.name).startsWith(key(input.value)));
+        if (!starts.includes(options[active]) || key(options[active].name) === key(input.value)) return;
+        if (pick) choose(options[active]);
+        else if (starts.length === 1) { input.value = ""; add([options[active].name]); }
       }
     };
     return input;
@@ -365,20 +429,27 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
   for (const id of ["armorClass", "maxHp", "speed", "initiative", "spellDc", "spellAttack"]) {
     byId(id).oninput = (event) => { form[id] = whole(event.target.value); changed(); };
   }
-  combo(byId("race"), (query) => search(plainNames(names().ancestries), query), {pick: (name) => { form.race = name; changed(); }});
+  const pickRace = (name) => { form.race = name; changed(); };
+  combo(byId("race"), (query) => search(plainNames(names().ancestries), query), {pick: pickRace});
   for (const radio of document.querySelectorAll("[name=rules]")) {
     radio.onchange = () => { form.rules = radio.value; labels(); changed(); };
   }
   function labels() { byId("race-label").textContent = form.rules === "2014" ? "Race" : "Species"; }
 
   // ---- Classes
+  let classBoxes = [];
   function classes() {
+    classBoxes = [];
     byId("classes").replaceChildren(...form.classes.map((entry, index) => {
       const name = make("input", {value: entry.name, autocomplete: "off", maxLength: 60});
       const subclass = make("input", {value: entry.subclass, autocomplete: "off", maxLength: 60});
       const level = make("input", {value: entry.level, type: "number", min: 1, max: 20, id: index ? "" : "level"});
+      name.id = "class-" + index;
+      subclass.id = "subclass-" + index;
+      replaced(level);
+      classBoxes.push({entry, name, subclass});
       const field = (label, input) => make("label", {}, make("span", {textContent: label}), input);
-      const row = make("div", {className: "row class-row"}, field("Class", name), field("Subclass", subclass), field("Level", level),
+      const row = make("div", {className: "row class-row"}, make("div", {}, field("Class", name)), make("div", {}, field("Subclass", subclass)), field("Level", level),
         index ? remove("this class", () => { form.classes.splice(index, 1); classes(); changed(); }) : "");
       combo(name, (query) => search(names().classes, query), {pick: (value) => { entry.name = value; changed(); }});
       combo(subclass, (query) => search(plainNames(names().classes.find((known) => key(known.name) === key(entry.name))?.subclasses || []), query),
@@ -400,8 +471,15 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     score.setAttribute("aria-label", ability + " score");
     trained.setAttribute("aria-label", ability + " save proficiency");
     total.setAttribute("aria-label", ability + " save");
+    const top = make("div", {className: "score"}, make("b", {textContent: ability}), make("div", {className: "pair"}, score, modifier));
     const save = make("label", {className: "save"}, trained, "Save", total);
-    byId("scores").append(make("div", {className: "score"}, make("b", {textContent: ability}), make("div", {className: "pair"}, score, modifier), save));
+    // On a narrow window each half of the saves stands under its own scores.
+    [top, save].forEach((cell, below) => {
+      cell.style.setProperty("--column", index % 3 + 1);
+      cell.style.setProperty("--row", Math.floor(index / 3) * 2 + 1 + below);
+    });
+    byId("scores").insertBefore(top, byId("scores").querySelector(".save"));
+    byId("scores").append(save);
     score.oninput = () => { form.scores[index] = whole(score.value); changed(); };
     trained.onchange = () => { form.saves[index].trained = trained.checked; changed(); };
     total.oninput = () => { form.saves[index].total = whole(total.value); changed(); };
@@ -435,9 +513,10 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     const field = (label, value = "") => { const input = make("input", {value, autocomplete: "off", maxLength: 80}); input.setAttribute("aria-label", label); return input; };
     const name = field("Weapon", entry.name), bonus = field("To hit", signed(entry.bonus)), damage = field("Damage", entry.damage), range = field("Range", entry.range);
     const row = make("div", {className: "attack"}, name, bonus, damage, range);
-    const parts = {entry, row, bonus, damage, range};
+    const parts = {entry, row, name, bonus, damage, range};
+    // Any box makes it a row, so nothing typed is lost without a word.
     const used = () => {
-      if (attackRows.at(-1) === parts && entry.name.trim()) {
+      if (attackRows.at(-1) === parts && (entry.name.trim() || entry.bonus != null || entry.damage || entry.range)) {
         form.attacks.push(entry);
         row.append(remove("this attack", drop));
         blankAttack();
@@ -445,11 +524,30 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     };
     const drop = () => { form.attacks = form.attacks.filter((known) => known !== entry); attackRows = attackRows.filter((known) => known !== parts); row.remove(); changed(); };
     combo(name, (query) => search(plainNames(names().weapons), query), {pick: (value) => { entry.name = value; used(); changed(); }});
-    bonus.oninput = () => { entry.bonus = whole(bonus.value); changed(); };
-    damage.oninput = () => { entry.damage = damage.value; changed(); };
-    range.oninput = () => { entry.range = range.value; changed(); };
+    parts.rename = (value) => { name.value = entry.name = value; changed(); };
+    // "Longsword, shortbow, dagger" is three rows. "Longsword, +1" is one weapon.
+    const several = () => {
+      const list = entry.name.split(/[,;]/).map((part) => part.trim()).filter(Boolean);
+      const find = (part) => ({
+        weapon: names().weapons.find((known) => key(known) === key(part.replace(/\s*\+\d$|^\+\d\s+/, ""))),
+        spell: names().spells.find(([known]) => key(known) === key(part))?.[0],
+      });
+      if (list.length < 2 || !list.every((part) => { const {weapon, spell} = find(part); return weapon || spell; })) return false;
+      const weapons = list.filter((part) => find(part).weapon), cantrips = list.filter((part) => !find(part).weapon);
+      const own = (part) => key(find(part).weapon) === key(part) ? find(part).weapon : part;
+      if (weapons.length) parts.rename(own(weapons[0])); else drop();
+      for (const part of weapons.slice(1)) { const last = attackRows.at(-1); last.rename(own(part)); last.used(); }
+      if (cantrips.length) addSpells(cantrips);
+      return true;
+    };
+    parts.used = used;
+    name.addEventListener("keydown", (event) => { if (event.key === "Enter" && several()) attackRows.at(-1).name.focus(); });
+    bonus.oninput = () => { entry.bonus = whole(bonus.value); used(); changed(); };
+    damage.oninput = () => { entry.damage = damage.value; used(); changed(); };
+    range.oninput = () => { entry.range = range.value; used(); changed(); };
     // Fire Bolt on a paper sheet's list of attacks is a spell here, with its own rules text.
     name.addEventListener("blur", async () => {
+      if (several()) return;
       const wanted = entry.name;
       if (!wanted.trim()) return;
       clearTimeout(timer);
@@ -464,7 +562,11 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     byId("attacks").append(row);
     if (form.attacks.includes(entry)) row.append(remove("this attack", drop));
   }
-  const blankAttack = () => attackRow({name: "", bonus: null, damage: "", range: ""});
+  function blankAttack() {
+    byId("new-attack")?.removeAttribute("id");
+    attackRow({name: "", bonus: null, damage: "", range: ""});
+    attackRows.at(-1).name.id = "new-attack";
+  }
 
   // ---- Spells
   const highest = () => {
@@ -485,14 +587,22 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     // Someone else's spell can still come from a feat, an ancestry or a scroll.
     return [...search(own, query), ...search(all.filter((spell) => !own.includes(spell)), query)];
   }
+  /** "Fire Bolt - cantrip", "Shield (1st)" and "Bless (C)" as other apps and players write them. */
+  const spellName = (text) => text.replace(/^(cantrips?|\d(st|nd|rd|th)?[ -]level|level \d)\s*:\s*/i, "")
+    .replace(/(\s*[([](cantrip|ritual|concentration|[CRVSM]|(level )?\d(st|nd|rd|th)?([ -]level)?)[)\]]|\s+[-–:]\s*(cantrip|\d(st|nd|rd|th)([ -]level)?))+$/i, "").trim() || text;
   function addSpells(found) {
-    for (const name of found) {
+    let twice = "";
+    for (const text of found) {
+      const name = spellName(text);
       const known = names().spells.find(([spell]) => key(spell) === key(name));
+      // Divine Smite is a spell in 2024 and a class feature in 2014.
+      if (!known && numbers?.features.some((given) => key(given) === key(name))) { twice = name; continue; }
       if (form.spells.some((spell) => key(spell.name) === key(name))) continue;
       form.spells.push(known ? {name: known[0], level: null, time: ""} : {name, level: 1, time: "Action"});
     }
     spells();
     changed();
+    if (twice) status(`${twice} is one of your class features, so it's already on your sheet.`);
   }
   combo(byId("add-spell"), spellOptions, {add: addSpells});
   function spells() {
@@ -506,6 +616,12 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
         const pick = choice(`Level of ${spell.name}`, Array.from({length: 10}, (_, index) => [String(index), levelName(index)]), String(at),
           (value) => { spell.level = Number(value); spells(); changed(); });
         chip.title = "Not in the free rules, so its text stays in your book.";
+        const guess = near(spell.name, names().spells.map(([name]) => name));
+        if (guess) chip.append(make("span", {className: "hint", style: "margin: 0 0 0 9px"}, make("button", {type: "button", textContent: guess + "?", title: "Did you mean " + guess + "?", onclick: () => {
+          form.spells = form.spells.filter((entry) => entry !== spell);
+          addSpells([guess]);
+          byId("add-spell").focus();
+        }})));
         chip.append(pick, choice(`Casting time of ${spell.name}`, [["Action"], ["Bonus Action"], ["Reaction"], ["1 minute", "Longer"]], spell.time || "Action",
           (value) => { spell.time = value; changed(); }));
       }
@@ -532,10 +648,10 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
   function addItems(found) {
     for (const text of found) {
       // "2 rations", "Rations x2" and "Rations (2)" say how many.
-      const count = text.match(/^(\d+)\s*[x×]?\s+(?=\D)|\s*[x×]\s*(\d+)$|\s*\((\d+)\)$/i);
+      const count = text.match(/^(\d[\d,]*)(?:\s*[x×]?\s+(?=\D)|(?=[csegp]p$))|\s*[x×]\s*(\d+)$|\s*\((\d+)\)$/i);
       const bare = count ? text.replace(count[0], "").trim() : text;
       const name = names().items.find((item) => key(item) === key(bare)) || bare;
-      const quantity = count ? Number(count[1] || count[2] || count[3]) : 1;
+      const quantity = count ? Number((count[1] || count[2] || count[3]).replaceAll(",", "")) : 1;
       const known = form.items.find((item) => key(item.name) === key(name));
       if (known) known.quantity += quantity; else form.items.push({name, quantity});
     }
@@ -546,6 +662,7 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
   function items() {
     byId("items").replaceChildren(...form.items.map((item) => {
       const count = make("input", {type: "number", min: 1, value: item.quantity});
+      replaced(count);
       count.setAttribute("aria-label", `How many: ${item.name}`);
       count.oninput = () => { item.quantity = Math.max(1, whole(count.value) || 1); changed(); };
       return make("span", {className: "chip"}, item.name, count, remove(item.name, () => { form.items = form.items.filter((entry) => entry !== item); items(); changed(); }));
@@ -568,13 +685,43 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
       text.oninput = () => { entry.text = text.value; changed(); };
       const uses = make("input", {value: entry.uses ?? "", inputMode: "numeric", autocomplete: "off", placeholder: "Uses"});
       uses.setAttribute("aria-label", "Uses of " + entry.name);
-      uses.oninput = () => { entry.uses = whole(uses.value); if (entry.uses < 0) entry.uses = null; changed(); };
+      const rest = choice("Uses come back", [["long", "per long rest"], ["short", "per short rest"]], entry.rest || "long", (value) => { entry.rest = value; changed(); });
+      const counted = () => { rest.style.visibility = entry.uses ? "" : "hidden"; };
+      uses.oninput = () => { entry.uses = whole(uses.value); if (entry.uses < 0) entry.uses = null; counted(); changed(); };
+      counted();
       return make("div", {className: "feature"}, make("b", {textContent: entry.name, style: "padding-top:7px"}), text,
         choice("When you use " + entry.name, [["", "No action"], ["Action"], ["Bonus Action"], ["Reaction"]], entry.action || "", (value) => { entry.action = value; changed(); }),
-        uses, choice("Uses come back", [["long", "per long rest"], ["short", "per short rest"]], entry.rest || "long", (value) => { entry.rest = value; changed(); }),
+        uses, rest,
         remove(entry.name, () => { form.features = form.features.filter((known) => known !== entry); features(); changed(); }));
     }));
   }
+
+  // ---- Names the free rules don't have
+  function checks() {
+    if (!numbers) return;
+    classBoxes.forEach(({entry, name, subclass}, index) => {
+      const known = numbers.classes[index];
+      if (!known) return;
+      const list = names().classes, own = list.find((row) => key(row.name) === key(entry.name))?.subclasses || [];
+      check(name, known.name, list.map((row) => row.name), (value) => { entry.name = value; changed(); });
+      // Without the class there is nothing to compare its subclass with.
+      check(subclass, known.subclass || !own.length, own, (value) => { entry.subclass = value; changed(); });
+    });
+    check(byId("race"), numbers.race, names().ancestries, pickRace);
+    for (const {entry, row, name, rename} of attackRows) {
+      const known = numbers.attacks[form.attacks.indexOf(entry)];
+      const guess = known && known.bonus == null && !known.damage && !known.range && document.activeElement !== name ? near(entry.name, names().weapons) : null;
+      const line = row.querySelector(".hint");
+      if ((line?.dataset.says || "") === (guess || "")) continue;
+      line?.remove();
+      if (!guess) continue;
+      const hint = meant(guess, () => { rename(guess); name.focus(); });
+      hint.dataset.says = guess;
+      row.append(hint);
+    }
+  }
+  // After the click that left the box, so nothing moves under the pointer.
+  document.addEventListener("focusout", () => setTimeout(checks, 250));
 
   // ---- What the app worked out
   function show() {
@@ -602,6 +749,7 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     byId("spell-numbers").hidden = !all.length && !form.spells.length;
     byId("own-slots").hidden = Boolean(all.length);
     const given = [...numbers.features, ...numbers.traits];
+    checks();
     byId("given").textContent = given.length ? "Added for you from the free rules: " + given.join(", ") + "." : "";
   }
 
@@ -614,7 +762,8 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
       if (!answer.ok) {
         byId("save").disabled = byId("join").disabled = false;
         status(result.message, true);
-        const field = result.field && byId(result.field);
+        const row = /^attack-(\d+)$/.exec(result.field);
+        const field = row ? attackRows.find((parts) => parts.entry === form.attacks[row[1]])?.name : byId(result.field);
         if (field) { field.setAttribute("aria-invalid", "true"); field.focus(); }
         return;
       }

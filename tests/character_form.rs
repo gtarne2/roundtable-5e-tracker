@@ -142,6 +142,134 @@ fn a_caster_gets_slots_numbers_and_spell_texts() {
 }
 
 #[test]
+fn names_are_understood_the_way_players_write_them() {
+    let has = |rules: &str, class: &str, subclass: &str, feature: &str| {
+        let form = json!({"rules": rules,
+            "classes": [{"name": class, "subclass": subclass, "level": 7}]});
+        let form: form::Form = serde_json::from_value(form).unwrap();
+        let numbers = form.worked_out();
+        assert_eq!(numbers["classes"][0]["name"], true);
+        let given = numbers["features"].as_array().unwrap().clone();
+        let listed = given.contains(&json!(feature));
+        assert_eq!(numbers["classes"][0]["subclass"], listed, "{subclass}");
+        listed
+    };
+    assert!(has("2014", "Warlock", "Fiend", "Dark One’s Blessing"));
+    assert!(has("2014", "Paladin", "Devotion", "Aura of Devotion"));
+    assert!(has(
+        "2014",
+        "Fighter",
+        "Champion Fighter",
+        "Improved Critical"
+    ));
+    assert!(has(
+        "2014",
+        "Monk",
+        "Warrior of the Open Hand",
+        "Open Hand Technique"
+    ));
+    assert!(has("2014", "Wizard", "Evoker", "Sculpt Spells"));
+    assert!(has(
+        "2024",
+        "Wizard",
+        "School of Evocation",
+        "Sculpt Spells"
+    ));
+    assert!(!has("2014", "Warlock", "Hexblade", "Dark One’s Blessing"));
+    assert!(!has(
+        "2014",
+        "Fighter",
+        "Battle Master",
+        "Improved Critical"
+    ));
+}
+
+#[test]
+fn choices_change_the_numbers_they_should() {
+    let vex = character(
+        "Vex",
+        json!({
+            "rules": "2014", "scores": [16, 10, 10, 10, 10, 18],
+            "classes": [{"name": "Fighter", "subclass": "Battle Master", "level": 5},
+                {"name": "Warlock", "level": 2}],
+            "attacks": [{"name": "Longsword"}, {"name": "Greatsword"}, {"name": "Shortbow"}],
+            "spells": [{"name": "Eldritch Blast"}, {"name": "Divine Smite"}],
+            "features": [{"name": "Dueling"}, {"name": "Agonizing Blast"}, {"name": "Combat Superiority"}],
+            "items": [{"name": "gp", "quantity": 15}, {"name": "Silver pieces", "quantity": 4}, {"name": "Rope"}],
+        }),
+    );
+    let damage: Vec<_> = vex
+        .attacks
+        .iter()
+        .map(|row| row.damage.as_deref().unwrap())
+        .collect();
+    assert_eq!(damage, ["1d8+5 slashing", "2d6+3 slashing", "1d6 piercing"]);
+    let notes = vex.attacks[0].description.as_deref().unwrap();
+    assert!(notes.contains("1d10+3 slashing with two hands") && notes.contains("Includes Dueling"));
+    let sheet = CombatSheet::from_character(&vex);
+    let blast = sheet
+        .groups
+        .iter()
+        .flat_map(|group| &group.options)
+        .find(|option| option.name == "Eldritch Blast")
+        .unwrap();
+    let rolls: Vec<_> = blast
+        .details
+        .iter()
+        .map(|detail| detail.value.as_str())
+        .collect();
+    assert!(rolls.contains(&"2 beams · 1d10+4 per beam"), "{rolls:?}");
+    assert!(
+        pools(&vex)
+            .iter()
+            .any(|pool| pool.ends_with(" 4") && pool.contains("uperiority")),
+        "{:?}",
+        pools(&vex)
+    );
+    let coins = vex.currency.as_ref().unwrap();
+    assert_eq!(coins.balances, [0, 4, 0, 15, 0].map(Some));
+    assert_eq!(vex.equipment.len(), 1);
+
+    // Two classes: no second Extra Attack, and each class's own spellcasting text.
+    let two = character(
+        "Two",
+        json!({"rules": "2014", "scores": [16, 10, 10, 10, 10, 16],
+            "classes": [{"name": "Paladin", "level": 5}, {"name": "Ranger", "level": 5}],
+            "spells": [{"name": "Divine Smite"}, {"name": "Bless"}]}),
+    );
+    let names = features(&two);
+    let count = |name: &str| names.iter().filter(|known| **known == name).count();
+    assert_eq!(
+        (
+            count("Extra Attack"),
+            count("Spellcasting"),
+            count("Spellcasting (Ranger)")
+        ),
+        (1, 1, 1)
+    );
+    // In 2014 the smite is the class feature already on the sheet.
+    assert_eq!(two.spells.len(), 1);
+}
+
+#[test]
+fn a_row_without_a_name_is_named_instead_of_dropped() {
+    let field = |rows: Value| {
+        let mut form = json!({"name": "A", "armorClass": 12, "maxHp": 9});
+        form.as_object_mut()
+            .unwrap()
+            .extend(rows.as_object().unwrap().clone());
+        let form: form::Form = serde_json::from_value(form).unwrap();
+        form.problem().map(|problem| problem.field)
+    };
+    let attacks = json!({"attacks": [{"name": "Club"}, {"name": " ", "damage": "1d6+3"}]});
+    assert_eq!(field(attacks).as_deref(), Some("attack-1"));
+    let classes = json!({"classes": [{"name": "", "subclass": "Hexblade", "level": 1}]});
+    assert_eq!(field(classes).as_deref(), Some("class-0"));
+    let blank = json!({"classes": [{"name": "", "level": 1}], "attacks": [{"name": ""}]});
+    assert_eq!(field(blank), None);
+}
+
+#[test]
 fn typed_numbers_win_over_worked_out_ones() {
     let form = json!({
         "rules": "2024",

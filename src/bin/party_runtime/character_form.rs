@@ -214,10 +214,11 @@ async fn act(
                 Ok(save) => save,
                 Err(error) => return unreadable(error),
             };
-            let form = form.tidy();
+            // Before the empty rows go, so a problem still names the row on the page.
             if let Some(problem) = form.problem() {
                 return (StatusCode::UNPROCESSABLE_ENTITY, Json(problem)).into_response();
             }
+            let form = form.tidy();
             match write(&page.job, &form) {
                 Ok(saved) => {
                     let answer = Json(json!({"file": saved})).into_response();
