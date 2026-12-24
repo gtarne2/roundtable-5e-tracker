@@ -1,24 +1,41 @@
-# TEMPORARY: prints saved screenshots to the log. Not for merging.
+# TEMPORARY: measures how Chrome starts from a closed state. Not for merging.
 name: Mac screenshot debug
 on:
   push:
     branches: [claude/project-thread-ee2oyd]
 permissions:
   contents: read
-  actions: read
 jobs:
-  shots:
-    runs-on: ubuntu-latest
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [fresh, kept]
+        n: [1, 2]
+    runs-on: macos-26-intel
+    timeout-minutes: 12
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 -m pip install -q pillow
-          for run in 51558132153 51614370712 51614863607; do
-            gh run download "$run" -R "$GITHUB_REPOSITORY" -n macOS-screenshots -D "s/$run" || continue
-          done
-          find s -type f
-          find s -name '*.png' | while read -r f; do
-            python3 -c "import sys;from PIL import Image;i=Image.open(sys.argv[1]).convert('RGB');i.thumbnail((1000,700));i.save('/tmp/o.jpg',quality=60)" "$f"
-            echo "SHOT $(echo "$f" | tr '/ ' '__') $(base64 -w0 /tmp/o.jpg)"
-          done
+      - run: |
+          sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"
+          mkdir -p /tmp/w; cd /tmp/w
+          python3 -u -m http.server 8123 --bind 127.0.0.1 > /tmp/hits 2>&1 &
+          prof="$HOME/Library/Application Support/Google/Chrome"
+          wait_hit() { for i in $(seq $2); do grep -q "/$1 " /tmp/hits && { echo "$i"; return 0; }; sleep 1; done; return 1; }
+          for t in 1 2 3 4 5 6 7 8; do
+            [ "${{ matrix.kind }}" = fresh ] && rm -rf "$prof"
+            echo "<title>P$t</title><script>fetch('http://127.0.0.1:8123/a$t',{mode:'no-cors'})</script>" > /tmp/w/p$t.html
+            echo "<title>Q$t</title><script>fetch('http://127.0.0.1:8123/b$t',{mode:'no-cors'})</script>" > /tmp/w/q$t.html
+            open -b com.google.Chrome /tmp/w/p$t.html; rc=$?
+            if s=$(wait_hit a$t 20); then echo "TRIAL ${{ matrix.kind }} $t shown after ${s}s rc=$rc"
+            else
+              n=$(osascript -e 'tell application "Google Chrome" to count windows' 2>&1 | head -1)
+              echo "TRIAL ${{ matrix.kind }} $t NO WINDOW rc=$rc windows=$n"
+              open -b com.google.Chrome /tmp/w/q$t.html
+              s=$(wait_hit b$t 15) && echo "  second open shown after ${s}s" || echo "  second open ALSO nothing"
+              wait_hit a$t 1 >/dev/null && echo "  first page appeared too"
+            fi
+            osascript -e 'tell application "Google Chrome" to quit' 2>&1 | head -1
+            for i in $(seq 10); do pgrep -x "Google Chrome" >/dev/null || break; sleep 1; done
+            pkill -x "Google Chrome" && echo "  had to kill"; sleep 1
+          done || true
+        shell: bash {0}
