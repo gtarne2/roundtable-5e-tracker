@@ -1,6 +1,6 @@
 # The Skywell · cliffside study
 
-In Roundtable, open **Settings → Combat scene → Skywell → Open scene** from the DM dashboard or a joined player's sheet. The bell advances a permitted turn, the round tablet opens Turn order, and the Actions button opens the existing character or monster controls. The rest of this guide describes the standalone demo.
+In Roundtable, open **Settings → Combat scene → Skywell → Open scene** from the DM dashboard or a joined player's sheet. The bell advances a permitted turn, the round tablet opens the scroll with Turn order and History, a lantern opens its plaque, the paper slips on the maple are the current abilities, and a note at the fox's paws is a prompt waiting for you. The rest of this guide describes the standalone demo.
 
 Open the downloaded Skywell-3.html in desktop Chrome or Edge with hardware acceleration on. Try a wide window and full screen. The page works offline. It uses a sample encounter that resets when you reload. It has no connection to a room or saved game. The sky, moon, clouds, mountain ranges and distant shrine are built in code. The cliff, flowing water, maple, lanterns, bell, birds and guardian are rendered in WebGL 2. The landscape requires WebGL 2. The fallback has a plain dark background.
 

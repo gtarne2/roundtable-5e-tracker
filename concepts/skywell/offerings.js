@@ -27,18 +27,23 @@ function lanternSigns(s){
   },(u,v)=>blend([.97,1.55,1.22],[.13,.85,.89],v**1.72)),"PAINT");
   const aura=glow(spirit,0,.11,.019,.86,.85,0x62ffe1,.87);
   glow(spirit,0,.066,.082,.27,.29,0xfffcce,.79);
-  const crown=group(scene);
-  ring(crown,0,.023,0,.527,.009,0xff945f,"PAINT",60).rotation.x=PI/2;
-  for(let j=0;j<12;j++){
-    const a=j*tau/12;
-    mesh(crown,grid(4,6,(u,v)=>{
-      const f=u*2-1,w=sin(v*PI)*.106*f;
-      const r=.456+(j%2?.21:.287)*v;
-      return [r*cos(a)-w*sin(a),.014+.049*v+.061*v**4+.145*Math.abs(w),r*sin(a)+w*cos(a)];
-    },(u,v)=>blend(0xd41432,[1.44,.72,.382],v**2.8+.11*Math.abs(u*2-1))),"PETAL");
+  // The lotus under an aimed lantern: red round a foe, green round a friend.
+  function lotus(rim,deep,tip,light){
+    const crown=group(scene);
+    ring(crown,0,.023,0,.527,.009,rim,"PAINT",60).rotation.x=PI/2;
+    for(let j=0;j<12;j++){
+      const a=j*tau/12;
+      mesh(crown,grid(4,6,(u,v)=>{
+        const f=u*2-1,w=sin(v*PI)*.106*f;
+        const r=.456+(j%2?.21:.287)*v;
+        return [r*cos(a)-w*sin(a),.014+.049*v+.061*v**4+.145*Math.abs(w),r*sin(a)+w*cos(a)];
+      },(u,v)=>blend(deep,tip,v**2.8+.11*Math.abs(u*2-1))),"PETAL");
+    }
+    bake(crown);
+    glow(crown,0,.029,.212,2.9,.59,light,.68);
+    return crown;
   }
-  bake(crown);
-  glow(crown,0,.029,.212,2.9,.59,0xff2d17,.68);
+  const crowns={foe:lotus(0xff945f,0xd41432,[1.44,.72,.382],0xff2d17),friend:lotus(0x8fffc0,0x0f8a58,[.62,1.42,.8],0x21e578)};
   const thread=mesh(scene,grid(64,1,(u,v)=>{
     const a=tau*u;
     return [.483*cos(a),.157+.081*sin(a*2.)+.019*v,.483*sin(a)];
@@ -51,7 +56,7 @@ function lanternSigns(s){
   });
   scene.remove(thread,bead);
   function update(t,lamps,entries,wall,waiting){
-    spirit.visible=crown.visible=false;
+    spirit.visible=crowns.foe.visible=crowns.friend.visible=false;
     for(const lamp of s.lamps)lamp.w=0;
     if(wall<.49)for(const {acting,aimed,pos,scale} of waiting){
       if(acting){
@@ -61,6 +66,7 @@ function lanternSigns(s){
         fire.rotation.y=.91*sin(t*3.12);
       }
       if(aimed){
+        const crown=crowns.foe;
         crown.visible=true;crown.scale.setScalar(scale);
         crown.position.copy(pos);crown.position.y+=.012;
         crown.rotation.y=t*.108;
@@ -87,6 +93,7 @@ function lanternSigns(s){
         aura.material.opacity=.86+.095*sin(5.1*t);
       }
       if(aimed){
+        const crown=crowns[node.dataset.side==="friend"?"friend":"foe"];
         crown.visible=true;crown.scale.setScalar(size);
         crown.position.copy(boat.position);crown.position.y+=.009;
         crown.rotation.y=t*.108;
@@ -99,6 +106,56 @@ function lanternSigns(s){
     });
   }
   return update;
+}
+
+// What a lantern wears: paper charms for its conditions, a pennant on the
+// viewer's own, and gauze over a creature the players cannot see yet.
+// Every part is read from data attributes, so a bare lantern has none.
+function lanternDress(s,boat){
+  const {T,mesh,group,grid,post,ball,blend}=s;
+  const {sin,cos,PI}=Math;
+  s.dressing??={
+    charm:grid(3,6,(u,v)=>[(u-.5)*.105,-.225*v,.012*sin(v*PI*1.6)],
+      (u,v)=>v<.1||v>.93||Math.abs(u-.5)>.42?[.36,.1,.12]:[1.04,.97,.8]),
+    cloth:grid(10,5,(u,v)=>[.4*u,.2*(v-.5)*(1-.62*u),.035*sin(u*7)],
+      (u,v)=>Math.abs(v-.5)>.4?[1.2,1.06,.62]:blend(0x0d8f86,0x25d6c2,u)),
+    gauze:grid(40,10,(u,v)=>{
+      const a=2*PI*u,r=.1+.47*Math.pow(v,.62)+.028*v*sin(9*a);
+      return [r*sin(a),1.09-1.04*v,r*cos(a)];
+    },0xffffff),
+    haze:new T.MeshBasicMaterial({color:0x9fb2e8,transparent:true,opacity:.3,depthWrite:false,side:T.DoubleSide})
+  };
+  const {charm,cloth,gauze,haze}=s.dressing;
+  const dyes=[0xffffff,0xffb7a3,0xa7e8d0,0xd9b8ff];
+  const charms=dyes.map((dye,j)=>{
+    const a=(j-1.5)*.52,hook=group(boat,.4*sin(a),.84,.4*cos(a));
+    hook.rotation.y=a;
+    const paper=mesh(hook,charm,"PAINT");
+    ball(hook,0,.012,0,.02,.02,.02,dye,"PAINT",6);
+    hook.visible=false;
+    return {hook,paper};
+  });
+  const pennant=group(boat,.05,.98,0);
+  post(pennant,0,.31,0,.012,.016,.66,0xf3c069,"BRASS",7);
+  ball(pennant,0,.66,0,.034,.034,.034,0xffd987,"BRASS",9);
+  const flag=mesh(pennant,cloth,"PAINT",.01,.52,0);
+  pennant.visible=false;
+  const veil=mesh(boat,gauze,haze);
+  veil.visible=false;
+  return {dress(node,wall,t,phase){
+    const count=wall>.49?0:Number(node.dataset.charms||0);
+    charms.forEach(({hook,paper},j)=>{
+      // They hang to either side, clear of the mark on the front.
+      const a=(j%2?1:-1)*(j<2?.98:1.42);
+      hook.visible=j<count;
+      hook.position.set(.4*sin(a),.84,.4*cos(a));hook.rotation.y=a;
+      paper.rotation.x=.12*sin(t*2.1+j+phase)+.3*s.gust.value;
+      paper.rotation.z=.09*sin(t*1.7+j*2+phase);
+    });
+    pennant.visible="own" in node.dataset&&wall<.5&&!node.classList.contains("down");
+    flag.rotation.y=.24*sin(t*2.2)-.3*s.gust.value;
+    veil.visible="veiled" in node.dataset&&wall<.5;
+  }};
 }
 
 // A bounded pool of petals, sparks and embers. One instanced draw for
@@ -115,7 +172,9 @@ function poolReactions(s){
   const particles=[petal,spark].map((shape,i)=>{
     const mat=new T.MeshBasicMaterial({side:T.DoubleSide,blending:i?T.AdditiveBlending:T.NormalBlending,transparent:!!i,depthWrite:!i});
     const batch=new T.InstancedMesh(shape,mat,capacity);
-    batch.frustumCulled=false;batch.count=0;batch.layers.set(1);
+    batch.frustumCulled=false;batch.layers.set(1);
+    // Coloured from the start, so the shader made at opening is the one a hit uses.
+    batch.setColorAt(0,new T.Color());batch.count=0;
     scene.add(batch);
     return batch;
   });
@@ -124,6 +183,7 @@ function poolReactions(s){
     map:s.lightMap,transparent:true,blending:T.AdditiveBlending,depthWrite:false
   }),18);
   halos.layers.set(1);halos.frustumCulled=false;
+  halos.setColorAt(0,new T.Color());halos.count=0;
   scene.add(halos);
   const temp=new T.Object3D(),color=new T.Color();
   function rise(age){

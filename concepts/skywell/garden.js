@@ -117,6 +117,8 @@ function mossBank(s){
   const rand=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
   const bank=group(scene),pos=[],colors=[],idx=[];
   function sprig(x,y,z,dx,dy,dz,w,c){
+    // Keep tall fronds from growing over the letter tray (courier.js).
+    if(x>.08&&x<1.36&&z>1.62&&z<2.5&&y+Math.max(0,dy)>.36)return;
     const k=pos.length/3;
     const d=Math.hypot(dx,dy)+.001;
     const sx=dy*w/d,sy=-dx*w/d;

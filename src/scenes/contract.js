@@ -17,6 +17,11 @@ function sceneCanEndTurn(view) {
   return view.phase === "fight" && view.acting != null && (view.role === "dm" || view.canEnd === true);
 }
 
+function sceneWon(view) {
+  const foes = view.rows.filter(row => row.kind === "Enemy");
+  return view.phase === "fight" && foes.length > 0 && foes.every(row => row.hp === 0);
+}
+
 function sceneCanRequest(view, action, id, amount, detail) {
   const dm = view.role === "dm";
   const row = view.rows.find(item => item.id === id && !item.masked);
@@ -35,6 +40,9 @@ function sceneCanRequest(view, action, id, amount, detail) {
       return sceneCanEndTurn(view) && id === view.acting;
     case "start":
       return dm && view.phase !== "fight" && view.rows.length > 0;
+    // R141: a scene ends a won fight. One with an enemy still standing is ended in Classic, which asks first.
+    case "end":
+      return dm && sceneWon(view);
     case "reveal":
       return dm && row?.kind === "Enemy";
     // R125: scenes that read letters and abilities (see src/scenes/letters.js).

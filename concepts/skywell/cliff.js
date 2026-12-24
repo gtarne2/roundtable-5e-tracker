@@ -50,6 +50,13 @@ function buildTerrace(s,land,rock,tower,torch){
     const z=1.2+j*.17,x=cliffLine(z);
     rock(land,x+.053,-.239,z,random(.15,.34),random(.27,.441),.312,stone);
   }
+  // Break the long straight run of the lip below the falls with worn stones.
+  // They sit in small groups, with gaps where the pool slips over.
+  for(let j=0;j<34;j++){
+    const z=2.3+j*.2+.07*sin(j*5.1),x=cliffLine(z),swell=.5+.5*sin(j*1.27+.8);
+    if(swell<.23)continue;
+    rock(land,x+.05+.12*cos(j*2.3),-.21,z,(.2+.3*swell)*(1+.2*sin(j*7)),.25+.27*swell,.2+.2*swell,j%3?0x3b4559:stone);
+  }
   rock(land,1.32,-.25,8.21,1.34,.57,.886,0x312739);
   rock(land,2.51,-.181,8.58,.51,.472,.466,0x312739);
   // Wild anemones, old moss and scattered stone along the tide line.
@@ -236,7 +243,7 @@ function turnBell(s){
   let mark='';
   const face=order.querySelector('strong');
   function updateInk(){
-    const num=face.textContent;
+    const num=order.dataset.tablet||'Round '+face.textContent;
     const over=order.matches(':hover,:focus-visible');
     if(mark===num+over)return;
     mark=num+over;
@@ -252,7 +259,7 @@ function turnBell(s){
     c.lineWidth=5;c.strokeRect(12,12,616,216);
     c.lineWidth=2;c.strokeRect(22,22,596,196);
     c.textAlign='center';c.textBaseline='middle';
-    c.font='bold 101px Georgia, serif';c.fillText('Round '+num,320,127,515);
+    c.font='bold 101px Georgia, serif';c.fillText(num,320,127,515);
     for(const x of [49,591]){c.beginPath();c.arc(x,120,9,0,PI*2);c.fill()}
     ink.needsUpdate=true;
   }

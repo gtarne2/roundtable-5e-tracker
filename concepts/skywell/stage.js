@@ -18,6 +18,8 @@ function moonStage(view, canvas, context) {
   const camera=new T.PerspectiveCamera(31,1,.1,170);
   const reflection=new T.PerspectiveCamera(31,1,.1,170);
   const clock={value:0},gust={value:0},alert={value:0};
+  // Sunrise after a rest, 0 to 1. The lens grades the whole picture with it.
+  const dawn={value:0};
   const cover={value:0},meteor={value:new T.Vector2(-1,0)};
   const contacts=[V(),V(),V(),V()];
   const chinContact=new T.Vector4();
@@ -99,6 +101,9 @@ function moonStage(view, canvas, context) {
     uniform vec3 contact[4];
     uniform vec4 chinContact;
     uniform vec4 lightBoat[2];
+    #ifdef PAPER
+      uniform float fill;
+    #endif
     #ifdef RIDGE
       float rockSeed(vec2 p){
         vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -289,6 +294,23 @@ function moonStage(view, canvas, context) {
         float light=.97+.033*sin(wick)+.021*cos(wick*2.71)+flame*(.13+.064*dart);
         c=texture2D(art,st,-.65).rgb*falloff*light;
         c+=vec3(.09,.025,.013)*edge;
+        // The light stands as high in the paper as the creature's health.
+        // Full lanterns are untouched.
+        float hurt=1.-step(.995,fill);
+        float level=fill+.012*sin(time*2.3+pos.x*9.);
+        c*=mix(vec3(1.),vec3(.43,.36,.58),hurt*smoothstep(level-.035,level+.03,st.y));
+        c+=hurt*vec3(1.,.66,.26)*.5*exp(-pow((st.y-level)*34.,2.));
+      #elif defined(WASHI)
+        // Handmade paper: dusk on the shaded side, the low sun showing through it.
+        vec3 sheet=texture2D(art,st,-.6).rgb*dye;
+        float facing=gl_FrontFacing?l:-l;
+        float shade=occlusion(n);
+        c=sheet*mix(vec3(.5,.49,.71),vec3(.98,.87,.77),smoothstep(-.5,.75,facing))*(.66+.34*shade);
+        c+=sheet*sheet*vec3(.3,.13,.05)*smoothstep(.2,1.,dot(v,normalize(vec3(-.1,.12,1.))));
+        for(int i=0;i<2;i++){
+          vec3 toLamp=lightBoat[i].xyz-pos;
+          c+=sheet*lightBoat[i].w*vec3(.5,.28,.1)/(1.+1.1*dot(toLamp,toLamp));
+        }
       #elif defined(RIDGE)
         float depth=length(pos.xz-vec2(0.,4.));
         // Project across the curved horizon so the stone stays fixed
@@ -450,7 +472,7 @@ function moonStage(view, canvas, context) {
   function material(kind,art) {
     if(!art && materials[kind])return materials[kind];
     const m=new T.ShaderMaterial({vertexShader,fragmentShader:pixel,side:T.DoubleSide,
-      uniforms:{time:clock,gust,alert,cover,art:{value:art||null},contact:{value:contacts},chinContact:{value:chinContact},lightBoat:{value:lamps},...lightUniforms},defines:{[kind]:1}});
+      uniforms:{time:clock,gust,alert,cover,fill:{value:1},art:{value:art||null},contact:{value:contacts},chinContact:{value:chinContact},lightBoat:{value:lamps},...lightUniforms},defines:{[kind]:1}});
     if(!art)materials[kind]=m;
     return m;
   }
@@ -491,6 +513,28 @@ function moonStage(view, canvas, context) {
   function ring(p,x,y,z,r,s,c,k="METAL",n=44){
     return solid(p,new T.TorusGeometry(r,s,7,n),c,k,x,y,z);
   }
+  // The same smooth normals as computeVertexNormals, straight on the arrays. The
+  // fox's coat needs them again every frame, where the library's way costs 4 ms.
+  function shadeNormals(geo){
+    const p=geo.attributes.position.array,index=geo.index.array;
+    if(!geo.attributes.normal)geo.setAttribute("normal",new T.BufferAttribute(new Float32Array(p.length),3));
+    const n=geo.attributes.normal.array;
+    n.fill(0);
+    for(let i=0;i<index.length;i+=3){
+      const a=3*index[i],b=3*index[i+1],c=3*index[i+2];
+      const x=p[b],y=p[b+1],z=p[b+2];
+      const ux=p[c]-x,uy=p[c+1]-y,uz=p[c+2]-z,vx=p[a]-x,vy=p[a+1]-y,vz=p[a+2]-z;
+      const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+      n[a]+=nx;n[a+1]+=ny;n[a+2]+=nz;
+      n[b]+=nx;n[b+1]+=ny;n[b+2]+=nz;
+      n[c]+=nx;n[c+1]+=ny;n[c+2]+=nz;
+    }
+    for(let i=0;i<n.length;i+=3){
+      const x=n[i],y=n[i+1],z=n[i+2],k=1/(sqrt(x*x+y*y+z*z)||1);
+      n[i]=x*k;n[i+1]=y*k;n[i+2]=z*k;
+    }
+    geo.attributes.normal.needsUpdate=true;
+  }
   // Grids run around the circumference, then along the spine.
   function grid(w,h,fn,color,flip=false){
     const pos=[],uv=[],idx=[],colors=[];
@@ -505,7 +549,7 @@ function moonStage(view, canvas, context) {
     }
     const geo=new T.BufferGeometry();
     for(const [key,data,n] of [["position",pos,3],["uv",uv,2],["tint",colors,3]])geo.setAttribute(key,new T.Float32BufferAttribute(data,n));
-    geo.setIndex(idx); geo.computeVertexNormals();
+    geo.setIndex(idx); shadeNormals(geo);
     return geo;
   }
   function line(p,pts,width,c,k="SILK",s=16,around=7){
@@ -568,8 +612,8 @@ function moonStage(view, canvas, context) {
     const sprite=new T.Sprite(mat);sprite.layers.set(1);
     sprite.scale.set(w,h,1);sprite.position.set(x,y,z);p.add(sprite);return sprite;
   }
-  return {T,scene,camera,reflection,renderer,view,clock,gust,alert,cover,meteor,lamps,contacts,chinContact,shadows,V,rand,random,mix,ease,clamp,rgb,blend,
-    material,mesh,group,ball,box,post,ring,solid,grid,line,bake,texture,glow,lightMap};
+  return {T,scene,camera,reflection,renderer,view,clock,gust,alert,cover,dawn,meteor,lamps,contacts,chinContact,shadows,V,rand,random,mix,ease,clamp,rgb,blend,
+    material,mesh,group,ball,box,post,ring,solid,grid,line,bake,texture,glow,lightMap,shadeNormals};
 }
 
 // Retain detail on the distant shore. Only objects crossing close to the
@@ -582,12 +626,12 @@ function moonLens(s){
   target.texture.generateMipmaps=true;
   target.texture.minFilter=T.LinearMipmapLinearFilter;
   const screen=new T.Scene(),lens=new T.OrthographicCamera(-1,1,1,-1,0,1);
-  const uniforms={frame:{value:target.texture},depth:{value:target.depthTexture},focus:{value:14},pixel:{value:new T.Vector2()}};
+  const uniforms={frame:{value:target.texture},depth:{value:target.depthTexture},focus:{value:14},dawn:s.dawn,pixel:{value:new T.Vector2()}};
   const material=new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
     vertexShader:`varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
     fragmentShader:`
     varying vec2 v;
-    uniform float focus;
+    uniform float focus,dawn;
     uniform sampler2D frame,depth;
     uniform vec2 pixel;
     void main(){
@@ -609,12 +653,32 @@ function moonLens(s){
       color=pow(color,vec3(1.17,1.12,1.09));
       color+=spread*(.054+.179*haze)*(1.-color*.81)+haze*.025;
       color+=vec3(.033,.034,.058)*(1.-color);
+      // First light comes over the pass and spreads down to the water.
+      vec3 morning=color*vec3(1.3,1.12,.92)+vec3(.27,.145,.045)*exp(-3.1*length((v-vec2(.5,.66))*vec2(.8,1.25)))+vec3(.05,.035,.02);
+      color=mix(color,morning,dawn);
       float rim=smoothstep(.32,.716,length(v-.5));
       color*=1.-.32*rim;
       color+=.016*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
       gl_FragColor=vec4(color,1.);
     }`});
   screen.add(new T.Mesh(new T.PlaneGeometry(2,2),material));
+  // Chrome stops the picture to prepare a shader the first time it draws with it.
+  // So the opening frame draws everything once, hidden things too, and then the
+  // frame proper paints over it. A hit or a victory has nothing left to prepare.
+  let rehearsed=false;
+  function rehearse(){
+    const held=[];
+    scene.traverse(o=>{
+      held.push([o,o.visible,o.frustumCulled,o.count]);
+      o.visible=true;o.frustumCulled=false;
+      if(o.isInstancedMesh&&!o.count)o.count=1;
+    });
+    renderer.setRenderTarget(target);renderer.render(scene,camera);
+    for(const [o,visible,culled,count] of held){
+      o.visible=visible;o.frustumCulled=culled;
+      if(o.isInstancedMesh)o.count=count;
+    }
+  }
   return (focus,quality)=>{
     const {width,height}=renderer.domElement;
     const samples=quality>=.99?Math.min(4,renderer.capabilities.maxSamples):0;
@@ -625,6 +689,7 @@ function moonLens(s){
     target.setSize(width,height);
     uniforms.focus.value=focus;
     uniforms.pixel.value.set(1/width,1/height);
+    if(!rehearsed){rehearsed=true;rehearse()}
     renderer.setRenderTarget(target);renderer.render(scene,camera);
     renderer.setRenderTarget(null);renderer.render(screen,lens);
   };
