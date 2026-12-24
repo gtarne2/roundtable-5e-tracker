@@ -1,4 +1,4 @@
-// R150: what a turn starting or ending asks of the table, read from the stat blocks, spells and
+// R151: what a turn starting or ending asks of the table, read from the stat blocks, spells and
 // conditions already on the board. Nothing here changes the room or touches the page:
 // dm-initiative.js shows the reminders and applies what the DM presses.
 const turnReminders = (() => {

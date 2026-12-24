@@ -352,7 +352,7 @@ function setupDmInitiative(request, refresh) {
       groupForm.elements.use.value = String(chosen);
       groupUse();
     } else if (typed) {
-      // R150: a turn reminder's own damage, such as a balor's Fire Aura.
+      // R151: a turn reminder's own damage, such as a balor's Fire Aura.
       const f = groupForm.elements;
       f.use.value = "";
       groupUse();
@@ -1896,7 +1896,7 @@ function setupDmInitiative(request, refresh) {
     }));
   }
 
-  // R150: turn reminders. When the turn moves, dm-reminders.js reads what the turn that ended
+  // R151: turn reminders. When the turn moves, dm-reminders.js reads what the turn that ended
   // and the one that starts ask for. A save or a regeneration stays until it is answered; a
   // plain reminder goes with the turn it belongs to. Kept in this browser so a reload loses none.
   const REMINDERS = "aurora-dm-reminders-v1";

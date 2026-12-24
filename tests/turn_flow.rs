@@ -210,7 +210,7 @@ fn defeated_enemies_lose_their_turn_and_players_keep_theirs() {
     assert_eq!(name_of(&service, id, "next"), "Wolf 2");
 }
 
-/// R150: a troll dies only if it starts its turn at 0 HP and doesn't regenerate, so its turn
+/// R151: a troll dies only if it starts its turn at 0 HP and doesn't regenerate, so its turn
 /// still comes, until the DM marks it Dead.
 #[test]
 fn a_troll_at_0_hp_keeps_its_turn_until_it_is_dead() {

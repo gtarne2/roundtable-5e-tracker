@@ -39,7 +39,7 @@ impl Enemy {
             (Some(hp), Some(max)) if hp > 0 && u64::from(hp) * 2 <= u64::from(max))
     }
 
-    /// R150: a creature at 0 HP that isn't dead yet, because it dies only if it starts its turn
+    /// R151: a creature at 0 HP that isn't dead yet, because it dies only if it starts its turn
     /// there and doesn't regenerate (a troll). It keeps its turn until the DM marks it Dead.
     fn may_regenerate(&self) -> bool {
         let marked_dead = self
@@ -863,7 +863,7 @@ fn monster_rows(
         .collect())
 }
 
-/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R150). Players and companions at 0 HP keep their
+/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R151). Players and companions at 0 HP keep their
 /// turns, for death saves.
 fn defeated(rows: &[Row], row: &Row) -> bool {
     match &row.actor {

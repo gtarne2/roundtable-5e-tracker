@@ -1,4 +1,4 @@
-// R150: turn reminders read from stat blocks, spells and conditions.
+// R151: turn reminders read from stat blocks, spells and conditions.
 // Alone (`node tests/turn-reminders.cjs`) it checks the reading; party-launcher runs the DM screen.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
