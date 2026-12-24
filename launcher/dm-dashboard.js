@@ -43,7 +43,7 @@ window.partyAvatar = (() => {
 // other mix is Custom, so nothing can claim a profile it no longer follows.
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
+  const DEFAULTS = {focusedScreen: true, turnReminders: true, autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
   const BASE = {autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
   const PROFILES = {
     default: BASE,

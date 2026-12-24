@@ -39,6 +39,24 @@ impl Enemy {
             (Some(hp), Some(max)) if hp > 0 && u64::from(hp) * 2 <= u64::from(max))
     }
 
+    /// R150: a creature at 0 HP that isn't dead yet, because it dies only if it starts its turn
+    /// there and doesn't regenerate (a troll). It keeps its turn until the DM marks it Dead.
+    fn may_regenerate(&self) -> bool {
+        let marked_dead = self
+            .conditions
+            .split([',', ';', '\n'])
+            .any(|name| name.trim().eq_ignore_ascii_case("dead"));
+        !marked_dead
+            && self.template.as_deref().is_some_and(|template| {
+                template.monster.stats.traits.iter().any(|entry| {
+                    entry
+                        .text
+                        .to_lowercase()
+                        .contains("dies only if it starts its turn with 0 hit points")
+                })
+            })
+    }
+
     /// Condition names for map markers: the free-text list (split on commas, semicolons and
     /// new lines) and the timers still running, without duplicates, in that order.
     pub fn marker_conditions(&self) -> Vec<String> {
@@ -845,11 +863,11 @@ fn monster_rows(
         .collect())
 }
 
-/// An enemy at 0 HP. Its turn is skipped (R102). Players and companions at 0 HP keep their
+/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R150). Players and companions at 0 HP keep their
 /// turns, for death saves.
 fn defeated(rows: &[Row], row: &Row) -> bool {
     match &row.actor {
-        Participant::Enemy(e) => e.hp == Some(0),
+        Participant::Enemy(e) => e.hp == Some(0) && !e.may_regenerate(),
         // R111: a lair acts only while its creature is up.
         Participant::Lair(lair) => lair
             .owner
