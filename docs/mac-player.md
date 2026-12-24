@@ -33,6 +33,12 @@ and join a party. Macs and Windows PCs can share one room.
 macOS remembers this, so later launches open normally. A new version of the app needs the same
 step once.
 
+## Trying it out
+
+Open the app and choose **Try a practice fight**. A party and monsters are ready, and the line at the
+top of the page says what to do each turn. It uses none of your own files, and a game you are already
+hosting keeps running.
+
 ## Hosting as the DM
 
 1. Open the app and choose **Host as DM**. You don't need a character file.

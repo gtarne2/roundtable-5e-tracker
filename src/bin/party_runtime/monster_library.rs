@@ -25,15 +25,14 @@ use super::{Error, Local};
 const PACK_LIMIT: usize = 16 * 1024 * 1024;
 const DEFAULT_PACK_ID: &str = "srd-5.1-monsters";
 const SRD_2024_PACK_ID: &str = "srd-5.2.1-monsters";
+pub(super) const SRD_2024: &[u8] =
+    include_bytes!("../../../content/monster-packs/srd-5.2.1-monsters.json");
 const BUNDLED_PACKS: [(&str, &[u8]); 2] = [
     (
         DEFAULT_PACK_ID,
         include_bytes!("../../../content/monster-packs/srd-5.1-monsters.json"),
     ),
-    (
-        SRD_2024_PACK_ID,
-        include_bytes!("../../../content/monster-packs/srd-5.2.1-monsters.json"),
-    ),
+    (SRD_2024_PACK_ID, SRD_2024),
 ];
 
 pub(super) fn routes() -> Router<Local> {

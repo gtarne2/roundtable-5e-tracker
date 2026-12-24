@@ -54,8 +54,9 @@ struct Service {
 /// `aurora-party player` asks with dialogs, then hands the party and refresh services to a
 /// background copy of itself and exits. The app can then be opened again at any time (macOS
 /// only activates an app that is still running), and opening it again replaces the old service.
-/// `--service` (a player's sheet) and `--host-service` (a DM room) are that background copy:
-/// it reads its job from stdin. The two are separate, so one Mac can host and also play.
+/// `--service` (a player's sheet), `--host-service` (a DM room) and `--practice-service` (R156)
+/// are that background copy: it reads its job from stdin. They are separate, so one Mac can
+/// host and also play, and a practice fight leaves both alone.
 pub fn run(service: Option<&str>) -> Result<(), Error> {
     let directory = crate::app_data()?;
     match service {
@@ -72,12 +73,17 @@ pub fn run(service: Option<&str>) -> Result<(), Error> {
         Some("--host-service") => {
             return runtime()?.block_on(super::host::open(directory, read_job()?));
         }
+        #[cfg(not(windows))]
+        Some("--practice-service") => {
+            return runtime()?.block_on(super::host::open_practice(directory));
+        }
         Some(other) => return Err(format!("Unknown option {other}").into()),
     }
     #[cfg(not(windows))]
     match choose_role(&directory)? {
         Some(Role::Dm) => return super::host::launch(&directory),
         Some(Role::Player) => {}
+        Some(Role::Practice) => return super::host::practice(&directory),
         None => return Ok(()),
     }
     let Some((save, sources)) = choose_files(&directory)? else {
@@ -117,13 +123,16 @@ fn runtime() -> Result<tokio::runtime::Runtime, Error> {
 enum Role {
     Dm,
     Player,
+    Practice,
 }
 
-/// The first question. Return picks what this Mac did last time.
+/// The first question. Return picks what this Mac did last time. A list, because a Mac dialog
+/// holds three buttons and there are three answers besides Cancel.
 #[cfg(not(windows))]
 fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
     const DM: &str = "Host as DM";
     const PLAYER: &str = "Open my character";
+    const PRACTICE: &str = "Try a practice fight";
     let file = directory.join(LAST_ROLE);
     let last = fs::read_to_string(&file).unwrap_or_default();
     // Someone who already plays on this Mac keeps the player's side as the default.
@@ -131,14 +140,16 @@ fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
         "" => !directory.join(SETTINGS).exists(),
         role => role == "dm",
     };
-    let choice = ask::buttons_default(
-        "Are you running the game or playing a character?",
-        &["Quit", PLAYER, DM],
-        if was_dm { 2 } else { 1 },
+    let choice = ask::list(
+        "Are you running the game or playing a character?\n\n\
+         New here? A practice fight comes with a party and monsters, and needs no files.",
+        &[DM, PLAYER, PRACTICE].map(String::from),
+        if was_dm { 0 } else { 1 },
     )?;
     let (role, name) = match choice.as_deref() {
         Some(DM) => (Role::Dm, "dm"),
         Some(PLAYER) => (Role::Player, "player"),
+        Some(PRACTICE) => return Ok(Some(Role::Practice)),
         _ => return Ok(None),
     };
     let _ = fs::write(file, name);
@@ -305,6 +316,8 @@ async fn join(mode: &str, profile: String, name: String, invite: String) -> Resu
         invite,
         bind: None,
         bestiary: Vec::new(),
+        scenes: None,
+        directory: None,
     })
     .await?;
     tokio::spawn(server);

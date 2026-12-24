@@ -28,10 +28,20 @@ press() {
     tail -n 20 "$data"/*.log "$data"/*.pid || true
     return 1
 }
+# The first question is a list: 1 hosts as the DM, 2 opens a character, 3 starts a practice fight.
+role() {
+    local window='window 1 of (first process whose name is "osascript")'
+    for _ in $(seq 40); do
+        osascript -e "tell application \"System Events\" to exists button \"OK\" of $window" 2>/dev/null | grep -q true && break
+        sleep 0.5
+    done
+    osascript -e "tell application \"System Events\" to select row $1 of table 1 of scroll area 1 of $window" >/dev/null
+    press "OK" "$2"
+}
 pid() { head -1 "$data/dm-service.pid" 2>/dev/null; }
 
 open "$app"
-press "Host as DM" 1-role
+role 1 1-role
 press "Host" 2-name
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 room="$(pid)"
@@ -59,14 +69,22 @@ fi
 echo "Chrome runs the dashboard: $shown"
 
 open "$app"
-press "Host as DM" 4-role-again
+role 1 4-role-again
 press "Stop hosting" 5-running
 for _ in $(seq 20); do kill -0 "$room" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$room" 2>/dev/null; then echo "The room still runs"; exit 1; fi
 
 open "$app"
-press "Host as DM" 6-role
+role 1 6-role
 press "Resume last room" 7-resume
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 kill "$(pid)"
+
+# A practice fight asks nothing more.
+open "$app"
+role 3 8-practice
+for _ in $(seq 40); do [ -s "$data/practice-service.pid" ] && break; sleep 0.5; done
+practice="$(head -1 "$data/practice-service.pid")"
+kill -0 "$practice"
+kill "$practice"
 echo "Mac windows: ok"

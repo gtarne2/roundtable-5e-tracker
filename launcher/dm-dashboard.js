@@ -119,11 +119,18 @@ const dmSettings = (() => {
   }
   window.addEventListener("storage", (event) => { if (event.key === PALETTE_KEY) applyPalette(event.newValue); });
   document.getElementById("dm-settings-open").onclick = () => dialog.showModal();
+  // R156: a practice fight's own choices. They last as long as the page and are never saved.
+  const lent = {};
   return {
-    get: name => Boolean(values[name] ?? DEFAULTS[name]),
+    get: name => Boolean(lent[name] ?? values[name] ?? DEFAULTS[name]),
+    lend(name, on) {
+      lent[name] = on;
+      document.dispatchEvent(new Event("dm-settings-change"));
+    },
     // A switch elsewhere on the page that is also a setting, such as Roll for me.
     set(name, on) {
-      if (name in DEFAULTS && Boolean(values[name]) !== on) change(name, on, false);
+      if (name in lent) this.lend(name, on);
+      else if (name in DEFAULTS && Boolean(values[name]) !== on) change(name, on, false);
     }
   };
 })();

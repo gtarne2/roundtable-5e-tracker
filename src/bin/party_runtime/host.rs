@@ -19,6 +19,7 @@ use std::{
 use uuid::Uuid;
 
 const SERVICE: &str = "dm-service";
+const PRACTICE: &str = "practice-service";
 /// The room outlives its dashboard while players are connected. With nobody connected and no
 /// dashboard for this long, the service ends. The room can still be resumed.
 const ABANDONED: Duration = Duration::from_secs(30 * 60);
@@ -94,6 +95,14 @@ pub(super) fn launch(directory: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// R156: the practice fight, with no questions. Opening it again starts a new one.
+pub(super) fn practice(directory: &Path) -> Result<(), Error> {
+    let ready = player::start_service(directory, PRACTICE, "--practice-service", &())?;
+    println!("{ready}");
+    player::open_browser(&player::page(&ready)?);
+    Ok(())
+}
+
 /// The dashboard page of the running service, from the second line of its pid file.
 fn lobby_of(directory: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(player::pid_file(directory, SERVICE)).ok()?;
@@ -110,14 +119,31 @@ fn stop(directory: &Path) {
 
 /// The background service: the room, its dashboard page, and the page's check-ins.
 pub(super) async fn open(directory: PathBuf, job: Room) -> Result<(), Error> {
+    let mode = if job.resume { "resume" } else { "dm" };
+    serve(directory, SERVICE, mode, job.name, Some(job.bind)).await
+}
+
+pub(super) async fn open_practice(directory: PathBuf) -> Result<(), Error> {
+    serve(directory, PRACTICE, "practice", "DM".into(), None).await
+}
+
+async fn serve(
+    directory: PathBuf,
+    service: &str,
+    mode: &str,
+    name: String,
+    bind: Option<Ipv4Addr>,
+) -> Result<(), Error> {
     let (ready, server) = super::start(Launch {
-        mode: if job.resume { "resume" } else { "dm" }.into(),
+        mode: mode.into(),
         profile: "dm".into(),
-        name: job.name,
+        name,
         invite: String::new(),
-        bind: Some(job.bind),
+        bind,
         // The dashboard's monster library imports 5etools files and keeps them between rooms.
         bestiary: Vec::new(),
+        scenes: None,
+        directory: None,
     })
     .await?;
     tokio::spawn(server);
@@ -131,10 +157,12 @@ pub(super) async fn open(directory: PathBuf, job: Room) -> Result<(), Error> {
         dashboard(url, &bridge.url, &player::combat_scenes()),
     )?;
     fs::write(
-        player::pid_file(&directory, SERVICE),
+        player::pid_file(&directory, service),
         format!("{}\n{}\n", std::process::id(), lobby.display()),
     )?;
-    stay_awake();
+    if service == SERVICE {
+        stay_awake();
+    }
     // The launcher reads this one line and exits; nothing else is written to stdout.
     println!("{}", json!({"sheet": lobby}));
     std::io::stdout().flush()?;
@@ -152,7 +180,7 @@ pub(super) async fn open(directory: PathBuf, job: Room) -> Result<(), Error> {
         let map = ask_room(&client, url, "owlbear").await;
         if finished(&state, &map, unseen) {
             let _ = fs::remove_file(&lobby);
-            player::forget(&directory, SERVICE);
+            player::forget(&directory, service);
             return Ok(());
         }
     }
@@ -175,6 +203,10 @@ async fn ask_room(client: &reqwest::Client, url: &str, action: &str) -> Value {
 fn finished(state: &Value, map: &Value, unseen: Duration) -> bool {
     if state["ended"] == true && state["room_id"].is_string() {
         return true;
+    }
+    // The practice heroes are always there, so only its pages keep a practice fight going.
+    if state["practice"].is_object() {
+        return unseen >= player::IDLE;
     }
     let playing = state["members"].as_array().is_some_and(|members| {
         members
@@ -227,6 +259,7 @@ fn dashboard(party_url: &str, refresh_url: &str, scenes: &str) -> String {
         launcher!("dm-monster-actions.js"),
         launcher!("dm-reminders.js"),
         launcher!("dm-table.js"),
+        launcher!("dm-practice.js"),
         sheet!("rules-search.js"),
         launcher!("dm-rules.js"),
         sheet!("party.js"),
@@ -379,7 +412,7 @@ mod tests {
             assert!(page.contains(&text), "{file} is missing");
             files += 1;
         }
-        assert_eq!(files, 15);
+        assert_eq!(files, 16);
         assert!(page.contains("<!-- scenes --></head>"));
         assert!(page.contains("data-party-url=\"http://a/'&quot;\""));
     }
@@ -399,6 +432,9 @@ mod tests {
         assert!(finished(&room(false), &Value::Null, long));
         assert!(!finished(&room(false), &json!({"last_seen":2}), long));
         assert!(finished(&room(false), &json!({"last_seen":null}), long));
+        let mut practice = room(true);
+        practice["practice"] = json!({"hero":"Lark"});
+        assert!(finished(&practice, &Value::Null, short));
     }
 
     #[test]

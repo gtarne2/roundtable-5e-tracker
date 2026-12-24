@@ -7,6 +7,14 @@
   </div>
   <div class="dm-topbar-tools"><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
+<section id="dm-practice" class="dm-practice" aria-label="Practice fight" hidden>
+  <p aria-live="polite"><strong id="dm-practice-who"></strong> <q id="dm-practice-line"></q> <span id="dm-practice-how"></span></p>
+  <div class="dm-practice-tools">
+    <span id="dm-practice-problem" role="alert"></span>
+    <button type="button" id="dm-practice-sheet">Open the sheet</button>
+    <button type="button" id="dm-practice-restart">Start over</button>
+  </div>
+</section>
 <dialog id="dm-rules" class="dm-rules" aria-labelledby="dm-rules-title">
   <div class="dm-rules-head">
     <h2 id="dm-rules-title">Rules</h2>

@@ -5,6 +5,7 @@ mod monster_library;
 mod owlbear;
 mod phone;
 pub mod player;
+mod practice;
 mod rules;
 mod screen;
 mod vault;
@@ -103,6 +104,13 @@ struct Launch {
     /// 5etools bestiary files and folders a DM room loads into its library on start.
     #[serde(default)]
     bestiary: Vec<String>,
+    /// R156: the combat scenes for the practice sheet. Only the Windows launcher sends them,
+    /// because its scenes are inside its own program.
+    #[serde(default)]
+    scenes: Option<std::path::PathBuf>,
+    /// R156: the practice fight keeps its files away from the user's own.
+    #[serde(skip)]
+    directory: Option<std::path::PathBuf>,
 }
 #[derive(Clone)]
 enum Side {
@@ -127,6 +135,7 @@ struct Local {
     screen_key: String,
     screen_url: String,
     phones: Option<phone::Door>,
+    practice: Option<practice::Practice>,
 }
 
 #[derive(Deserialize)]
@@ -322,6 +331,14 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
             _ => Ok(door.status().await),
         };
     }
+    // R156: the practice fight's own buttons.
+    if matches!(action, "practice_sheet" | "practice_restart") {
+        let practice = s.practice.as_ref().ok_or("This is not a practice fight")?;
+        return match action {
+            "practice_sheet" => practice.sheet(serde_json::from_slice(body)?).await,
+            _ => practice.start_over().await,
+        };
+    }
     if status["ended"] == true {
         if action == "state" {
             let mut view = status.clone();
@@ -380,8 +397,15 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                         }
                         Err(err) => return Err(err.into()),
                     };
+                    // The practice heroes answer while they hold their own lock, so let go first.
+                    let (role, open) = (h.saved.role.clone(), h.saved.invites_open);
+                    drop(h);
+                    let practice = match &s.practice {
+                        Some(practice) => practice.status().await,
+                        None => Value::Null,
+                    };
                     return Ok(
-                        json!({"role":h.saved.role,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":h.saved.invites_open,"room_id":s.room,"combat":view.combat,"offers":view.offers,"announcements":view.announcements,
+                        json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"room_id":s.room,"combat":view.combat,"offers":view.offers,"announcements":view.announcements,
                             "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection())}),
                     );
                 }
@@ -594,9 +618,21 @@ async fn start(
     {
         return Err("Enter a display name of 1 to 120 characters".into());
     }
-    let directory = crate::app_data()?;
+    let practising = cfg.mode == "practice";
+    let directory = match cfg.directory {
+        Some(directory) => directory,
+        None if practising => practice::fresh_directory(&crate::app_data()?)?,
+        None => crate::app_data()?,
+    };
+    let mode = if practising { "dm".into() } else { cfg.mode };
+    // Nobody joins a practice fight from another computer.
+    let bind = if practising {
+        Some(Ipv4Addr::LOCALHOST)
+    } else {
+        cfg.bind
+    };
     let vault = Vault::new(&directory, cfg.profile)?;
-    let (mut saved, new) = match cfg.mode.as_str() {
+    let (mut saved, new) = match mode.as_str() {
         "resume" => (
             vault
                 .load(None)?
@@ -631,7 +667,7 @@ async fn start(
             }
         }
         "host" | "dm" => {
-            let bind = cfg.bind.ok_or("Select a network adapter")?;
+            let bind = bind.ok_or("Select a network adapter")?;
             let pair = rcgen::generate_simple_self_signed(vec!["aurora-party.invalid".into()])?;
             let cert = pair.cert.der();
             let invite = Invite {
@@ -644,7 +680,7 @@ async fn start(
             };
             (
                 Saved {
-                    role: cfg.mode,
+                    role: mode,
                     name: cfg.name,
                     invite,
                     key: Some(B64.encode(pair.key_pair.serialize_der())),
@@ -669,7 +705,7 @@ async fn start(
         let SocketAddr::V4(endpoint) = saved.invite.endpoint else {
             return Err("Select an IPv4 adapter".into());
         };
-        let bind = cfg.bind.unwrap_or(*endpoint.ip());
+        let bind = bind.unwrap_or(*endpoint.ip());
         if bind.is_unspecified() || bind.is_multicast() {
             return Err("Select one adapter address".into());
         }
@@ -688,7 +724,14 @@ async fn start(
     };
     let owlbear = match &side {
         Side::Host(host) if role == "dm" => {
-            Some(owlbear::start(host.clone(), room, directory.join("owlbear-sessions.bin")).await?)
+            // Practice leaves the port Owlbear looks for to a real room.
+            let port = if practising {
+                0
+            } else {
+                aurora_combat_tracker::owlbear::PREFERRED_PORT
+            };
+            let store = directory.join("owlbear-sessions.bin");
+            Some(owlbear::start(host.clone(), room, store, port).await?)
         }
         _ => None,
     };
@@ -703,6 +746,12 @@ async fn start(
             }
             Some(door)
         }
+        _ => None,
+    };
+    let practice = match &side {
+        Side::Host(host) if practising => Some(
+            practice::Practice::start(host.clone(), room, directory.clone(), cfg.scenes).await?,
+        ),
         _ => None,
     };
     let cap = Uuid::new_v4().to_string();
@@ -742,10 +791,13 @@ async fn start(
             screen_key,
             screen_url,
             phones,
+            practice,
         });
     let server = async move {
         axum::serve(listener, app).await?;
         Ok(())
     };
+    // The launcher treats a practice fight as its own kind of room: it ends with its pages.
+    let role = if practising { "practice" } else { &role };
     Ok((json!({"url":url,"role":role}), server))
 }
