@@ -162,21 +162,34 @@ const effectControls = (() => {
   };
 
   function participants(state) {
+    // Another player is listed once, under their member key: that is what carries a buff to
+    // their sheet. initiativeEntry maps it back to their turn.
+    const members = partyActions.members();
+    const listed = new Set(members.map(member => member.member_id));
     return new Map([
       ["owner", encounterTracker.ownerName],
       ...(state.companions?.cards || []).map((card) => [`companion:${card.id}`, card.name]),
       ...(state.progress?.partyClock
-        ? partyInitiative.rows(state).filter(row => row.key?.startsWith("party:")).map(row => [row.key,row.name])
+        ? partyInitiative.rows(state).filter(row => row.key?.startsWith("party:") && !(Array.isArray(row.shared) && listed.has(row.member_id))).map(row => [row.key,row.name])
         : (state.progress?.actors || []).map(actor => [`actor:${actor.id}`, actor.name])),
       // Other players in the party room, so buffs can reach their sheets outside a fight too.
-      ...partyActions.members().map(member => [partyActions.memberKey(member), partyActions.memberLabel(member)]),
+      ...members.map(member => [partyActions.memberKey(member), partyActions.memberLabel(member)]),
     ]);
   }
 
   function initiativeEntry(state, key) {
-    if (!key.startsWith("companion:")) return key;
+    if (!key.startsWith("companion:")) {
+      const member = state.progress?.partyClock && partyActions.members().find(member => partyActions.memberKey(member) === key);
+      return member && partyInitiative.rows(state).find(row => Array.isArray(row.shared) && row.member_id === member.member_id)?.key || key;
+    }
     const card = state.companions?.cards.find((card) => `companion:${card.id}` === key && companionControls.available(card));
     return card ? actionEconomy.turnKey(state,key) : null;
+  }
+
+  // Hidden enemies reach the sheet as "DM turn" rows. Pickers leave them out.
+  function hiddenKeys(state) {
+    return new Set(state.progress?.partyClock
+      ? partyInitiative.rows(state).filter(row => row.score === null && row.name === "DM turn").map(row => row.key) : []);
   }
 
   function spellParticipants(state) {
@@ -460,7 +473,9 @@ const effectControls = (() => {
   }
 
   function fillEffect(effect, target, category) {
-    const names = participants(previewEncounter.current());
+    const state = previewEncounter.current();
+    const hidden = hiddenKeys(state);
+    const names = new Map([...participants(state)].filter(([key]) => !hidden.has(key) || [effect?.target, effect?.anchor, target].includes(key)));
     choose(form.elements.target, names, names.has(effect?.target) ? effect.target : target);
     choose(form.elements.anchor, new Map([["", "Effect target"], ...names]), names.has(effect?.anchor) ? effect.anchor : "");
     form.elements.name.value = effect?.name || "";
@@ -490,6 +505,7 @@ const effectControls = (() => {
     presetStatus.textContent = "";
     fillEffect(effect, target, category);
     editor.showModal();
+    if (!effect) form.elements.name.focus();
   }
 
   byId("add-effect").addEventListener("click", () => open());
@@ -607,6 +623,6 @@ const effectControls = (() => {
   document.addEventListener("preview-encounter-undo", () => { feedback.textContent = ""; });
   render();
   return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
-    view, entries, active, spellParticipants, setSpellTargets, recordShield, applyBuff, cleanMods, describeMods, modsFor,
+    view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, applyBuff, cleanMods, describeMods, modsFor,
     chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

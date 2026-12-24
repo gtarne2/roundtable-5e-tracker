@@ -727,23 +727,36 @@ impl CombatSheet {
             option.attunement = attunement(definition);
             option.detail("Attunement", option.attunement.clone());
         }
+        let casts = matches!(kind, OptionKind::Spell | OptionKind::Scroll);
+        // A summoned creature's rolls belong to the creature, not to the cast.
+        let summons = casts
+            && (option.spell_options.summon.is_some() || spell_options::uses_stat_block(&lower));
         let casting_modifier = spell_scaling::casting_modifier(character, spellcasting);
-        let preview = (kind == OptionKind::Spell)
+        let preview = (kind == OptionKind::Spell && !summons)
             .then(|| {
                 spell_scaling::preview(&text, option.spell_level, character.level, casting_modifier)
             })
-            .flatten()
-            .filter(|preview| damage.is_none() || preview.label != "Damage");
-        if let Some(preview) = preview {
-            option.detail(preview.label, Some(preview.roll));
+            .flatten();
+        // A damage field of the import's own stays on the row; the slot dice still apply to it
+        // when they start from the same roll.
+        if let Some(preview) = preview.filter(|preview| {
+            preview.label != "Damage"
+                || damage
+                    .as_ref()
+                    .is_none_or(|own| preview.roll.starts_with(own.as_str()))
+        }) {
+            if (damage.is_none() || preview.label != "Damage") && !preview.roll.is_empty() {
+                option.detail(preview.label, Some(preview.roll));
+            }
             option.cast_previews = preview.slots;
-        } else if damage.is_none() {
+        } else if damage.is_none() && !summons {
             let dice = dice_in(&text);
             if !dice.is_empty() {
                 option.detail("Dice in description", Some(dice.join(" · ")));
             }
         }
         option.artificer_damage = kind == OptionKind::Spell
+            && !summons
             && spellcasting.is_some_and(|casting| {
                 casting
                     .source_id
@@ -766,7 +779,7 @@ impl CombatSheet {
             None
         };
         let attack = setter(definition, "attackBonus").or_else(|| {
-            if !lower.contains("spell attack") {
+            if summons || !lower.contains("spell attack") {
                 return None;
             }
             spellcasting
@@ -775,8 +788,13 @@ impl CombatSheet {
                 .or(casting_baseline)
                 .map(|bonus| format!("{bonus:+}"))
         });
+        let asks_save = if casts {
+            !summons && spell_options::asks_save(&text)
+        } else {
+            lower.contains("saving throw")
+        };
         let dc = setter(definition, "saveDC").or_else(|| {
-            if !lower.contains("saving throw") {
+            if !asks_save {
                 return None;
             }
             written_save_dc(&lower)
@@ -786,16 +804,13 @@ impl CombatSheet {
         option.detail(
             "Attack roll",
             attack.or_else(|| {
-                (kind == OptionKind::Scroll && lower.contains("spell attack"))
+                (kind == OptionKind::Scroll && !summons && lower.contains("spell attack"))
                     .then(|| "Unavailable".into())
             }),
         );
         option.detail(
             "Save DC",
-            dc.or_else(|| {
-                (kind == OptionKind::Scroll && lower.contains("saving throw"))
-                    .then(|| "Unavailable".into())
-            }),
+            dc.or_else(|| (kind == OptionKind::Scroll && asks_save).then(|| "Unavailable".into())),
         );
 
         match kind {
@@ -1411,7 +1426,23 @@ fn dice_in(text: &str) -> Vec<&str> {
                     && sides.bytes().all(|ch| ch.is_ascii_digit())
             })
         })
-        .filter(|token| seen.insert(token.to_ascii_lowercase()))
+        .map(|token| {
+            // Keep a flat bonus with its dice: "2d4 + 2" is not "2d4".
+            let start = token.as_ptr() as usize - text.as_ptr() as usize;
+            let after = &text[start + token.len()..];
+            let bonus = after
+                .trim_start()
+                .strip_prefix(['+', '-', '−'])
+                .map(str::trim_start)
+                .and_then(|number| {
+                    let rest = number.trim_start_matches(|ch: char| ch.is_ascii_digit());
+                    (rest.len() < number.len()
+                        && !rest.starts_with(|ch: char| ch.is_ascii_alphanumeric()))
+                    .then_some(rest)
+                });
+            bonus.map_or(token, |rest| &text[start..text.len() - rest.len()])
+        })
+        .filter(|roll| seen.insert(roll.to_ascii_lowercase()))
         .collect()
 }
 
@@ -1557,4 +1588,19 @@ fn words(text: &str) -> Vec<&str> {
     text.split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dice_keep_their_flat_bonus() {
+        assert_eq!(
+            super::dice_in("You regain 2d4 + 2 hit points."),
+            ["2d4 + 2"]
+        );
+        assert_eq!(
+            super::dice_in("1d8+3 slashing, or 2d6 + 1d4, or 1d6 - 1 (1d4 + your modifier)"),
+            ["1d8+3", "2d6", "1d4", "1d6 - 1"]
+        );
+    }
 }

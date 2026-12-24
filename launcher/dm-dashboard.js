@@ -220,7 +220,7 @@ const renderDmParty = (() => {
   }
   const shown = value => value ?? "—";
   const hp = vitals => !vitals ? "—" : shown(vitals.current_hp) + " / " + shown(vitals.max_hp);
-  const presence = member => member.online ? "Online" : member.inspection ? "Offline · stale" : "Offline";
+  const presence = member => member.online ? "Online" : "Offline";
   function clearInspector() {
     inspector = null;
     inspectorSignature = null;

@@ -568,7 +568,15 @@ impl Room {
         edit: &WindowEdit,
     ) -> Result<Change, Rejection> {
         self.fight.check_revision(cmd)?;
-        if self.damage.contains_key(&strike) {
+        // A hit's damage can be sent before the save its text asks for.
+        let save = match edit {
+            WindowEdit::Open { question, .. } => *question == Question::Save,
+            _ => self
+                .windows
+                .get(&strike)
+                .is_some_and(|w| w.question == Question::Save),
+        };
+        if !save && self.damage.contains_key(&strike) {
             return Err(Rejection::InvalidTransition);
         }
         let (_, recipient, target) = self.fight.recorded_strike(action, strike)?;
