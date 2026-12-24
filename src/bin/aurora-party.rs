@@ -52,12 +52,16 @@ fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     if action.as_deref() == Some("serve".as_ref()) {
         return runtime::serve();
     }
+    // The form for a player with no character file, for the Windows launcher.
+    if action.as_deref() == Some("character".as_ref()) {
+        return runtime::character_form::serve();
+    }
     // The launcher (macOS app bundle): host as the DM, or pick a character and join a party.
     if action.as_deref() == Some("player".as_ref()) {
         return runtime::player::run(args.next().as_deref().and_then(|option| option.to_str()));
     }
     if action.as_deref() != Some("init".as_ref()) {
-        return Err("Usage: aurora-party init [database-path] | serve | player".into());
+        return Err("Usage: aurora-party init [database-path] | serve | character | player".into());
     }
     let path = match args.next() {
         Some(path) => PathBuf::from(path),

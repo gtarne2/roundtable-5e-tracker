@@ -182,7 +182,7 @@ pub(super) struct Feature {
 }
 
 impl Sheet {
-    fn modifier(&self, ability: usize) -> Option<i32> {
+    pub(super) fn modifier(&self, ability: usize) -> Option<i32> {
         self.scores[ability]
             .map(|score| (score - 10).div_euclid(2))
             .or(self.modifiers[ability])
@@ -365,16 +365,7 @@ impl Builder {
         match srd.filter(|entry| !entry.html.is_empty()) {
             Some(entry) => {
                 let mut nodes = super::text::html(&entry.html);
-                nodes.push(element(
-                    "p",
-                    vec![element(
-                        "em",
-                        vec![ContentNode::Text(format!(
-                            "Text from the {}.",
-                            entry.label()
-                        ))],
-                    )],
-                ));
+                nodes.push(entry.credit());
                 (
                     nodes,
                     format!("{}, included with the tracker", entry.label()),

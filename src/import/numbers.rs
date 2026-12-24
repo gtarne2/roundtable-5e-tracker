@@ -54,6 +54,37 @@ pub(super) fn spell_ability(class: &str) -> Option<&'static str> {
     })
 }
 
+/// The two saves a class is proficient in, as places in `ABILITIES`.
+pub(super) fn saves(class: &str) -> [usize; 2] {
+    match class.to_ascii_lowercase().as_str() {
+        "barbarian" | "fighter" => [0, 2],
+        "monk" | "ranger" => [0, 1],
+        "rogue" => [1, 3],
+        "bard" => [1, 5],
+        "sorcerer" => [2, 5],
+        "artificer" => [2, 3],
+        "druid" | "wizard" => [3, 4],
+        "cleric" | "paladin" | "warlock" => [4, 5],
+        // No such ability: a homebrew class gets none by itself.
+        _ => [usize::MAX; 2],
+    }
+}
+
+/// The class whose spell list this class picks from.
+pub(super) fn spell_list<'a>(class: &'a str, subclass: Option<&str>) -> &'a str {
+    match casting(class, subclass, false) {
+        Casting::Third => "Wizard",
+        _ => class,
+    }
+}
+
+/// True for a class that readies its spells again each day.
+pub(super) fn prepares(class: &str, modern: bool) -> bool {
+    let class = class.to_ascii_lowercase();
+    ["artificer", "cleric", "druid", "paladin", "wizard"].contains(&class.as_str())
+        || modern && class == "ranger"
+}
+
 /// Feet a class adds to walking speed while no heavy armor (or, for a monk, no armor) is worn.
 pub(super) fn extra_speed(class: &str, level: u32) -> i32 {
     match class.to_ascii_lowercase().as_str() {

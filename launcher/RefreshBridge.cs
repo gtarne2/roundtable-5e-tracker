@@ -20,6 +20,8 @@ internal sealed class RefreshBridge : IDisposable
     private string stagedRevision;
     private bool stopped;
     public string Url { get; private set; }
+    // Opens the character form from the sheet. Null when this page has no character of its own.
+    internal Func<Task> Edit { get; set; }
     internal string PreviewPath { get { return preview; } }
     internal bool IsIdle { get { return activity.Elapsed >= TimeSpan.FromMinutes(5); } }
 
@@ -140,6 +142,11 @@ internal sealed class RefreshBridge : IDisposable
                 KeepAlive();
                 try { body = await Stage(); }
                 finally { KeepAlive(); }
+            }
+            else if (route[0] == "POST" && Edit != null && action == "edit")
+            {
+                KeepAlive();
+                await Edit();
             }
             else if (route[0] == "POST" && generate != null && action.StartsWith("apply/", StringComparison.Ordinal))
             {

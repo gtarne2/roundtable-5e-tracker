@@ -104,6 +104,36 @@
       status.textContent = `Refresh failed. Your current sheet remains open. ${error.message === "Failed to fetch" ? "Check that the launcher is running and allow local network access if prompted." : error.message}`;
     } finally { refresh.disabled = false; }
   };
+  // R157: a character made in the tracker's form opens there again. Its changes were typed in by
+  // the same player a moment ago, so the sheet takes them on return without the report.
+  const edit = byId("edit-character");
+  edit.hidden = !supported || !("characterForm" in document.body.dataset);
+  let editing = false, checking = false;
+  edit.onclick = async () => {
+    edit.disabled = true;
+    try {
+      await request("/edit");
+      editing = true;
+      status.textContent = "Your character opens in another tab. The sheet changes when you save it there.";
+    } catch (error) {
+      status.textContent = "Could not open the form. " + (error.message === "Failed to fetch" ? "Check that Roundtable is running." : error.message);
+    } finally { edit.disabled = false; }
+  };
+  const returned = async () => {
+    if (!editing || checking || document.hidden) return;
+    checking = true;
+    try {
+      const candidate = new DOMParser().parseFromString(await request("/stage"), "text/html");
+      if (candidate.body.dataset.profile !== document.body.dataset.profile || !changes(imported, read(candidate)).length) return;
+      await request("/apply/" + candidate.body.dataset.refreshRevision);
+      sessionView.save();
+      location.reload();
+    } catch (error) {
+      status.textContent = "Could not take the changes. Press Refresh character to try again. " + error.message;
+    } finally { checking = false; }
+  };
+  addEventListener("focus", returned);
+  document.addEventListener("visibilitychange", returned);
   apply.onclick = async () => {
     if (!/^[a-f0-9]{32}$/.test(staged || "")) return;
     apply.disabled = true;
