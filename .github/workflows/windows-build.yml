@@ -75,6 +75,9 @@ jobs:
           node tests/party-launcher.cjs --strike-windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/party-launcher.cjs --strike-windows --fallback-writer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:AURORA_PARTY = (Resolve-Path 'target/release/aurora-party.exe').Path
+          node tests/phone.cjs
       # Pull requests only check that the build works; pushes to dev publish it.
       - name: Zip the folder for the release
         if: github.event_name == 'push' || github.ref == 'refs/heads/dev'
