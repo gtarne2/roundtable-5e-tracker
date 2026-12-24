@@ -7,6 +7,7 @@ import { loadMatches, saveMatch } from "./players.js";
 import { describeToken, renderKey, renderToken } from "./conditions.js";
 import { KIND, rowLabel } from "./labels.js";
 import { loadPlace, loadShare, savePlace, saveShare } from "./turn-order.js";
+import { loadStrength, saveStrength } from "./template-effects.js";
 
 const $ = (id) => document.getElementById(id);
 const channel = new BroadcastChannel("aurora-obr");
@@ -314,4 +315,11 @@ function renderMarkerSettings(table) {
   const save = () => saveMarkerSettings({ bloodied: bloodied.checked, hpBars: bars.checked });
   bloodied.addEventListener("change", save);
   bars.addEventListener("change", save);
+}
+
+// R160: how strongly spell areas move on this screen. The background reads it on its next frame.
+{
+  const pick = document.getElementById("spell-animation");
+  pick.value = loadStrength();
+  pick.addEventListener("change", () => saveStrength(pick.value));
 }

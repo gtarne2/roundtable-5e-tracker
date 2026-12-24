@@ -1,4 +1,4 @@
-// Spell template looks: a texture image or a stepped fade under each template outline, plus an
+// Spell template looks: a texture (animated by template-effects.js) or a stepped fade under each template outline, plus an
 // outline style per look. The outline curve is still the template: it is what players drag and
 // rotate and what "who is inside" reads. The art is attached to it, cannot be clicked, and only
 // carries ART metadata, so nothing else mistakes it for a template.
