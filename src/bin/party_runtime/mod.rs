@@ -400,12 +400,15 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     // The practice heroes answer while they hold their own lock, so let go first.
                     let (role, open) = (h.saved.role.clone(), h.saved.invites_open);
                     drop(h);
-                    let practice = match &s.practice {
-                        Some(practice) => practice.status().await,
-                        None => Value::Null,
+                    let (practice, offers) = match &s.practice {
+                        Some(practice) => (
+                            practice.status().await,
+                            practice.current(view.offers).await,
+                        ),
+                        None => (Value::Null, view.offers),
                     };
                     return Ok(
-                        json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"room_id":s.room,"combat":view.combat,"offers":view.offers,"announcements":view.announcements,
+                        json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
                             "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection())}),
                     );
                 }

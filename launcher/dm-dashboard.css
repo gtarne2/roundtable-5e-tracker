@@ -91,7 +91,7 @@ label input, label select, label textarea { color: var(--text); }
 .dm-practice #dm-practice-how { color: var(--muted); }
 .dm-practice-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #dm-practice-problem { color: var(--red); }
-body[data-practice] #dm-owlbear, body[data-practice] #dm-join-hint { display: none; }
+body[data-practice] #dm-owlbear, body[data-practice] #dm-after, body[data-practice] #dm-join-hint { display: none; }
 .dm-brand { display: flex; align-items: center; gap: 12px; }
 .dm-brand-mark {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 3px; color: var(--gold);

@@ -56,7 +56,7 @@ async function main() {
   // One click later: a party, enemies and a running fight, with nothing about invitations.
   await strip.getByText("You play the monsters").waitFor();
   const opened = await state();
-  assert.deepEqual(opened.combat.rows.map(r => r.name), ["Goblin Boss", "Lark", "Brannoc", "Goblin Warrior 1", "Goblin Warrior 2", "Goblin Warrior 3", "Rowan", "Ogre", "Tamsin"]);
+  assert.deepEqual(opened.combat.rows.map(r => r.name), ["Goblin Boss", "Lark", "Brannoc", "Goblin Warrior 1", "Goblin Warrior 2", "Rowan", "Ogre", "Tamsin"]);
   assert.equal(await button(dm, "Copy invite").count(), 0);
   assert.equal(await dm.locator("#dm-owlbear").isVisible(), false);
   assert.match(await dm.locator("#dm-difficulty-detail").textContent(), /4 level-5 characters/);
@@ -99,19 +99,22 @@ async function main() {
   await until("Fireball downs a goblin", async () => (await enemy("Goblin Warrior 1")).hp === 0);
   await shot(dm, "9-applied");
 
-  // Brannoc's player says what they did, and the DM enters it.
+  await strip.getByText("Done. Press Next Turn.").waitFor();
+
+  // Brannoc's player says what they did. The panel already shows the Ogre, so the DM types it in.
   await next("Brannoc");
   assert.match(await strip.textContent(), /“I hit the Ogre twice\. 17 damage\.”/);
-  await dm.locator("#dm-turns, #dm-order-list, .dm-turn").getByText("Ogre", {exact: true}).first().click();
+  await dm.locator("#dm-enemy-detail").getByRole("heading", {name: "Ogre", exact: true}).waitFor();
   await dm.locator("#dm-enemy-detail .dm-quick-hp input").first().fill("17");
   await button(dm, "Damage").click();
   await until("The Ogre is hurt", async () => (await enemy("Ogre")).hp === 51);
+  await strip.getByText("Done. Press Next Turn.").waitFor();
   assert.match(await strip.textContent(), /17 damage/, "the player's words stay for the whole turn");
+  await dm.reload();
+  await strip.getByText("Done. Press Next Turn.").waitFor();
   await shot(dm, "10-spoken");
 
-  // Damage to Lark reaches the open sheet, which now keeps Lark's HP.
-  const {members, self_id, room_id} = await state();
-  assert.ok(self_id && room_id && members.every(m => m.online), "everyone is still at the table");
+  assert.ok((await state()).members.every(m => m.online), "everyone is still at the table");
 
   // Start over brings the same fight back at full HP, in the sheet too.
   await dm.locator("#dm-practice-restart").click();
@@ -119,6 +122,7 @@ async function main() {
     const now = await state();
     return now.combat.running && now.combat.round === 1 && now.combat.rows.find(r => r.name === "Ogre")?.enemy.hp === 68;
   });
+  assert.deepEqual((await state()).offers, [], "damage from the last run is gone");
   await until("Brannoc is healthy again", async () => (await hero("Brannoc")).current_hp === 49);
   await strip.getByText("You play the monsters").waitFor();
   await sheet.bringToFront();
@@ -126,6 +130,37 @@ async function main() {
   await sheet.waitForFunction(run => localStorage.getItem("roundtable-practice-sheet") === run, (await state()).practice.run);
   await shot(sheet, "11-sheet-again");
   assert.match(await sheet.locator("body").innerText(), /Level 3 Spell slot\s+2 \/ 2/);
+
+  // A whole fight by the line alone, without attacking back: it ends, and says who won.
+  await dm.bringToFront();
+  const seen = [];
+  for (let turn = 0; turn < 40; turn++) {
+    const text = await strip.innerText();
+    seen.push(text);
+    if (text.startsWith("The party won")) break;
+    const [, amount, name, verb] = text.match(/Type (\d+) for (.+?) and press (Damage|Heal)\./) || [];
+    if (amount) {
+      await dm.locator("#dm-enemy-detail").getByRole("heading", {name, exact: true}).waitFor();
+      const before = await strip.innerText();
+      await dm.locator("#dm-enemy-detail .dm-quick-hp input").first().fill(amount);
+      await dm.locator("#dm-enemy-detail").getByRole("button", {name: verb, exact: true}).first().click();
+      await until("the line moves on after " + before, async () => (await strip.innerText()) !== before);
+      if ((await strip.innerText()).startsWith("The party won")) continue;
+    }
+    const before = (await state()).combat.current;
+    await dm.locator("[data-edit=next]").click();
+    const now = await until("the next turn", async () => { const {combat} = await state(); return combat.current !== before && combat; });
+    await strip.locator("strong").getByText(now.rows.find(r => r.id === now.current).name, {exact: true}).waitFor();
+  }
+  if (shots) console.log(seen.join("\n"));
+  assert.match(seen.at(-1), /^The party won/);
+  assert.ok((await state()).combat.round <= 4, "the fight stays short");
+  await shot(dm, "12-won");
+
+  await button(dm, "End encounter and show the recap").click();
+  await strip.getByText("Press Start over to play it again").waitFor();
+  assert.match(await strip.innerText(), /^The party won/);
+  await shot(dm, "13-ended");
 
   // Nothing of it stays behind: no saved rooms or settings outside the practice folder.
   assert.equal(await dm.evaluate(() => JSON.parse(localStorage.getItem("aurora-dm-settings-v1") || "{}").assistDefault || false), false);

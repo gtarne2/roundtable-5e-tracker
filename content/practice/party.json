@@ -3,7 +3,7 @@
   "level": 5,
   "enemies": [
     {"monster": "Goblin Boss", "count": 1, "score": 18},
-    {"monster": "Goblin Warrior", "count": 3, "score": 12},
+    {"monster": "Goblin Warrior", "count": 2, "score": 12},
     {"monster": "Ogre", "count": 1, "score": 8}
   ],
   "heroes": [
@@ -24,7 +24,7 @@
       }
     },
     {
-      "name": "Rowan", "class": "Rogue", "score": 10, "hp": 38, "ac": 15, "initiative": 4,
+      "name": "Rowan", "class": "Rogue", "score": 10, "hp": 38, "hurt": 26, "ac": 15, "initiative": 4,
       "details": {
         "ability_scores": {"Strength": 10, "Dexterity": 18, "Constitution": 14, "Intelligence": 12, "Wisdom": 12, "Charisma": 14},
         "saves": {"Strength": 0, "Dexterity": 7, "Constitution": 2, "Intelligence": 4, "Wisdom": 1, "Charisma": 2},

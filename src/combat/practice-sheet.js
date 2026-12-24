@@ -15,6 +15,14 @@ setup => {
   window.addEventListener("storage", event => {
     if (event.key === RUN && event.newValue && event.newValue !== setup.run) location.reload();
   });
+  // The sheet is a tab of its own, so it says what to try and where the fight carries on.
+  document.addEventListener("DOMContentLoaded", () => {
+    const note = document.createElement("p");
+    note.id = "practice-note";
+    note.style.cssText = "margin:0;padding:8px 20px;border-bottom:1px solid var(--line);font-size:15px";
+    note.textContent = "Try Fireball on your turn: tick the goblins and type 28. Then go back to the DM dashboard tab.";
+    document.querySelector(".command-bar")?.after(note);
+  });
   // The launcher closes once no page checks in, so this page does as the dashboard does.
   if (setup.heartbeat) {
     const beat = () => fetch(setup.heartbeat + "/heartbeat", {method: "POST", cache: "no-store", referrerPolicy: "no-referrer"}).catch(() => {});

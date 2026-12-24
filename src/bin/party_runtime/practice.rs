@@ -48,6 +48,9 @@ struct Hero {
     class: String,
     score: i32,
     hp: u32,
+    /// Damage taken before the fight, so there is someone to heal in the first round.
+    #[serde(default)]
+    hurt: u32,
     ac: i32,
     initiative: i32,
     details: CharacterDetails,
@@ -75,6 +78,12 @@ impl Health {
             hp: max,
             max,
             ..Self::default()
+        }
+    }
+    fn opening(hero: &Hero) -> Self {
+        Self {
+            hp: hero.hp.saturating_sub(hero.hurt),
+            ..Self::full(hero.hp)
         }
     }
     fn damage(&mut self, amount: u32) {
@@ -139,6 +148,10 @@ struct Run {
     /// Changes with Start over, so an open sheet knows to begin again too.
     id: Uuid,
     health: HashMap<Uuid, Health>,
+    /// Everyone's health when a run begins.
+    opening: HashMap<Uuid, Health>,
+    /// Damage and healing from earlier runs, which the dashboard no longer lists.
+    past: std::collections::HashSet<Uuid>,
     /// Lark belongs to the sheet, so this module's Lark holds still.
     handed_over: bool,
     /// The sheet's own party address once it has been opened.
@@ -208,6 +221,10 @@ impl Practice {
             .iter()
             .find(|player| player.hero.name == script.sheet)
             .ok_or("The practice party has no sheet")?;
+        let opening: HashMap<_, _> = players
+            .iter()
+            .map(|p| (p.credential, Health::opening(&p.hero)))
+            .collect();
         let practice = Self {
             room,
             directory,
@@ -217,10 +234,9 @@ impl Practice {
             credential: lark.credential,
             run: Arc::new(tokio::sync::Mutex::new(Run {
                 id: Uuid::new_v4(),
-                health: players
-                    .iter()
-                    .map(|p| (p.credential, Health::full(p.hero.hp)))
-                    .collect(),
+                opening: opening.clone(),
+                past: Default::default(),
+                health: opening,
                 handed_over: false,
                 sheet: None,
             })),
@@ -229,7 +245,7 @@ impl Practice {
         };
         // Their HP is in place before the dashboard opens.
         for player in &players {
-            let health = Health::full(player.hero.hp);
+            let health = Health::opening(&player.hero);
             let session = player.poll(0).await?.publication_session;
             player.publish(session, 1, &health).await?;
             let look = TokenLook {
@@ -301,27 +317,35 @@ impl Practice {
         Ok(())
     }
 
+    /// Leaves out what was sent before the last Start over.
+    pub async fn current(&self, mut offers: Vec<Offer>) -> Vec<Offer> {
+        let run = self.run.lock().await;
+        offers.retain(|offer| !run.past.contains(&offer.offer_id));
+        offers
+    }
+
     pub async fn status(&self) -> Value {
         let run = self.run.lock().await;
         json!({"run": run.id, "hero": self.hero.name, "level": self.level, "sheet_open": run.sheet.is_some()})
     }
 
-    /// The same fight from round 1, with everyone at full HP.
+    /// The same fight from round 1, with everyone as they began.
     pub async fn start_over(&self) -> Result<Value, Error> {
-        {
+        let past: Vec<Uuid> = {
             let mut host = self.host.lock().await;
             let view = host.service.poll(Principal::LocalHost, self.room, 0)?;
+            let past = view.offers.iter().map(|offer| offer.offer_id).collect();
             if view.combat.is_some_and(|combat| combat["running"] == true) {
                 self.edit(&mut host, Edit::End)?;
             }
             self.edit(&mut host, Edit::New)?;
-        }
+            past
+        };
         {
             let mut run = self.run.lock().await;
             run.id = Uuid::new_v4();
-            for health in run.health.values_mut() {
-                *health = Health::full(health.max);
-            }
+            run.health = run.opening.clone();
+            run.past.extend(past);
         }
         self.fill(&script()?).await?;
         if self.run.lock().await.sheet.is_some() {
