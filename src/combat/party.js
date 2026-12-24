@@ -737,6 +737,13 @@ function initiativeWriter(request) {
         const menu = hasSheet ? actions : roomMenu();
         button(state.open ? "Replace invite" : "Open invitations","rotate",undefined,menu);
         if (state.open) button("Close invitations","seal",undefined,menu);
+        // R152: players who keep paper sheets join from a browser on their phone.
+        if (!hasSheet && window.openPhones) {
+          const phones = document.createElement("button");
+          phones.type = "button"; phones.textContent = "Phones and tablets";
+          phones.onclick = () => window.openPhones(request);
+          menu.append(phones);
+        }
         button("End room","end","End membership for everyone in this room?",menu);
         menu.lastElementChild.classList.add("dm-danger-quiet");
       }
