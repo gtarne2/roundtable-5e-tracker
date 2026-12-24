@@ -128,7 +128,7 @@ h2 { font-size: 19px; }
 .dm-stat-details > summary { padding-inline: 0; }
 .dm-stat { background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 0 10px; }
 
-.dm-party-list { gap: 0; }
+.dm-party-list { gap: 0 24px; }
 .dm-member {
   background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0;
 }

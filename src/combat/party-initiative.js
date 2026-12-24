@@ -13,6 +13,7 @@ const partyInitiative = (() => {
     if (!progress?.partyClock) return false;
     Object.assign(progress, progress.partyClock.solo);
     delete progress.partyClock;
+    delete progress.lastAttack;
     return true;
   }
   // Keep only fields the clock changed. The owner can repair a mistaken
@@ -489,7 +490,7 @@ const partyInitiative = (() => {
   function renderRecap(state) {
     const host = document.getElementById("party-recap");
     if (!host) return;
-    const recap = board() && !state.combat.running ? fightRecap(state.combat.log) : null;
+    const recap = board() && !state.combat.running ? fightRecap(state.combat.log, state.combat.round) : null;
     const popup = celebrate => recapPopup.show(recap, {celebrate, actions: [{label: "Add to Journal", run: () => {
       recapPopup.close();
       journalControls.draft("Fight recap", recap.text);

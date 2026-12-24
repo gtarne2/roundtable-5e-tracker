@@ -179,6 +179,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
     }
   }
 
+  const spentOut = power => power.counter.spent || power.counter.remaining === 0;
   // At 0 HP only reactions and hand-tracked abilities, such as a death burst, are left.
   const down = power => row.enemy?.hp === 0 && ["action", "bonus", "legendary"].includes(power.policy.cost);
   // Why Use is greyed. A spent recharge ability has its own line.
@@ -1008,7 +1009,9 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       const entries = [];
       const known = actor.actions.rules;
       const freeform = single(power);
-      const seeds = everything ? [] : strikeSeeds(power, known);
+      const ready = id => !spentOut(known.find(r => r.id === id));
+      // "and uses its Blinding Spittle if it can": a spent one is left out.
+      const seeds = everything ? [] : strikeSeeds(power, known).map(seed => ({...seed, id:seed.options.find(ready)})).filter(seed => seed.id);
       const reading = other => everything ? {...asksOf(other, known), kind:"open"} : asksOf(other, known);
       const main = reading(power);
       // Players and companions first, then other enemies, the attacker last.
@@ -1064,6 +1067,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
           if (options.length > 1) {
             const picker = field(group, "Attack", select(Object.fromEntries(options.map(id =>
               [id, known.find(r => r.id === id)?.name || id])), chosen));
+            for (const option of picker.options) option.disabled = !ready(option.value);
             picker.closest("label").classList.add("dm-strike-pick");
             picker.onchange = () => {
               fill(picker.value, {target:target.value, ...strike.kept()});
@@ -1132,6 +1136,13 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       limitNote.className = "dm-rule-text";
       limitNote.setAttribute("role", "status");
       function overLimit() {
+        // Strikes of a listed multiattack each spend a use. Added by hand, they are targets of one use.
+        for (const id of new Set(entries.map(entry => entry.rule))) {
+          const {name, policy, counter} = known.find(r => r.id === id);
+          const left = counter.spent ? 0 : Math.min(counter.remaining ?? Infinity, policy.recharge ? 1 : Infinity);
+          const used = freeform ? 1 : entries.filter(entry => entry.rule === id).length;
+          if (used > left) return plainName(name) + (left ? " has only " + left + (left === 1 ? " use left." : " uses left.") : " is spent.");
+        }
         const swaps = power.swaps;
         if (!swaps) return "";
         const used = entries.filter((entry, i) => entry.rule !== power.strikes[i] && swaps.rules.includes(entry.rule)).length;

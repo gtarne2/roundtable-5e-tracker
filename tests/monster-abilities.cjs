@@ -42,6 +42,11 @@ for (const [version, monster, action, expected] of [
   ["5.2.1", "Mimic", "Bite", ["attack", 5, ["1d8+3", "1d8"], null]],
   ["5.2.1", "Swarm of Venomous Snakes", "Bites", ["attack", 6, ["1d8+4", "3d6"], null]],
   ["5.1", "Djinni", "Scimitar", ["attack", 9, ["2d6+5", "1d6"], null]],
+  // An amount that needs Advantage is not part of every hit.
+  ["5.2.1", "Goblin Warrior", "Scimitar", ["attack", 4, ["1d6+2"], null]],
+  ["5.2.1", "Goblin Warrior", "Shortbow", ["attack", 4, ["1d6+2"], null]],
+  ["5.2.1", "Goblin Boss", "Scimitar", ["attack", 4, ["1d6+2"], null]],
+  ["5.2.1", "Goblin Boss", "Shortbow", ["attack", 4, ["1d6+2"], null]],
   // An alternative with nothing after it adds nothing.
   ["5.1", "Druid", "Quarterstaff", ["attack", 2, ["1d6"], null]]
 ]) assert.deepEqual(read(ask(version, monster, action)), expected, monster + " · " + action);

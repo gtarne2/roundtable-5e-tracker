@@ -345,7 +345,7 @@ function setupDmTable({change, shownName, status}) {
   el("dm-recap-show").onclick = () => popup(false);
   function renderRecap() {
     const board = room.combat;
-    recap = !board.running ? fightRecap(board.log) : null;
+    recap = !board.running ? fightRecap(board.log, board.round) : null;
     if (board.running) sawRunning = true;
     else {
       // Only the end of a fight with something in its log opens it; a later log change never does.

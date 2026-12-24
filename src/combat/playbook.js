@@ -4,7 +4,6 @@ const playbook = (() => {
   const form = byId("ability-form");
   const rest = byId("rest-dialog");
   const list = byId("ability-list");
-  const status = byId("playbook-status");
   const followupList = byId("bonus-followup-list");
   const protector = byId("protector-dialog");
   const protectorForm = byId("protector-form");
@@ -764,8 +763,7 @@ const playbook = (() => {
       }
       progress.followupUses = {};
       recharge.push(...characterTrackers.applyRest(state, kind));
-      status.textContent = [kind === "long" ? "Long rest completed." : "Short rest completed.", ...recharge].join(" ");
-      byId("encounter-status").textContent = status.textContent;
+      byId("encounter-status").textContent = [kind === "long" ? "Long rest completed." : "Short rest completed.", ...recharge].join(" ");
       return true;
     });
     rest.close();

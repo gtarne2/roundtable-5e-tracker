@@ -271,8 +271,10 @@ const encounterTracker = (() => {
     }
     document.body.classList.toggle("party-encounter-active", party);
     const lastAttack = byId("last-attack");
-    lastAttack.hidden = !progress.lastAttack;
-    lastAttack.textContent = progress.lastAttack
+    const attack = progress.lastAttack;
+    // Only during the turn it was made in; an attack from a fight goes when the fight ends.
+    lastAttack.hidden = !attack || attack.turn !== (progress.turnSequence || 0) || (attack.round != null && !running);
+    lastAttack.textContent = !lastAttack.hidden
       ? ["Last attack", progress.lastAttack.name, progress.lastAttack.roll, progress.lastAttack.round == null ? "" : `Round ${progress.lastAttack.round}`].filter(Boolean).join(" · ") : "";
     const undo = byId("undo-turn");
     undo.disabled = !previewEncounter.canUndo();

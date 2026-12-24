@@ -305,7 +305,7 @@ const companionControls = (() => {
         : duration.amount + (duration.amount === 1 ? " round" : " rounds");
       chips.append(node("span", remaining + " left"));
     }
-    if (state.progress?.current === "companion:" + card.id) chips.append(node("span", "Current turn"));
+    if (state.progress?.current === "companion:" + card.id) panel.setAttribute("aria-current", "true");
     for (const item of chips.children) item.className = "status-chip";
     chips.append(...effectControls.indicators(effects, 3));
     if (chips.childElementCount) summary.append(chips);

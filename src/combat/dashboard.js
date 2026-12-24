@@ -180,7 +180,12 @@
         feature.setAttribute("aria-label", use.label + " " + title);
         unavailable = Boolean(use.reason);
         reason = use.reason || use.summary;
-        if (unavailable) summary = "No uses";
+        const uses = card.querySelector("[data-option-uses]");
+        const recovery = /^\s*\d+\s*\/\s*(.+)/.exec(uses?.dataset.optionUses)?.[1];
+        const left = uses && use.pool && (recovery || use.imported?.cost === null)
+          ? Math.max(0, use.pool.capacity - (state.progress?.used[use.pool.key] || 0)) : null;
+        if (uses) uses.textContent = left == null ? uses.dataset.optionUses : [left + " left", recovery].filter(Boolean).join(" · ");
+        if (unavailable && left !== 0) summary = "No uses";
       }
       if (tools.hasAttribute("data-feature-level-blocked")) {
         feature.disabled = true;

@@ -665,7 +665,9 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
         }
         html.push_str("</span>");
     } else if let Some(cost) = detail("Cost").or_else(|| detail("Uses")) {
-        html.push_str("<span class=\"option-badge\">");
+        html.push_str("<span class=\"option-badge\" data-option-uses=\"");
+        escape(html, cost);
+        html.push_str("\">");
         escape(html, cost);
         html.push_str("</span>");
     }

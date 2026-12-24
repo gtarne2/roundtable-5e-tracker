@@ -219,8 +219,10 @@ const monsterAssist = (() => {
         const type = String(word || "").toLowerCase();
         const part = {average: average ?? flat ? Number(average ?? flat) : null, dice: dice ? minus(dice) : null,
           damage_type: type.split(/\s+or\s+/).every(name => DAMAGE_TYPES.includes(name)) ? type : ""};
-        parts.push(part);
         rest = rest.slice(match[0].length);
+        // "plus 2 (1d4) … if the attack roll had Advantage" is for the DM to add.
+        if (parts.length && /^\s+if\b/i.test(rest)) continue;
+        parts.push(part);
         const other = ALTERNATIVE.exec(rest);
         if (!other) continue;
         rest = rest.slice(other[0].length);

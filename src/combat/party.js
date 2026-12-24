@@ -799,10 +799,10 @@ function setupTokenLook(request) {
 
 // End-of-fight recap (R86) from the room's fight log, shared by the DM dashboard and the
 // player sheet. Players' logs already name hidden enemies "A hidden creature".
-function fightRecap(log) {
+function fightRecap(log, round = 1) {
   const entries = Array.isArray(log) ? log : [];
   if (!entries.length) return null;
-  const rounds = Math.max(1, ...entries.map(entry => entry.round || 1));
+  const rounds = Math.max(round, ...entries.map(entry => entry.round || 1));
   const party = new Map();
   const person = named => {
     const key = named.member_id || named.id;

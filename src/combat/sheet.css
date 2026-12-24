@@ -323,6 +323,10 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 .option-badges :is(.focus-badge, .row-quantity) { background: #172c30; border-color: #40665f; color: var(--teal); }
 .option-badges .unavailable-badge { background: #3a2c2e; border-color: #765054; color: #f4c1be; }
 .option-badges .unavailable-badge.turn-badge { background: transparent; border-color: transparent; color: var(--muted); font-style: italic; padding-inline: 0; }
+/* A spent action's tag takes the dimmed button's place, so no row changes height. */
+.pick-option { position: relative; }
+.option-row .turn-badge { position: absolute; left: 100%; top: 50%; translate: 0 -50%; width: 99px; text-align: center; font-size: 13px; pointer-events: none; }
+.option-row:has(.turn-badge:not([hidden])) .option-execute button:disabled { color: transparent; }
 .option-unavailable .option-title { color: var(--muted); }
 .show-unprepared { margin-left: auto; display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
 #encounter-resources .resource-name[data-resource-detail] { background: transparent; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; text-align: left; }
@@ -491,7 +495,6 @@ dd { overflow-wrap: anywhere; }
 #ability-attack-options { min-width: 0; padding: 6px 10px 10px; }
 .rest-checklist { display: grid; gap: 3px; padding: 6px; max-height: 35vh; overflow: auto; }
 .rest-checklist label { display: flex; gap: 5px; align-items: center; }
-#playbook-status { color: var(--teal); margin-top: 4px; font-size: 11px; }
 #bonus-followups { padding: 4px; }
 #bonus-followups > h3 { color: var(--gold); margin-bottom: 4px; }
 #bonus-followup-list article { display: flex; justify-content: space-between; align-items: center; gap: 6px; border: 1px solid var(--line); padding: 5px; margin-bottom: 4px; border-radius: 4px; }
@@ -724,6 +727,8 @@ body:is(:not(.has-companions, .show-empty-roster), [data-session-page="companion
 #no-companions { color: var(--muted); }
 .companion-card { border: 1px solid var(--line); background: var(--well); padding: 4px 7px; border-radius: 3px; min-width: 0; }
 .companion-card[open] { border-color: #736448; }
+.companion-card[aria-current] { background: color-mix(in srgb, var(--gold) 16%, var(--panel)); box-shadow: inset 3px 0 var(--gold); }
+.companion-card[aria-current] > summary strong { color: var(--gold); }
 .companion-card-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 4px; }
 .companion-card > summary strong { color: var(--text); font-weight: 650; }
 .companion-card > summary small { display: block; color: var(--teal); font-size: 12px; margin-top: 2px; }
@@ -1487,6 +1492,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .option-badges :is(.focus-badge, .row-quantity) { background-color: #dce6e8; border-color: #83aba3; color: var(--teal); }
 :root[data-palette="light"] .option-badges .unavailable-badge { background-color: #e2dadb; border-color: #c2979b; color: #46201f; }
 :root[data-palette="light"] .option-badges .unavailable-badge.turn-badge { background-color: transparent; border-color: transparent; color: var(--muted); }
+:root[data-palette="light"] .option-row:has(.turn-badge:not([hidden])) .option-execute button:disabled { color: transparent; }
 :root[data-palette="light"] .option-unavailable .option-title { color: var(--muted); }
 :root[data-palette="light"] .show-unprepared { color: var(--muted); }
 :root[data-palette="light"] #encounter-resources .resource-name[data-resource-detail] { background-color: transparent; border-color: currentcolor; text-decoration-color: currentcolor; }
@@ -1500,6 +1506,8 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] #cast-warning, :root[data-palette="light"] #cast-slot-notice { color: var(--gold); }
 :root[data-palette="light"] #cast-roll-preview { color: var(--teal); }
 :root[data-palette="light"] .reaction-trigger { color: var(--muted); }
+:root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=other] { color: #a7453a; }
+:root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=ally] { color: var(--teal); }
 :root[data-palette="light"] #cast-target-field { border-color: var(--line); }
 :root[data-palette="light"] #cast-map-field { border-color: var(--line); }
 :root[data-palette="light"] .party-template { border-color: var(--line); border-left-color: var(--teal); }
@@ -1534,7 +1542,6 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .infusion-list summary small { color: var(--teal); }
 :root[data-palette="light"] .infusion-target small, :root[data-palette="light"] .firearm-toggle small { color: var(--teal); }
 :root[data-palette="light"] .firearm-toggle { border-color: var(--line); }
-:root[data-palette="light"] #playbook-status { color: var(--teal); }
 :root[data-palette="light"] #bonus-followups > h3 { color: var(--gold); }
 :root[data-palette="light"] #bonus-followup-list article { border-color: var(--line); }
 :root[data-palette="light"] #bonus-followup-list article p { color: var(--muted); }
@@ -1566,6 +1573,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
   :root[data-palette="light"] #inspector-divider::after { background-color: #746c60; }
   :root[data-palette="light"] #inspector-divider:is(:hover, :focus-visible), :root[data-palette="light"] .resizing #inspector-divider { background-color: var(--line-hover); }
   :root[data-palette="light"] .option-list, :root[data-palette="light"] .option-inspector, :root[data-palette="light"] .sidebar-reference, :root[data-palette="light"] .sheet-page { scrollbar-color: var(--line-strong) var(--well); }
+  :root[data-palette="light"] .combat-sidebar #encounter { scrollbar-color: var(--line-strong) var(--well); }
   :root[data-palette="light"] .sidebar-reference > section { scrollbar-color: var(--line-strong) var(--well); }
   :root[data-palette="light"] .sidebar-reference > section > .rail-heading { background-color: var(--panel); }
   :root[data-palette="light"] .option-inspector { background-color: var(--panel); }
@@ -1576,8 +1584,11 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] #no-companions { color: var(--muted); }
 :root[data-palette="light"] .companion-card { border-color: var(--line); background-color: var(--well); }
 :root[data-palette="light"] .companion-card[open] { border-color: #a39376; }
+:root[data-palette="light"] .companion-card[aria-current] { background-color: color-mix(in srgb, var(--gold) 16%, var(--panel)); box-shadow: inset 3px 0 var(--gold); }
+:root[data-palette="light"] .companion-card[aria-current] > summary strong { color: var(--gold); }
 :root[data-palette="light"] .companion-card > summary strong { color: var(--text); }
 :root[data-palette="light"] .companion-card > summary small { color: var(--teal); }
+:root[data-palette="light"] .companion-card .companion-down { color: var(--red); }
 :root[data-palette="light"] .companion-card meter::-webkit-meter-bar { background-color: var(--line); border-color: currentcolor; }
 :root[data-palette="light"] .companion-card meter::-webkit-meter-optimum-value { background-color: #137b61; }
 :root[data-palette="light"] .companion-card details { border-top-color: var(--line); }
@@ -1799,7 +1810,8 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .ri[data-icon=thunder] { --ri: var(--ri-thunder); }
 :root[data-palette="light"] .ri[data-icon=unconscious] { --ri: var(--ri-unconscious); }
 :root[data-palette="light"] #combat-turn-order li[data-next] { box-shadow: inset 3px 0 color-mix(in srgb, var(--gold) 45%, transparent); }
-:root[data-palette="light"] #combat-turn-order li[data-next] .initiative-name::after { color: var(--muted, #524d45); }
+:root[data-palette="light"] body[data-my-turn] #combat-nav:not([aria-current]) { color: var(--gold); }
+:root[data-palette="light"] body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current]) { color: var(--gold); }
 :root[data-palette="light"] .outline-swatch { border-color: var(--line); }
 :root[data-palette="light"] .outline-swatch.is-auto { background: conic-gradient(#d00618, #b140c4, #076db0, #0f7683, #137f25, #d00618) !important; }
 :root[data-palette="light"] .party-save { border-left-color: #ad4202; }
@@ -1923,7 +1935,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .command-nav :is(a, button)[aria-current], :root[data-palette="light"] .action-tabs a[data-current] { border-color: var(--gold); color: var(--text); }
 :root[data-palette="light"] .command-nav :is(a, button):hover, :root[data-palette="light"] .action-tabs a:hover { background-color: var(--surface); }
 :root[data-palette="light"] .action-tabs { border-bottom-color: var(--line-strong); }
-:root[data-palette="light"] .dm-primary, :root[data-palette="light"] .gold-button:not(:disabled), :root[data-palette="light"] #next-turn, :root[data-palette="light"] #start-encounter, :root[data-palette="light"] .party-template-send, :root[data-palette="light"] .party-offer-accept, :root[data-palette="light"] .party-join button, :root[data-palette="light"] .party-call > button:not([type=button]) { background-color: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+:root[data-palette="light"] .dm-primary, :root[data-palette="light"] .gold-button:not(:disabled), :root[data-palette="light"] #next-turn, :root[data-palette="light"] #start-encounter, :root[data-palette="light"] .party-template-send:not(:disabled), :root[data-palette="light"] .party-offer-accept:not(:disabled) { background-color: var(--gold); border-color: var(--gold); color: var(--on-gold); }
 :root[data-palette="light"] .dm-primary:hover:not(:disabled), :root[data-palette="light"] .gold-button:hover:not(:disabled), :root[data-palette="light"] #next-turn:hover:not(:disabled), :root[data-palette="light"] :is(.party-template-send, .party-offer-accept, #start-encounter, #end-my-turn, .party-join button, .party-call > button:not([type=button])):hover:not(:disabled) { background-color: color-mix(in srgb, var(--gold) 82%, #0f0f0f); border-color: var(--gold); }
 :root[data-palette="light"] .dm-primary:disabled { background-color: var(--surface); border-color: var(--line); color: var(--faint); }
 :root[data-palette="light"] button .icon { color: var(--faint); }

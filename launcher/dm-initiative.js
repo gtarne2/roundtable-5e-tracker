@@ -1276,7 +1276,7 @@ function setupDmInitiative(request, refresh) {
       '#dm-action-dialog label:has(> input[aria-label="Attack roll"])', "#dm-area-list tr:has(> th)"].join(", "),
     news:() => el("dm-initiative-status")?.textContent.trim() || "",
     history:recentEvents,
-    recap:() => room?.combat && !room.combat.running && typeof fightRecap === "function" ? fightRecap(room.combat.log) : null,
+    recap:() => room?.combat && !room.combat.running && typeof fightRecap === "function" ? fightRecap(room.combat.log, room.combat.round) : null,
     // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
     use(id, ruleId, {target}) {
       const board = room?.combat;
