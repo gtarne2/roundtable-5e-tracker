@@ -274,7 +274,7 @@ const failed = error => notice(/rejected|refused/.test(error.message) ? "The DM'
 // Reading the room's rows.
 const rows = () => view?.combat?.rows || [];
 const mine = () => rows().find(row => row.key === "owner");
-const side = row => row.lair_turn ? "lair" : row.member_id ? "party" : row.score == null ? "hidden" : "enemy";
+const side = row => row.lair_turn ? "lair" : row.member_id || row.guest ? "party" : row.score == null ? "hidden" : "enemy";
 const enemies = () => rows().filter(row => side(row) === "enemy");
 const myTurn = () => view?.combat?.running && rows().find(row => row.id === view.combat.current && (row.key === "owner" || row.key.startsWith("companion:")));
 
@@ -343,7 +343,7 @@ function renderOrder(combat, running) {
     if (own ? me.hp === 0 : row.down) item.dataset.down = "";
     if (own ? me.saves?.dead : row.dead) item.dataset.dead = "";
     const action = row.key === "owner" ? null : kind === "enemy" && seat ? ["Damage", () => openHit(row.id)]
-      : kind === "party" && Array.isArray(row.shared) ? ["Heal", () => openAlly(row)] : null;
+      : kind === "party" && row.member_id && Array.isArray(row.shared) ? ["Heal", () => openAlly(row)] : null;
     const body = make(action ? "button" : "div", null, action ? "" : "row");
     if (action) { body.type = "button"; body.onclick = action[1]; }
     body.append(make("span", row.score ?? "", "score"), make("span", row.key === "owner" ? me.name + " (you)" : row.name, "name"), make("span", action?.[0] || "", "do"));

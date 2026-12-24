@@ -32,13 +32,18 @@ function render(state) {
     setButtons(true);
     return;
   }
-  setButtons(false);
+  setButtons(Boolean(found.no_hp));
   $("who").textContent = rowLabel(found);
-  if (embedded) {
-    if (!doneTimer) $("summary").textContent = found.kind === "player" ? "Sent to their sheet" : "After resistances";
+  // R155: a player without the app has no sheet; the DM may be keeping their HP, or not.
+  if (found.no_hp) {
+    $("summary").textContent = `${found.name} keeps their own HP.`;
     return;
   }
-  $("summary").textContent = found.kind === "player"
+  if (embedded) {
+    if (!doneTimer) $("summary").textContent = found.guest ? "" : found.kind === "player" ? "Sent to their sheet" : "After resistances";
+    return;
+  }
+  $("summary").textContent = found.kind === "player" && !found.guest
     ? "Sends it to the player's sheet. Type the amount after resistances."
     : "Type the amount after resistances.";
 }

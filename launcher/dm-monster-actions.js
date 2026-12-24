@@ -1,4 +1,4 @@
-function setupMonsterActions(el, change, selectRow, areaDamage) {
+function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
   const panel = el("dm-monster-actions");
   const picker = el("dm-action-rule");
   // R134: one switch, kept as a DM setting and shown at the top of the attack window.
@@ -233,7 +233,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
   };
   document.addEventListener("dm-settings-change", () => { quickKey = null; if (row) renderRule(); });
   function renderQuick(power, available) {
-    const players = (room?.combat.rows || []).filter(r => r.damage_recipient);
+    const players = (room?.combat.rows || []).filter(r => r.damage_recipient || r.guest);
     const strikes = power ? power.strikes.map(id => row.actions.rules.find(r => r.id === id)) : [];
     const show = Boolean(dmSettings.get("quickHit") && power && strikes.length && strikes.every(s => s && printedAverage(s) !== null) && players.length);
     quick.hidden = !show;
@@ -305,7 +305,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         quickAmounts.delete(part.amountKey);
       }
       quickStatus.textContent = !parts.some(part => part.hits) ? who + " missed " + player.name + "."
-        : who + " hit " + player.name + (total ? " for " + total + ". It's on their sheet." : ".");
+        : who + " hit " + player.name + (total ? " for " + total + (player.guest ? "." : ". It's on their sheet.") : ".");
     };
     const buttons = make("div");
     buttons.className = "dm-controls";
@@ -324,7 +324,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         : single ? "Hit " + player.name + " for " + total
         : count ? "Hit " + player.name + " " + count + (count === 1 ? " time" : " times") + " for " + total : "Record hits";
       hint.textContent = !player ? "Pick who it targets, then Hit or Miss."
-        : (single ? "" : "Untick any that missed. ") + "The damage goes straight onto " + player.name + "'s sheet. For saves, crits or rolling here, use the button below.";
+        : (single ? "" : "Untick any that missed. ") + (!player.guest ? "The damage goes straight onto " + player.name + "'s sheet. " : player.enemy.hp == null ? "Tell " + player.name + " the damage. " : "The damage comes off " + player.name + "'s HP here. ") + "For saves, crits or rolling here, use the button below.";
     }
     label();
     const focused = quick.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
@@ -562,12 +562,14 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
         } else if (ruling === "miss" || result?.kind === "no_damage") {
           line.append(" · No damage");
         } else if (result?.kind === "handled") {
-          line.append(" · Handled at table");
+          // R155: damage to a player without the app has no sheet to be sent to.
+          const {taken} = board.damage[strike.id];
+          line.append(taken == null ? " · Handled at table" : " · " + taken + " damage");
         } else if (result?.kind === "sent") {
           const offer = state.offers?.find(o => o.offer_id === result.offer_id);
           if (offer) line.append(" · " + offer.effect.amount + " damage · " + offer.status);
         } else if (dealsDamage(asksOf(power, actions.rules), power?.text)) {
-          control("Resolve damage for strike " + number, () => resolveDamage(entry, strike, power, ruling, member, target));
+          control("Resolve damage for strike " + number, () => resolveDamage(entry, strike, power, ruling, member || board.rows.find(r => r.id === strike.target && r.guest), target));
         }
         if (!phase && !result && !board.damage_rolls?.[strike.id]
             && (rolling() || strike.attack_roll || strike.assist_damage)) {
@@ -634,9 +636,12 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       if (draft === pending) dialog.close();
       // Damage typed in the record dialog goes out now, one strike at a time. A failure leaves
       // that strike's Resolve damage button in Recorded actions.
+      const taken = [];
       for (const followUp of action.kind === "record" ? pending.read.followUps || [] : []) {
         if (!await change(followUp)) break;
+        taken.push({row:action.action.strikes.find(strike => strike.id === followUp.strike_id)?.target, amount:followUp.decision.amount});
       }
+      if (taken.length) tellGuests(taken);
     } else if (draft === pending) {
       if (edit.action?.kind === "record" && room?.combat.id === pending.base.combat.id
           && room.combat.current === pending.base.combat.current && room.combat.round === pending.base.combat.round) {
@@ -1020,7 +1025,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       const reading = other => everything ? {...asksOf(other, known), kind:"open"} : asksOf(other, known);
       const main = reading(power);
       // Players and companions first, then other enemies, the attacker last.
-      const rank = target => target.id === actor.id ? 2 : target.enemy ? 1 : 0;
+      const rank = target => target.id === actor.id ? 2 : target.enemy && !target.guest ? 1 : 0;
       const rows = [
         ...room.combat.rows.filter(row => !row.lair),
         ...(room.members || []).filter(member => member.member_id !== room.self_id
@@ -1034,7 +1039,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       const recent = [...(actor.actions.history || [])].sort((a, b) => b.round - a.round)
         .flatMap(entry => [...entry.input.strikes].reverse().map(strike => strike.target))
         .find(target => target && rows.some(row => row.id === target));
-      const players = rows.filter(row => !row.enemy && (row.damage_recipient || !room.combat.rows.includes(row)));
+      const players = rows.filter(row => row.guest || !row.enemy && (row.damage_recipient || !room.combat.rows.includes(row)));
       const aim = poolAim?.();
       const poolTarget = rows.find(candidate => candidate.id === aim)?.id;
       const defaultTarget = poolTarget || recent || (players.length === 1 ? players[0].id : "");
@@ -1133,8 +1138,10 @@ function setupMonsterActions(el, change, selectRow, areaDamage) {
       };
       // The button says what it is about to send to players' sheets.
       function relabelSubmit() {
-        const amount = entries.reduce((sum, entry) => sum + (entry.damage?.()?.amount || 0), 0);
-        submit.textContent = amount > 0 ? "Record and send " + amount + " damage" : "Record action";
+        const hits = entries.filter(entry => entry.damage?.()?.amount > 0);
+        const amount = hits.reduce((sum, entry) => sum + entry.damage().amount, 0);
+        const sheets = hits.some(entry => !rows.find(target => target.id === entry.target())?.guest);
+        submit.textContent = amount > 0 ? "Record " + (sheets ? "and send " : "") + amount + " damage" : "Record action";
       }
       // "It can replace one attack with …": say so before the room refuses the record.
       const limitNote = make("p");

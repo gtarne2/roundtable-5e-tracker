@@ -208,7 +208,8 @@ const turnReminders = (() => {
   // One reminder for each thing `edge` of `row`'s turn sets off. `hits` holds the damage types a
   // creature took since its last turn, as far as the dashboard was told.
   function due({room, row, edge, hits = {}, shownName, spellText}) {
-    const board = room.combat, out = [], enemy = row.enemy, name = shownName(row);
+    // R155: a guest is a player here. Only their conditions are the DM's to keep.
+    const board = room.combat, out = [], enemy = row.guest ? null : row.enemy, name = shownName(row);
     if (row.lair) return out;
     const member = room.members?.find(m => m.member_id === row.damage_recipient);
     const push = item => out.push({id: item.key, row: row.id, ...item});
@@ -222,7 +223,7 @@ const turnReminders = (() => {
             : stopped.length ? " took " + stopped.join(" and ") + " damage: no " + heal.name + " this turn" : ": " + heal.name)});
       }
     }
-    if (!enemy || enemy.hp !== 0) {
+    if (row.enemy?.hp !== 0) {
       const have = conditionsOf(row, member);
       if (have.length) {
         const effects = enemy ? partySpells(room, spellText) : monsterEffects(room, spellText);
@@ -239,7 +240,7 @@ const turnReminders = (() => {
           const save = ({effect}) => [effect.save.ability && effect.save.ability[0].toUpperCase() + effect.save.ability.slice(1), "save", effect.save.dc && "DC " + effect.save.dc].filter(Boolean).join(" ");
           const same = group.every(match => save(match) === save(group[0]));
           push({key: "save/" + row.id + "/" + key, kind: "save", clears: group[0].clears, ability: group[0].effect.save.ability, dc: same ? group[0].effect.save.dc : null,
-            player: !enemy, title: name + " saves again" + (same ? ": " + save(group[0]) : ""),
+            player: !row.enemy, title: name + " saves again" + (same ? ": " + save(group[0]) : ""),
             damage: group.length === 1 && group[0].effect.harm?.edge === edge ? group[0].effect.harm.damage : undefined, name: group[0].effect.name, by: group[0].effect.from,
             text: group[0].clears.join(", ") + " from " + group.slice(0, 3).map(match => source(match) + (same ? "" : " (" + save(match) + ")")).join(" or ")
               + ". " + (edge === "end" ? "Its turn just ended." : "Its turn is starting.").replace("Its", enemy ? "Its" : "Their") + (group.length === 1 && group[0].effect.save.only ? " " + group[0].effect.save.only : "")});
@@ -255,7 +256,7 @@ const turnReminders = (() => {
           const {effect, clears} = ways[0], {ability, skill, save, dc} = effect.free;
           const roll = free => [free.ability.split(" ").map(word => word === "or" ? word : capital(word)).join(" ") + (free.skill ? " (" + free.skill + ")" : ""), free.save ? "save" : "check", free.dc && "DC " + free.dc].filter(Boolean).join(" ");
           const same = ways.every(way => roll(way.effect.free) === roll(effect.free));
-          push({key: "free/" + row.id, kind: "free", clears, ability, skill, save, dc: same ? dc : null, player: !enemy,
+          push({key: "free/" + row.id, kind: "free", clears, ability, skill, save, dc: same ? dc : null, player: !row.enemy,
             title: name + " can use " + (enemy ? "its" : "their") + " action to break free" + (same ? ": " + roll(effect.free) : ""),
             text: clears.join(", ") + " from " + ways.slice(0, 3).map(way => way.effect.by + "'s " + way.effect.name + (same ? "" : " (" + roll(way.effect.free) + ")")).join(" or ") + "."});
         }
@@ -268,7 +269,7 @@ const turnReminders = (() => {
         // Ongoing harm from an action, such as Swallow, matters once it has been used.
         if (rule.list !== "traits") {
           const used = (row.actions?.history || []).filter(entry => String(entry.input?.rule || "").endsWith(rule.id));
-          const held = board.rows.some(r => !r.enemy && conditionsOf(r, room.members?.find(m => m.member_id === r.damage_recipient)).some(c => names(rule.whole, c)));
+          const held = board.rows.some(r => (!r.enemy || r.guest) && conditionsOf(r, room.members?.find(m => m.member_id === r.damage_recipient)).some(c => names(rule.whole, c)));
           if (!used.length || !held && !used.some(entry => board.round - entry.round <= 1)) continue;
         }
         push({key: "rule/" + row.id + "/" + rule.name, kind: "rule", mute: enemy.template.monster.name + "/" + rule.name, by: row.id,
@@ -280,7 +281,7 @@ const turnReminders = (() => {
     if (!enemy && edge === "start") {
       const seen = new Set();
       for (const other of board.rows) {
-        if (!other.enemy || other.enemy.hp === 0) continue;
+        if (!other.enemy || other.guest || other.enemy.hp === 0) continue;
         for (const rule of turnRules(other.enemy.template)) {
           const key = other.enemy.template.monster.name + "/" + rule.name;
           if (rule.on !== "others" || seen.has(key)) continue;
