@@ -147,6 +147,18 @@ fn the_sheet_uses_the_overlay_only_for_matching_imports() {
         })
     );
     assert_eq!(web.colour, None);
+    // Burning webs are a rare extra, so their dice are not the spell's damage (R151).
+    assert!(
+        sheet
+            .groups
+            .iter()
+            .flat_map(|group| &group.options)
+            .filter(|option| option.name == "Web")
+            .all(|option| option
+                .details
+                .iter()
+                .all(|d| d.label != "Dice in description"))
+    );
 
     // No source: the 2014 entry applies.
     let shatter = spell("Shatter");
