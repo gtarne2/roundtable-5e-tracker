@@ -325,6 +325,8 @@ const effectControls = (() => {
     if (effect.ended || !(effect.remaining > 0)) return false;
     return effect.kind === "rounds" ? effect.remaining === 1 : effect.kind === "seconds" ? effect.remaining <= 6
       : effect.kind === "end" && effect.remaining === 1 && initiativeEntry(state, effect.anchor || effect.target) === state.progress.current;
+  }
+
   // R223: time outside a fight, from a rest or the DM's buttons. Turns go by too, so what lasts
   // "until your next turn" runs out. Returns the names of what ended.
   function passTime(state, seconds) {
