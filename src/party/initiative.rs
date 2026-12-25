@@ -3,8 +3,8 @@ use super::monster_actions::{
     ActionEdit, Actions, DamageDecision, DamageRoll, Outcome, Reset, StrikeReview,
 };
 use super::table::{
-    CallAnswer, LogEntry, LogEvent, MAX_CALL_RECIPIENTS, MAX_CALLS, MAX_LOG, Named, NewCall,
-    ReactionCall, short_text,
+    CallAnswer, HpChange, HpSent, HpStep, LogEntry, LogEvent, MAX_CALL_RECIPIENTS, MAX_CALLS,
+    MAX_HP_CHANGES, MAX_LOG, Named, NewCall, ReactionCall, short_text,
 };
 use super::wire::{Event, Rejection};
 use crate::monsters::Snapshot;
@@ -627,6 +627,11 @@ pub enum Edit {
         outcome: String,
         /// What the player takes, after their own adjustments such as Evasion.
         amount: u32,
+    },
+    /// R173: the DM takes back their latest HP change. `id` names it, so a button for one change
+    /// never reverses a later one.
+    UndoHp {
+        id: Uuid,
     },
     /// The DM drops an area from the queue without applying it.
     DismissArea {
@@ -1526,6 +1531,9 @@ pub struct Fight {
     calls: Vec<ReactionCall>,
     #[serde(default)]
     log: Vec<LogEntry>,
+    /// R173: the DM's latest HP changes, newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hp_changes: Vec<HpChange>,
     /// R155: players without the app who are not in the order right now.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bench: Vec<Benched>,
@@ -1547,6 +1555,7 @@ impl Default for Fight {
             areas: Vec::new(),
             calls: Vec::new(),
             log: Vec::new(),
+            hp_changes: Vec::new(),
             bench: Vec::new(),
             ended: false,
         }
@@ -1711,10 +1720,35 @@ fn turn_source(rows: &[Row], current: Option<Uuid>, target: Uuid, healing: bool)
 }
 
 fn push_log(log: &mut Vec<LogEntry>, round: u32, event: LogEvent) {
+    push_change(log, round, None, event);
+}
+
+/// Log part of an HP change the DM can undo (R173).
+fn push_change(log: &mut Vec<LogEntry>, round: u32, change: Option<Uuid>, event: LogEvent) {
     if log.len() >= MAX_LOG {
         log.remove(0);
     }
-    log.push(LogEntry { round, event });
+    log.push(LogEntry {
+        round,
+        change,
+        event,
+    });
+}
+
+/// How one creature's HP moved, for Undo (R173). None when nothing did. `lost` is what a guest
+/// who keeps their own HP was told.
+fn hp_step(row: Uuid, was: &Enemy, now: &Enemy, lost: u32) -> Option<HpStep> {
+    let told =
+        (was.guest.is_some() && was.hp.is_none() && now.hp.is_none() && lost > 0).then_some(lost);
+    (was.hp != now.hp || told.is_some()).then(|| HpStep {
+        row,
+        from: was.hp,
+        to: now.hp,
+        told,
+        max: (was.max_hp != now.max_hp).then_some((was.max_hp, now.max_hp)),
+        conditions: (was.guest.is_some() && was.conditions != now.conditions)
+            .then(|| (was.conditions.clone(), now.conditions.clone())),
+    })
 }
 
 impl Fight {
@@ -1835,6 +1869,7 @@ impl Fight {
         if dm {
             // R155: guests waiting outside the order.
             view["guests"] = json!(&self.bench);
+            view["hp_undo"] = json!(self.hp_changes.last().map(HpChange::view));
             // R95: what each saved fight holds, for its summary and difficulty.
             view["save_details"] = json!(
                 self.saves
@@ -2293,7 +2328,7 @@ impl Fight {
     }
 
     /// Take HP from a guest, when it is tracked. The caller writes the log.
-    pub(super) fn hurt_guest(&mut self, id: Uuid, amount: u32) {
+    pub(super) fn hurt_guest(&mut self, id: Uuid, amount: u32) -> Option<HpStep> {
         if let Some(Participant::Enemy(enemy)) = self
             .position
             .rows
@@ -2301,8 +2336,112 @@ impl Fight {
             .find(|r| r.id == id)
             .map(|r| &mut r.actor)
         {
+            let was = enemy.clone();
             enemy.hurt(amount);
+            let lost = was.hp.map_or(amount, |hp| hp.min(amount));
+            return hp_step(id, &was, enemy, lost);
         }
+        None
+    }
+
+    /// R173: keep an HP change the DM made, for Undo.
+    pub(super) fn keep_change(&mut self, change: HpChange) {
+        if change.is_empty() {
+            return;
+        }
+        if self.hp_changes.len() >= MAX_HP_CHANGES {
+            self.hp_changes.remove(0);
+        }
+        self.hp_changes.push(change);
+    }
+
+    /// Damage or healing the DM sent one player's sheet.
+    pub(super) fn keep_sent(&mut self, sent: HpSent, what: &str, strike: Option<Uuid>) {
+        let what = Some(what.trim())
+            .filter(|w| !w.is_empty() && !matches!(*w, "DM" | "DM damage"))
+            .map(String::from);
+        let mut change = HpChange::new(sent.offer, what);
+        change.sent.push(sent);
+        change.strike = strike;
+        self.keep_change(change);
+    }
+
+    /// Forget what Undo can no longer put back: a creature that left, or whose HP was set some
+    /// other way since, such as by a long rest.
+    fn prune_changes(&mut self) {
+        let mut now: BTreeMap<Uuid, Option<u32>> = (self.position.rows.iter())
+            .filter_map(|r| match &r.actor {
+                Participant::Enemy(enemy) => Some((r.id, enemy.hp)),
+                _ => None,
+            })
+            .collect();
+        for change in self.hp_changes.iter_mut().rev() {
+            change.steps.retain(|step| {
+                let fits = now.get(&step.row) == Some(&step.to);
+                if fits {
+                    now.insert(step.row, step.from);
+                } else {
+                    now.remove(&step.row);
+                }
+                fits
+            });
+        }
+        self.hp_changes.retain(|change| !change.is_empty());
+    }
+
+    /// R173: take back the DM's latest HP change: the creatures' HP, its fight log entries (so
+    /// the recap and "Felled by" forget it), and the area it settled, which goes back to the
+    /// queue unless it was plain damage with nothing to decide. The caller settles the offers.
+    pub(super) fn undo_hp(&mut self, cmd: &FightEdit, id: Uuid) -> Result<HpChange, Rejection> {
+        // The change's ID already refuses a stale button, so a player's edit in between is fine.
+        if self.id != cmd.encounter_id {
+            return Err(Rejection::RevisionConflict);
+        }
+        let change = self
+            .hp_changes
+            .pop_if(|change| change.id == id)
+            .ok_or(Rejection::RevisionConflict)?;
+        for step in &change.steps {
+            let Some(Participant::Enemy(enemy)) = self
+                .position
+                .rows
+                .iter_mut()
+                .find(|r| r.id == step.row)
+                .map(|r| &mut r.actor)
+            else {
+                continue;
+            };
+            if let Some((from, to)) = step.max
+                && enemy.max_hp == to
+            {
+                enemy.max_hp = from;
+            }
+            enemy.hp = match (step.from, enemy.max_hp) {
+                (Some(hp), Some(max)) => Some(hp.min(max)),
+                (hp, _) => hp,
+            };
+            if let Some((from, to)) = &step.conditions
+                && enemy.conditions == *to
+            {
+                enemy.conditions = from.clone();
+            }
+        }
+        self.log.retain(|entry| entry.change != Some(id));
+        if let Some((area, rows)) = &change.area
+            && let Some(at) = self.areas.iter().position(|a| a.request.id == *area)
+        {
+            let area = &mut self.areas[at];
+            if area.dm && area.save.is_none() {
+                self.areas.remove(at);
+            } else {
+                if let Some(results) = area.results.take() {
+                    area.settled = results;
+                }
+                area.settled.retain(|s| !rows.contains(&s.row));
+            }
+        }
+        self.revised();
+        Ok(change)
     }
 
     /// Players may see a lair by name once its creature is revealed, or when it has none.
@@ -2443,7 +2582,8 @@ impl Fight {
             amount,
             save: Some(outcome.to_string()),
         };
-        self.settle(id, &[result])
+        // The player's own answer isn't the DM's to undo; their sheet has its own Undo.
+        Ok(self.settle(id, &[result])?.1)
     }
 
     /// Record the DM's decision on a queued area and lower each enemy's HP. Returns the players
@@ -2454,7 +2594,7 @@ impl Fight {
         cmd: &FightEdit,
         id: Uuid,
         results: &[AreaResult],
-    ) -> Result<Vec<(Uuid, u32, String)>, Rejection> {
+    ) -> Result<(HpChange, Vec<(Uuid, u32, String)>), Rejection> {
         self.check_revision(cmd)?;
         let area = self
             .areas
@@ -2487,11 +2627,13 @@ impl Fight {
         self.settle(id, results)
     }
 
+    /// Settle these targets. Returns the HP change, for the caller to keep for Undo, and the
+    /// offers to send.
     fn settle(
         &mut self,
         id: Uuid,
         results: &[AreaResult],
-    ) -> Result<Vec<(Uuid, u32, String)>, Rejection> {
+    ) -> Result<(HpChange, Vec<(Uuid, u32, String)>), Rejection> {
         let area = self
             .areas
             .iter()
@@ -2536,6 +2678,8 @@ impl Fight {
         };
         let what = Some(area.spell.clone());
         let round = self.position.round;
+        let mut change = HpChange::new(Uuid::new_v4(), what.clone());
+        change.area = Some((id, results.iter().map(|r| r.row).collect()));
         for result in results {
             let target = named(&self.position.rows, result.row);
             let Some(row) = self.position.rows.iter_mut().find(|r| r.id == result.row) else {
@@ -2545,6 +2689,7 @@ impl Fight {
             let mut downed = false;
             match &mut row.actor {
                 Participant::Enemy(enemy) => {
+                    let was = enemy.clone();
                     if let Some(before) = enemy.hp {
                         enemy.hurt(result.amount);
                         lost = before.min(result.amount);
@@ -2553,6 +2698,7 @@ impl Fight {
                         // They keep their own HP; the log still knows.
                         lost = result.amount;
                     }
+                    change.steps.extend(hp_step(result.row, &was, enemy, lost));
                 }
                 Participant::Player { member, .. } if result.amount > 0 => {
                     offers.push((*member, result.amount, source(result.save.as_deref())));
@@ -2562,9 +2708,10 @@ impl Fight {
                 _ => {}
             }
             if let Some(to) = target.filter(|_| lost > 0) {
-                push_log(
+                push_change(
                     &mut self.log,
                     round,
+                    Some(change.id),
                     LogEvent::Damage {
                         by: caster.clone(),
                         to: to.clone(),
@@ -2573,9 +2720,10 @@ impl Fight {
                     },
                 );
                 if downed {
-                    push_log(
+                    push_change(
                         &mut self.log,
                         round,
+                        Some(change.id),
                         LogEvent::Down {
                             who: to,
                             by: caster.clone(),
@@ -2618,11 +2766,17 @@ impl Fight {
             });
         }
         self.revised();
-        Ok(offers)
+        Ok((change, offers))
     }
 
     /// Log damage the DM sent a player for a recorded monster strike.
-    pub(super) fn log_strike_damage(&mut self, action: Uuid, strike: Uuid, amount: u32) {
+    pub(super) fn log_strike_damage(
+        &mut self,
+        action: Uuid,
+        strike: Uuid,
+        amount: u32,
+        change: Uuid,
+    ) {
         let Some((source, target)) = self.position.rows.iter().find_map(|row| {
             let (strike, _) = row.actions.strike(action, strike)?;
             Some((row.id, strike.target))
@@ -2642,9 +2796,10 @@ impl Fight {
         ) else {
             return;
         };
-        push_log(
+        push_change(
             &mut self.log,
             self.position.round,
+            Some(change),
             LogEvent::Damage {
                 by: Some(by),
                 to,
@@ -2740,7 +2895,13 @@ impl Fight {
 
     /// Damage the DM sends a player outside an attack, such as from the map (R95), credited
     /// to whoever's turn it is unless it is the player's own.
-    pub(super) fn log_damage_offer(&mut self, recipient: Uuid, amount: u32, source: &str) {
+    pub(super) fn log_damage_offer(
+        &mut self,
+        recipient: Uuid,
+        amount: u32,
+        source: &str,
+        change: Uuid,
+    ) {
         if !self.running {
             return;
         }
@@ -2751,9 +2912,10 @@ impl Fight {
         let by = turn_source(rows, self.position.current, to.id, false);
         // "DM" says nothing the recap doesn't; a named source such as a trap is kept.
         let what = Some(source.trim().to_string()).filter(|s| !s.is_empty() && s != "DM");
-        push_log(
+        push_change(
             &mut self.log,
             self.position.round,
+            Some(change),
             LogEvent::Damage {
                 by,
                 to,
@@ -2771,6 +2933,7 @@ impl Fight {
         amount: u32,
         source: &str,
         temp: bool,
+        change: Uuid,
     ) {
         if !self.running {
             return;
@@ -2784,9 +2947,10 @@ impl Fight {
             None => turn_source(rows, self.position.current, to.id, true),
         };
         let what = Some(source.trim().to_string()).filter(|s| !s.is_empty());
-        push_log(
+        push_change(
             &mut self.log,
             self.position.round,
+            Some(change),
             LogEvent::Heal {
                 by,
                 to,
@@ -2920,6 +3084,21 @@ impl Fight {
                 })
             })
             .collect();
+        // R173: an HP change to one creature is something the DM can undo.
+        let change = Uuid::new_v4();
+        let touched = match &cmd.edit {
+            Edit::Enemy { id, .. } | Edit::Guest { id, .. } => *id,
+            _ => None,
+        };
+        let creature = |rows: &[Row]| {
+            rows.iter()
+                .find(|r| Some(r.id) == touched)
+                .and_then(|r| match &r.actor {
+                    Participant::Enemy(enemy) => Some(enemy.clone()),
+                    _ => None,
+                })
+        };
+        let was = creature(&self.position.rows);
         let rows = &mut self.position.rows;
         match &cmd.edit {
             Edit::Submit { score, companions } => {
@@ -3443,9 +3622,10 @@ impl Fight {
                         && let Some(to) = named(rows, *id)
                     {
                         let round = self.position.round;
-                        push_log(
+                        push_change(
                             &mut self.log,
                             round,
+                            Some(change),
                             LogEvent::Damage {
                                 by: by.clone(),
                                 to: to.clone(),
@@ -3454,15 +3634,21 @@ impl Fight {
                             },
                         );
                         if after == 0 && !guest {
-                            push_log(&mut self.log, round, LogEvent::Down { who: to, by });
+                            push_change(
+                                &mut self.log,
+                                round,
+                                Some(change),
+                                LogEvent::Down { who: to, by },
+                            );
                         }
                     } else if let (Some(before), Some(after)) = (old_hp, enemy.hp)
                         && after > before
                         && let Some(to) = named(rows, *id)
                     {
-                        push_log(
+                        push_change(
                             &mut self.log,
                             self.position.round,
+                            Some(change),
                             LogEvent::Heal {
                                 by,
                                 to,
@@ -4112,12 +4298,20 @@ impl Fight {
         {
             self.areas.clear();
             self.log.clear();
+            self.hp_changes.clear();
             self.ended = false;
         }
         // A fresh start (not a resume) begins a new fight log.
         if phase == Phase::Enter && !was_running {
             self.log.clear();
+            self.hp_changes.clear();
         }
+        if let (Some(row), Some(was), Some(now)) = (touched, was, creature(&self.position.rows)) {
+            let mut kept = HpChange::new(change, None);
+            kept.steps.extend(hp_step(row, &was, &now, 0));
+            self.keep_change(kept);
+        }
+        self.prune_changes();
         // Reaction calls are about the moment: they go when the turn moves on or the fight stops.
         if phase == Phase::Step || !self.running {
             self.calls.clear();

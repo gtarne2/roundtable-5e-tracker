@@ -192,6 +192,18 @@ async function main() {
   await mira.getByRole("button", {name: "Undo"}).click();
   await until("Undo", async () => { const v = await vitals("Mira"); return v.current_hp === 31 && v.temporary_hp === 5; });
   assert.equal(await mira.getByText("Can you keep Bless going?").isVisible(), false, "Undo takes the save back too");
+  // R173: the DM undoing it as well changes nothing, since Mira already did. Undoing a hit she
+  // left alone puts it back by itself, temporary HP and the save included.
+  const undoHp = async () => dm.edit({kind: "undo_hp", id: (await dm.state()).combat.hp_undo.id});
+  await undoHp();
+  await dm.api("row_hp", {room_id, row: await row("Mira"), healing: false, amount: 24});
+  await mira.getByText("Constitution save, DC 12.").waitFor();
+  await until("HP after the second hit", async () => (await vitals("Mira")).current_hp === 12);
+  await undoHp();
+  await mira.getByText("The DM took back 24 damage.").waitFor();
+  await until("the DM's undo", async () => { const v = await vitals("Mira"); return v.current_hp === 31 && v.temporary_hp === 5; });
+  assert.equal(await mira.getByText("Can you keep Bless going?").isVisible(), false);
+  assert.equal(await mira.getByText(/wants to take back/).count(), 0, "nothing to press");
 
   // A save the DM calls for: the phone answers and its own share of the damage arrives.
   const breath = randomUUID();

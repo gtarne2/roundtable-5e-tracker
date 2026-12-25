@@ -1133,3 +1133,230 @@ fn a_box_on_the_map_damages_several_at_once() {
             .all(|a| !a["results"].is_null())
     );
 }
+
+fn wolf_hp(t: &Table, wolf: usize) -> u64 {
+    let rows = view(&t.service, t.room, HOST)["rows"].clone();
+    let rows = rows.as_array().unwrap();
+    let row = rows.iter().find(|r| r["id"] == t.wolves[wolf]).unwrap();
+    row["enemy"]["hp"].as_u64().unwrap()
+}
+
+/// Damage or heal a row the way the dashboard's HP box and the Owlbear token menu do.
+fn hurt(t: &mut Table, row: &Value, healing: bool, amount: u32) {
+    let row = serde_json::from_value(row.clone()).unwrap();
+    let op = t
+        .service
+        .map_hp(HOST, t.room, row, healing, amount)
+        .unwrap();
+    t.service.execute(HOST, &command(t.room, op)).unwrap();
+}
+
+fn undo(t: &mut Table) {
+    let id = view(&t.service, t.room, HOST)["hp_undo"]["id"].clone();
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"undo_hp","id":id}),
+    );
+}
+
+/// R173: the DM steps back through their own HP changes, and the log forgets each one.
+#[test]
+fn the_dm_undoes_hp_changes_one_at_a_time() {
+    let mut t = table();
+    let wolves = t.wolves.clone();
+    let full = wolf_hp(&t, 0);
+    assert!(view(&t.service, t.room, HOST)["hp_undo"].is_null());
+    hurt(&mut t, &wolves[0], false, 3);
+    hurt(&mut t, &wolves[1], false, 500);
+    let board = view(&t.service, t.room, HOST);
+    let last = board["hp_undo"].clone();
+    assert_eq!(last["rows"][0]["row"], wolves[1]);
+    assert_eq!(
+        (&last["rows"][0]["from"], &last["rows"][0]["to"]),
+        (&json!(full), &json!(0))
+    );
+    assert!(
+        board["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["kind"] == "down")
+    );
+    // It is the DM's alone.
+    assert!(
+        view(&t.service, t.room, PLAYER)
+            .as_object()
+            .unwrap()
+            .get("hp_undo")
+            .is_none()
+    );
+    assert!(
+        try_edit(
+            &mut t.service,
+            t.room,
+            PLAYER,
+            json!({"kind":"undo_hp","id":last["id"]})
+        )
+        .is_err()
+    );
+
+    // The turn moving on, and a condition added since, stay.
+    edit(&mut t.service, t.room, HOST, json!({"kind":"next"}));
+    undo(&mut t);
+    assert_eq!(wolf_hp(&t, 1), full);
+    let board = view(&t.service, t.room, HOST);
+    let log = board["log"].as_array().unwrap();
+    assert!(log.iter().all(|e| e["kind"] != "down"));
+    assert_eq!(log.iter().filter(|e| e["kind"] == "damage").count(), 1);
+    assert_eq!(board["current"], json!(row_id(&board, "Wren")));
+    // The same button can't reverse the change before it.
+    assert!(
+        try_edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"undo_hp","id":last["id"]})
+        )
+        .is_err()
+    );
+    undo(&mut t);
+    assert_eq!(wolf_hp(&t, 0), full);
+    assert!(view(&t.service, t.room, HOST)["hp_undo"].is_null());
+
+    // A creature that left takes its changes with it.
+    hurt(&mut t, &wolves[0], false, 3);
+    hurt(&mut t, &wolves[1], false, 4);
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"remove","id":wolves[1]}),
+    );
+    assert_eq!(
+        view(&t.service, t.room, HOST)["hp_undo"]["rows"][0]["row"],
+        wolves[0]
+    );
+}
+
+fn row_id(board: &Value, name: &str) -> Value {
+    let rows = board["rows"].as_array().unwrap();
+    rows.iter().find(|r| r["name"] == name).unwrap()["id"].clone()
+}
+
+/// R173: one box on the map is one change, and a player is asked to take their part back.
+#[test]
+fn undoing_a_box_reaches_every_creature_and_the_players_sheet() {
+    let mut t = table();
+    let full = [wolf_hp(&t, 0), wolf_hp(&t, 1)];
+    let wren = row_id(&view(&t.service, t.room, HOST), "Wren");
+    let hits = |t: &Table| {
+        serde_json::from_value(json!([
+            {"row": t.wolves[0], "amount": 6}, {"row": t.wolves[1], "amount": 500}, {"row": wren, "amount": 6}
+        ]))
+        .unwrap()
+    };
+    let offers = |t: &Table| t.service.poll(ALLY, t.room, 0).unwrap().offers;
+    // Before the sheet has it, the damage is withdrawn.
+    let batch = hits(&t);
+    t.service.map_hits(HOST, t.room, batch).unwrap();
+    undo(&mut t);
+    assert_eq!([wolf_hp(&t, 0), wolf_hp(&t, 1)], full);
+    assert_eq!(offers(&t)[0].status, Status::Withdrawn);
+    let board = view(&t.service, t.room, HOST);
+    assert_eq!(
+        (&board["log"], &board["areas"]),
+        (&json!([]), &json!([])),
+        "plain damage leaves nothing to settle"
+    );
+
+    // Afterwards the sheet is asked to take it back.
+    let batch = hits(&t);
+    t.service.map_hits(HOST, t.room, batch).unwrap();
+    let offer_id = (offers(&t).iter())
+        .find(|o| o.status == Status::Pending)
+        .unwrap()
+        .offer_id;
+    for op in [Claim { offer_id }, Accept { offer_id }] {
+        t.service.execute(ALLY, &command(t.room, op)).unwrap();
+    }
+    undo(&mut t);
+    assert_eq!([wolf_hp(&t, 0), wolf_hp(&t, 1)], full);
+    let taken = offers(&t);
+    assert!(
+        taken
+            .iter()
+            .any(|o| o.offer_id == offer_id && o.reversal_requested)
+    );
+}
+
+/// R173: undoing an area with a save puts it back in the queue, so the DM can settle it again,
+/// and the player's right amount still reaches them.
+#[test]
+fn undoing_an_area_with_a_save_reopens_it() {
+    let mut t = table();
+    let full = wolf_hp(&t, 0);
+    let wren = row_id(&view(&t.service, t.room, HOST), "Wren");
+    let area = Uuid::new_v4();
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"queue_damage","request":{"id":area,"label":"Trap","amount":8,"targets":[t.wolves[0], t.wolves[1], wren],
+            "save":{"ability":"dexterity","dc":12,"on_success":"half"}}}),
+    );
+    // Wren rolls their own save first; that answer is theirs.
+    edit(
+        &mut t.service,
+        t.room,
+        ALLY,
+        json!({"kind":"answer_save","id":area,"outcome":"succeeded","amount":4}),
+    );
+    let apply = |wolves: [u32; 2], t: &Table| {
+        json!({"kind":"apply_area","id":area,"results":[
+        {"row":t.wolves[0],"amount":wolves[0],"save":"failed"},{"row":t.wolves[1],"amount":wolves[1],"save":"failed"}]})
+    };
+    let first = apply([8, 8], &t);
+    edit(&mut t.service, t.room, HOST, first);
+    assert!(!view(&t.service, t.room, HOST)["areas"][0]["results"].is_null());
+    undo(&mut t);
+    let board = view(&t.service, t.room, HOST);
+    assert!(board["areas"][0]["results"].is_null());
+    assert_eq!(
+        board["areas"][0]["settled"],
+        json!([{"row":wren,"amount":4,"save":"succeeded"}])
+    );
+    assert_eq!(wolf_hp(&t, 0), full);
+    let again = apply([4, 8], &t);
+    edit(&mut t.service, t.room, HOST, again);
+    assert_eq!(wolf_hp(&t, 0), full - 4);
+
+    // The DM settling a player's save by mistake, then again.
+    let second = Uuid::new_v4();
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"queue_damage","request":{"id":second,"label":"Trap","amount":8,"targets":[wren],
+            "save":{"ability":"dexterity","dc":12,"on_success":"half"}}}),
+    );
+    for amount in [8, 4] {
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"apply_area","id":second,"results":[{"row":wren,"amount":amount,"save":"failed"}]}),
+        );
+        if amount == 8 {
+            undo(&mut t);
+        }
+    }
+    let offers = t.service.poll(ALLY, t.room, 0).unwrap().offers;
+    let open: Vec<_> = offers
+        .iter()
+        .filter(|o| o.status == Status::Pending)
+        .map(|o| serde_json::to_value(o.effect).unwrap()["amount"].clone())
+        .collect();
+    assert_eq!(open, [json!(4), json!(4)], "Wren's own answer and the redo");
+}
