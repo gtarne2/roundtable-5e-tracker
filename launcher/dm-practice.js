@@ -59,7 +59,7 @@
 
   function table(state) {
     const rows = state.combat?.rows || [];
-    const foes = rows.filter(row => row.enemy).map(row => ({id: row.id, name: row.enemy.alias || row.name, hp: row.enemy.hp, ac: row.enemy.ac}));
+    const foes = rows.filter(row => row.enemy).map(row => ({id: row.id, name: row.name, hp: row.enemy.hp, ac: row.enemy.ac}));
     const party = rows.filter(row => !row.enemy).map(row => {
       const vitals = state.members.find(member => member.member_id === row.member_id)?.inspection?.vitals;
       return {id: row.id, name: row.name, hp: vitals?.current_hp ?? 1, max: vitals?.max_hp ?? 1};

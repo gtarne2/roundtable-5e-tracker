@@ -381,6 +381,18 @@ impl Actions {
             .find(|entry| entry.input.id == action)
             .map(|entry| entry.name.clone())
     }
+    /// The attack a strike was made with, as a player reads it (R169): without "(Recharge 5-6)"
+    /// or the like. `None` for a bare Multiattack, or a power that is gone from the stat block.
+    pub(super) fn strike_name(
+        &self,
+        snapshot: Option<&Snapshot>,
+        strike: &Strike,
+    ) -> Option<String> {
+        let rules = self.rules(snapshot, &self.manual);
+        let name = rules.iter().find(|rule| rule.id == strike.rule)?.name;
+        let name = name.split(" (").next().unwrap_or(name).trim();
+        (!name.is_empty() && !name.starts_with("Multiattack")).then(|| name.to_string())
+    }
     pub(super) fn strike(
         &self,
         action: Uuid,

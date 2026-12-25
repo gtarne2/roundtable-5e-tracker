@@ -1,5 +1,5 @@
 use super::Principal;
-use super::initiative::{Edit, FightEdit};
+use super::initiative::{AreaOffer, Edit, FightEdit};
 use super::interruptions::{
     Answer, Question, QuestionView, Resolution, Window, WindowEdit, WindowRef,
 };
@@ -316,7 +316,7 @@ impl Room {
                 source,
                 effect,
             } => {
-                let change = self.send(id, *recipient, *action_id, source, *effect)?;
+                let mut change = self.send(id, *recipient, *action_id, source, *effect)?;
                 // Healing one player gives another goes in the fight log (R94), and so does
                 // temporary HP (R101).
                 if let Effect::Healing(amount) | Effect::TemporaryHp(amount) = effect {
@@ -330,6 +330,10 @@ impl Room {
                 {
                     self.fight
                         .log_damage_offer(*recipient, amount.get(), source);
+                    if source == "DM" {
+                        let from = self.fight.typed_damage_from(*recipient);
+                        self.credit(&mut change, from, None);
+                    }
                 }
                 return Ok(change);
             }
@@ -444,7 +448,13 @@ impl Room {
                         _ => return Err(Rejection::Forbidden),
                     };
                     let sender = self.identity(Principal::LocalHost)?;
-                    for (member, amount, source) in offers {
+                    for AreaOffer {
+                        member,
+                        amount,
+                        source,
+                        from,
+                    } in offers
+                    {
                         let source: String = source.chars().take(120).collect();
                         // One offer per area and player, so a replay cannot send it twice.
                         let action_id = Uuid::from_u128(area.as_u128() ^ member.as_u128());
@@ -452,9 +462,10 @@ impl Room {
                             continue;
                         };
                         // A player who left still has a row until the DM removes it; skip them.
-                        if let Ok(sent) =
+                        if let Ok(mut sent) =
                             self.send(sender, member, action_id, &source, Effect::Damage(amount))
                         {
+                            self.credit(&mut sent, from, None);
                             change.deliveries.extend(sent.deliveries);
                         }
                     }
@@ -731,6 +742,8 @@ impl Room {
                 let Receipt::Offer { offer_id, .. } = change.receipt else {
                     unreachable!()
                 };
+                let hit = self.fight.strike_words(action_id, strike_id);
+                self.credit(&mut change, None, hit);
                 self.fight.log_strike_damage(action_id, strike_id, amount);
                 DamageResult::Sent(offer_id)
             }
@@ -764,6 +777,21 @@ impl Room {
             return Err(Rejection::InvalidTransition);
         }
         Ok(recipient)
+    }
+
+    /// Say on a fresh offer who the damage came from (R169).
+    fn credit(&mut self, change: &mut Change, from: Option<String>, hit: Option<String>) {
+        if let Receipt::Offer { offer_id, .. } = change.receipt
+            && let Some(offer) = self.offers.get_mut(&offer_id)
+        {
+            offer.from = from;
+            offer.hit = hit;
+            // The events were written before these words were known.
+            change.deliveries.retain(
+                |(_, event)| !matches!(event, Event::OfferChanged { offer } if offer.offer_id == offer_id),
+            );
+            change.addressed(offer);
+        }
     }
 
     fn send(
@@ -816,6 +844,8 @@ impl Room {
             reversal_requested: false,
             effect,
             status,
+            from: None,
+            hit: None,
         };
         let mut change = Change::new(Receipt::Offer { offer_id, status });
         change.addressed(&offer);
