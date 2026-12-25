@@ -167,6 +167,20 @@ async function main() {
   await shot(mira, "6-character");
   await mira.getByRole("button", {name: "Done"}).click();
   await until("conditions reach the DM", async () => (await vitals("Mira")).conditions.includes("Poisoned"));
+  // R163: a tap on a rules word explains it and presses nothing under it, and a tap on the card puts it away.
+  const card = mira.locator(".rule-card");
+  await mira.locator("#order .rule-word", {hasText: "Frightened"}).tap();
+  await card.filter({hasText: "source of its fear"}).waitFor();
+  await shot(mira, "6b-rules-word");
+  assert.equal(await mira.locator("dialog[open]").count(), 0);
+  await card.tap();
+  await card.waitFor({state: "hidden"});
+  assert.equal(await mira.locator("dialog[open]").count(), 0);
+  await mira.locator("#me-status .rule-word", {hasText: "Poisoned"}).tap();
+  await card.filter({hasText: "Disadvantage on attack rolls"}).waitFor();
+  assert.equal(await mira.locator("dialog[open]").count(), 0);
+  await mira.locator("#turn-name").tap();
+  await card.waitFor({state: "hidden"});
   const row = async name => (await dm.state()).combat.rows.find(r => r.name === name).id;
   const room_id = (await dm.state()).room_id;
   await dm.api("row_hp", {room_id, row: await row("Mira"), healing: false, amount: 24});

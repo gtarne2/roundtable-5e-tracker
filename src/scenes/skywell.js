@@ -227,7 +227,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
         ${enemy ? `<button data-sky="reveal" data-k="reveal" aria-label="${row.revealed ? "Hide from players" : "Reveal to players"}" title="${row.revealed ? "Hide from players" : "Reveal to players"}" aria-pressed="${Boolean(row.revealed)}" ${wait}>${icon("eye")}</button>` : ""}
         ${cut(dm() ? "card" : "sheet", "arrow", dm() ? "Full card" : "Full sheet")}
       </div>
-      ${words(row.conditions).length > 2 ? `<p class="ailing">${words(row.conditions).map(word => "<span>" + html(word) + "</span>").join("")}</p>` : ""}
+      ${words(row.conditions).length ? `<p class="ailing">${words(row.conditions).map(word => "<span>" + html(word) + "</span>").join("")}</p>` : ""}
       ${lines.map(line => '<p class="aside">' + html(line) + "</p>").join("")}
       ${row.resources?.length ? `<dl>${row.resources.map(item => `<dt>${html(item.name)}</dt><dd>${item.remaining} / ${item.capacity}</dd>`).join("")}</dl>` : ""}`);
     placePlaque();

@@ -1,6 +1,6 @@
 // R104: what each token badge means, for players and the DM inside Owlbear, so nobody has to
 // switch to the sheet to look a condition up. Short summaries written for this app from the
-// SRD (CC BY 4.0), the same as src/combat/party.js conditionRules. Badge colours match
+// SRD (CC BY 4.0), the same as src/combat/rule-words.js conditionRules. Badge colours match
 // tools/build-token-markers.cjs.
 import OBR from "./obr-sdk-3.1.0.js";
 
