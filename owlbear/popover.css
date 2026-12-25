@@ -70,3 +70,13 @@ label.check input { margin-top: 2px; }
 label.pick-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; color: var(--fg); }
 label.pick-row select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 
+
+/* R165: who a boxed group's damage hits. A click on a name goes from full to half to none. */
+.shares { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.shares button { border-color: var(--accent); }
+:root .group-page .shares button { padding: 2px 8px; font-size: 12px; }
+.shares small:not(:empty) { margin-left: 5px; font-weight: 600; }
+.shares button[data-share="half"] { border-style: dashed; }
+.shares button[data-share="none"] { border-color: var(--line); color: var(--muted); }
+:root[data-embed="true"] .group-page { height: 100vh; display: flex; flex-direction: column; }
+:root[data-embed="true"] .group-page .shares { overflow-y: auto; min-height: 0; align-content: flex-start; }

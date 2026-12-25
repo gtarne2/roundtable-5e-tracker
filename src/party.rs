@@ -553,6 +553,43 @@ impl RoomService {
         })
     }
 
+    /// R165: damage several linked tokens boxed on the map, each with its own amount. Goes
+    /// through the Damage several queue and is applied at once, so enemies lose HP, players get
+    /// damage on their sheets and the log reads the same as from the dashboard.
+    pub fn map_hits(
+        &mut self,
+        principal: Principal,
+        room_id: Uuid,
+        hits: Vec<initiative::AreaResult>,
+    ) -> Result<(), PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        let request = room.fight.map_hits(&hits)?;
+        let id = request.id;
+        for edit in [
+            initiative::Edit::QueueDamage { request },
+            initiative::Edit::ApplyArea { id, results: hits },
+        ] {
+            // Each edit moves the fight's revision on.
+            let fight = store::load(&self.db, room_id)?
+                .ok_or(Rejection::UnknownRoom)?
+                .fight;
+            self.execute(
+                principal,
+                &Command {
+                    version: VERSION,
+                    room_id,
+                    command_id: Uuid::new_v4(),
+                    command: Operation::Initiative(fight.edit_now(edit)),
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     /// Replace the DM tabletop's record of who is inside each template. DM-only. Reports for
     /// templates that are gone are dropped, and rows that are not in the encounter are ignored.
     pub fn report_inside(
