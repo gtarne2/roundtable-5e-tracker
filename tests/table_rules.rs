@@ -938,3 +938,44 @@ fn timers_outlive_the_creature_whose_turns_they_count() {
     edit(&mut service, room, HOST, json!({"kind":"next"}));
     assert_eq!(left(&service), vec![0, 0]);
 }
+
+// R216: a player's Sap or Slow marks an enemy without asking the DM, and goes by itself.
+#[test]
+fn a_players_weapon_mastery_marks_an_enemy_until_their_next_turn() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    let (wolves, _) = room_with_wolves(&mut service, room);
+    let mark =
+        |target: &Value, mark: &str| json!({"kind":"mark_enemy","target":target,"mark":mark});
+    let names = |service: &RoomService| -> Vec<String> {
+        let timers = timers(service, room, &wolves[0]);
+        let list = timers.as_array().unwrap().iter();
+        list.map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    edit(&mut service, room, HOST, json!({"kind":"start"}));
+    // A creature the players can't see yet takes no mark.
+    let hidden = try_edit(&mut service, room, PLAYER, mark(&wolves[0], "sap"));
+    assert!(hidden.is_err());
+    let seen = json!({"name":"Wolf","alias":"Wolf 1","hp":11,"max_hp":11,"ac":13,"conditions":"","notes":"","revealed":true});
+    let shown = json!({"kind":"enemy","id":wolves[0],"score":10,"enemy":seen});
+    edit(&mut service, room, HOST, shown);
+    for (who, what) in [
+        (HOST, mark(&wolves[0], "sap")),
+        (PLAYER, mark(&json!(Uuid::new_v4()), "sap")),
+    ] {
+        assert!(try_edit(&mut service, room, who, what).is_err());
+    }
+    for what in ["sap", "slow", "slow"] {
+        edit(&mut service, room, PLAYER, mark(&wolves[0], what));
+    }
+    assert_eq!(names(&service), ["Sapped", "Slowed 10 ft"]);
+    // Four turns to come round to the player again.
+    let mut turns = 0;
+    while !names(&service).is_empty() {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+        turns += 1;
+        assert!(turns <= 4);
+    }
+    assert_eq!(turns, 4);
+}

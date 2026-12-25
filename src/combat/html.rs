@@ -322,6 +322,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("player-traits.js"));
     html.push_str(include_str!("hit-reminders.js"));
     html.push_str(include_str!("buff-reminders.js"));
+    html.push_str(include_str!("weapon-mastery.js"));
     html.push_str(include_str!("rule-words.js"));
     html.push_str(include_str!("common-actions.js"));
     html.push_str(include_str!("quick-actions.js"));
@@ -818,6 +819,12 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
         roll_attribute(html, "data-attunement-key", option.inventory_key.as_deref());
         if option.initially_attuned {
             html.push_str(" data-initially-attuned");
+        }
+    }
+    if let Some(mastery) = &option.mastery {
+        roll_attribute(html, "data-mastery", Some(mastery.property));
+        if let Some(amount) = mastery.amount {
+            write!(html, " data-mastery-amount=\"{amount}\"").unwrap();
         }
     }
     if option.hit_maneuver {

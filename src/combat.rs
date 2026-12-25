@@ -13,6 +13,7 @@ mod feature_rules;
 mod hit_riders;
 mod html;
 mod infusion;
+mod mastery;
 mod moxie;
 mod spell_options;
 mod spell_scaling;
@@ -20,6 +21,7 @@ mod spell_scaling;
 pub use hit_riders::{HitRider, HitSpell, RiderCost};
 pub(crate) use html::RULES_DB;
 pub use html::{render_html, render_html_with_profile};
+pub use mastery::Mastery;
 pub use spell_options::{
     AreaShape, SpellArea, SpellSave, area as spell_area, damage_type as spell_damage_type,
     spell_save,
@@ -104,6 +106,8 @@ pub struct CombatOption {
     pub initially_attuned: bool,
     pub hit_maneuver: bool,
     pub hit_spell: Option<HitSpell>,
+    /// R216: the 2024 weapon mastery property this character may use with it.
+    pub mastery: Option<Mastery>,
     pub resource_binding: Option<feature_rules::ResourceBinding>,
     pub feature_level_available: bool,
     pub concentration: Option<ConcentrationSpell>,
@@ -490,6 +494,10 @@ impl CombatSheet {
                 option.resource_binding = Some(binding);
             }
         }
+        mastery::assign(
+            character,
+            sheet.groups.iter_mut().flat_map(|group| &mut group.options),
+        );
         sheet.resources.extend(charges.into_values().flatten());
         sheet
     }
@@ -1174,6 +1182,7 @@ impl CombatOption {
             initially_attuned: false,
             hit_maneuver: false,
             hit_spell: None,
+            mastery: None,
             resource_binding: None,
             feature_level_available: true,
             concentration: None,

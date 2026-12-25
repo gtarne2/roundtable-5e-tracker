@@ -921,6 +921,8 @@ const partyInitiative = (() => {
     sentFrom: id => lastAreas.filter(area => area.template === id).map(area => area.amount + (area.extra?.amount || 0)),
     // A save spell aimed from the cast dialog without a template (R76).
     sendSpell: request => templateEdit({kind:"send_spell", request}),
+    // R216: Sap or Slow on an enemy, until this player's next turn starts.
+    markEnemy: (target, mark) => templateEdit({kind:"mark_enemy", target, mark}),
     // Tells the fight log about a cast (R86). Only while the shared encounter is running.
     logCast: spell => board()?.joined && board().running ? templateEdit({kind:"cast", spell}) : Promise.resolve(),
     // HP changed on the sheet itself, for the fight recap (R94). The room credits whoever's turn it is.

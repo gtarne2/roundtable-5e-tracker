@@ -37,6 +37,7 @@ const tableRules = (() => {
       {key: "remindSpells", name: "The limit on spells in one turn", hint: "A note on your other spells after you cast."},
       {key: "remindRage", name: "When my Rage may end", hint: "Asked at the end of a turn without an attack, if you mark your actions."},
       {key: "remindMarks", name: "Hex and Hunter's Mark", hint: "The extra die on your attacks, and moving it when the target falls."},
+      {key: "remindMastery", name: "Weapon mastery", hint: "2024 rules. What a hit with this weapon also does, and marking the target."},
       {key: "turnChime", name: "A soft chime when I'm up next and when my turn starts", off: true},
     ],
   };

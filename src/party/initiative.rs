@@ -278,6 +278,28 @@ pub struct ConditionTimer {
     /// Row whose turn counts. None counts the enemy's own turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Uuid>,
+    /// R216: goes by itself when it runs out, instead of waiting for the DM to clear it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fades: bool,
+}
+
+/// R216: what a player's weapon mastery leaves on an enemy until that player's next turn starts.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnemyMark {
+    /// Disadvantage on its next attack roll.
+    Sap,
+    /// Its speed is 10 feet lower.
+    Slow,
+}
+
+impl EnemyMark {
+    fn label(self) -> &'static str {
+        match self {
+            EnemyMark::Sap => "Sapped",
+            EnemyMark::Slow => "Slowed 10 ft",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -619,6 +641,11 @@ pub enum Edit {
     /// with no map template.
     SendSpell {
         request: SpellRequest,
+    },
+    /// R216: a player's Sap or Slow lands on an enemy they can see. The DM is not asked.
+    MarkEnemy {
+        target: Uuid,
+        mark: EnemyMark,
     },
     /// The DM applies an area: enemies lose HP, players get damage offers.
     ApplyArea {
@@ -3296,6 +3323,7 @@ impl Fight {
                     | Edit::ConfirmTemplate { .. }
                     | Edit::SendArea { .. }
                     | Edit::SendSpell { .. }
+                    | Edit::MarkEnemy { .. }
                     | Edit::AnswerCall { .. }
                     | Edit::Cast { .. }
                     | Edit::LogHp { .. }
@@ -3532,6 +3560,37 @@ impl Fight {
                     dm: false,
                     nonmagical: false,
                     settled: Vec::new(),
+                });
+            }
+            Edit::MarkEnemy { target, mark } => {
+                let anchor = rows
+                    .iter()
+                    .find(|r| r.player() == Some(actor))
+                    .map(|r| r.id)
+                    .filter(|_| self.running)
+                    .ok_or(Rejection::InvalidInput)?;
+                let enemy = rows
+                    .iter_mut()
+                    .find(|r| r.id == *target && r.guest().is_none())
+                    .and_then(|r| match &mut r.actor {
+                        Participant::Enemy(enemy) if enemy.revealed => Some(enemy),
+                        _ => None,
+                    })
+                    .ok_or(Rejection::InvalidInput)?;
+                // It doesn't add up: a second hit only starts the time again.
+                enemy
+                    .timers
+                    .retain(|t| !(t.fades && t.anchor == Some(anchor) && t.name == mark.label()));
+                if enemy.timers.len() >= MAX_TIMERS {
+                    return Err(Rejection::InvalidInput);
+                }
+                enemy.timers.push(ConditionTimer {
+                    id: Uuid::new_v4(),
+                    name: mark.label().into(),
+                    remaining: 1,
+                    ends: TurnEdge::Start,
+                    anchor: Some(anchor),
+                    fades: true,
                 });
             }
             Edit::QueueDamage { request } => {
@@ -4561,6 +4620,7 @@ impl Fight {
                     }
                     timer.remaining = timer.remaining.saturating_sub(spent);
                 }
+                enemy.timers.retain(|t| t.remaining > 0 || !t.fades);
             }
         }
         // Templates follow their caster: they go when the caster's row goes, when the

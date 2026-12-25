@@ -860,7 +860,7 @@ const encounterTracker = (() => {
       const source = card.dataset.sheetEntry || `option:${card.dataset.pin}`;
       const damageType = combatTools.damageTypeIn(tools?.dataset.baseDamage);
       progress.lastAttack = {name, roll, source, turn: progress.turnSequence || 0,
-        round: progress.active === false ? null : progress.round, sequence: ++progress.sequence, ...(damageType ? {damageType} : {}), ...(opportunity ? {opportunity} : {})};
+        round: progress.active === false ? null : progress.round, sequence: ++progress.sequence, ...(damageType ? {damageType} : {}), ...(opportunity ? {opportunity} : {}), ...weaponMastery.swing(state, tools)};
       combatTools.noteStrike(progress.lastAttack.sequence, origin);
       byId("encounter-status").textContent = "Recorded attack with " + name + "." + ended;
       const label = [(opportunity ? "Opportunity attack with " : "Attack with ") + name, targetName && "Target " + targetName, typeof sequence === "string" ? sequence : "", roll].filter(Boolean).join(" · ");
