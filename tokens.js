@@ -861,7 +861,7 @@ async function syncRings(tokens, rows, room, encounter, settings = loadMarkerSet
   const restyle = [];
   for (const token of tokens) {
     const row = rows.get(linkOf(token, room).row);
-    const wanted = RINGS.filter((ring) => (ring.kind === TURN ? encounter.running && encounter.current === row.id
+    const wanted = RINGS.filter((ring) => (ring.kind === TURN ? encounter.running && (encounter.current === row.id || row.with === encounter.current)
       : ring.kind === BLOODIED ? settings.bloodied && row.kind === "enemy" && Boolean(row.bloodied) && !row.down
       : Boolean(row.down)));
     const mine = markers.filter((marker) => marker.attachedTo === token.id && known.has(marker.metadata[MARKER]));
