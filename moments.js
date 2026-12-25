@@ -8,6 +8,9 @@
 // holds only what players can already see: the enemy's alias, the Owlbear item of its token
 // (which every player's scene already has) and the name of the player, companion or revealed
 // enemy who felled it. Hidden enemies never get a moment.
+//
+// The table screen (R153) inlines this file, and a smart TV's browser may be from 2018 (R158),
+// so it keeps to ES2015: no ?., ?? or object spread.
 export const KILL = "com.aurora-tracker/kill";
 /** How long the turn bar shows the line, and how long the token flash runs. */
 export const BANNER_MS = 3000;
@@ -24,8 +27,8 @@ export function possessive(name) {
 /** The credit line for what the feed knows: "Felled by Mira's Fireball", "Felled by Mira", or
  * "Felled!" when nobody is known. A spell without a caster stays generic. */
 export function killLine(felled) {
-  const by = String(felled?.by || "").trim();
-  const what = String(felled?.what || "").trim();
+  const by = String((felled && felled.by) || "").trim();
+  const what = String((felled && felled.what) || "").trim();
   if (by && what) return `Felled by ${possessive(by)} ${what}`;
   if (by) return `Felled by ${by}`;
   return "Felled!";
@@ -40,10 +43,10 @@ export function joinNames(names) {
 /** What the turn bar shows for one moment: who dropped and the credit line. Several enemies
  * dropped by the same thing (one Fireball) share a line; mixed credits fall back to "Felled!". */
 export function banner(moment) {
-  const kills = moment?.kills || [];
+  const kills = (moment && moment.kills) || [];
   const lines = new Set(kills.map((k) => k.line));
   const line = lines.size === 1 ? kills[0].line : "Felled!";
-  if (moment?.victory) {
+  if (moment && moment.victory) {
     // The last enemy's credit, as a sentence under the big word.
     const names = joinNames(kills.map((k) => k.name));
     const credit = !names ? "Every enemy is down" : line === "Felled!" ? `${names} felled` : `${names} ${line.replace(/^Felled/, "felled")}`;
@@ -66,7 +69,7 @@ export class KillWatch {
 
   update(table) {
     this.victory = false;
-    const encounter = table?.encounter;
+    const encounter = table && table.encounter;
     if (!encounter) return [];
     const rows = encounter.rows || [];
     const fresh = encounter.id !== this.fight;
@@ -90,19 +93,20 @@ export class KillWatch {
 
 /** The moment the DM shares, with each kill's token item when it is on the map. */
 export function moment(kills, onMap, room, victory = false) {
-  return {
+  const shared = {
     v: 1,
-    id: (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`),
+    id: (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
     room,
-    ...(victory ? { victory: true } : {}),
-    kills: kills.map((k) => ({ name: k.name, line: k.line, item: onMap?.[k.row] || null })),
+    kills: kills.map((k) => ({ name: k.name, line: k.line, item: (onMap && onMap[k.row]) || null })),
   };
+  if (victory) shared.victory = true;
+  return shared;
 }
 
 /** The DM's choices from the dashboard's Settings; each is on until the dashboard says
  * otherwise. */
 export function momentSettings(table) {
-  const sent = table?.markers || {};
+  const sent = (table && table.markers) || {};
   return { kills: sent.kill_moments !== false, victory: sent.victory !== false, pulse: sent.dying_pulse !== false };
 }
 
