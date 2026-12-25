@@ -329,6 +329,7 @@ async function main() {
     await concentrationScroll.locator("[data-use]").click();
     await casting.getByRole("button", {name: "Replace concentration"}).click();
     await expectText(concentrationScroll.locator("[data-stack-count]"), "1 left");
+    await casting.locator("#options-more > summary").click();
     await casting.locator("#show-unprepared").check();
     await casting.locator("#option-search").fill("Beacon Ritual");
     await row(casting, "Beacon Ritual").locator("[data-cast-spell]").click();
@@ -492,6 +493,7 @@ async function main() {
     await tactics.locator("#next-turn").click();
     await tactics.locator("#option-search").fill("");
 
+    await tactics.locator("#options-more > summary").click();
     await tactics.getByRole("button", {name: "Spell filters", exact: true}).click();
     await tactics.getByLabel("School", {exact: true}).selectOption("Enchantment");
     await tactics.getByLabel("Materials", {exact: true}).selectOption("yes");
@@ -507,6 +509,7 @@ async function main() {
     await expectText(tactics.locator("#effect-list"), "+1d4 to attack rolls and saving throws");
     await tactics.locator("#effect-end-concentration").click();
     await tactics.locator("#effect-list").getByText("Rallying Light").waitFor({state: "detached"});
+    await tactics.locator("#options-more > summary").click();
     await tactics.getByRole("button", {name: /Spell filters · On/}).click();
     await tactics.getByRole("button", {name: "Clear filters"}).click();
     await tactics.getByRole("button", {name: "Done"}).click();

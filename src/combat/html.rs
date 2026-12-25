@@ -86,9 +86,9 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     render_stats(&mut html, &sheet.profile.stats);
     html.push_str(include_str!("concentration.html"));
     render_abilities(&mut html, &sheet.profile.stats);
-    html.push_str("<section class=\"resource-strip\" aria-labelledby=\"resource-heading\"><h2 id=\"resource-heading\">Resources</h2><ul id=\"encounter-resources\"></ul><button type=\"button\" id=\"show-all-resources\" class=\"quiet-button\" data-dialog=\"all-resources\">All pools</button><button type=\"button\" class=\"quiet-button\" data-dialog=\"resource-settings\">Manage resources</button><button type=\"button\" data-configure-moxie id=\"configure-moxie\" hidden></button></section></section>");
+    html.push_str("<section class=\"resource-strip\" aria-labelledby=\"resource-heading\"><h2 id=\"resource-heading\">Resources</h2><ul id=\"encounter-resources\"></ul><button type=\"button\" id=\"show-all-resources\" class=\"quiet-button\" data-dialog=\"all-resources\">All pools</button><button type=\"button\" data-configure-moxie id=\"configure-moxie\" hidden></button></section></section>");
     html.push_str("<section class=\"combat-workspace\" id=\"combat\" aria-labelledby=\"options-heading\"><div class=\"workspace-heading\"><div class=\"workspace-title\"><h2 id=\"options-heading\">Combat options</h2><span id=\"economy-chips\" class=\"economy-chips\" role=\"group\" aria-label=\"This turn's actions\" hidden></span><button type=\"button\" id=\"end-my-turn\" hidden>End Turn</button></div>\
-        <div class=\"workspace-tools\"><button type=\"button\" id=\"open-companion-sidebar\" class=\"quiet-button\" aria-controls=\"companion-roster-content\">Add companion</button><label class=\"option-search\"><span class=\"visually-hidden\">Search combat options</span><input type=\"search\" id=\"option-search\" placeholder=\"Search options\"></label><button type=\"button\" id=\"toggle-skills-dock\" aria-controls=\"skills-dock\" aria-pressed=\"false\">Skills</button><button type=\"button\" id=\"toggle-inspector\" aria-controls=\"option-inspector\" aria-expanded=\"true\">Hide details</button></div></div>");
+        <div class=\"workspace-tools\"><label class=\"option-search\"><span class=\"visually-hidden\">Search combat options</span><input type=\"search\" id=\"option-search\" placeholder=\"Search options\"></label><button type=\"button\" id=\"toggle-skills-dock\" aria-controls=\"skills-dock\" aria-pressed=\"false\">Skills</button><button type=\"button\" id=\"toggle-inspector\" aria-controls=\"option-inspector\" aria-expanded=\"true\">Hide details</button><details class=\"tools-more\" id=\"options-more\"><summary>More</summary><div><button type=\"button\" data-dialog=\"spell-filters\">Spell filters</button><label class=\"show-unprepared\"><input type=\"checkbox\" id=\"show-unprepared\"> Show unprepared</label><button type=\"button\" id=\"quick-manage\" aria-haspopup=\"dialog\">Pin action</button><button type=\"button\" id=\"open-companion-sidebar\" aria-controls=\"companion-roster-content\">Add companion</button></div></details></div></div>");
     html.push_str(include_str!("quick-actions.html"));
     html.push_str(
         "<nav class=\"action-tabs\" aria-label=\"Combat options\"><span id=\"group-navigation\">",
@@ -105,7 +105,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
             .unwrap();
         }
     }
-    html.push_str("</span><a href=\"#all-options\" data-filter=\"all\">All</a><a href=\"#all-options\" data-filter=\"traits\">Traits</a><a href=\"#pinned\" id=\"pinned-link\" data-filter=\"pinned\">Favorites</a><button type=\"button\" class=\"quiet-button\" data-dialog=\"spell-filters\">Spell filters</button><button type=\"button\" class=\"quiet-button\" id=\"quick-manage\" aria-haspopup=\"dialog\">Pin action</button><label class=\"show-unprepared\"><input type=\"checkbox\" id=\"show-unprepared\"> Show unprepared</label></nav>\
+    html.push_str("</span><a href=\"#all-options\" data-filter=\"all\">All</a><a href=\"#all-options\" data-filter=\"traits\">Traits</a><a href=\"#pinned\" id=\"pinned-link\" data-filter=\"pinned\">Favorites</a></nav>\
         <div class=\"combat-columns\"><div class=\"option-list\" id=\"all-options\">\
         <section id=\"bonus-followups\" hidden><h3>Active bonus actions</h3><div id=\"bonus-followup-list\"></div></section>\
         <section id=\"pinned\" aria-labelledby=\"pinned-heading\" hidden><div class=\"favorites-heading\"><h2 id=\"pinned-heading\">Favorites</h2><button type=\"button\" id=\"organize-favorites\" data-dialog=\"favorites-dialog\" aria-haspopup=\"dialog\">Organize favorites</button></div><div id=\"pinned-cards\"></div></section>");
@@ -314,6 +314,8 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("attack-modifiers.js"));
     html.push_str(include_str!("character-trackers.js"));
     html.push_str(include_str!("playbook.js"));
+    html.push_str(include_str!("rule-words.js"));
+    html.push_str(include_str!("common-actions.js"));
     html.push_str(include_str!("quick-actions.js"));
     html.push_str(include_str!("reference-pages.js"));
     html.push_str(include_str!("rolls.js"));
@@ -328,7 +330,6 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("party-sharing.js"));
     html.push_str(include_str!("party-windows.js"));
     html.push_str(include_str!("party.js"));
-    html.push_str(include_str!("rule-words.js"));
     html.push_str(include_str!("import-report.js"));
     html.push_str("</script></body></html>");
     html

@@ -231,11 +231,13 @@
     availability.hidden = !availability.textContent;
     badge.textContent = summary;
     badge.hidden = !summary || (turnLimit && inspector.contains(card));
+    card.toggleAttribute("data-spent", Boolean(summary) && badge.classList.contains("turn-badge"));
     if (reason) tools.title = reason;
     else tools.removeAttribute("title");
   }
 
   window.roundtableScenes?.registerOptions(updateAction);
+  const commonActions = setupCommonActions();
   const quick = setupQuickActions(groups, updateAction);
   companionControls.start();
 
@@ -302,6 +304,40 @@
     combatTools.placeStrike();
   }
 
+  // R172: once an action is spent, its tab keeps the row that was used, shows what is still open
+  // this turn and folds the rest away. Undo, or marking the action ready again, brings it all back.
+  const spentNote = document.createElement("p");
+  spentNote.className = "spent-note";
+  const spentText = document.createElement("span");
+  const spentToggle = document.createElement("button");
+  spentToggle.type = "button";
+  spentToggle.className = "quiet-button";
+  spentNote.append(spentText, spentToggle);
+  let used = {};
+  let unfolded = null;
+  const turnNumber = () => previewEncounter.current().progress?.turnSequence || 0;
+  spentToggle.onclick = () => {
+    unfolded = unfolded === turnNumber() ? null : turnNumber();
+    showOptions();
+  };
+  workspace.addEventListener("click", (event) => {
+    const control = event.target.closest(".option-execute button, [data-common-action], [data-opportunity]");
+    if (!control) return;
+    const row = control.closest("#option-inspector") ? selected : control.closest("#action-groups .option-row");
+    used = {row, turn: turnNumber()};
+  }, true);
+  const isSpent = (state, kind) => Object.hasOwn(actionEconomy.names, kind) && !combatTools.attacksLeft(state, kind)
+    && /already used/.test(actionEconomy.reason(state, "owner", kind));
+  const more = byId("options-more");
+  document.addEventListener("click", (event) => {
+    if (more.open && (!more.contains(event.target) || event.target.closest("button"))) more.open = false;
+  });
+  more.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    more.open = false;
+    more.querySelector("summary").focus();
+  });
+
   function showOptions() {
     const available = tabs().filter((tab) => !tab.hidden);
     if (!available.some((tab) => (tab.dataset.nav || tab.dataset.filter) === filter)) {
@@ -320,9 +356,18 @@
       if (tab.hasAttribute("data-current")) tab.setAttribute("aria-current", "true");
       else tab.removeAttribute("aria-current");
     }
+    const state = previewEncounter.current();
+    const searching = Boolean(term) || filteringSpells;
+    const spent = !searching && isSpent(state, shown);
+    const folded = spent && unfolded !== turnNumber();
+    const bonusGroup = byId("bonus-action");
+    const stillOpen = folded && shown === "action" && bonusGroup && !actionEconomy.reason(state, "owner", "bonus-action");
     for (const group of groups) {
-      group.classList.toggle("view-hidden", !["all", "traits", group.id].includes(shown));
+      group.classList.toggle("view-hidden", !["all", "traits", group.id].includes(shown) && !(stillOpen && group === bonusGroup));
     }
+    let foldedCount = 0;
+    let openCount = 0;
+    let keptUsed = false;
     const active = shown === "pinned" ? [byId("pinned")] : groups.filter(
       (group) => !group.hidden && !group.classList.contains("view-hidden"),
     );
@@ -332,10 +377,21 @@
       for (const card of section.querySelectorAll(".option-row")) {
         const unprepared = !playbook.isPrepared(card.dataset.pin);
         const kind = kindOf(card);
-        const match = (shown !== "traits" || kind === "Feature")
+        let match = (shown !== "traits" || kind === "Feature")
           && (!unprepared || showUnprepared.checked || filteringSpells)
           && combatTools.filterSpells(card)
           && (!term || searchText(card).includes(term));
+        if (match && folded) {
+          updateAction(card, state);
+          if (section === bonusGroup && stillOpen) {
+            match = !card.classList.contains("option-unavailable");
+            if (match) openCount += 1;
+          } else if (card.hasAttribute("data-spent")) {
+            match = card === used.row && used.turn === turnNumber();
+            if (match) keptUsed = true;
+            else foldedCount += 1;
+          }
+        }
         card.classList.toggle("search-hidden", !match);
         if (match) {
           candidates.push(card);
@@ -353,13 +409,30 @@
         category.querySelector("h3 span").textContent = count;
       }
     }
-    const followups = showFollowups(term);
+    const followups = showFollowups(term, stillOpen);
     matches += followups;
+    matches += commonActions.render(state, {shown, term, filteringSpells, spent});
+    if (stillOpen) {
+      bonusGroup.classList.toggle("view-hidden", !openCount);
+      bonusGroup.querySelector(":scope > .empty")?.setAttribute("hidden", "");
+    }
+    workspace.toggleAttribute("data-still-open", Boolean(stillOpen));
+    spentNote.hidden = !spent || !foldedCount && folded;
+    if (!spentNote.hidden) {
+      spentText.textContent = actionEconomy.names[shown] + " used." + (stillOpen && !openCount && !followups ? " You have no bonus actions." : "");
+      spentToggle.textContent = folded ? (keptUsed ? "Show the other " : "Show all ") + foldedCount : "Hide used options";
+      byId(shown).append(spentNote);
+    }
+    if (spent && folded) matches += 1;
     for (const section of active.filter((section) => section.matches("[data-group]"))) {
       section.classList.toggle("search-hidden", Boolean(term || filteringSpells)
         && !section.querySelector(".option-row:not(.search-hidden), .stat-card:not(.search-hidden)")
-        && !(section.id === "bonus-action" && followups));
+        && !(section.id === "bonus-action" && followups)
+        && !section.querySelector(":scope > .common-actions:not([hidden])"));
     }
+    // The opportunity attack stands in for "no options" on the Reaction tab.
+    const reactionEmpty = byId("reaction")?.querySelector(":scope > .empty");
+    if (reactionEmpty) reactionEmpty.hidden = Boolean(term) || !byId("opportunity-attacks").hidden;
     byId("no-options").textContent = term ? "No matching options." : "No options to display.";
     byId("no-options").hidden = matches > 0 || (!filteringSpells && !term && (!byId("no-groups").hidden
       || shown === "pinned" || active.some((section) => section.querySelector(":scope > .empty"))));
@@ -368,7 +441,7 @@
       .filter((note) => note.textContent.startsWith("No options"))
       .forEach((note, index) => {
         if (matches === 0) note.hidden = Boolean(term) || index > 0;
-        else if (!note.closest("#bonus-action")) note.hidden = false;
+        else if (!note.closest("#bonus-action, #reaction")) note.hidden = false;
       });
     byId("no-groups").classList.toggle("view-hidden", shown === "pinned");
     const previous = sessionView.get("selection:" + shown);
@@ -377,7 +450,6 @@
       select(preferred || (wide.matches ? candidates[0] : null));
     }
     if (changedView) sessionView.restoreScroll(optionList);
-    const state = previewEncounter.current();
     for (const card of candidates) updateAction(card, state);
     const detail = inspector.querySelector("article");
     if (detail) updateAction(detail, state);
@@ -386,12 +458,13 @@
   }
   // The strike follow-up beside an Attack button is not part of what the row says.
   const searchText = (card) => {
-    const followup = card.querySelector(".strike-followup")?.textContent || "";
-    return card.textContent.replace(followup, "").toLowerCase();
+    let text = card.textContent;
+    for (const followup of card.querySelectorAll(".strike-followup, .strike-hit")) text = text.replace(followup.textContent, "");
+    return text.toLowerCase();
   };
 
-  function showFollowups(term) {
-    const visible = !combatTools.filtering() && ["bonus-action", "all"].includes(workspace.dataset.view) && !byId("bonus-action").hidden;
+  function showFollowups(term, stillOpen) {
+    const visible = !combatTools.filtering() && (stillOpen || ["bonus-action", "all"].includes(workspace.dataset.view)) && !byId("bonus-action").hidden;
     let count = 0;
     for (const row of byId("bonus-followup-list").children) {
       const matches = row.textContent.toLowerCase().includes(term);
@@ -480,7 +553,7 @@
     }
     const button = event.target.closest("[data-inspect]");
     const card = event.target.closest(".option-row");
-    if (!card || (!button && event.target.closest("button, .option-body, .strike-followup"))) return;
+    if (!card || (!button && event.target.closest("button, .option-body, .strike-followup, .strike-hit"))) return;
     if (!button) card.querySelector("[data-inspect]").focus();
     if (wide.matches && docked) setDocked(false);
     if (wide.matches && collapsed) setCollapsed(false);
@@ -510,6 +583,8 @@
       }
       return;
     }
+    const opportunity = event.target.closest("[data-opportunity]");
+    if (opportunity) return commonActions.strike(opportunity);
     const feature = event.target.closest("[data-feature-use]");
     if (feature && !feature.disabled) {
       playbook.activateFeature(feature.closest("article").dataset.pin, actionEconomy.timing(feature));

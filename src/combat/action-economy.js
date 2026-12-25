@@ -166,5 +166,5 @@ const actionEconomy = (() => {
   };
   document.addEventListener("preview-encounter-change", render);
   document.addEventListener("sheet-settings-change", render);
-  return {turnKey, timing, override, reason, spend, reset, open, render, tracking};
+  return {names, turnKey, timing, override, reason, spend, reset, open, render, tracking};
 })();

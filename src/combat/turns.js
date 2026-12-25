@@ -846,17 +846,19 @@ const encounterTracker = (() => {
     // Enter in the quick box has no single meaning, so it does nothing.
     if (event.key === "Enter" && event.target.matches?.("[data-hp-amount]")) event.preventDefault();
   });
-  function recordAttack(name, card, origin, targetName) {
+  function recordAttack(name, card, origin, targetName, opportunity = false) {
+    const tools = card.querySelector(".option-execute");
     return update((progress, state) => {
-      const sequence = combatTools.recordWeapon(state, card.querySelector(".option-execute")?.dataset.turnCost);
+      const sequence = combatTools.recordWeapon(state, opportunity ? "reaction" : tools?.dataset.turnCost);
       if (!sequence) return false;
       const roll = attackModifiers.forOption(card, state).adjustment;
       const source = card.dataset.sheetEntry || `option:${card.dataset.pin}`;
+      const damageType = combatTools.damageTypeIn(tools?.dataset.baseDamage);
       progress.lastAttack = {name, roll, source, turn: progress.turnSequence || 0,
-        round: progress.active === false ? null : progress.round, sequence: ++progress.sequence};
+        round: progress.active === false ? null : progress.round, sequence: ++progress.sequence, ...(damageType ? {damageType} : {}), ...(opportunity ? {opportunity} : {})};
       combatTools.noteStrike(progress.lastAttack.sequence, origin);
       byId("encounter-status").textContent = "Recorded attack with " + name + ".";
-      const label = ["Attack with " + name, targetName && "Target " + targetName, typeof sequence === "string" ? sequence : "", roll].filter(Boolean).join(" · ");
+      const label = [(opportunity ? "Opportunity attack with " : "Attack with ") + name, targetName && "Target " + targetName, typeof sequence === "string" ? sequence : "", roll].filter(Boolean).join(" · ");
       previewEncounter.log(state, "attack", label, source);
       return "attacking with " + name;
     });

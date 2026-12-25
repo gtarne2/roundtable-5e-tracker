@@ -161,6 +161,7 @@ const combatTools = (() => {
   function originOf(control) {
     const quick = control.closest("[data-quick-entry]");
     if (quick) return {surface: "quick", key: quick.dataset.quickEntry};
+    if (control.closest("#opportunity-attacks")) return {surface: "opportunity"};
     const holder = control.closest("article, .option-row");
     const ids = {pin: holder?.dataset.pin || "", entry: holder?.dataset.sheetEntry || ""};
     if (control.closest("#option-inspector")) return {surface: "inspector", ...ids};
@@ -168,18 +169,24 @@ const combatTools = (() => {
     return {surface: "list", row: control.closest(".option-row")};
   }
   function noteStrike(sequence, origin) {
+    // Undo gives a sequence number back, so a new strike can carry an old one's.
+    sentHits.delete(sequence);
+    if (hitPlaced.startsWith(sequence + "/")) hitPlaced = "";
     if (!origin) return;
     origins.set(sequence, origin);
     for (const key of [...origins.keys()].slice(0, -20)) origins.delete(key);
   }
   function locate(origin) {
+    if (origin.surface === "opportunity") return shownTools(byId("opportunity-list"));
     const same = (node) => (node.dataset.pin || "") === origin.pin && (node.dataset.sheetEntry || "") === origin.entry;
     const holder = origin.surface === "quick"
       ? [...document.querySelectorAll("#quick-items [data-quick-entry]")].find((node) => node.dataset.quickEntry === origin.key)
       : origin.surface === "list" ? origin.row
       : [...document.querySelectorAll(origin.surface === "inspector" ? "#option-inspector > article" : "#pinned-cards > .option-row")].find(same);
-    const tools = holder?.querySelector(".option-execute");
-    return tools?.isConnected && tools.getClientRects().length && tools.querySelector("[data-record-attack]") ? tools : null;
+    return shownTools(holder?.querySelector(".option-execute"));
+  }
+  function shownTools(tools) {
+    return tools?.isConnected && tools.getClientRects().length && tools.querySelector("[data-record-attack], [data-cast-spell], [data-opportunity]") ? tools : null;
   }
   const focusLabel = () => [panel, attackRiders].some((box) => box.contains(document.activeElement))
     ? document.activeElement.textContent : null;
@@ -205,6 +212,7 @@ const combatTools = (() => {
     }
     const label = refocus;
     refocus = null;
+    placeHit();
     if (label == null) return;
     // Keep a keyboard user in place: the same control, the next open rider, then the weapon.
     const open = riders.filter((node) => !node.disabled);
@@ -212,6 +220,154 @@ const combatTools = (() => {
       || tools?.querySelector("[data-record-attack]:not(:disabled)");
     target?.focus({preventScroll: true});
   }
+
+  // R171: the damage of a hit, sent to the DM from beside the button that made it. It never has to
+  // be filled in: the next strike or the end of the turn takes it away.
+  const DAMAGE_TYPES = ["acid", "bludgeoning", "cold", "fire", "force", "lightning", "necrotic", "piercing", "poison", "psychic", "radiant", "slashing", "thunder"];
+  const damageTypeIn = (text) => DAMAGE_TYPES.find((type) => new RegExp("\\b" + type + "\\b", "i").test(text || "")) || "";
+  const hitBox = document.createElement("div");
+  hitBox.className = "strike-hit";
+  const hitForm = document.createElement("form");
+  const hitNote = document.createElement("p");
+  hitNote.setAttribute("role", "status");
+  const hitField = (label) => {
+    const input = Object.assign(document.createElement("input"), {type: "number", min: 1, max: 100000});
+    input.setAttribute("aria-label", label);
+    return input;
+  };
+  const hitAmount = hitField("Damage");
+  const hitExtra = hitField("Extra damage");
+  const hitPlus = document.createElement("span");
+  hitPlus.append("+ ", hitExtra);
+  const hitTarget = document.createElement("select");
+  hitTarget.setAttribute("aria-label", "Who you hit");
+  hitTarget.required = hitAmount.required = true;
+  const hitSend = Object.assign(document.createElement("button"), {textContent: "Send to DM"});
+  hitForm.append(hitAmount, hitPlus, " to ", hitTarget, hitSend);
+  hitBox.append(hitNote, hitForm);
+  let hit = null;          // what the box is about: the strike, and the damage types still to send
+  let hitPlaced = "";      // the strike the boxes were last emptied for
+  let lastFoe = "";
+  let focusHit = null;
+  const sentHits = new Map();
+
+  // A spell that rolls to hit, kept apart from weapon strikes so smites never follow it.
+  function noteSpellAttack(state, proposal) {
+    const progress = state.progress;
+    if (!proposal.attack || !progress?.partyClock) return;
+    const damageType = proposal.damageType || damageTypeIn(proposal.damage);
+    progress.lastSpellAttack = {name: proposal.name, turn: turn(state), sequence: ++progress.sequence,
+      ...(damageType ? {damageType} : {}), ...(proposal.manyHits ? {many: true} : {})};
+    noteStrike(progress.lastSpellAttack.sequence, proposal.origin);
+  }
+
+  function latestStrike(state) {
+    const made = [state.progress?.lastAttack, state.progress?.lastSpellAttack]
+      .filter((strike) => strike && strike.turn === turn(state) && strike.outcome !== "miss");
+    return made.sort((a, b) => b.sequence - a.sequence)[0] || null;
+  }
+
+  function renderHit() {
+    const state = previewEncounter.current();
+    const foes = sheetSettings.get("sendHits") ? partyInitiative.templates.foes() : [];
+    const strike = latestStrike(state);
+    const sent = strike && sentHits.get(strike.sequence);
+    if (!strike || !foes.length && !sent) hit = null;
+    else {
+      // Dice added after the damage went out, such as a late smite, can still follow it.
+      const added = (strike.added || []).slice(sent?.added || 0).map((entry) => damageTypeIn(entry.roll)).filter(Boolean);
+      const types = sent && !strike.many ? added : [strike.damageType || "", ...added.filter((type) => type !== strike.damageType)];
+      hit = {strike, sent, types, open: !sent || Boolean(strike.many || added.length)};
+      if (sent) hitNote.textContent = sentText(sent);
+      hitNote.hidden = !sent;
+      const stage = strike.sequence + "/" + (sent?.count || 0);
+      if (hitPlaced !== stage) {
+        hitPlaced = stage;
+        hitAmount.value = hitExtra.value = "";
+      }
+      const second = types[0] ? types[1] || "" : "";
+      hitAmount.placeholder = second || sent && types[0] ? types[0] : "Damage";
+      hitExtra.placeholder = second;
+      hitPlus.hidden = !second;
+      const chosen = hitTarget.value || lastFoe;
+      const options = JSON.stringify(foes);
+      if (hitTarget.dataset.foes !== options) {
+        hitTarget.dataset.foes = options;
+        hitTarget.replaceChildren(...foes.map((foe) => new Option(foe.name, foe.id)));
+        if (foes.length > 1) hitTarget.prepend(new Option("Who?", ""));
+        hitTarget.value = foes.some((foe) => foe.id === chosen) ? chosen : foes.length === 1 ? foes[0].id : "";
+      }
+      hitForm.hidden = !hit.open || !foes.length;
+    }
+    placeHit();
+  }
+
+  function sentText(sent) {
+    const area = partyInitiative.templates.sent(sent.id);
+    if (area?.results) {
+      const result = area.results.find((entry) => entry.row === sent.target);
+      sent.done = result?.save === "table" ? "The DM is settling " + sent.foe + " at the table." : sent.foe + " took " + (result?.amount ?? 0) + ".";
+    }
+    sent.seen ||= Boolean(area);
+    return sent.done || (sent.seen && !area ? "The DM set this damage aside." : "Sent " + sent.amount + " to the DM for " + sent.foe + ".");
+  }
+
+  function placeHit() {
+    if (!hit) return hitBox.remove();
+    const focused = hitBox.contains(document.activeElement) ? document.activeElement : null;
+    const origin = origins.get(hit.strike.sequence);
+    const tools = origin && locate(origin);
+    const after = !tools ? attackRiders : panel.previousElementSibling === tools ? panel : tools;
+    if (after.nextElementSibling !== hitBox) after.after(hitBox);
+    if (focused?.isConnected && document.activeElement !== focused) focused.focus({preventScroll: true});
+    if (focusHit !== null && !hitForm.hidden && focusHit < hit.strike.sequence) {
+      focusHit = null;
+      hitAmount.focus({preventScroll: true});
+    }
+  }
+
+  // A mouse click on Attack puts the cursor in the box, so the total can be typed straight away.
+  // Keyboard users keep their place, and a touch screen doesn't open its keyboard.
+  document.addEventListener("click", (event) => {
+    if (event.detail && event.target.closest("[data-record-attack], [data-cast-spell], [data-opportunity], #cast-form button") && matchMedia("(hover: hover)").matches)
+      focusHit = latestStrike(previewEncounter.current())?.sequence || 0;
+  }, true);
+
+  hitForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const amount = hitAmount.valueAsNumber;
+    const extra = hitPlus.hidden || hitExtra.value === "" ? null : hitExtra.valueAsNumber;
+    const target = hitTarget.value;
+    if (!hit || !target || !Number.isInteger(amount) || hitSend.disabled) return;
+    const {strike, types, sent} = hit;
+    const request = {id: crypto.randomUUID(), spell: Array.from(strike.name).slice(0, 80).join(""), amount, targets: [target]};
+    if (types[0]) request.damage_type = types[0];
+    if (extra) request.extra = {amount: extra, damage_type: types[1]};
+    const foe = hitTarget.selectedOptions[0].textContent;
+    hitSend.disabled = true;
+    try {
+      await partyInitiative.templates.sendSpell(request);
+      lastFoe = target;
+      sentHits.set(strike.sequence, {id: request.id, amount: amount + (extra || 0), target, foe,
+        added: strike.added?.length || 0, count: (sent?.count || 0) + 1});
+    } catch (error) {
+      byId("encounter-status").textContent = "The damage was not sent to the DM: " + error.message;
+    } finally {
+      hitSend.disabled = false;
+      renderHit();
+    }
+  };
+  // Undoing the strike doesn't take back damage the DM already has.
+  document.addEventListener("preview-encounter-undo", () => queueMicrotask(() => {
+    const progress = previewEncounter.current().progress;
+    const kept = [progress?.lastAttack?.sequence, progress?.lastSpellAttack?.sequence];
+    for (const [sequence, sent] of sentHits) {
+      if (sequence <= Math.max(0, ...kept.filter(Boolean))) continue;
+      sentHits.delete(sequence);
+      if (!sent.done && partyInitiative.templates.sent(sent.id))
+        byId("encounter-status").textContent += " The DM still has your " + sent.amount + " damage. Ask them to dismiss it.";
+    }
+  }));
 
   function addHitRiders(state, attack, add) {
     const done = (entry) => add([entry.name, entry.roll && "roll " + entry.roll].filter(Boolean).join(" · "), "Added to this attack.", true);
@@ -280,6 +436,7 @@ const combatTools = (() => {
     // One attack, one identity: a scene letter for these riders keeps it while they are spent.
     panel.dataset.id = attackRiders.dataset.id = nodes.length ? "strike-" + attack.sequence : "";
     place();
+    renderHit();
   }
 
   function attuned(tools, state) {
@@ -363,6 +520,7 @@ const combatTools = (() => {
     sessionView.set("spellFilters", Object.fromEntries(new FormData(form)));
     const control = document.querySelector('[data-dialog="spell-filters"]');
     control.textContent = filtering() ? "Spell filters · On" : "Spell filters";
+    byId("options-more").querySelector("summary").textContent = filtering() ? "More · Filtered" : "More";
     document.dispatchEvent(new Event("combat-options-change"));
   }
   form.onchange = filtersChanged;
@@ -373,5 +531,5 @@ const combatTools = (() => {
     filtersChanged();
   };
   document.addEventListener("preview-encounter-change", renderAttack);
-  return {recordWeapon, noteHitSpell, attacksLeft, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
+  return {recordWeapon, damageTypeIn, noteSpellAttack, renderHit, reachOf, noteHitSpell, attacksLeft, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
 })();
