@@ -103,6 +103,8 @@ const buffReminders = (() => {
   function upNext(state) {
     const lines = [], lost = effectControls.entries(state).find((effect) => effect.lethargy && effectControls.active(effect));
     if (lost) lines.push(["Haste ended", "you can't move or act this turn"]);
+    const down = fallen(state);
+    if (down) lines.push([down.spell.name, "its target is down; move it with a bonus action"]);
     if (effectControls.marked(state, "haste")) lines.push(["Haste", "one more action"]);
     if (rage(state) && !rage(state).kept && sheetSettings.get("remindRage")) lines.push(["Rage", modern(state) ? "attack or use a bonus action to keep it" : "attack to keep it"]);
     return lines;
@@ -114,7 +116,8 @@ const buffReminders = (() => {
   panel.hidden = true;
   panel.setAttribute("aria-label", "Effects waiting for you");
   panel.setAttribute("aria-live", "polite");
-  byId("hit-reminders")?.after(panel);
+  // With the player's other options, because the answer is something they do.
+  byId("all-options")?.prepend(panel);
   const button = (label, run, title) => Object.assign(document.createElement("button"), {type: "button", textContent: label, onclick: run, ...(title ? {title} : {})});
   function block(text, controls) {
     const note = Object.assign(document.createElement("p"), {className: "hit-reminder-note", textContent: text});
@@ -137,12 +140,12 @@ const buffReminders = (() => {
     const state = previewEncounter.current();
     const ask = Boolean(state.progress?.rageAsk && rage(state));
     const down = fallen(state);
-    // Off turn it is only news. On the player's own turn it is one press per creature.
+    // Off turn there is nothing to press, so the lines for whoever is up next say it instead.
     const mine = down && state.progress.current === "owner";
     const next = JSON.stringify([ask, modern(state), down, mine, hidden]);
     if (next === signature) return;
     signature = next;
-    const shown = down && hidden !== down.effect.id ? down : null;
+    const shown = mine && hidden !== down.effect.id ? down : null;
     const nodes = [];
     if (ask) nodes.push(...block(modern(state) ? "You didn't attack or use a bonus action to extend your Rage. Does it end?" : "No attack and no damage taken since your last turn. Does your Rage end?", [
       button("Rage ends", () => previewEncounter.transact((draft) => { endRage(draft); previewEncounter.log(draft, "effect", "Rage ended"); return "ending Rage"; })),
@@ -152,8 +155,8 @@ const buffReminders = (() => {
       const close = button("×", () => { hidden = shown.effect.id; render(); });
       close.className = "quiet-button hit-reminder-close";
       close.setAttribute("aria-label", "Dismiss");
-      nodes.push(...block(shown.spell.name + ": its target is down. " + (mine && shown.foes.length ? "Move it with a bonus action to:" : "You can move it with a bonus action on your turn."),
-        [...(mine ? shown.foes.slice(0, 8).map((foe) => button(foe.name, () => move(shown.spell.id, foe.key))) : []), close]));
+      nodes.push(...block(shown.spell.name + ": its target is down. " + (shown.foes.length ? "Move it with a bonus action:" : "You can move it with a bonus action when there is a new target."),
+        [...shown.foes.slice(0, 8).map((foe) => button(foe.name, () => move(shown.spell.id, foe.key))), close]));
     }
     panel.replaceChildren(...nodes);
     panel.hidden = !nodes.length;
