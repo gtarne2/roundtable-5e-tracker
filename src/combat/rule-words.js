@@ -19,13 +19,15 @@ function conditionRules() {
   poisoned: "Disadvantage on attack rolls and ability checks.",
   prone: "Can only crawl unless it spends half its speed to stand. Its attacks have disadvantage. Attacks against it have advantage within 5 ft and disadvantage from farther away.",
   restrained: "Speed 0. Its attacks have disadvantage; attacks against it have advantage. Disadvantage on Dexterity saves.",
-  stunned: "Incapacitated; can't move. Fails Strength and Dexterity saves. Attacks against it have advantage. 2014: can speak only falteringly.",
+  stunned: "Incapacitated. Fails Strength and Dexterity saves. Attacks against it have advantage. 2014: also can't move and can speak only falteringly.",
   unconscious: "Incapacitated, can't move or speak, unaware; drops what it holds and falls prone. Fails Strength and Dexterity saves. Attacks against it have advantage, and hits from within 5 ft are critical hits.",
+  sapped: "Disadvantage on its next attack roll, until the start of the attacker's next turn (Sap weapon mastery). Clear it once it has attacked.",
+  slowed: "Speed 10 feet lower until the start of the attacker's next turn (Slow weapon mastery). It doesn't add up.",
   concentrating: "Taking damage calls for a Constitution save, DC 10 or half the damage (whichever is higher; 2024 caps it at 30). Incapacitation or casting another concentration spell ends it.",
   };
 }
 function conditionRule(name) {
-  const key = String(name || "").trim().toLowerCase().replace(/\s*\(.*\)$/, "").replace(/\s+\d+$/, "");
+  const key = String(name || "").trim().toLowerCase().replace(/\s*\(.*\)$/, "").replace(/\s+\d+( ft)?$/, "");
   return conditionRules()[key === "hex" ? "hexed" : key] || "";
 }
 // Gives a condition chip its rule as a hover tooltip. Leaves other chips alone.
@@ -90,7 +92,7 @@ const ruleWords = (() => {
   let terms, pattern, card, popover, area = TEXT, anchor = null, timer;
 
   function build() {
-    const conditions = Object.keys(conditionRules()).filter(name => name !== "hexed" && name !== "concentrating")
+    const conditions = Object.keys(conditionRules()).filter(name => !["hexed", "concentrating", "sapped", "slowed"].includes(name))
       .map(name => [name, name[0].toUpperCase() + name.slice(1), conditionRules()[name]]);
     terms = [...TERMS, ...conditions, ["concentrat(?:ion|ing)", "Concentration", conditionRules().concentrating]];
     // One capturing group per term, so the group that matched names the term.

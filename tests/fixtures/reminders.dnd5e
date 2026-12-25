@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<character version="1.0.3" preview="false">
+  <display-properties><name>Test Warden</name><race>Test Kin</race><class>Barbarian</class><level>9</level></display-properties>
+  <build>
+    <input>
+      <name>Test Warden</name>
+      <attacks><attack identifier="axe" name="Test Axe" range="5 ft." attack="+7 vs AC" damage="1d12+4 slashing" displayed="true" /></attacks>
+    </input>
+    <abilities><strength>18</strength><dexterity>14</dexterity><constitution>14</constitution><intelligence>10</intelligence><wisdom>12</wisdom><charisma>16</charisma></abilities>
+    <magic>
+      <spellcasting name="Test Warden" ability="Charisma" attack="7" dc="15">
+        <slots s1="4" s2="1" />
+        <spells><spell id="ID_TEST_SPELL_ABSORB" name="Absorb Elements" level="1" prepared="true" /><spell id="ID_TEST_SPELL_REBUKE" name="Hellish Rebuke" level="1" prepared="true" /><spell id="ID_TEST_SPELL_AGATHYS" name="Armor of Agathys" level="1" prepared="true" /><spell id="ID_TEST_SPELL_FOCUS" name="Held Thought" level="1" prepared="true" /><spell id="ID_TEST_SPELL_QUICK" name="Quick Word" level="1" prepared="true" /><spell id="ID_TEST_SPELL_SPARK" name="Spark Flick" level="0" prepared="true" /><spell id="ID_TEST_SPELL_HEX" name="Hex" level="1" prepared="true" /><spell id="ID_TEST_SPELL_HEROISM" name="Heroism" level="1" prepared="true" /><spell id="ID_TEST_SPELL_AID" name="Aid" level="2" prepared="true" /><spell id="ID_TEST_SPELL_HASTE" name="Haste" level="2" prepared="true" /></spells>
+      </spellcasting>
+    </magic>
+    <elements>
+      <element id="ID_LEVEL_9" type="Level" class="ID_TEST_CLASS_WARDEN" />
+      <element id="ID_TEST_RACE_KIN" type="Race" />
+      <element id="ID_TEST_FEATURE_RAGE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_UNCANNY" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_STONE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_ENDURANCE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_RELENTLESS" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_EMBER" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_STURDY" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_DANGER" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_CASTER" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_EVASION" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_BARDIC" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_AURA" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_INDOM" type="Class Feature" />
+    </elements>
+    <sum>
+      <element id="ID_TEST_CLASS_WARDEN" type="Class" />
+      <element id="ID_TEST_RACE_KIN" type="Race" />
+      <element id="ID_TEST_FEATURE_RAGE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_UNCANNY" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_STONE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_ENDURANCE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_RELENTLESS" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_EMBER" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_STURDY" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_DANGER" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_CASTER" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_EVASION" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_BARDIC" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_AURA" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_INDOM" type="Class Feature" />
+    </sum>
+  </build>
+</character>

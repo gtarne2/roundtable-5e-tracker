@@ -161,6 +161,11 @@
 .tracker-stepper strong { min-width: 2ch; text-align: center; font: 700 22px/1 var(--serif); font-variant-numeric: tabular-nums; }
 .tracker-exhaustion:not([data-level="0"]) { border-color: #6e4e51; }
 .tracker-exhaustion:not([data-level="0"]) .tracker-stepper strong { color: #fac9c7; }
+.tracker-resistances { margin-top: 8px; }
+.tracker-resist-list { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+.tracker-resist-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(8em, 1fr)); gap: 4px 10px; }
+.tracker-card > .tracker-resist-types { grid-column: 1 / -1; }
+.tracker-resist-types label { margin: 0; font-size: 13px; }
 .tracker-dice { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .tracker-die { display: inline-flex; align-items: center; gap: 6px; }
 .tracker-die-size { color: var(--gold); font-weight: 700; }
@@ -168,6 +173,7 @@
 .tracker-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .tracker-chips[hidden] { display: none; }
 .tracker-chip { padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+button.tracker-chip { min-height: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
 .tracker-chip.is-inspired { color: var(--gold); border-color: #8d6f45; background: #2e261a; }
 .tracker-chip.is-exhausted { color: #fac9c7; border-color: #6e4e51; background: #2c1f21; }
 .tracker-rest { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--well); }

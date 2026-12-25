@@ -1,6 +1,6 @@
 // Table tools beside initiative: reaction calls to players (R82), damage from lasting spell
 // areas (R84), encounter difficulty (R85) and the end-of-fight recap (R86).
-function setupDmTable({change, shownName, status, spellText, saveBonus, addCondition, conditionsOf}) {
+function setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, addCondition, conditionsOf}) {
   const el = id => document.getElementById(id);
   const make = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -51,7 +51,9 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   // next turn, and the kinds of call a member's sheet has no reaction for. Those members start
   // unticked, and the DM can still tick them.
   const spent = new Map(), cannot = new Map();
-  const blocked = (member, trigger) => spent.has(member) ? "reaction used" : cannot.get(member)?.has(trigger) ? "nothing to react with" : "";
+  // R177: a player whose sheet says they can't act is left unticked too.
+  const stuck = member => room.members?.find(m => m.member_id === member)?.inspection?.vitals?.conditions?.find(name => /^(incapacitated|paralyzed|petrified|stunned|unconscious)\b/i.test(name));
+  const blocked = (member, trigger) => stuck(member) ? stuck(member) : spent.has(member) ? "reaction used" : cannot.get(member)?.has(trigger) ? "nothing to react with" : "";
   function learn() {
     const board = room.combat;
     if (!board.running) { spent.clear(); cannot.clear(); return; }
@@ -140,7 +142,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
       for (const member of call.recipients) {
         const answer = call.answers?.[member];
         const item = make("li");
-        const passed = answer?.unable === "used" ? "Can't: reaction already used" : answer?.unable === "no_reaction" ? "Can't: nothing to react with" : "Passes";
+        const passed = answer?.unable === "used" ? "Can't: reaction already used" : answer?.unable === "no_reaction" ? "Can't: nothing to react with" : answer?.note ? "Can't: " + answer.note : "Passes";
         item.append(make("strong", memberName(member) + " "), make("span", !answer ? "Waiting…" : answer.reacted ? "Reacts" + (answer.note ? ": " + answer.note : "") : passed, answer?.reacted ? "dm-call-react" : "dm-muted"));
         answers.append(item);
       }
@@ -220,10 +222,10 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   const saveOf = t => { const ability = t.save?.ability || ruleOf(t).ability; return ability ? ability.charAt(0).toUpperCase() + ability.slice(1) + " save" + (t.save ? " DC " + t.save.dc : "") : ""; };
   // `counts` is false for a turn that just ended: the next turn's own count starts fresh.
   function prompt(template, row, verb, counts = true) {
-    if (row.enemy.hp === 0) return;
+    if (row.enemy.hp === 0 || !dmSettings.get("remindAreas")) return;
     if (!hurts(template)) {
       // Nothing to save against twice: a creature already caught is asked about breaking free.
-      if (!dmSettings.get("turnReminders") || ruleOf(template).conditions.length && !brings(template, row).length) return;
+      if (ruleOf(template).conditions.length && !brings(template, row).length) return;
     }
     if (!counts) { prompts.push({id: crypto.randomUUID(), template, row: row.id, verb}); return; }
     const done = hit.get(template.id) || new Set();
@@ -235,16 +237,39 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   const caster = t => room.combat.rows.find(r => r.damage_recipient === t.member_id)?.name || "its caster";
   const describe = t => !hurts(t) ? [saveOf(t), ruleOf(t).conditions.join(", ")].filter(Boolean).join(" · ") : t.damage + (t.damage_type ? " " + t.damage_type : "") + (t.extra_damage ? " + " + t.extra_damage + " " + t.extra_damage_type : "")
     + (t.save ? " · " + t.save.ability.charAt(0).toUpperCase() + t.save.ability.slice(1) + " save DC " + t.save.dc + (t.save.on_success === "half" ? ", half on success" : "") : "");
-  async function queue(template, targets) {
-    const amount = roll(template.damage);
+  // R180: damage rolled at the table is typed beside the button; an empty box rolls it here.
+  const typed = new Map();
+  function amounts(id, template, label, onclick, className) {
+    const held = typed.get(id) || ["", ""];
+    typed.set(id, held);
+    const go = button("", onclick, className);
+    const fields = [template.damage, template.extra_damage].map((dice, at) => {
+      if (!dice) return null;
+      const field = Object.assign(document.createElement("input"), {type: "number", min: 0, max: 100000, placeholder: dice, value: held[at], className: "dm-zone-amount"});
+      const type = at ? template.extra_damage_type : template.damage_type;
+      field.setAttribute("aria-label", dice + (type ? " " + type : "") + " damage you rolled for " + template.spell);
+      field.title = "Type the damage you rolled, or leave it empty to roll " + dice + " here";
+      field.oninput = () => { held[at] = field.value; name(); };
+      field.onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); go.click(); } };
+      return field;
+    }).filter(Boolean);
+    const name = () => { go.textContent = held.some(Boolean) && !dmSettings.get("assistDefault") ? "Queue" : label; };
+    name();
+    return [...(dmSettings.get("assistDefault") ? [] : fields), go];
+  }
+  async function queue(template, targets, id) {
+    const held = dmSettings.get("assistDefault") ? [] : typed.get(id) || [];
+    const read = (dice, text) => /^\d+$/.test(text || "") ? Math.min(100000, Number(text)) : roll(dice);
+    const amount = read(template.damage, held[0]);
     if (amount === null) { status.textContent = "Couldn't read the damage dice " + template.damage + "."; return false; }
     // R112: a second damage type is rolled as its own part.
-    const extra = template.extra_damage ? roll(template.extra_damage) : null;
+    const extra = template.extra_damage ? read(template.extra_damage, held[1]) : null;
     const edit = {kind: "queue_zone", id: crypto.randomUUID(), template: template.id, targets, amount};
     if (extra !== null) edit.extra_amount = extra;
     const ok = await change(edit);
+    if (ok) typed.delete(id);
     if (ok) status.textContent = "Queued " + amount + " " + (template.damage_type || "") + (extra !== null ? " + " + extra + " " + template.extra_damage_type : "")
-      + " damage from " + template.spell + " (rolled " + describe(template).split(" · ")[0] + "). Resolve it under Area spells.";
+      + " damage from " + template.spell + (held[0] || held[1] ? "" : " (rolled " + describe(template).split(" · ")[0] + ")") + ". Resolve it under Area spells.";
     return ok;
   }
   const picks = new Map();
@@ -252,7 +277,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   function renderZones() {
     const templates = lasting();
     const board = room.combat;
-    const key = JSON.stringify([templates, prompts.map(p => [p.id, p.queued, ruleOf(p.template).from.length]), templates.map(t => ruleOf(t).from.length), board.rows.map(r => [r.id, shownName(r), prompts.length && r.enemy ? conditionsOf(r.enemy) : 0])]);
+    const key = JSON.stringify([templates, dmSettings.get("assistDefault"), prompts.map(p => [p.id, p.queued, ruleOf(p.template).from.length]), templates.map(t => ruleOf(t).from.length), board.rows.map(r => [r.id, shownName(r), prompts.length && r.enemy ? conditionsOf(r.enemy) : 0])]);
     if (key === zonesKey) return;
     zonesKey = key;
     el("dm-zones").hidden = !templates.length;
@@ -271,16 +296,17 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
       };
       if (!rule.unread) box.append(make("p", rule.text, "dm-waiting-hint"));
       if (hurts(p.template)) {
-        actions.append(button("Roll and queue " + p.template.damage, async () => { if (await queue(p.template, [p.row])) { p.queued = true; if (adds.length) { zonesKey = null; renderZones(); } else drop(); } }, "dm-primary"));
-        if (p.queued) actions.firstChild.disabled = true;
+        if (!p.queued) actions.append(...amounts(p.id, p.template, "Roll and queue " + p.template.damage, async () => { if (await queue(p.template, [p.row], p.id)) { p.queued = true; if (adds.length) { zonesKey = null; renderZones(); } else drop(); } }, "dm-primary"));
         // The save itself is made with the damage, under Area spells.
         if (adds.length) actions.append(button("Add " + adds.join(", "), () => fail(" failed its save")));
         actions.append(button(p.queued ? "Done" : "Skip", drop));
       } else {
         const bonus = p.template.save && row ? saveBonus(row, p.template.save.ability) : null;
         if (bonus !== null) actions.append(button("Roll it", () => {
-          const die = monsterAssist.die(20), total = die + bonus, dc = p.template.save.dc;
-          const said = " rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
+          const rules = saveRules(live() || row, p.template.save.ability, true);
+          if (rules.fail) return fail(" is " + rules.fail + " and fails the save");
+          const roll = monsterAssist.rollSave(rules), total = roll.d20 + bonus, dc = p.template.save.dc;
+          const said = " rolled " + monsterAssist.saveDie(roll) + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
           if (total < dc) return fail(said + " and failed");
           drop();
           status.textContent = rowName(p.row) + said + " and saved.";
@@ -302,13 +328,13 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
       if (picks.has(t.id) && board.rows.some(r => r.id === picks.get(t.id))) select.value = picks.get(t.id);
       else if (board.rows.some(r => r.id === board.current)) select.value = board.current;
       select.onchange = () => picks.set(t.id, select.value);
-      actions.append(select, hurts(t) ? button("Roll and queue", () => queue(t, [select.value])) : button("Ask for the save", () => {
+      actions.append(select, ...hurts(t) ? amounts(t.id, t, "Roll and queue", async () => { if (await queue(t, [select.value], t.id)) { zonesKey = null; renderZones(); } }) : [button("Ask for the save", () => {
         const row = board.rows.find(r => r.id === select.value);
         if (!row?.enemy) { status.textContent = rowName(select.value) + " rolls their own save: " + saveOf(t) + "."; return; }
         prompts.push({id: crypto.randomUUID(), template: t, row: row.id, verb: "is caught in"});
         zonesKey = null;
         renderZones();
-      }));
+      })]);
       box.append(actions);
       items.push(box);
     }

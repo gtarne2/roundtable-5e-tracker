@@ -962,7 +962,7 @@ function setupDmInitiative(request, refresh) {
       show();
       if (draft.two) extra.focus();
     };
-    const check = (kind = type.value) => monsterAssist.defense(defenses, kind, {magical: magicalBox.checked});
+    const check = (kind = type.value) => monsterAssist.defense(defenses, kind, {magical: magicalBox.checked, petrified: petrified(row)});
     // Each part meets its own defense, then they add up.
     const parts = () => {
       const list = [{value: amount.valueAsNumber, result: check()}];
@@ -1024,7 +1024,7 @@ function setupDmInitiative(request, refresh) {
     typed.append(type, more, extra, extraType, magical);
     more.hidden = compact;
     typed.hidden = compact && !monsterAssist.DAMAGE_TYPES.some(kind => {
-      const met = monsterAssist.defense(defenses, kind, {magical:false});
+      const met = monsterAssist.defense(defenses, kind, {magical:false, petrified:petrified(row)});
       return met.note || met.qualified;
     });
     box.append(amount, actions, typed, hint);
@@ -1359,7 +1359,7 @@ function setupDmInitiative(request, refresh) {
   // Refresh first so an add from a dialog that sat open uses the latest revision.
   setupMonsterLibrary(request, async edit => { await refresh(); return change(edit); });
   if (typeof setupDmRules === "function") setupDmRules(request);
-  const table = setupDmTable({change, shownName, status, spellText, saveBonus, addCondition, conditionsOf: enemy => [...conditionList(enemy), ...(enemy.timers || []).filter(t => t.remaining).map(t => t.name)]});
+  const table = setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, addCondition, conditionsOf: enemy => [...conditionList(enemy), ...(enemy.timers || []).filter(t => t.remaining).map(t => t.name)]});
   // Remember whether the DM keeps the selected enemy's stat block open.
   const statBlockDetails = el("dm-instance-stat-block");
   try { statBlockDetails.open = localStorage.getItem("aurora-dm-stat-block-open") === "true"; } catch {}
@@ -1861,6 +1861,12 @@ function setupDmInitiative(request, refresh) {
     const score = find(details?.ability_scores);
     return Number.isInteger(score) ? Math.floor((score - 10) / 2) : null;
   }
+  // R175: every condition on an enemy, timed ones included, and what they do to a save.
+  function allConditions(row) { return row?.enemy ? [...conditionList(row.enemy), ...(row.enemy.timers || []).filter(t => t.remaining).map(t => t.name)] : []; }
+  function saveRules(row, ability, spell) {
+    return monsterAssist.saveRules({stats: row.enemy?.template?.monster.stats, conditions: allConditions(row), ability, spell});
+  }
+  function petrified(row) { return allConditions(row).some(name => /^petrified\b/i.test(name)); }
   // An ability check to break free: "strength", or "strength or dexterity" for the better one.
   // A listed skill already includes its ability.
   function checkBonus(row, ability, skill) {
@@ -1877,13 +1883,13 @@ function setupDmInitiative(request, refresh) {
     return [{amount: area.amount, type: area.damage_type}, ...(area.extra ? [{amount: area.extra.amount, type: area.extra.damage_type}] : [])];
   }
   function defense(row, area, type = area.damage_type) {
-    return monsterAssist.defense(row.enemy?.template?.monster.stats.defenses, type, {magical: !area.nonmagical});
+    return monsterAssist.defense(row.enemy?.template?.monster.stats.defenses, type, {magical: !area.nonmagical, petrified: petrified(row)});
   }
   function defenseNote(row, area) {
     return areaParts(area).map(part => {
       const met = defense(row, area, part.type);
       // R171: a player's weapon hit doesn't say whether the weapon is magical, so the DM is told.
-      const plain = !area.dm && !area.save && met.qualified ? monsterAssist.defense(row.enemy?.template?.monster.stats.defenses, part.type, {magical: false}).note : "";
+      const plain = !area.dm && !area.save && met.qualified ? monsterAssist.defense(row.enemy?.template?.monster.stats.defenses, part.type, {magical: false, petrified: petrified(row)}).note : "";
       return plain && plain !== met.note ? plain + " unless magical" : met.note;
     }).filter(Boolean).join(", ");
   }
@@ -1904,7 +1910,7 @@ function setupDmInitiative(request, refresh) {
     // Who the map shows inside each pending area's template, for the hidden-enemy list.
     const insideOf = area => new Set((board.templates || []).find(t => t.id === area.template)?.inside || []);
     // Zone spells that start or enter a turn inside a lasting template are in dm-table.js.
-    const key = JSON.stringify([pending, board.rows.map(r => [r.id, r.name, Boolean(r.enemy?.revealed)]), pending.map(area => [...insideOf(area)]),
+    const key = JSON.stringify([pending, board.rows.map(r => [r.id, r.name, Boolean(r.enemy?.revealed), allConditions(r)]), pending.map(area => [...insideOf(area)]),
       [...areaExtra].map(([id, rows]) => [id, [...rows]]), room.members?.map(m => [m.member_id, m.online, m.inspection?.details?.saves]), busy]);
     if (key === areasKey) return;
     areasKey = key;
@@ -1951,18 +1957,22 @@ function setupDmInitiative(request, refresh) {
         }
         const theirs = Boolean(area.save && row.damage_recipient);
         const bonus = area.save && !theirs ? saveBonus(row, area.save.ability) : null;
-        if (area.save && bonus !== null && !areaRolls[id] && (dmSettings.get("autoSaves") || rollNow.has(area.id))) {
-          areaRolls[id] = {d20: monsterAssist.die(20)};
+        // R175: Paralyzed and the like fail Strength and Dexterity saves with nothing to roll.
+        const rules = area.save && !theirs ? saveRules(row, area.save.ability, !area.dm) : null;
+        if (area.save && bonus !== null && !rules.fail && !areaRolls[id] && (dmSettings.get("autoSaves") || rollNow.has(area.id))) {
+          areaRolls[id] = monsterAssist.rollSave(rules);
           rolled = true;
         }
         const roll = areaRolls[id];
         const total = roll && bonus !== null ? roll.d20 + bonus : null;
-        const suggested = companion ? "table" : theirs ? "wait" : !area.save ? "failed" : total === null ? "" : total >= area.save.dc ? "succeeded" : "failed";
-        const choice = areaChoices.get(id) || {outcome: suggested, amount: null};
+        const suggested = companion ? "table" : theirs ? "wait" : !area.save || rules.fail ? "failed" : total === null ? "" : total >= area.save.dc ? "succeeded" : "failed";
+        let choice = areaChoices.get(id);
+        // A condition added while the area waits changes the suggestion, never the DM's own pick.
+        if (!choice || choice.suggested !== suggested && choice.outcome === choice.suggested && choice.amount === null) choice = {outcome: suggested, suggested, amount: null};
         areaChoices.set(id, choice);
         const tr = make("tr");
         tr.append(make("td", label.get(target) + (row.enemy && !row.enemy.revealed ? " (hidden)" : "")));
-        tr.append(make("td", !area.save ? "—" : theirs ? (room.members?.find(m => m.member_id === row.damage_recipient)?.online === false ? "Offline" : "") : total === null ? (companion ? "At the table" : bonus !== null ? "Not rolled (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + ")" : row.guest ? "They roll" : "Unknown bonus") : "d20 " + roll.d20 + (bonus >= 0 ? " + " : " − ") + Math.abs(bonus) + " = " + total));
+        tr.append(make("td", !area.save ? "—" : theirs ? (room.members?.find(m => m.member_id === row.damage_recipient)?.online === false ? "Offline" : "") : rules.fail ? rules.fail + ": fails" : total === null ? (companion ? "At the table" : bonus !== null ? "Not rolled (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + ")" : row.guest ? "They roll" : "Unknown bonus") : "d20 " + monsterAssist.saveDie(roll) + (bonus >= 0 ? " + " : " − ") + Math.abs(bonus) + " = " + total));
         const outcome = document.createElement("select");
         outcome.setAttribute("aria-label", "Outcome for " + label.get(target));
         if (!choice.outcome) outcome.append(new Option("Choose…", ""));
@@ -1988,7 +1998,7 @@ function setupDmInitiative(request, refresh) {
         damage.append(amount);
         tr.append(damage);
         table.append(tr);
-        inputs.push({row: target, choice, amount, theirs, name: label.get(target)});
+        inputs.push({row: target, choice, amount, theirs, fails: Boolean(rules?.fail), name: label.get(target)});
         if (hit) {
           const line = box.querySelector(".dm-area-head");
           line.textContent = caster + "'s " + area.spell + " hits " + label.get(target) + " for " + damageText + (note ? ". " + title(note) + "." : ".");
@@ -2044,7 +2054,7 @@ function setupDmInitiative(request, refresh) {
       dismiss.disabled = busy;
       dismiss.onclick = () => change({kind: "dismiss_area", id: area.id});
       // With automatic saves off, Assist rolls only when asked.
-      if (area.save && !dmSettings.get("autoSaves") && inputs.some(({row, theirs}) => !theirs && !areaRolls[area.id + "/" + row])) {
+      if (area.save && !dmSettings.get("autoSaves") && inputs.some(({row, theirs, fails}) => !theirs && !fails && !areaRolls[area.id + "/" + row])) {
         const roll = make("button", "Roll saves");
         roll.type = "button";
         roll.disabled = busy;
@@ -2073,6 +2083,27 @@ function setupDmInitiative(request, refresh) {
     if (rolled) try { localStorage.setItem(AREA_ROLLS, JSON.stringify(areaRolls)); } catch {}
   }
 
+  const incapacitated = row => allConditions(row).find(name => /^(incapacitated|paralyzed|petrified|stunned|unconscious)\b/i.test(name));
+  // Rows whose spell is being ended now, and ones the DM gave it back to with Undo: those are
+  // left alone until what ended it has passed.
+  const dropping = new Set(), keptFocus = new Map();
+  function dropFocus(row, cause) {
+    if (!cause) { keptFocus.delete(row.id); return; }
+    if (dropping.has(row.id) || keptFocus.get(row.id) === cause) return;
+    dropping.add(row.id);
+    // After this refresh, when the board can take an edit. A failed one is tried on the next.
+    setTimeout(async () => {
+      try {
+        const before = room?.combat?.rows.find(r => r.id === row.id);
+        const names = allConditions(before).filter(name => /concentrat/i.test(name));
+        if (busy || !names.length || !await endConcentration(row.id)) return;
+        const after = room.combat, text = shownName(before) + (cause === "at 0 HP" ? " is at 0 HP, so its concentration ended." : " is " + cause + ", so its concentration ended.");
+        checks.push({id: crypto.randomUUID(), row: row.id, ended: true, cause, names, turn: after.round + ":" + after.current, focus: "", text});
+        status.textContent = text;
+        renderChecks();
+      } finally { dropping.delete(row.id); }
+    });
+  }
   // Concentration reminders: when a concentrating enemy or player loses HP, note the
   // Constitution save DC (half the damage, at least 10). The DM or player still rolls.
   const lastHp = new Map();
@@ -2083,7 +2114,7 @@ function setupDmInitiative(request, refresh) {
     if (wasRunning && !room.combat.running) checks.length = 0;
     // A player answers on their own sheet, so their reminder is over with the turn it came in.
     const turn = room.combat.round + ":" + room.combat.current;
-    for (const old of checks.filter(check => !check.enemy && check.turn !== turn)) checks.splice(checks.indexOf(old), 1);
+    for (const old of checks.filter(check => (check.ended || !check.enemy) && check.turn !== turn)) checks.splice(checks.indexOf(old), 1);
     for (const row of room.combat.rows) {
       let hp, focus = "", name = shownName(row);
       if (row.enemy) {
@@ -2094,14 +2125,16 @@ function setupDmInitiative(request, refresh) {
         hp = vitals ? (vitals.current_hp ?? 0) + (vitals.temporary_hp || 0) : undefined;
         if (vitals?.concentration) focus = "concentrating on " + vitals.concentration;
       }
+      // R177: a creature that can't act, or is down, loses its spell without a save.
+      if (row.enemy && focus) dropFocus(row, hp === 0 ? "at 0 HP" : incapacitated(row) || "");
       if (hp == null) continue;
       seen.add(row.id);
       // The spell a check was for has ended.
-      for (const old of checks.filter(check => check.row === row.id && check.focus !== focus)) checks.splice(checks.indexOf(old), 1);
+      for (const old of checks.filter(check => !check.ended && check.row === row.id && check.focus !== focus)) checks.splice(checks.indexOf(old), 1);
       const before = lastHp.get(row.id);
       lastHp.set(row.id, hp);
-      if (before == null || hp >= before || !focus) continue;
-      const damage = before - hp, dc = Math.max(10, Math.floor(damage / 2));
+      if (before == null || hp >= before || !focus || row.enemy && (hp === 0 || incapacitated(row))) continue;
+      const damage = before - hp, {dc, text: dcText} = monsterAssist.concentrationSave(damage, row.enemy?.template?.pack.edition);
       // R138: with the setting on, a monster's save is rolled here when its bonus is known.
       const bonus = isFoe(row) && hp > 0 && dmSettings.get("rollMonsterConcentration") ? saveBonus(row, "constitution") : null;
       let roll = "";
@@ -2111,7 +2144,7 @@ function setupDmInitiative(request, refresh) {
           + (total >= dc ? ". Concentration holds." : ". Concentration breaks.");
       }
       checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), guest: Boolean(row.guest), focus, turn, damage,
-        text: name + " took " + damage + " damage while " + focus + ".", dc, roll});
+        text: name + " took " + damage + " damage while " + focus + ".", dc: dcText, roll});
     }
     for (const id of [...lastHp.keys()]) if (!seen.has(id)) lastHp.delete(id);
     while (checks.length > 6) checks.shift();
@@ -2130,10 +2163,27 @@ function setupDmInitiative(request, refresh) {
     return true;
   }
   function renderChecks() {
-    concentrationList.hidden = !checks.length;
-    concentrationList.replaceChildren(...checks.map(check => {
+    const asked = dmSettings.get("remindConcentration") ? checks : [];
+    concentrationList.hidden = !asked.length;
+    concentrationList.replaceChildren(...asked.map(check => {
       const item = make("li", null, "dm-concentration-check");
       const text = make("span");
+      if (check.ended) {
+        text.append(make("strong", "Concentration ended"), make("small", check.text));
+        const drop = () => { checks.splice(checks.indexOf(check), 1); renderChecks(); };
+        const ok = make("button", "OK"), undo = make("button", "Undo");
+        ok.type = undo.type = "button";
+        ok.onclick = drop;
+        undo.onclick = async () => {
+          const row = room.combat.rows.find(r => r.id === check.row);
+          if (!row?.enemy) return drop();
+          keptFocus.set(check.row, check.cause);
+          if (await setConditions(row, [...conditionList(row.enemy), ...check.names])) { drop(); status.textContent = shownName(row) + " is still concentrating."; }
+          else keptFocus.delete(check.row);
+        };
+        item.append(text, ok, undo);
+        return item;
+      }
       text.append(make("strong", "Concentration check · CON save DC " + check.dc), make("small", check.text + (check.roll ? " " + check.roll : check.guest ? " Ask them to roll." : check.enemy ? " Roll for it." : " Their sheet asks them to roll.")));
       const drop = () => { checks.splice(checks.indexOf(check), 1); renderChecks(); };
       const dismiss = make("button", check.enemy ? "Held" : "Done");
@@ -2264,11 +2314,12 @@ function setupDmInitiative(request, refresh) {
       if (names.includes(timer.name) && !await change({kind:"remove_timer", id, timer:timer.id})) return false;
     return true;
   }
+  // R231: the tick in Settings for each kind of reminder.
+  const REMINDER_TICKS = {regen: "remindRegen", save: "remindSaves", free: "remindFree", ended: "remindEnded", rule: "remindTurnRules"};
   function renderReminders() {
-    const running = room.combat.running && dmSettings.get("turnReminders");
-    // A creature at 0 HP holding the turn needs its answer whatever the setting says.
+    // A creature at 0 HP holding the turn needs its answer whatever the ticks say.
     const shown = !room.combat.running ? [] : reminders.open.filter(item => stillOpen(item)
-      && (running || item.kind === "regen" && room.combat.rows.find(r => r.id === item.row)?.enemy.hp === 0));
+      && (dmSettings.get(REMINDER_TICKS[item.kind]) || item.kind === "regen" && room.combat.rows.find(r => r.id === item.row)?.enemy.hp === 0));
     const key = JSON.stringify([shown, busy]);
     if (key === remindersKey) return;
     remindersKey = key;
@@ -2318,8 +2369,10 @@ function setupDmInitiative(request, refresh) {
         const row = live(), bonus = item.ability && item.dc && row ? (free && !item.save ? checkBonus : saveBonus)(row, item.ability, item.skill) : null;
         if (item.damage) button("Damage…", () => openGroup(item.by, item.name, null, {...item.damage, target:item.row}), "damage");
         if (bonus !== null) button("Roll it", async () => {
-          const die = monsterAssist.die(20), total = die + bonus;
-          const said = " rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
+          const rules = free && !item.save ? {edge: 0} : saveRules(row, item.ability, true);
+          if (rules.fail) { drop(); status.textContent = shownName(row) + " is " + rules.fail + " and fails. Still " + item.clears.join(", ") + "."; return; }
+          const roll = monsterAssist.rollSave(rules), total = roll.d20 + bonus;
+          const said = " rolled " + monsterAssist.saveDie(roll) + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
           if (total >= item.dc) return saved(said + (free ? " and broke free" : " and saved"));
           drop();
           status.textContent = shownName(row) + said + " and failed. Still " + item.clears.join(", ") + ".";
@@ -2341,7 +2394,7 @@ function setupDmInitiative(request, refresh) {
       return line;
     }));
   }
-  document.addEventListener("dm-settings-change", () => { if (room?.combat) renderReminders(); });
+  document.addEventListener("dm-settings-change", () => { if (room?.combat) { renderReminders(); renderChecks(); } });
 
   // R90: party rests. One button sends a rest offer to every player with the same action ID;
   // each sheet takes the rest with its own choices and answers. The line below shows who's done.

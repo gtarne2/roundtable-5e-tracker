@@ -31,6 +31,7 @@
   <p class="reminder-dc"><strong id="concentration-reminder-dc"></strong></p>
   <p id="concentration-reminder-detail"></p>
   <p id="concentration-reminder-bonus" class="hint"></p>
+  <p id="concentration-reminder-helps" class="save-notes" hidden></p>
   <p class="hint" id="concentration-reminder-how">Roll the save yourself, then record the result.</p>
   <div class="focus-form companion-edit-actions">
     <button type="button" data-reminder-later>Later</button>
@@ -44,7 +45,6 @@
   <p id="damage-hp"></p>
   <form id="concentration-damage" class="focus-form">
     <label>Damage after reductions <input name="damage" type="number" min="1" max="4294967295" required autofocus></label>
-    <details class="more-options"><summary>More options</summary><label>Concentration rules <select id="concentration-rules"><option value="2014">2014</option><option value="2024">2024</option></select></label></details>
     <label id="incoming-event-field" hidden>Incoming event <select id="incoming-event"><option value="">Other damage</option><option value="attack">Attack hit</option><option value="missile">Magic Missile</option></select></label>
     <div id="reaction-reminders" class="focus-form" hidden></div>
     <button type="submit" data-hp-op="damage">Apply damage</button>

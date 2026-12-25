@@ -23,7 +23,8 @@ const playbook = (() => {
   const infusionKeys = new Set(knownInfusions.map(([id]) => `option:Feature:${id}`));
   byId("known-infusion-panel").hidden = knownInfusions.length === 0;
   const abilities = (state) => state.progress?.abilities || [];
-  const resets = (recovery, kind) => recovery === "short" || (recovery === "long" && kind === "long");
+  // "one" (R182): one use back on a short rest, all of them on a long one.
+  const resets = (recovery, kind) => ["short", "one"].includes(recovery) || (recovery === "long" && kind === "long");
   const spells = new Map();
   const importedSources = new Map();
   const moxieFeatures = new Map();
@@ -103,10 +104,11 @@ const playbook = (() => {
     if (name === "Action Surge") delete state.progress?.economyUsed?.owner?.action;
   }
 
-  function activate(id, timing) {
+  function activate(id, timing, ally) {
     updateAbility(id, (ability, _progress, state) => {
       if (ability.kind !== "use" && ability.active) {
         ability.active = false;
+        playerTraits.featureEnded(state, ability.name);
         useFeedback(ability.name + " deactivated.");
         return "deactivating " + ability.name;
       }
@@ -119,6 +121,9 @@ const playbook = (() => {
       ability.uses = (ability.uses || 0) + 1;
       ability.active = ability.kind !== "use";
       regainAction(state, ability.name);
+      playerTraits.featureUsed(state, ability.name);
+      beastShape.used(ability.name);
+      playerTraits.give(state, ability.name, ally);
       useFeedback(ability.name + (ability.active ? " activated." : " used."));
       return "using " + ability.name;
     });
@@ -155,11 +160,27 @@ const playbook = (() => {
       summary: pool ? remaining + " / " + pool.capacity + " " + pool.name : imported && !resourceKey ? "Unlimited uses" : ""};
   }
 
-  function activateFeature(key, timing = optionTimings.get(key)) {
+  // R205: Bardic Inspiration asks who gets it, when there is someone on another sheet to give it to.
+  const allyDialog = byId("feature-ally-dialog");
+  byId("cancel-feature-ally").onclick = () => allyDialog.close();
+  function askAlly(name, use) {
+    const choose = (label, target) => button(label, () => { allyDialog.close(); use(target); });
+    byId("feature-ally-title").textContent = "Who gets " + name + "?";
+    byId("feature-ally-list").replaceChildren(...partyActions.members().map((member) => choose(partyActions.memberLabel(member), partyActions.memberKey(member))),
+      choose("Someone else", ""));
+    allyDialog.showModal();
+  }
+
+  function activateFeature(key, timing = optionTimings.get(key), ally) {
     const use = featureUse(key, previewEncounter.current());
     if (!use || use.reason) return;
+    const name = use.ability?.name || use.imported?.name || use.pool?.name;
+    if (ally === undefined && !use.ability?.active && playerTraits.gift(name) && partyActions.members().length) {
+      askAlly(name, (target) => activateFeature(key, timing, target));
+      return;
+    }
     if (use.ability) {
-      activate(use.ability.id, timing);
+      activate(use.ability.id, timing, ally);
       return;
     }
     if (use.moxie) {
@@ -186,10 +207,10 @@ const playbook = (() => {
       amountDialog.showModal();
       return;
     }
-    recordImportedUse(key, timing);
+    recordImportedUse(key, timing, undefined, undefined, ally);
   }
 
-  function recordImportedUse(key, timing, amount, recipient) {
+  function recordImportedUse(key, timing, amount, recipient, ally) {
     const recorded = previewEncounter.transact((state) => {
       const current = featureUse(key, state);
       if (!current || current.ability || current.reason) {
@@ -207,6 +228,9 @@ const playbook = (() => {
         return false;
       }
       regainAction(state, name);
+      playerTraits.featureUsed(state, name);
+      beastShape.used(name);
+      playerTraits.give(state, name, ally);
       const cost = current.resourceKey ? " · " + (amount ?? current.cost) + " from " + current.pool.name : "";
       useFeedback(name + " used" + cost + ".");
       previewEncounter.log(state, "action", "Used " + name + cost, "option:" + key);
@@ -348,7 +372,7 @@ const playbook = (() => {
     const name = (article.querySelector(".option-title") || article.querySelector("h3")).textContent.trim();
     const imported = importedUses.get(source);
     const pool = pools(previewEncounter.current()).find((pool) => pool.key === (imported?.key || source));
-    openAbility(current || {source, name, pool: pool?.key, cost: imported?.cost, reset: pool?.recovery});
+    openAbility(current || {source, name, pool: pool?.key, cost: imported?.cost, reset: pool?.recovery === "one" ? "long" : pool?.recovery});
   });
 
   function followups(state) {
@@ -652,7 +676,7 @@ const playbook = (() => {
     const state = previewEncounter.current();
     byId("rest-heading").textContent = kind === "long" ? "Long rest" : "Short rest";
     const recovering = pools(state).filter((pool) => resets(pool.recovery, kind)).map((pool) =>
-      pool.rechargeDie ? `${pool.name} (1d${pool.rechargeDie} charges)` : pool.name);
+      pool.rechargeDie ? `${pool.name} (1d${pool.rechargeDie} charges)` : pool.recovery === "one" && kind === "short" ? `${pool.name} (one use)` : pool.name);
     byId("rest-summary").textContent = recovering.length ? `Restores: ${recovering.join(", ")}.` : "No resources are set to recover on this rest.";
     byId("long-rest-choices").hidden = kind !== "long";
     const hp = encounterTracker.hp(state);
@@ -703,6 +727,13 @@ const playbook = (() => {
       for (const pool of encounterTracker.resources(state, true)) {
         if (!resets(pool.recovery, kind)) continue;
         const used = progress.used[pool.key] || 0;
+        if (pool.recovery === "one" && kind === "short") {
+          if (!used) continue;
+          previewEncounter.log(state, "resource", `Recovered 1 · ${pool.name}`);
+          if (used > 1) progress.used[pool.key] = Math.min(used, pool.capacity) - 1;
+          else delete progress.used[pool.key];
+          continue;
+        }
         if (!pool.rechargeDie) {
           if (used) previewEncounter.log(state, "resource", `Recovered ${Math.min(used, pool.capacity)} · ${pool.name}`);
           delete progress.used[pool.key];
@@ -717,6 +748,8 @@ const playbook = (() => {
         else delete progress.used[pool.key];
         recharge.push(`${pool.name} regained ${gained} (1d${pool.rechargeDie} rolled ${rolled}).`);
       }
+      // R217: a long rest heals the character, not the beast.
+      if (kind === "long") beastShape.drop(state);
       const beforeHp = encounterTracker.hp(state)?.current;
       encounterTracker.healOwner(progress, kind, healing);
       const healed = (progress.hp?.current ?? beforeHp) - beforeHp;
@@ -762,6 +795,7 @@ const playbook = (() => {
         }
       }
       progress.followupUses = {};
+      hitReminders.rested(state);
       recharge.push(...characterTrackers.applyRest(state, kind));
       byId("encounter-status").textContent = [kind === "long" ? "Long rest completed." : "Short rest completed.", ...recharge].join(" ");
       return true;

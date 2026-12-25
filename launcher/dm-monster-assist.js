@@ -73,14 +73,16 @@ const monsterAssist = (() => {
     return String(text).split(/;/).map(part => part.trim()).filter(part => word.test(part))
       .map(part => ({text: part, qualified: QUALIFIED.test(part)}));
   }
-  function defense(defenses, type, {magical = false} = {}) {
+  function defense(defenses, type, {magical = false, petrified = false} = {}) {
     const none = {factor: 1, note: "", qualified: false, apply: amount => amount};
+    // R175: a petrified creature resists all damage, whatever its type.
+    if (petrified && (!defenses || !type)) return {...none, factor: .5, note: "petrified: resists all damage", apply: amount => Math.floor(amount / 2)};
     if (!defenses || !type) return none;
     const read = key => defenseClauses(defenses[key], type);
     const lists = {immune: read("immunities"), resist: read("resistances"), vulnerable: read("vulnerabilities")};
     const qualified = Object.values(lists).some(list => list.some(c => c.qualified));
     const has = list => list.some(c => !c.qualified || !magical);
-    const immune = has(lists.immune), resist = has(lists.resist), vulnerable = has(lists.vulnerable);
+    const immune = has(lists.immune), resist = petrified || has(lists.resist), vulnerable = has(lists.vulnerable);
     if (immune) return {factor: 0, note: "immune to " + type, qualified, apply: () => 0};
     const notes = [];
     if (resist) notes.push("resists " + type);
@@ -92,6 +94,36 @@ const monsterAssist = (() => {
       return value;
     };
     return {factor: (resist ? .5 : 1) * (vulnerable ? 2 : 1), note: notes.join(", "), qualified, apply};
+  }
+
+  // R175: what a creature's conditions and traits do to its saving throw. `fail` names the
+  // condition that fails it outright; `edge` is 1 for advantage, -1 for disadvantage.
+  function saveRules({stats, conditions = [], ability = "", spell = false}) {
+    const has = word => conditions.find(name => new RegExp("^" + word + "\\b", "i").test(name.trim()));
+    const key = ability.slice(0, 3).toLowerCase(), body = ["str", "dex"].includes(key);
+    const fail = body && ["paralyzed", "petrified", "stunned", "unconscious"].map(has).find(Boolean) || "";
+    const up = [], down = [];
+    if (key === "dex" && has("restrained")) down.push("Restrained");
+    if (key === "dex" && has("dodging")) up.push("Dodging");
+    if (spell && (stats?.traits || []).some(trait => /^magic resistance\b/i.test(trait.name))) up.push("Magic Resistance");
+    const edge = Math.sign(Number(up.length > 0) - Number(down.length > 0));
+    return {fail, edge, why: edge > 0 ? up.join(", ") : edge < 0 ? down.join(", ") : ""};
+  }
+  function rollSave(rules) {
+    const first = die(20);
+    if (!rules.edge) return {d20: first};
+    const second = die(20);
+    return {d20: rules.edge > 0 ? Math.max(first, second) : Math.min(first, second), pair: [first, second], why: rules.why};
+  }
+  // "17", or "17 (17 and 4, Magic Resistance)".
+  const saveDie = roll => roll.d20 + (roll.pair ? " (" + roll.pair.join(" and ") + ", " + roll.why + ")" : "");
+  // R179: the save to keep concentrating. The 2024 rules stop it at 30; without a known edition
+  // (a player's own character) a hit that large names both.
+  function concentrationSave(damage, edition) {
+    const full = Math.max(10, Math.floor(damage / 2)), capped = Math.min(30, full);
+    const known = ["2014", "2024"].includes(edition);
+    const dc = edition === "2014" ? full : capped;
+    return {dc, text: known || full === capped ? String(dc) : capped + " (2024 rules) or " + full + " (2014)"};
   }
 
   // R105: save effects a monster can hit several creatures with, read from its stat block, so
@@ -304,5 +336,5 @@ const monsterAssist = (() => {
     return result("none");
   }
 
-  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, DAMAGE_TYPES, parseSave, savePresets, useName, saveSpellTable};
+  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, saveRules, rollSave, saveDie, concentrationSave, DAMAGE_TYPES, parseSave, savePresets, useName, saveSpellTable};
 })();

@@ -41,6 +41,10 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     if let Some(class) = sheet.profile.fields.iter().find(|f| f.label == "Class") {
         escape(&mut html, &class.value);
     }
+    if let Some(edition) = sheet.edition {
+        html.push_str("\" data-rules=\"");
+        html.push_str(edition);
+    }
     html.push_str("\" data-session-page=\"combat\"><header class=\"command-bar\"><a class=\"brand\" href=\"#character-dialog\" data-session-nav=\"character\" aria-label=\"Roundtable: 5e Tracker, go to character overview\"><span class=\"brand-mark\" aria-hidden=\"true\">R</span><span><strong>Roundtable</strong><small>5e Tracker</small></span></a>\
         <nav class=\"command-nav\" aria-label=\"Tracker\"><a href=\"#combat\" id=\"combat-nav\" data-session-nav=\"combat\" aria-current=\"page\">Combat</a><button type=\"button\" id=\"character-nav\" data-session-nav=\"character\">Character</button><button type=\"button\" data-session-nav=\"features\">Features &amp; Traits</button><button type=\"button\" id=\"companions-nav\" data-session-nav=\"companions\">Companions</button><button type=\"button\" data-session-nav=\"inventory\">Inventory</button><button type=\"button\" data-session-nav=\"journal\">Journal</button></nav>\
         <p id=\"encounter-status\" class=\"focus-feedback\" role=\"status\"></p><div class=\"command-tools\" role=\"group\" aria-label=\"Sheet tools\"><button type=\"button\" id=\"review-consumables\" hidden>Review consumables</button><button type=\"button\" id=\"sheet-find\" aria-haspopup=\"dialog\" aria-keyshortcuts=\"Control+K Meta+K /\" title=\"Find on your sheet and in the rules (spells, conditions, items, class features)\">Find <kbd>/</kbd></button><button type=\"button\" id=\"open-map\" title=\"Open the Owlbear map in another tab\" hidden>Map</button><button type=\"button\" id=\"party-chip\" class=\"party-chip\" data-dialog=\"session-files\" hidden><svg class=\"icon\" aria-hidden=\"true\"><use href=\"#gi-tabletop-players\"/></svg><span class=\"party-chip-text\">Party</span><span class=\"party-chip-count\" hidden></span></button><button type=\"button\" data-dialog=\"session-files\">Session</button><button type=\"button\" class=\"settings-trigger\" data-dialog=\"sheet-settings\" aria-label=\"Settings\" title=\"Settings\">⚙</button><button type=\"button\" class=\"layout-trigger\" data-dialog=\"layout-dialog\">Layout</button></div></header><main class=\"dashboard\">");
@@ -88,7 +92,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     render_abilities(&mut html, &sheet.profile.stats);
     html.push_str("<section class=\"resource-strip\" aria-labelledby=\"resource-heading\"><h2 id=\"resource-heading\">Resources</h2><ul id=\"encounter-resources\"></ul><button type=\"button\" id=\"show-all-resources\" class=\"quiet-button\" data-dialog=\"all-resources\">All pools</button><button type=\"button\" data-configure-moxie id=\"configure-moxie\" hidden></button></section></section>");
     html.push_str("<section class=\"combat-workspace\" id=\"combat\" aria-labelledby=\"options-heading\"><div class=\"workspace-heading\"><div class=\"workspace-title\"><h2 id=\"options-heading\">Combat options</h2><span id=\"economy-chips\" class=\"economy-chips\" role=\"group\" aria-label=\"This turn's actions\" hidden></span><button type=\"button\" id=\"end-my-turn\" hidden>End Turn</button></div>\
-        <div class=\"workspace-tools\"><label class=\"option-search\"><span class=\"visually-hidden\">Search combat options</span><input type=\"search\" id=\"option-search\" placeholder=\"Search options\"></label><button type=\"button\" id=\"toggle-skills-dock\" aria-controls=\"skills-dock\" aria-pressed=\"false\">Skills</button><button type=\"button\" id=\"toggle-inspector\" aria-controls=\"option-inspector\" aria-expanded=\"true\">Hide details</button><details class=\"tools-more\" id=\"options-more\"><summary>More</summary><div><button type=\"button\" data-dialog=\"spell-filters\">Spell filters</button><label class=\"show-unprepared\"><input type=\"checkbox\" id=\"show-unprepared\"> Show unprepared</label><button type=\"button\" id=\"quick-manage\" aria-haspopup=\"dialog\">Pin action</button><button type=\"button\" id=\"open-companion-sidebar\" aria-controls=\"companion-roster-content\">Add companion</button></div></details></div></div>");
+        <div class=\"workspace-tools\"><label class=\"option-search\"><span class=\"visually-hidden\">Search combat options</span><input type=\"search\" id=\"option-search\" placeholder=\"Search options\"></label><button type=\"button\" id=\"toggle-skills-dock\" aria-controls=\"skills-dock\" aria-pressed=\"false\">Skills</button><button type=\"button\" id=\"toggle-inspector\" aria-controls=\"option-inspector\" aria-expanded=\"true\">Hide details</button><details class=\"tools-more\" id=\"options-more\"><summary>More</summary><div><button type=\"button\" data-dialog=\"spell-filters\">Spell filters</button><label class=\"show-unprepared\"><input type=\"checkbox\" id=\"show-unprepared\"> Show unprepared</label><button type=\"button\" id=\"quick-manage\" aria-haspopup=\"dialog\">Pin action</button><button type=\"button\" id=\"open-shape\" aria-haspopup=\"dialog\">Turn into a beast</button><button type=\"button\" id=\"open-companion-sidebar\" aria-controls=\"companion-roster-content\">Add companion</button></div></details></div></div>");
     html.push_str(include_str!("quick-actions.html"));
     html.push_str(
         "<nav class=\"action-tabs\" aria-label=\"Combat options\"><span id=\"group-navigation\">",
@@ -290,13 +294,18 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("sheet-reference.html"));
     html.push_str(include_str!("session-files.html"));
     html.push_str(include_str!("combat-tools.html"));
+    html.push_str(include_str!("beast-shape.html"));
     render_import_report(&mut html, sheet);
     // R108: the SRD rules database for Find. Parsed only when the player first searches.
     html.push_str("</main><script type=\"application/json\" id=\"roundtable-rules\">");
     html.push_str(RULES_DB.trim_end());
+    // R217: the beasts for Wild Shape and Polymorph, read when the player first turns into one.
+    html.push_str("</script><script type=\"application/json\" id=\"roundtable-beasts\">");
+    html.push_str(include_str!("../../content/rules/beasts.json").trim_end());
     html.push_str("</script><script>");
     html.push_str(include_str!("session-view.js"));
     html.push_str(include_str!("preferences.js"));
+    html.push_str(include_str!("table-rules.js"));
     html.push_str(include_str!("settings.js"));
     html.push_str(include_str!("portrait.js"));
     html.push_str(include_str!("encounter.js"));
@@ -314,12 +323,19 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("attack-modifiers.js"));
     html.push_str(include_str!("character-trackers.js"));
     html.push_str(include_str!("playbook.js"));
+    html.push_str(include_str!("player-traits.js"));
+    html.push_str(include_str!("hit-reminders.js"));
+    html.push_str(include_str!("buff-reminders.js"));
+    html.push_str(include_str!("weapon-mastery.js"));
+    html.push_str(include_str!("beast-shape.js"));
     html.push_str(include_str!("rule-words.js"));
     html.push_str(include_str!("common-actions.js"));
     html.push_str(include_str!("quick-actions.js"));
     html.push_str(include_str!("reference-pages.js"));
     html.push_str(include_str!("rolls.js"));
     html.push_str(include_str!("stat-effects.js"));
+    html.push_str(include_str!("save-notes.js"));
+    html.push_str(include_str!("turn-notes.js"));
     html.push_str(include_str!("rules-search.js"));
     html.push_str(include_str!("sheet-reference.js"));
     html.push_str(include_str!("feature-groups.js"));
@@ -810,6 +826,12 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
             html.push_str(" data-initially-attuned");
         }
     }
+    if let Some(mastery) = &option.mastery {
+        roll_attribute(html, "data-mastery", Some(mastery.property));
+        if let Some(amount) = mastery.amount {
+            write!(html, " data-mastery-amount=\"{amount}\"").unwrap();
+        }
+    }
     if option.hit_maneuver {
         html.push_str(" data-hit-maneuver");
     }
@@ -958,7 +980,7 @@ fn render_stats(html: &mut String, stats: &KeyStats) {
         );
         html.push_str("</p>");
         if key == "hp" {
-            html.push_str("<span class=\"hp-meter\" aria-hidden=\"true\"><span></span></span><span class=\"temp-hp\" data-temp-hp hidden></span><div class=\"hp-quick\" data-hp-quick><input type=\"number\" data-hp-amount min=\"0\" max=\"4294967295\" inputmode=\"numeric\" placeholder=\"HP\" aria-label=\"HP amount\" title=\"Type a number, then choose what it does. Leave empty to open the full form.\"><div class=\"health-actions\"><button type=\"button\" data-hp-op=\"damage\" data-dialog=\"damage-dialog\" aria-label=\"Record damage\">Damage</button><button type=\"button\" data-hp-op=\"heal\" data-dialog=\"heal-owner\">Heal</button><button type=\"button\" data-hp-op=\"set\" data-dialog=\"hp-settings\">Set HP</button><button type=\"button\" data-hp-op=\"temp\" data-dialog=\"hp-settings\" title=\"Gain temporary HP (keeps the higher amount)\">Temp HP</button></div><button type=\"button\" class=\"hp-undo\" data-hp-undo hidden></button></div><div class=\"death-saves\" data-death-saves hidden><div class=\"death-save-head\"><strong><span class=\"ri\" data-icon=\"death-save\" aria-hidden=\"true\"></span> Death saves</strong><button type=\"button\" class=\"quiet-button death-save-stable\" data-death-save=\"stable\" title=\"An ally stabilized you, for example with Spare the Dying or a Medicine check\">Stabilized</button></div><div class=\"death-save-marks\"><span class=\"death-save-tally\"><span class=\"death-save-label\">Successes</span><span data-death-marks=\"success\" role=\"img\"></span></span><span class=\"death-save-tally\"><span class=\"death-save-label\">Failures</span><span data-death-marks=\"failure\" role=\"img\"></span></span></div><div class=\"death-save-actions\"><form class=\"death-save-form\" data-death-save-form><input type=\"number\" min=\"1\" max=\"20\" inputmode=\"numeric\" placeholder=\"d20\" aria-label=\"Death save d20 result\" title=\"Type the d20 you rolled, then Record. 10 or higher succeeds; a 1 counts as two failures; a 20 brings you back with 1 HP.\"><button>Record</button></form><button type=\"button\" class=\"death-save-roll\" data-death-save=\"roll\" hidden>Roll death save</button><button type=\"button\" data-death-save=\"success\">Success</button><button type=\"button\" data-death-save=\"failure\">Failure</button></div><p class=\"death-save-state\" data-death-save-state></p></div><button type=\"button\" class=\"rest-button\" data-dialog=\"rest-picker\">Rest</button>");
+            html.push_str("<span class=\"hp-meter\" aria-hidden=\"true\"><span></span></span><span class=\"temp-hp\" data-temp-hp hidden></span><div class=\"hp-quick\" data-hp-quick><input type=\"number\" data-hp-amount min=\"0\" max=\"4294967295\" inputmode=\"numeric\" placeholder=\"HP\" aria-label=\"HP amount\" title=\"Type a number, then choose what it does. Leave empty to open the full form.\"><div class=\"health-actions\"><button type=\"button\" data-hp-op=\"damage\" data-dialog=\"damage-dialog\" aria-label=\"Record damage\">Damage</button><button type=\"button\" data-hp-op=\"heal\" data-dialog=\"heal-owner\">Heal</button><button type=\"button\" data-hp-op=\"set\" data-dialog=\"hp-settings\">Set HP</button><button type=\"button\" data-hp-op=\"temp\" data-dialog=\"hp-settings\" title=\"Gain temporary HP (keeps the higher amount)\">Temp HP</button></div><button type=\"button\" class=\"hp-undo\" data-hp-undo hidden></button></div><div class=\"death-saves\" data-death-saves hidden><div class=\"death-save-head\"><strong><span class=\"ri\" data-icon=\"death-save\" aria-hidden=\"true\"></span> Death saves</strong><button type=\"button\" class=\"quiet-button death-save-stable\" data-death-save=\"stable\" title=\"An ally stabilized you, for example with Spare the Dying or a Medicine check\">Stabilized</button></div><div class=\"death-save-marks\"><span class=\"death-save-tally\"><span class=\"death-save-label\">Successes</span><span data-death-marks=\"success\" role=\"img\"></span></span><span class=\"death-save-tally\"><span class=\"death-save-label\">Failures</span><span data-death-marks=\"failure\" role=\"img\"></span></span></div><button type=\"button\" class=\"death-save-close\" data-death-save=\"close\" title=\"You are Unconscious at 0 HP, so a hit from within 5 feet is a critical hit and fails two death saves\" hidden>Within 5 ft: 2 failures</button><div class=\"death-save-actions\"><form class=\"death-save-form\" data-death-save-form><input type=\"number\" min=\"1\" max=\"20\" inputmode=\"numeric\" placeholder=\"d20\" aria-label=\"Death save d20 result\" title=\"Type the d20 you rolled, then Record. 10 or higher succeeds; a 1 counts as two failures; a 20 brings you back with 1 HP.\"><button>Record</button></form><button type=\"button\" class=\"death-save-roll\" data-death-save=\"roll\" hidden>Roll death save</button><button type=\"button\" data-death-save=\"success\">Success</button><button type=\"button\" data-death-save=\"failure\">Failure</button></div><p class=\"death-save-state\" data-death-save-state></p></div><button type=\"button\" class=\"rest-button\" data-dialog=\"rest-picker\">Rest</button>");
         }
         pin_button(html, label);
         html.push_str("</article>");

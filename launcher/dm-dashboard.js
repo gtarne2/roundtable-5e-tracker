@@ -38,26 +38,30 @@ window.partyAvatar = (() => {
 
 // DM settings: assists and layout choices, kept in this browser. Other scripts read them with
 // dmSettings.get(name) and listen for "dm-settings-change".
-// R138: a profile sets the switches about rules and rolling together. Screen, map, colour and
-// layout choices are outside it. The current profile is whichever one the switches match, and any
+// R138: a profile sets the switches about who rolls together. The table's rules (R230) and the
+// reminders (R231) are listed in src/combat/table-rules.js. The current profile is whichever one the switches match, and any
 // other mix is Custom, so nothing can claim a profile it no longer follows.
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, turnReminders: true, autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
-  const BASE = {autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
+  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true,
+    ...tableRules.reminders("dm", "data-dm-setting")};
+  const BASE = {autoSaves: true, assistDefault: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
   const PROFILES = {
     default: BASE,
-    table: {...BASE, critFullDice: true},
     manual: {...BASE, autoSaves: false},
     automatic: {...BASE, assistDefault: true, autoRoll: true, rollHp: true, rollMonsterInit: true, rollMonsterConcentration: true},
   };
   const values = {...DEFAULTS};
   try {
     const stored = JSON.parse(localStorage.getItem(KEY));
-    // Settings saved before profiles had full-dice crits on; those tables keep them.
-    if (stored) Object.assign(values, stored.profiles ? {} : {critFullDice: true}, stored);
+    // Before R231 one switch covered most reminders.
+    if (stored?.turnReminders === false) for (const name of ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules"]) values[name] = false;
+    delete stored?.turnReminders;
+    if (stored) Object.assign(values, stored);
   } catch {}
   values.profiles = true;
+  // tableRules has taken over the crit rule that used to be kept here.
+  delete values.critFullDice;
   const dialog = document.getElementById("dm-settings");
   const inputs = [...dialog.querySelectorAll("[data-dm-setting]")];
   const more = () => document.querySelectorAll("details.dm-more");
@@ -118,6 +122,7 @@ const dmSettings = (() => {
     });
   }
   window.addEventListener("storage", (event) => { if (event.key === PALETTE_KEY) applyPalette(event.newValue); });
+  tableRules.pages(dialog, "rules");
   document.getElementById("dm-settings-open").onclick = () => dialog.showModal();
   // R156: a practice fight's own choices. They last as long as the page and are never saved.
   const lent = {};
@@ -133,6 +138,27 @@ const dmSettings = (() => {
       else if (name in DEFAULTS && Boolean(values[name]) !== on) change(name, on, false);
     }
   };
+})();
+
+// R230: the room holds the table's rules, so every sheet can follow them. The dashboard sends what
+// the DM chose whenever the room has something else. A browser that has never chosen takes over
+// the rules a resumed room already has.
+;(() => {
+  const url = document.body.dataset.partyUrl;
+  if (!url) return;
+  let busy = false;
+  document.addEventListener("dm-room", async ({detail: state}) => {
+    if (busy || state.ended || !state.combat) return;
+    const held = state.combat.rules;
+    if (held && !tableRules.chosen()) { tableRules.adopt(held); return; }
+    if (tableRules.same(held, tableRules.own())) return;
+    busy = true;
+    try {
+      const answer = await fetch(url + "/rules", {method: "POST", cache: "no-store", referrerPolicy: "no-referrer", body: JSON.stringify(tableRules.own())});
+      if (!answer.ok) console.warn("Table rules: " + await answer.text());
+    } catch {} // The next look at the room tries again.
+    busy = false;
+  });
 })();
 
 // R110: a click outside any pop-up does what its Close or Cancel button does (Escape already

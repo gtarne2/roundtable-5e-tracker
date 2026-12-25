@@ -343,7 +343,9 @@ impl RoomService {
                         .map(|look| TokenLook {
                             class: look.class.clone(),
                             portrait: if dm { look.portrait.clone() } else { None },
+                            aura: None,
                         }),
+                    aura: presence.and_then(|p| p.token.as_ref()?.aura),
                     portrait_tag: presence
                         .and_then(|p| p.token.as_ref())
                         .and_then(TokenLook::portrait_tag),

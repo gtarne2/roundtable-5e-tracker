@@ -251,6 +251,7 @@ impl Practice {
             let look = TokenLook {
                 class: player.hero.class.clone(),
                 portrait: None,
+                aura: None,
             };
             player.ask(lan::Request::Token { look }).await?;
         }

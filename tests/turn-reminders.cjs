@@ -192,9 +192,9 @@ module.exports = async function turnReminderScreen({launch, pageFor, open, api})
   await press(/^Clear it: Wolf/);
   await until(async () => !(await row("Wolf")).enemy.timers?.length, "timer cleared");
 
-  // At 0 HP the troll keeps its turn. With the setting off, only that question remains.
+  // At 0 HP the troll keeps its turn. With every tick off (R231), only that question remains.
   await next("Wolf");
-  await page.evaluate(() => dmSettings.set("turnReminders", false));
+  await page.evaluate(() => ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules"].forEach(tick => dmSettings.set(tick, false)));
   await hurt("Troll", 100, "slashing");
   await page.locator(".dm-turn").filter({hasText: "Regenerates on its turn"}).waitFor();
   await next("Troll");
@@ -206,7 +206,7 @@ module.exports = async function turnReminderScreen({launch, pageFor, open, api})
 
   // Web on the map: the save as a creature starts its turn there, then the way out. The spell
   // areas and the caster are put into the room's answers, as a player and Owlbear would.
-  await page.evaluate(() => dmSettings.set("turnReminders", true));
+  await page.evaluate(() => ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules"].forEach(tick => dmSettings.set(tick, true)));
   const caster = "00000000-0000-4000-8000-000000000001";
   const area = (id, spell, inside, extra) => ({id, spell, shape: "cube", size: 20, lasts: "concentration", member_id: caster, inside, ...extra});
   let templates = [area("web", "Web", [wolf], {damage: "2d4", damage_type: "fire", save: {ability: "dexterity", dc: 30, on_success: "none"}})];
@@ -246,6 +246,27 @@ module.exports = async function turnReminderScreen({launch, pageFor, open, api})
   await caught.getByText(/Wolf ended its turn in Wall of Fire/).waitFor();
   assert.equal(await caught.count(), 2);
   if (process.env.REMINDER_SHOT) await page.screenshot({fullPage: true, path: process.env.REMINDER_SHOT});
+  // R180: damage rolled at the table goes out as typed; Roll for me hides the box.
+  const fire = caught.filter({hasText: "Wall of Fire"});
+  let queued;
+  await page.route(/\/initiative\b/, async route => {
+    const {edit} = route.request().postDataJSON().command;
+    if (edit.kind !== "queue_zone") return route.fallback();
+    queued = edit;
+    await route.fulfill({status: 400, body: "The test keeps this one."});
+  });
+  await fire.getByRole("button", {name: "Roll and queue 5d8", exact: true}).waitFor();
+  await fire.getByLabel("5d8 fire damage you rolled for Wall of Fire").fill("23");
+  await page.waitForTimeout(1200);
+  await fire.getByRole("button", {name: "Queue", exact: true}).click();
+  await until(() => queued, "queued");
+  assert.equal(queued.amount, 23);
+  await page.evaluate(() => dmSettings.set("assistDefault", true));
+  await fire.locator("input").waitFor({state: "detached"});
+  await fire.getByRole("button", {name: "Roll and queue 5d8", exact: true}).click();
+  await until(() => queued.amount !== 23 || queued.amount >= 5, "rolled");
+  await page.evaluate(() => dmSettings.set("assistDefault", false));
+  await fire.locator("input").waitFor();
   await caught.getByRole("button", {name: "Failed: Prone"}).click();
   await until(async () => /Prone/.test((await row("Wolf")).enemy.conditions), "prone");
   await next("Wolf");

@@ -214,7 +214,7 @@ function hurt(who, amount) {
     saves.stable = false;
     saves.failures = who.max && through >= who.max ? 3 : Math.min(3, saves.failures + 1);
     saves.dead = saves.failures === 3;
-    return saves.dead ? " You die." : " That fails a death save. A critical hit fails two.";
+    return saves.dead ? " You die." : " That fails a death save.";
   }
   who.saves = {successes: 0, failures: 0};
   who.concentration = "";
@@ -240,7 +240,13 @@ function change(text, apply) {
   });
   if (!kept) return notice("This phone couldn't save that change.", {tone: "error"});
   const number = me.change;
-  notice(text + "." + extra, {undo: () => {
+  // R181: a hit on someone already down is a critical one from within 5 feet.
+  const close = before.hp === 0 && me.hp === 0 && me.saves && !me.saves.dead && me.saves.failures > (before.saves?.failures || 0) && {
+    label: "Within 5 ft: 2 failures", run: () => {
+      if (me.change !== number) return notice("Something changed since. Mark the failure by hand.", {tone: "error"});
+      update(who => { who.saves.failures = Math.min(3, who.saves.failures + 1); who.saves.dead = who.saves.failures === 3; return true; });
+    }};
+  notice(text + "." + extra, {also: close || null, undo: () => {
     if (me.change !== number) return notice("Something changed since. Fix your HP by hand.", {tone: "error"});
     const asked = concentrationChecks.findIndex(item => item.change === number);
     if (asked >= 0) concentrationChecks.splice(asked, 1);
@@ -256,9 +262,14 @@ function change(text, apply) {
   return {check, number};
 }
 const concentrationChecks = [];
+// The phone doesn't know which rules the character uses; they only differ above DC 30 (R179).
+const concentrationDc = amount => {
+  const dc = Math.max(10, Math.floor(amount / 2));
+  return dc > 30 ? "30 (2024 rules) or " + dc + " (2014)" : dc;
+};
 function takeDamage(amount, from, hit) {
   const result = change(hit ? hit + " for " + amount : from ? from + ": " + amount + " damage" : "Took " + amount + " damage", who => hurt(who, amount));
-  if (result?.check) { concentrationChecks.push({id: uuid(), change: result.number, spell: result.check, dc: Math.max(10, Math.floor(amount / 2))}); render(); }
+  if (result?.check) { concentrationChecks.push({id: uuid(), change: result.number, spell: result.check, dc: concentrationDc(amount)}); render(); }
 }
 // The fight log hears about HP a player changes for themselves. It is only a record.
 const logHp = (healing, amount) => {
@@ -343,7 +354,7 @@ function settleReturns() {
     });
     if (text) {
       // An Undo from before would put the old number back.
-      for (const old of notices) old.undo = null;
+      for (const old of notices) old.undo = old.also = null;
       notice(text);
     }
   }
@@ -351,10 +362,10 @@ function settleReturns() {
 
 // Short lines above your HP. They leave by themselves.
 let notices = [];
-function notice(text, {undo = null, tone = ""} = {}) {
+function notice(text, {undo = null, also = null, tone = ""} = {}) {
   // Only the latest change can be undone.
   if (undo) for (const old of notices) old.undo = null;
-  const item = {text, undo, tone};
+  const item = {text, undo, also, tone};
   notices = [...notices, item].slice(-2);
   setTimeout(() => { notices = notices.filter(other => other !== item); renderNotices(); }, undo ? 20000 : 7000);
   renderNotices();
@@ -364,6 +375,12 @@ function renderNotices() {
     const line = make("div", null, "notice");
     line.dataset.tone = item.tone;
     line.append(make("span", item.text));
+    if (item.also) {
+      const button = make("button", item.also.label);
+      button.type = "button";
+      button.onclick = () => { const {run} = item.also; item.also = null; run(); renderNotices(); };
+      line.append(button);
+    }
     if (item.undo) {
       const button = make("button", "Undo");
       button.type = "button";

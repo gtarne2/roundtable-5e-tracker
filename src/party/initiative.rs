@@ -6,7 +6,7 @@ use super::table::{
     CallAnswer, HpChange, HpSent, HpStep, LogEntry, LogEvent, MAX_CALL_RECIPIENTS, MAX_CALLS,
     MAX_HP_CHANGES, MAX_LOG, Named, NewCall, ReactionCall, short_text,
 };
-use super::wire::{Event, Rejection};
+use super::wire::{Credit, DamageShare, Event, Rejection};
 use crate::monsters::Snapshot;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -278,6 +278,28 @@ pub struct ConditionTimer {
     /// Row whose turn counts. None counts the enemy's own turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Uuid>,
+    /// R216: goes by itself when it runs out, instead of waiting for the DM to clear it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fades: bool,
+}
+
+/// R216: what a player's weapon mastery leaves on an enemy until that player's next turn starts.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnemyMark {
+    /// Disadvantage on its next attack roll.
+    Sap,
+    /// Its speed is 10 feet lower.
+    Slow,
+}
+
+impl EnemyMark {
+    fn label(self) -> &'static str {
+        match self {
+            EnemyMark::Sap => "Sapped",
+            EnemyMark::Slow => "Slowed 10 ft",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -620,6 +642,11 @@ pub enum Edit {
     SendSpell {
         request: SpellRequest,
     },
+    /// R216: a player's Sap or Slow lands on an enemy they can see. The DM is not asked.
+    MarkEnemy {
+        target: Uuid,
+        mark: EnemyMark,
+    },
     /// The DM applies an area: enemies lose HP, players get damage offers.
     ApplyArea {
         id: Uuid,
@@ -865,8 +892,8 @@ pub(super) struct AreaOffer {
     pub amount: u32,
     /// The spell, its damage type and the player's save, such as "Fireball (area, fire, saved)".
     pub source: String,
-    /// Who it came from, when the player may know (R169).
-    pub from: Option<String>,
+    /// Who it came from, when the player may know (R169), and its damage types (R200).
+    pub credit: Credit,
 }
 
 /// What `Fight::map_hp` asks the room to do.
@@ -1377,6 +1404,58 @@ impl Position {
         }
     }
 
+    /// The row that acts once `gone` has left `order`, whether that starts a new round, and the
+    /// defeated rows skipped on the way. None when nobody is left.
+    fn turn_after(&self, order: &[Uuid], gone: Uuid) -> Option<(Uuid, bool, Vec<Uuid>)> {
+        let at = order.iter().position(|id| *id == gone)?;
+        let left: Vec<(&Row, bool)> = (at + 1..at + order.len())
+            .filter_map(|i| {
+                let id = order[i % order.len()];
+                Some((self.rows.iter().find(|r| r.id == id)?, i >= order.len()))
+            })
+            .collect();
+        let to = left
+            .iter()
+            .position(|(row, _)| !defeated(&self.rows, row))
+            .unwrap_or(0);
+        let (row, wrapped) = left.get(to)?;
+        Some((
+            row.id,
+            *wrapped,
+            left[..to].iter().map(|(row, _)| row.id).collect(),
+        ))
+    }
+
+    /// Timers that counted the turns of a row no longer here count the start of the turn after
+    /// its place in the order, which comes when that row's turn would have ended.
+    fn move_anchors(&mut self, order: &[Uuid], current: Option<Uuid>) {
+        let present: BTreeSet<Uuid> = self.rows.iter().map(|r| r.id).collect();
+        let next = |gone: Uuid| {
+            let at = order.iter().position(|id| *id == gone)?;
+            (1..order.len())
+                .map(|k| order[(at + k) % order.len()])
+                .find(|id| present.contains(id))
+        };
+        for row in &mut self.rows {
+            let own = row.id;
+            let Participant::Enemy(enemy) = &mut row.actor else {
+                continue;
+            };
+            for timer in &mut enemy.timers {
+                let Some(gone) = timer.anchor.filter(|a| !present.contains(a)) else {
+                    continue;
+                };
+                let Some(next) = next(gone) else { continue };
+                // The start of the turn that is under way has been counted already.
+                if current == Some(gone) && timer.ends == TurnEdge::Start && timer.remaining > 0 {
+                    timer.remaining = timer.remaining.saturating_add(1);
+                }
+                timer.anchor = Some(next).filter(|id| *id != own);
+                timer.ends = TurnEdge::Start;
+            }
+        }
+    }
+
     // A prepared group or a file can arrive more than once. Give the chosen rows new IDs and
     // move every internal reference with them.
     fn assign_fresh_ids(&mut self, renew: impl Fn(&Row) -> bool) {
@@ -1603,6 +1682,10 @@ pub struct Clock {
     pub wrap: bool,
     pub seconds: u32,
     pub rounds: u32,
+    /// Defeated creatures whose turns were skipped on the way (R176), so an effect that ends on
+    /// one of those turns still ends. Only creatures the player may know about.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passed: Vec<String>,
 }
 
 /// "Bandit 2" is ("Bandit", Some(2)); a name without a trailing number is itself.
@@ -1725,6 +1808,14 @@ fn spoken(rows: &[Row], id: Uuid) -> Option<String> {
         Participant::Enemy(enemy) if enemy.revealed => with_article(&enemy.alias),
         Participant::Enemy(_) => "a hidden creature".into(),
         Participant::Player { name, .. } | Participant::Companion { name, .. } => name.clone(),
+    })
+}
+
+/// An enemy every player can see, so its row may be named to them.
+fn shown_foe(rows: &[Row], id: Uuid) -> bool {
+    rows.iter().any(|row| {
+        row.id == id
+            && matches!(&row.actor, Participant::Enemy(enemy) if enemy.guest.is_none() && enemy.revealed)
     })
 }
 
@@ -2732,6 +2823,35 @@ impl Fight {
             .as_ref()
             .filter(|by| !area.dm || by.enemy)
             .and_then(|by| spoken(&self.position.rows, by.id));
+        let caster_known = cast_by.is_some_and(|by| shown_foe(&self.position.rows, by));
+        // R200: each type's part of what the player takes. The DM may have typed another total,
+        // so two types only split when the total is what the roll or its half adds up to.
+        let parts: Vec<(u32, String)> = [
+            area.damage_type
+                .clone()
+                .map(|kind| (area.request.amount, kind)),
+            area.extra
+                .clone()
+                .map(|extra| (extra.amount, extra.damage_type)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let shares = |total: u32| -> Vec<DamageShare> {
+            let split = |cut: u32| parts.iter().map(|part| part.0 / cut).sum::<u32>() == total;
+            let cut = [1, 2].into_iter().find(|cut| split(*cut));
+            parts
+                .iter()
+                .map(|(amount, kind)| DamageShare {
+                    damage_type: kind.clone(),
+                    amount: if parts.len() == 1 {
+                        Some(total)
+                    } else {
+                        cut.map(|cut| amount / cut)
+                    },
+                })
+                .collect()
+        };
         let what = Some(area.spell.clone());
         let round = self.position.round;
         let mut change = HpChange::new(Uuid::new_v4(), what.clone());
@@ -2757,11 +2877,17 @@ impl Fight {
                     change.steps.extend(hp_step(result.row, &was, enemy, lost));
                 }
                 Participant::Player { member, .. } if result.amount > 0 => {
+                    let from = from.clone().filter(|_| cast_by != Some(result.row));
                     offers.push(AreaOffer {
                         member: *member,
                         amount: result.amount,
                         source: source(result.save.as_deref()),
-                        from: from.clone().filter(|_| cast_by != Some(result.row)),
+                        credit: Credit {
+                            by: cast_by.filter(|_| from.is_some() && caster_known),
+                            from,
+                            types: shares(result.amount),
+                            ..Credit::default()
+                        },
                     });
                     lost = result.amount;
                 }
@@ -2895,9 +3021,48 @@ impl Fight {
         })
     }
 
+    /// Everything a recorded strike's damage says on the player's sheet: the words, who to
+    /// answer, and the damage types its stat block prints (R200).
+    pub(super) fn strike_credit(&self, action: Uuid, strike: Uuid, amount: u32) -> Credit {
+        let rows = &self.position.rows;
+        let Some((row, struck)) = rows
+            .iter()
+            .find_map(|row| Some((row, row.actions.strike(action, strike)?.0)))
+        else {
+            return Credit::default();
+        };
+        let (types, melee) = row.actions.strike_damage(
+            row.foe().and_then(|enemy| enemy.template.as_deref()),
+            struck,
+        );
+        let only = types.len() == 1;
+        Credit {
+            hit: self.strike_words(action, strike),
+            by: Some(row.id).filter(|by| shown_foe(rows, *by)),
+            melee,
+            types: types
+                .into_iter()
+                .map(|damage_type| DamageShare {
+                    damage_type,
+                    amount: only.then_some(amount),
+                })
+                .collect(),
+            ..Credit::default()
+        }
+    }
+
     /// Who damage the DM typed for a player came from (R169): the enemy or lair whose turn it
     /// is, as in the fight log. Nobody on a player's turn, or while the enemy is hidden.
-    pub(super) fn typed_damage_from(&self, recipient: Uuid) -> Option<String> {
+    pub(super) fn typed_damage_from(&self, recipient: Uuid) -> Credit {
+        let by = self.typed_damage_source(recipient);
+        Credit {
+            from: by.and_then(|by| spoken(&self.position.rows, by)),
+            by: by.filter(|by| shown_foe(&self.position.rows, *by)),
+            ..Credit::default()
+        }
+    }
+
+    fn typed_damage_source(&self, recipient: Uuid) -> Option<Uuid> {
         let rows = &self.position.rows;
         let to = player_row(rows, recipient).filter(|_| self.running)?;
         let by = turn_source(rows, self.position.current, to, false)?;
@@ -2907,7 +3072,7 @@ impl Fight {
             Participant::Lair(lair) => self.lair_public(lair),
             _ => false,
         };
-        known.then(|| spoken(rows, by.id))?
+        known.then_some(by.id)
     }
 
     /// Log healing a member offered another member, while the fight runs (R94). A player's
@@ -3158,6 +3323,7 @@ impl Fight {
                     | Edit::ConfirmTemplate { .. }
                     | Edit::SendArea { .. }
                     | Edit::SendSpell { .. }
+                    | Edit::MarkEnemy { .. }
                     | Edit::AnswerCall { .. }
                     | Edit::Cast { .. }
                     | Edit::LogHp { .. }
@@ -3170,6 +3336,9 @@ impl Fight {
         let old_separate = self.separate(actor);
         let was_running = self.running;
         let previous = self.current().cloned();
+        let order: Vec<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
+        // Rows whose turns were skipped between the old and the new current row.
+        let mut passed: Vec<Uuid> = vec![];
         let mut phase = Phase::Position;
         let mut wrap = false;
         let mut seconds = 0;
@@ -3391,6 +3560,37 @@ impl Fight {
                     dm: false,
                     nonmagical: false,
                     settled: Vec::new(),
+                });
+            }
+            Edit::MarkEnemy { target, mark } => {
+                let anchor = rows
+                    .iter()
+                    .find(|r| r.player() == Some(actor))
+                    .map(|r| r.id)
+                    .filter(|_| self.running)
+                    .ok_or(Rejection::InvalidInput)?;
+                let enemy = rows
+                    .iter_mut()
+                    .find(|r| r.id == *target && r.guest().is_none())
+                    .and_then(|r| match &mut r.actor {
+                        Participant::Enemy(enemy) if enemy.revealed => Some(enemy),
+                        _ => None,
+                    })
+                    .ok_or(Rejection::InvalidInput)?;
+                // It doesn't add up: a second hit only starts the time again.
+                enemy
+                    .timers
+                    .retain(|t| !(t.fades && t.anchor == Some(anchor) && t.name == mark.label()));
+                if enemy.timers.len() >= MAX_TIMERS {
+                    return Err(Rejection::InvalidInput);
+                }
+                enemy.timers.push(ConditionTimer {
+                    id: Uuid::new_v4(),
+                    name: mark.label().into(),
+                    remaining: 1,
+                    ends: TurnEdge::Start,
+                    anchor: Some(anchor),
+                    fades: true,
                 });
             }
             Edit::QueueDamage { request } => {
@@ -4142,6 +4342,12 @@ impl Fight {
                     .position(|r| Some(r.id) == self.position.current)
                     .ok_or(Rejection::InvalidTransition)?;
                 let (to, wrapped) = next_turn(rows, i);
+                passed.extend(
+                    (1..rows.len())
+                        .map(|k| (i + k) % rows.len())
+                        .take_while(|k| *k != to)
+                        .map(|k| rows[k].id),
+                );
                 wrap = wrapped;
                 if wrap {
                     self.position.round = self
@@ -4335,6 +4541,34 @@ impl Fight {
         self.position.rows.sort_by(turn_order);
         let present: BTreeSet<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
         self.position.spots.retain(|id, _| present.contains(id));
+        // R176: a creature that left the order. What counted its turns counts the turn after it.
+        if matches!(
+            cmd.edit,
+            Edit::Remove { .. } | Edit::Leave | Edit::Submit { .. }
+        ) {
+            self.position.move_anchors(
+                &order,
+                previous.as_ref().filter(|_| was_running).map(|r| r.id),
+            );
+            // It had the turn: the order goes on from its place, not from the top.
+            if let Some(gone) = previous
+                .as_ref()
+                .filter(|r| was_running && !present.contains(&r.id))
+                && let Some((to, over, skipped)) = self.position.turn_after(&order, gone.id)
+            {
+                wrap = over;
+                if wrap {
+                    self.position.round = self
+                        .position
+                        .round
+                        .checked_add(1)
+                        .ok_or(Rejection::InvalidInput)?;
+                }
+                self.position.current = Some(to);
+                passed = skipped;
+                phase = Phase::Step;
+            }
+        }
         if self.current().is_none() {
             self.position.current = if self.running {
                 self.position.rows.first().map(|r| r.id)
@@ -4380,11 +4614,13 @@ impl Fight {
                         TurnEdge::End => ended,
                     };
                     let mut spent = rounds;
-                    if edge == Some(anchor) {
+                    // R176: a fallen creature's place in the order still counts for the others.
+                    if edge == Some(anchor) || anchor != own && passed.contains(&anchor) {
                         spent = spent.saturating_add(1);
                     }
                     timer.remaining = timer.remaining.saturating_sub(spent);
                 }
+                enemy.timers.retain(|t| t.remaining > 0 || !t.fades);
             }
         }
         // Templates follow their caster: they go when the caster's row goes, when the
@@ -4444,6 +4680,11 @@ impl Fight {
             };
             let to = self.current().map(|r| r.key(member));
             let from = previous.as_ref().map(|r| r.key(member));
+            let skipped = (passed.iter())
+                .filter_map(|id| self.position.rows.iter().find(|r| r.id == *id))
+                .filter(|r| r.foe().is_some_and(|enemy| enemy.revealed))
+                .map(|r| r.key(member))
+                .collect();
             let separate = self.separate(member);
             if old
                 && new
@@ -4466,6 +4707,7 @@ impl Fight {
                         seconds,
                         rounds,
                         separate,
+                        passed: skipped,
                     },
                 },
             ));
