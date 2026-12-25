@@ -61,9 +61,10 @@ const effectControls = (() => {
     return total;
   }
   /** The stat changes as a party buff offer carries them. */
-  // R104: conditions a buff spell can put on its target (BuffCondition on the wire), and the
-  // name the target's effect takes, so the sheet shows the condition and shares it.
-  const BUFF_CONDITIONS = {invisible: "Invisible"};
+  // R104, R189: conditions a buff spell or the DM can put on a target (BuffCondition on the
+  // wire), and the name the target's effect takes, so the sheet shows the condition and shares it.
+  const BUFF_CONDITIONS = Object.fromEntries(["Invisible", "Blinded", "Charmed", "Deafened", "Frightened", "Grappled", "Incapacitated",
+    "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"].map(name => [name.toLowerCase(), name]));
   function buffCondition(value) {
     const key = String(value || "").trim().toLowerCase();
     return Object.hasOwn(BUFF_CONDITIONS, key) ? key : null;

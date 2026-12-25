@@ -184,6 +184,11 @@ pub enum ActionEdit {
     Record {
         action: ActionInput,
     },
+    /// R185: how many uses of Legendary Resistance are gone. A number, so a click that is sent
+    /// twice spends one.
+    Resist {
+        used: u32,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -346,7 +351,27 @@ pub(super) struct Actions {
     legendary_max: u32,
     legendary_left: u32,
     legendary_reset: Reset,
+    /// Uses of Legendary Resistance spent today.
+    #[serde(skip_serializing_if = "is_zero")]
+    resisted: u32,
     history: Vec<Recorded>,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// "Legendary Resistance (3/Day)" or "(3/Day, or 4/Day in Lair)": the first number.
+fn legendary_resistance(snapshot: Option<&Snapshot>) -> Option<u32> {
+    let name = &snapshot?
+        .monster
+        .stats
+        .traits
+        .iter()
+        .find(|entry| entry.name.starts_with("Legendary Resistance"))?
+        .name;
+    let count = name.split_once('(')?.1.split_once('/')?.0;
+    count.trim().parse().ok().filter(|uses| *uses > 0)
 }
 
 impl Default for Actions {
@@ -361,6 +386,7 @@ impl Default for Actions {
             legendary_max: 0,
             legendary_left: 0,
             legendary_reset: Reset::Start,
+            resisted: 0,
             history: vec![],
         }
     }
@@ -603,6 +629,8 @@ impl Actions {
             "action":self.action, "bonus":self.bonus, "reaction":self.reaction,
             "legendary_max":self.legendary_max, "legendary_left":self.legendary_left,
             "legendary_reset":self.legendary_reset,
+            "resistance":legendary_resistance(snapshot).map(|max| json!({
+                "max":max, "left":max.saturating_sub(self.resisted)})),
             "history":self.history.iter().rev().take(20).collect::<Vec<_>>(),
         })
     }
@@ -658,7 +686,24 @@ impl Actions {
         Ok(())
     }
 
+    pub(super) fn without_history(mut self) -> Self {
+        self.history.clear();
+        self
+    }
+
+    /// R193: budgets and counters as they were, keeping what has been recorded or added since.
+    pub(super) fn rewind(&mut self, was: &Self) {
+        *self = Self {
+            manual: std::mem::take(&mut self.manual),
+            policies: std::mem::take(&mut self.policies),
+            history: std::mem::take(&mut self.history),
+            resisted: self.resisted,
+            ..was.clone()
+        };
+    }
+
     pub(super) fn duplicate(&mut self) {
+        self.resisted = 0;
         self.history.clear();
         for counter in self.counters.values_mut() {
             counter.queued = None;
@@ -775,6 +820,12 @@ impl Actions {
                     return Err(invalid);
                 }
                 counter.queued = *roll;
+            }
+            ActionEdit::Resist { used } => {
+                if legendary_resistance(snapshot).is_none_or(|max| *used > max) {
+                    return Err(invalid);
+                }
+                self.resisted = *used;
             }
             ActionEdit::Record { action } => {
                 self.record(snapshot, action, round, current, targets)?

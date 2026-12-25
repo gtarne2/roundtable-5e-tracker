@@ -40,7 +40,7 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   assert.equal(await crits(page),"full");
   // R231: the one switch for reminders becomes the ticks it covered.
   await store(KEY,{turnReminders:false,profiles:true});
-  assert.deepEqual(await settings(["remindRegen","remindSaves","remindFree","remindEnded","remindTurnRules","remindAreas","remindConcentration"]),["remindAreas","remindConcentration"]);
+  assert.deepEqual(await settings(["remindRegen","remindSaves","remindFree","remindEnded","remindTurnRules","remindRecharge","remindLegendary","remindHits","remindOver","remindDowned","remindAreas","remindConcentration"]),["remindAreas","remindConcentration"]);
 
   await store(KEY,{focusedScreen:false,tokenBloodied:true,profiles:true});
   await page.locator("#dm-settings-open").click();

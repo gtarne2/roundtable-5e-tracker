@@ -61,9 +61,10 @@ const partyInitiative = (() => {
       const prior = previous.object[previous.key], value = object[key];
       if (JSON.stringify(prior) !== JSON.stringify(value)) changes.push({id,prior,value});
     }
-    if (changes.length) after.progress.partyClock.repair = {id:crypto.randomUUID(),changes};
+    if (changes.length) after.progress.partyClock.repair = {id:crypto.randomUUID(),turn:turnOf(after.progress),changes};
   }
 
+  const turnOf = progress => progress.round + "/" + progress.current;
   function repair(state, id) {
     const clock = state.progress?.partyClock;
     if (!clock?.repair || clock.repair.id !== id) return false;
@@ -86,6 +87,9 @@ const partyInitiative = (() => {
     progress.partyClock ||= {key, solo:{current:progress.current, round:progress.round, active:progress.active !== false}};
     Object.assign(progress.partyClock, {encounter:tick.encounter_id, separate:tick.separate});
     progress.active = true;
+    // R193: the DM took back Next Turn. Only what that same turn changed here goes back.
+    const undo = tick.undo && progress.partyClock.repair;
+    if (undo && undo.turn === turnOf(progress)) repair(state, undo.id);
     progress.round = tick.wrap ? tick.round - 1 : tick.round;
     if (tick.phase === "step" || tick.phase === "enter")
       encounterTracker.enterTurn(state, tick.phase === "step" ? tick.from : null, tick.to, tick.wrap, tick.passed);

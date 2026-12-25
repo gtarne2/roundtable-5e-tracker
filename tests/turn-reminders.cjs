@@ -194,7 +194,7 @@ module.exports = async function turnReminderScreen({launch, pageFor, open, api})
 
   // At 0 HP the troll keeps its turn. With every tick off (R231), only that question remains.
   await next("Wolf");
-  await page.evaluate(() => ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules"].forEach(tick => dmSettings.set(tick, false)));
+  await page.evaluate(() => ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules", "remindRecharge", "remindLegendary", "remindHits", "remindOver", "remindDowned"].forEach(tick => dmSettings.set(tick, false)));
   await hurt("Troll", 100, "slashing");
   await page.locator(".dm-turn").filter({hasText: "Regenerates on its turn"}).waitFor();
   await next("Troll");
@@ -206,7 +206,7 @@ module.exports = async function turnReminderScreen({launch, pageFor, open, api})
 
   // Web on the map: the save as a creature starts its turn there, then the way out. The spell
   // areas and the caster are put into the room's answers, as a player and Owlbear would.
-  await page.evaluate(() => ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules"].forEach(tick => dmSettings.set(tick, true)));
+  await page.evaluate(() => ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules", "remindRecharge", "remindLegendary", "remindHits", "remindOver", "remindDowned"].forEach(tick => dmSettings.set(tick, true)));
   const caster = "00000000-0000-4000-8000-000000000001";
   const area = (id, spell, inside, extra) => ({id, spell, shape: "cube", size: 20, lasts: "concentration", member_id: caster, inside, ...extra});
   let templates = [area("web", "Web", [wolf], {damage: "2d4", damage_type: "fire", save: {ability: "dexterity", dc: 30, on_success: "none"}})];

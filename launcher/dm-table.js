@@ -1,6 +1,6 @@
 // Table tools beside initiative: reaction calls to players (R82), damage from lasting spell
 // areas (R84), encounter difficulty (R85) and the end-of-fight recap (R86).
-function setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, addCondition, conditionsOf}) {
+function setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, resistance, resistLabel, resist, addCondition, conditionsOf}) {
   const el = id => document.getElementById(id);
   const make = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -179,7 +179,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
   const lasting = () => (room.combat.templates || []).filter(t => t.lasts !== "turn" && !t.anchor && (hurts(t) || !ruleOf(t).unread));
   let turnRow = null, turn = null, seen = new Map(), hit = new Map();
   const prompts = [];
-  let jumped = false;
+  let jumped = false, undone = false;
   function watchZones() {
     const board = room.combat;
     const templates = lasting();
@@ -193,16 +193,17 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
       seen = new Map();
       hit = new Map();
       prompts.length = 0;
+      // R193: a turn the DM took back was asked about when it first came.
       if (key) for (const t of templates) {
         const inside = new Set(t.inside || []), {edges} = ruleOf(t);
         seen.set(t.id, inside);
         // Once a turn: a creature that walked in on its turn was asked then.
         if (before?.enemy && edges.includes("end") && inside.has(before.id) && !asked.get(t.id)?.has(before.id)) prompt(t, before, "ended its turn in", false);
         const current = board.rows.find(r => r.id === board.current);
-        if (current?.enemy && edges.includes("start") && inside.has(current.id)) prompt(t, current, "starts its turn in");
+        if (!undone && current?.enemy && edges.includes("start") && inside.has(current.id)) prompt(t, current, "starts its turn in");
       }
     }
-    jumped = false;
+    jumped = undone = false;
     if (!key) return;
     for (const t of templates) {
       if (!Array.isArray(t.inside)) continue;
@@ -277,7 +278,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
   function renderZones() {
     const templates = lasting();
     const board = room.combat;
-    const key = JSON.stringify([templates, dmSettings.get("assistDefault"), prompts.map(p => [p.id, p.queued, ruleOf(p.template).from.length]), templates.map(t => ruleOf(t).from.length), board.rows.map(r => [r.id, shownName(r), prompts.length && r.enemy ? conditionsOf(r.enemy) : 0])]);
+    const key = JSON.stringify([templates, dmSettings.get("assistDefault"), prompts.map(p => [p.id, p.queued, ruleOf(p.template).from.length]), templates.map(t => ruleOf(t).from.length), board.rows.map(r => [r.id, shownName(r), prompts.length && r.actions?.resistance?.left, prompts.length && r.enemy ? conditionsOf(r.enemy) : 0])]);
     if (key === zonesKey) return;
     zonesKey = key;
     el("dm-zones").hidden = !templates.length;
@@ -304,14 +305,19 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
         const bonus = p.template.save && row ? saveBonus(row, p.template.save.ability) : null;
         if (bonus !== null) actions.append(button("Roll it", () => {
           const rules = saveRules(live() || row, p.template.save.ability, true);
-          if (rules.fail) return fail(" is " + rules.fail + " and fails the save");
+          const left = resistance(live() || row)?.left;
+          if (rules.fail && !left) return fail(" is " + rules.fail + " and fails the save");
+          if (rules.fail) { status.textContent = rowName(p.row) + " is " + rules.fail + " and fails the save."; return; }
           const roll = monsterAssist.rollSave(rules), total = roll.d20 + bonus, dc = p.template.save.dc;
           const said = " rolled " + monsterAssist.saveDie(roll) + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
+          // R185: with Legendary Resistance left the DM decides, so the prompt stays.
+          if (total < dc && left) { status.textContent = rowName(p.row) + said + " and failed."; return; }
           if (total < dc) return fail(said + " and failed");
           drop();
           status.textContent = rowName(p.row) + said + " and saved.";
         }, "dm-primary"));
         actions.append(button("Saved", drop), button(adds.length ? "Failed: " + adds.join(", ") : "Failed", () => fail()));
+        if (resistance(row)?.left) actions.append(button(resistLabel(row), async () => { if (await resist(live() || row)) drop(); }));
       }
       box.append(actions);
       items.push(box);
@@ -468,7 +474,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
     callForm,
     difficultyOf: difficulty,
     // The DM changed whose turn it is, or loaded or started a fight: no turn ended.
-    jump() { jumped = true; },
+    jump(back = false) { jumped = true; undone = back; },
     render(state) {
       room = state;
       if (!room?.combat || room.ended) return;

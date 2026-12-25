@@ -286,6 +286,11 @@ const logHp = (healing, amount) => {
 // Offers. Damage and healing apply by themselves with Undo; the rest wait for a tap.
 let settling = false;
 const AUTO = ["damage", "healing", "temporary_hp", "inspiration"];
+// R189: a condition from the DM needs no answer either.
+const sentCondition = offer => offer.effect.kind === "buff" && offer.sender === view.dm_id && offer.effect.amount.condition ? title(offer.effect.amount.condition) : "";
+const automatic = offer => AUTO.includes(offer.effect.kind) || Boolean(sentCondition(offer));
+// The escape DC that came with a condition, while the DM still holds it there.
+const escapeDc = name => (view?.offers || []).find(o => o.recipient === view.self_id && o.status === "accepted" && sentCondition(o) === name)?.effect.amount.escape_dc;
 const member = id => view?.members?.find(m => m.member_id === id);
 const from = offer => {
   // R169: the attacker, when the room knows it.
@@ -318,14 +323,22 @@ function applyOffer(offer) {
   if (kind === "damage") takeDamage(amount, from(offer), offer.hit);
   else if (kind === "healing") change(from(offer) + ": healed " + amount, who => mend(who, amount));
   else if (kind === "temporary_hp") change(from(offer) + ": " + amount + " temporary HP", who => { who.temp = Math.max(who.temp, amount); });
-  else if (kind === "inspiration") { update(who => who.inspiration = true); notice("The DM gives you Heroic Inspiration."); }
+  else if (sentCondition(offer)) {
+    const name = sentCondition(offer), dc = amount.escape_dc;
+    update(who => {
+      who.conditions = [...new Set([...who.conditions, name])];
+      if (/^(Incapacitated|Paralyzed|Petrified|Stunned|Unconscious)$/.test(name)) who.concentration = "";
+      return true;
+    });
+    notice("You are " + name + "." + (dc ? " Escape DC " + dc + ": use your action for an Athletics or Acrobatics check." : ""));
+  } else if (kind === "inspiration") { update(who => who.inspiration = true); notice("The DM gives you Heroic Inspiration."); }
 }
 async function settle() {
   if (settling) return;
   settling = true;
   settleReturns();
   try {
-    for (const offer of incoming()) if (AUTO.includes(offer.effect.kind)) await accept(offer, () => applyOffer(offer));
+    for (const offer of incoming()) if (automatic(offer)) await accept(offer, () => applyOffer(offer));
   } catch {} // The offer stays open, and the next poll tries again.
   finally { settling = false; }
 }
@@ -349,6 +362,17 @@ function giveBack(who, offer) {
   who.takenBack = [...who.takenBack, offer.offer_id].slice(-100);
 }
 function settleReturns() {
+  for (const offer of view?.offers || []) {
+    const name = offer.recipient === view.self_id && offer.status === "ended" && sentCondition(offer);
+    if (!name || !me.received[offer.offer_id] || me.takenBack.includes(offer.offer_id)) continue;
+    const had = me.conditions.includes(name);
+    update(who => {
+      who.conditions = who.conditions.filter(other => other !== name);
+      who.takenBack = [...who.takenBack, offer.offer_id].slice(-100);
+      return true;
+    });
+    if (had) notice("You are no longer " + name + ".");
+  }
   for (const offer of returned(me)) {
     if (offer.sender !== view.dm_id || !["damage", "healing"].includes(offer.effect.kind)) continue;
     let text = "";
@@ -444,7 +468,7 @@ function render() {
   $("me-hp").querySelector("b").textContent = me.hp;
   $("me-max").textContent = me.max ? " / " + me.max : "";
   $("me-temp").textContent = me.temp ? "+" + me.temp + " temp" : "";
-  const status = [me.ac != null && "AC " + me.ac, me.inspiration && "Inspired", me.concentration && "Concentrating on " + me.concentration, ...me.conditions].filter(Boolean).join(" · ");
+  const status = [me.ac != null && "AC " + me.ac, me.inspiration && "Inspired", me.concentration && "Concentrating on " + me.concentration, ...me.conditions.map(name => name + (escapeDc(name) ? " (escape DC " + escapeDc(name) + ")" : ""))].filter(Boolean).join(" · ");
   // Left alone while it says the same, so an open rules card stays open.
   if ($("me-status").textContent !== status) $("me-status").textContent = status;
   $("death").hidden = me.hp > 0;
@@ -539,7 +563,7 @@ function describeBuff(buff) {
   return parts.join(", ");
 }
 function renderPrompts(combat) {
-  const offers = incoming().filter(offer => !AUTO.includes(offer.effect.kind));
+  const offers = incoming().filter(offer => !automatic(offer));
   const reversals = returned(me);
   const calls = (combat?.calls || []).filter(call => !call.answer);
   const saves = (combat?.save_calls || []).filter(call => !call.answer);

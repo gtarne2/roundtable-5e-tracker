@@ -174,6 +174,9 @@ pub struct StatBuff {
     /// die or Death Ward.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<BuffMark>,
+    /// R189: the DC to escape a condition the DM sent, such as a crocodile's grapple.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escape_dc: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,11 +200,25 @@ pub enum MarkKind {
     Aid,
 }
 
-/// R104: conditions a buff spell can put on its target.
+/// Conditions one side can put on a player's sheet: a buff spell's invisible (R104), and any of
+/// the rules' conditions from the DM (R189).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BuffCondition {
     Invisible,
+    Blinded,
+    Charmed,
+    Deafened,
+    Frightened,
+    Grappled,
+    Incapacitated,
+    Paralyzed,
+    Petrified,
+    Poisoned,
+    Prone,
+    Restrained,
+    Stunned,
+    Unconscious,
 }
 
 impl StatBuff {
@@ -221,6 +238,7 @@ impl StatBuff {
                 }
                 _ => mark.value.is_none(),
             })
+            && self.escape_dc.is_none_or(|dc| (1..=40).contains(&dc))
     }
 }
 

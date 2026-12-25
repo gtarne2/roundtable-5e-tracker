@@ -55,7 +55,7 @@ const dmSettings = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY));
     // Before R231 one switch covered most reminders.
-    if (stored?.turnReminders === false) for (const name of ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules"]) values[name] = false;
+    if (stored?.turnReminders === false) for (const name of ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules", "remindRecharge", "remindLegendary", "remindHits", "remindOver", "remindDowned"]) values[name] = false;
     delete stored?.turnReminders;
     if (stored) Object.assign(values, stored);
   } catch {}

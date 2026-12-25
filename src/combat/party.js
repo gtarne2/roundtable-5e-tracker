@@ -221,7 +221,8 @@ function initiativeWriter(request) {
           progress.effects.push({id: ++progress.sequence, name: condition ? effectControls.conditionName(condition) : offer.source, target: "owner",
             category: condition ? "condition" : "effect", kind: seconds ? "seconds" : "manual", remaining: seconds,
             ...(mods ? {mods} : {}), ...(condition ? {condition} : {}), ...(mark ? {mark} : {}), partyOffer: offer_id,
-            notes: (condition ? effectControls.conditionNote(condition, mods, mark ? "" : "greater") + " · " + offer.source : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · "))
+            notes: (condition && offer.sender === view?.dm_id ? ["From the DM", fromDm(buff)].filter(Boolean).join(" · ")
+              : condition ? effectControls.conditionNote(condition, mods, mark ? "" : "greater") + " · " + offer.source : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · "))
               + (sender ? " · From " + sender.name : "")});
           previewEncounter.log(draft, "action", "Received " + offer.source + (sender ? " from " + sender.name : ""));
           return "applying " + offer.source;
@@ -338,6 +339,8 @@ function initiativeWriter(request) {
     notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : ""),
       null, partyInitiative.untilMyTurnEnds());
   }
+  // R189: what a condition from the DM asks of the player.
+  const fromDm = buff => buff.escape_dc ? "Escape DC " + buff.escape_dc + ": use your action for an Athletics or Acrobatics check" : "";
   function notice(text, undoState = null, expired = null) {
     // The Undo is bound to the history entry that was latest when the notice appeared (R118).
     notices.push({id: crypto.randomUUID(), text, expired, undoState, undoId: undoState ? previewEncounter.undoEntry()?.id : null});
@@ -652,7 +655,11 @@ function initiativeWriter(request) {
         setBusy(true);
         decide(state.room_id, buff, "apply")
           .then(() => {
-            if (buff.effect.kind !== "inspiration") return;
+            if (buff.effect.kind === "buff") {
+              const name = buff.sender === state.dm_id && effectControls.conditionName(buff.effect.amount.condition);
+              if (name) notice("You are " + name + "." + (buff.effect.amount.escape_dc ? " " + fromDm(buff.effect.amount) + "." : ""), null, partyInitiative.untilMyTurnEnds());
+              return;
+            }
             const text = "The DM gave you " + characterTrackers.inspirationName(previewEncounter.current()) + ".";
             notice(text, null, partyInitiative.untilMyTurnEnds());
             document.getElementById("encounter-status").textContent = text;
@@ -712,6 +719,8 @@ function initiativeWriter(request) {
           return true;
         }, {undo: false, rebase: remove});
         if (result !== "durable") throw new Error("Could not save the ended grant. Retrying.");
+        const cleared = offer.sender === state.dm_id && offer.effect.kind === "buff" && effectControls.conditionName(offer.effect.amount.condition);
+        if (cleared) { notice("You are no longer " + cleared + "."); renderRail(state, state.offers || [], state.members || []); }
       }, true);
     }
     const entries = Object.entries(previewEncounter.delivery().outbox || {})
