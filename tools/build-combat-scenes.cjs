@@ -39,11 +39,6 @@ function potionArchway() {
   return require("../concepts/potion-archway/integrate.cjs")(sceneClientScripts(), read("src/scenes/potion-archway.js"));
 }
 
-// The version from before R131, for comparing the two. Delete with concepts/potion-archway/original.
-function potionArchwayOriginal() {
-  return require("../concepts/potion-archway/original/integrate.cjs")(sceneClientScripts(), read("concepts/potion-archway/original/scene.js"));
-}
-
 const sceneContract = () => read("src/scenes/contract.js");
 const sceneClientScripts = () => [sceneContract(), read("src/scenes/controller.js"), read("src/combat/rule-words.js")];
 
@@ -51,7 +46,6 @@ function buildScenes(additionalScenes = []) {
   const scenes = [
     {id:"wishing-pool", name:"Wishing Pool", html:poolScene("wishing-pool")},
     {id:"potion-archway", name:"Potion Archway", html:potionArchway(), letters:true},
-    {id:"potion-archway-original", name:"Potion Archway (original)", html:potionArchwayOriginal(), letters:true},
     {id:"skywell", name:"Skywell", html:poolScene("skywell"), letters:true},
     ...additionalScenes
   ].map(({id,name,html,letters}) => ({id,name,html:Buffer.from(html).toString("base64"), ...(letters ? {letters:true} : {})}));
@@ -67,5 +61,4 @@ if (require.main === module) {
   fs.mkdirSync(dir, {recursive:true});
   fs.writeFileSync(path.join(dir, "combat-scenes.html"), buildScenes());
   fs.writeFileSync(path.join(dir, "potion-archway.html"), potionArchway());
-  fs.writeFileSync(path.join(dir, "potion-archway-original.html"), potionArchwayOriginal());
 }
