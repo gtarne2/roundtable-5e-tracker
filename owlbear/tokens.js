@@ -494,29 +494,26 @@ async function orderMarkers(tokens) {
   });
 }
 
-// R139: names shrink with the map down to this many screen pixels, which a projector still shows.
-const NAME_MIN_PX = 14;
 // Bump when the look or place of names or HP bars changes, so ones already on a map are redrawn.
-const LOOK = 2;
+const LOOK = 3;
 
 /**
- * Name label size in scene units, so it reads the same on any grid. Without a minimum view scale
- * Owlbear never draws a label below its 100% zoom size, so on a zoomed-out map names dwarf tokens.
+ * R162: name label sizes. Owlbear draws a label at a fixed size on screen when the map is zoomed
+ * out, whatever the grid, so these are screen pixels and not parts of a cell. 14 px still reads
+ * on a projector.
  */
-function labelMetrics(dpi) {
-  const fontSize = dpi * 0.18;
-  return { fontSize, padding: dpi * 0.03, minViewScale: Math.min(1, NAME_MIN_PX / fontSize) };
-}
+const NAME_STYLE = { fontSize: 14, padding: 3, wrapWidth: 130 };
+// How far a label may grow against the map to keep its screen size. Past this, on a map zoomed out
+// so far that the text would be taller than this part of a cell, it shrinks with the map.
+const NAME_MAX_CELL = 0.4;
 
 /**
  * R104: a long name wraps onto more lines rather than spreading over the next token. Returns
  * the label width to set, or null for one line.
  */
-function labelWrap(text, size, dpi) {
-  const m = labelMetrics(dpi);
-  const width = Math.max(size, dpi) * 1.6;
-  const perLine = Math.max(6, Math.floor((width - m.padding * 2) / (m.fontSize * 0.56)));
-  return String(text).length <= perLine ? null : width;
+function labelWrap(text) {
+  const perLine = Math.floor((NAME_STYLE.wrapWidth - NAME_STYLE.padding * 2) / (NAME_STYLE.fontSize * 0.56));
+  return String(text).length <= perLine ? null : NAME_STYLE.wrapWidth;
 }
 
 /** The name a linked token shows: the tracker's for tokens we placed, the token's own otherwise. */
@@ -527,19 +524,21 @@ function nameFor(token, row, room) {
 
 function buildName(token, text, dpi) {
   const { centre, size } = tokenFrame(token, dpi);
-  const m = labelMetrics(dpi);
-  const width = labelWrap(text, size, dpi);
+  const width = labelWrap(text);
   let label = buildLabel();
   if (width) label = label.width(width);
   return label
     .plainText(text)
-    .fontSize(m.fontSize)
-    .padding(m.padding)
+    .fontSize(NAME_STYLE.fontSize)
+    .padding(NAME_STYLE.padding)
     .lineHeight(1.25)
     .fontWeight(700)
     .backgroundColor("#1b1f27")
     .backgroundOpacity(0.85)
-    .minViewScale(m.minViewScale)
+    .cornerRadius(5)
+    // View scale is the label's size against the map: at 1 or more it grows with a zoomed-in map.
+    .minViewScale(1)
+    .maxViewScale(Math.max(1, (dpi * NAME_MAX_CELL) / NAME_STYLE.fontSize))
     // The pointer points up at the token, so the label hangs down from its bottom edge and grows
     // away from the token (and its HP bar) when the map is zoomed out.
     .pointerDirection("UP")

@@ -1,6 +1,6 @@
 # Current development handoff
 
-**Combined update of 2026-12-24** — R154 to R159 and R161 (PRs #78, #80 to #85) are merged into `dev` together, on top of R160 (#86). The entries below were written on their own branches, so their branch names and "next free requirement" lines are out of date. Owlbear extension 0.22.0. **Next** — Grant tests on Windows, starting with Room → Smart TV. Next free requirement: R162.
+**Combined update of 2026-12-24** — R154 to R159 and R161 (PRs #78, #80 to #85) are merged into `dev` together, on top of R160 (#86). The entries below were written on their own branches, so their branch names and "next free requirement" lines are out of date. Owlbear extension 0.22.0. **Next** — Grant tests on Windows, starting with Room → Smart TV. Next free requirement: R163.
 
 **Practice fight (R156) on `claude/project-thread-vypifc`, from `dev` eb5504a** — **Try a practice fight** in the Windows launcher and the Mac app opens a DM dashboard on a ready-made fight with played heroes. See [Practice fight](architecture.md#practice-fight). No saved-data or room format change. Checked on Linux with `cargo test --locked`, `node tests/practice.cjs` and `node tests/mac-dm-host.cjs`. The Mac app's first question is now a list, because a Mac dialog holds three buttons; `tests/mac-dialogs.sh` follows it. **Not checked** — the launcher button on a real Windows PC. **Next** — Grant tries it.
 
@@ -40,7 +40,7 @@
 
 **Template box without a map (R140) on `claude/project-thread-jpk4l0`, from `dev` a48a7c0** — The room marks the combat view `map_linked` while the Owlbear bridge asked for the table in the last 15 s (`RoomService::saw_map`); the cast dialog uses it in `openMap` (`src/combat/concentration.js`). Checked with `cargo test` (table_rules) and a Linux rehearsal with a stand-in bridge. **Next** — untried on Windows with real Owlbear; needs a new Windows build, DM and players both.
 
-**Smaller Owlbear names (R139) on `claude/project-thread-ul7186`, from `dev` 9328893** — Token names scale with the map down to 14 screen pixels (`labelMetrics` in `owlbear/tokens.js`, through the label's `minViewScale`). Checked with `node tests/owlbear-tokens.cjs` and a drawn preview. **Next** — Grant checks the size in real Owlbear once it is on `dev`, which publishes the extension.
+**Smaller Owlbear names (R162, replaces R139's sizing) on `claude/project-thread-ul7186`, from `dev` 1002b26** — R139 had no effect on size in real Owlbear: Grant's 2026-12-25 screenshot measured its 27 px label at exactly 27 screen px with a 37 px token. Owlbear keeps a label's screen size when zoomed out, so names are now set in screen pixels (`NAME_STYLE` in `owlbear/tokens.js`). Checked with `node tests/owlbear-tokens.cjs`. **Next** — Grant looks at it in real Owlbear.
 
 **R133, R134, R135 and R137 are together on `dev`** (PRs #59, #60, #62 and #63, merged 2026-12-23). The branch names below are history; start new work from `dev`. The combined build passed the Rust tests, the DM, player and scene browser suites, and the Owlbear checks on Linux. **Next** — Grant tries them in one Windows build. The Mac app is unverified: GitHub had no free Mac machine for the last builds. Next free requirement: R142.
 
