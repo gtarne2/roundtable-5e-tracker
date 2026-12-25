@@ -155,6 +155,9 @@ pub struct CombatSheet {
     pub reference_features: Vec<CombatOption>,
     pub infusion_attacks: std::collections::BTreeMap<String, infusion::InfusionAttack>,
     pub arcane_firearm: bool,
+    /// A feature that brings back spell slots on a short rest, such as Arcane Recovery, and the
+    /// combined slot levels it covers (R224).
+    pub slot_recovery: Option<(&'static str, u32)>,
     pub attacks_per_action: u32,
     pub sneak_attack: Option<String>,
     pub hit_riders: Vec<HitRider>,
@@ -238,6 +241,7 @@ impl CombatSheet {
             infusions: character.infusions.clone(),
             reference_features: Vec::new(),
             infusion_attacks: infusion::attack_bonuses(character),
+            slot_recovery: feature_rules::slot_recovery(character),
             arcane_firearm: false,
             attacks_per_action: feature_rules::attacks_per_action(character),
             sneak_attack: feature_rules::sneak_attack(character),

@@ -101,6 +101,7 @@ async function main() {
     await join.getByLabel("Character name").fill(name);
     await join.getByLabel("Max HP").fill(String(max));
     await join.getByLabel("AC (optional)").fill(String(ac));
+    await join.getByLabel("Passive Perception (optional)").fill("13");
     return tab;
   };
   const shot = (tab, name) => shots && tab.screenshot({path: path.join(shots, name + ".png")});
@@ -117,6 +118,7 @@ async function main() {
   const vitals = async name => (await dm.state()).members.find(m => m.name === name)?.inspection?.vitals;
   await until("the DM sees Mira's HP", async () => (await vitals("Mira"))?.current_hp === 31);
   assert.equal((await vitals("Mira")).effective_ac, 16);
+  assert.equal((await vitals("Mira")).passive_perception, 13);
 
   // A fight with one hidden creature.
   const enemy = (name, score, hp, max, extra = {}) => dm.edit({kind: "enemy", id: null, score, enemy: {name, alias: name, revealed: true, hp, max_hp: max, ac: 13, conditions: "", notes: "", ...extra}});

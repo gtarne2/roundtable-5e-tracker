@@ -125,7 +125,13 @@ pub enum Effect {
     Rest(RestKind),
     /// The DM awards Heroic Inspiration. The sheet marks it without asking (R117).
     Inspiration,
+    /// R223: game seconds that pass outside a fight. Each sheet counts down its timed effects
+    /// without asking.
+    Time(NonZeroU32),
 }
+
+/// The most time one [`Effect::Time`] can pass: a day.
+pub const MAX_TIME: u32 = 86_400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -400,6 +406,11 @@ pub struct Vitals {
     /// R117: the character has Heroic Inspiration. Left out when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inspiration: bool,
+    /// R221: what a DM checks in secret, so they needn't ask the table and give it away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passive_perception: Option<i32>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub saves: BTreeMap<String, i32>,
 }
 
 /// R89: a dying character's death saving throws, as the sheet counts them.

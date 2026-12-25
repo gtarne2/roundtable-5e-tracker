@@ -97,7 +97,7 @@
     <section id="dm-settings-screen" class="settings-page" role="tabpanel" aria-labelledby="dm-settings-tab-screen">
       <fieldset class="dm-settings-group">
         <legend>Dashboard</legend>
-        <label><input type="checkbox" id="dm-show-ac" checked> Show AC in overview</label>
+        <label><input type="checkbox" id="dm-show-ac" checked> Show AC, passive Perception and saves in overview</label>
         <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
         <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
         <label><input type="checkbox" data-dm-setting="openMore"> Keep "More options" sections open</label>
@@ -187,7 +187,7 @@
     <div id="dm-empty" class="dm-empty" role="status">Waiting for players to join.</div>
     <p class="dm-hint" id="dm-join-hint">Use <strong>Copy invite</strong> above and send it to your players. They join from the app with <strong>Join a party</strong>. For a player with a paper sheet, use <strong>Room → Phones and tablets</strong>.</p>
     <div id="dm-party-list" class="dm-party-list"></div>
-    <div id="dm-rest" class="dm-rest" hidden><span class="dm-rest-title">Party rest</span><button type="button" data-party-rest="short" title="Each player's sheet opens its short rest. They spend Hit Dice there."><span class="ri" data-icon="short-rest" aria-hidden="true"></span>Short rest</button><button type="button" data-party-rest="long" title="Each player's sheet opens its long rest."><span class="ri" data-icon="long-rest" aria-hidden="true"></span>Long rest</button><p id="dm-rest-status" class="dm-rest-status" role="status"></p></div>
+    <div id="dm-rest" class="dm-rest" hidden><span class="dm-rest-title">Party rest</span><button type="button" data-party-rest="short" title="Each player's sheet opens its short rest. They spend Hit Dice there."><span class="ri" data-icon="short-rest" aria-hidden="true"></span>Short rest</button><button type="button" data-party-rest="long" title="Each player's sheet opens its long rest."><span class="ri" data-icon="long-rest" aria-hidden="true"></span>Long rest</button><div id="dm-time" class="dm-time"><span class="dm-rest-title">Time passes</span><button type="button" data-pass-time="600">10 min</button><button type="button" data-pass-time="3600">1 hour</button><button type="button" data-pass-time="28800">8 hours</button></div><p id="dm-rest-status" class="dm-rest-status" role="status"></p></div>
     <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
       <div class="dm-owlbear-head"><h3 id="dm-owlbear-heading">Owlbear Rodeo</h3><span id="dm-owlbear-state" class="dm-owlbear-state" role="status"></span></div>
       <p class="dm-owlbear-code"><span>Pairing code</span> <strong id="dm-owlbear-code"></strong></p>
@@ -267,6 +267,7 @@
         <div class="dm-toolbar" role="group" aria-label="More enemy options">
           <button data-edit="duplicate"><svg class="icon" aria-hidden="true"><use href="#gi-files"/></svg><span>Duplicate</span></button>
           <button data-edit="group"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg><span>Group initiative by name</span></button>
+          <button data-edit="together" hidden title="Monsters of one kind on the same initiative share a turn, so one press of Next Turn covers them all"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg><span class="dm-label">Give each its own turn</span></button>
           <button data-edit="add_lair" title="A turn on initiative 20 (after ties) for the selected enemy's lair, or a blank one to note what the lair does"><svg class="icon" aria-hidden="true"><use href="#gi-dragon-head"/></svg><span class="dm-label">Add lair turn</span></button>
           <button data-edit="remove" class="dm-danger-quiet"><svg class="icon" aria-hidden="true"><use href="#gi-skull-crossed-bones"/></svg><span class="dm-label">Remove enemy</span></button>
         </div>
@@ -550,6 +551,7 @@
   <label id="dm-guest-hp">HP <input type="number" name="hp" min="0" max="999999"></label>
   <label>Max HP <input type="number" name="max_hp" min="1" max="999999" placeholder="Blank if they track it"></label>
   <label>AC <input type="number" name="ac" min="0" max="99" placeholder="Optional"></label>
+  <label>Passive Perception <input type="number" name="passive_perception" min="0" max="99" placeholder="Optional"></label>
   <div class="dm-dialog-actions"><button class="dm-primary" id="dm-guest-submit"><span>Add player</span></button><button type="button" id="dm-guest-cancel">Cancel</button><button type="button" id="dm-guest-out" class="dm-danger" hidden></button></div>
   <p role="status"></p>
 </form></dialog>

@@ -306,6 +306,19 @@ fn timed_enemy_conditions_count_down_by_turn() {
         json!({"kind":"advance","amount":1,"rounds":true}),
     );
     assert_eq!(remaining(&service), vec![0, 0]);
+    // R223: time between fights counts too, in game time only.
+    let slowed = json!({"kind":"add_timer","id":wolves[0],"timer":{"id":Uuid::new_v4(),"name":"Slowed","remaining":101,"ends":"end"}});
+    edit(&mut service, room, HOST, slowed);
+    edit(&mut service, room, HOST, json!({"kind":"end"}));
+    let idle = json!({"kind":"advance","amount":1,"rounds":true});
+    assert!(try_edit(&mut service, room, HOST, idle).is_err());
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"advance","amount":600,"rounds":false}),
+    );
+    assert_eq!(remaining(&service), vec![0, 0, 1]);
     // Ended timers stay until the DM clears them.
     edit(
         &mut service,
@@ -313,7 +326,7 @@ fn timed_enemy_conditions_count_down_by_turn() {
         HOST,
         json!({"kind":"remove_timer","id":wolves[0],"timer":poisoned}),
     );
-    assert_eq!(remaining(&service), vec![0]);
+    assert_eq!(remaining(&service), vec![0, 1]);
     assert!(
         try_edit(
             &mut service,
@@ -851,7 +864,7 @@ fn table_rules_belong_to_the_room() {
     room_with_wolves(&mut service, room);
     let revision = board(&service, room)["revision"].clone();
     assert!(board(&service, room)["rules"].is_null());
-    let mut set = |service: &mut RoomService, who, rules: Value| {
+    let set = |service: &mut RoomService, who, rules: Value| {
         let rules = serde_json::from_value(rules).unwrap();
         service.execute(who, &command(room, SetRules { rules }))
     };
@@ -872,12 +885,19 @@ fn table_rules_belong_to_the_room() {
     assert_eq!(seen(&service, HOST), json!({"crits":"full"}));
 }
 
+/// R220: the wolves act one by one, not together.
+fn take_turns_apart(service: &mut RoomService, room: Uuid, wolf: &Value) {
+    let split = json!({"kind":"together","id":wolf,"together":false});
+    edit(service, room, HOST, split);
+}
+
 /// R176: an effect that ends on a creature's turn still ends once that creature is down or gone.
 #[test]
 fn timers_outlive_the_creature_whose_turns_they_count() {
     let (_db, mut service) = open();
     let room = Uuid::new_v4();
     let (wolves, wren) = room_with_wolves(&mut service, room);
+    take_turns_apart(&mut service, room, &wolves[0]);
     let add = |id: &Value, name: &str, remaining: u32, ends: &str, anchor: &Value| json!({"kind":"add_timer","id":id,"timer":{"id":Uuid::new_v4(),"name":name,"remaining":remaining,"ends":ends,"anchor":anchor}});
     edit(
         &mut service,
@@ -945,6 +965,7 @@ fn a_players_weapon_mastery_marks_an_enemy_until_their_next_turn() {
     let (_db, mut service) = open();
     let room = Uuid::new_v4();
     let (wolves, _) = room_with_wolves(&mut service, room);
+    take_turns_apart(&mut service, room, &wolves[0]);
     let mark =
         |target: &Value, mark: &str| json!({"kind":"mark_enemy","target":target,"mark":mark});
     let names = |service: &RoomService| -> Vec<String> {
@@ -988,6 +1009,7 @@ fn initiative_can_be_rolled_again_every_round() {
     let mut service = RoomService::open(&database.0).unwrap();
     let room = Uuid::new_v4();
     let (wolves, _) = room_with_wolves(&mut service, room);
+    take_turns_apart(&mut service, room, &wolves[0]);
     let own = service.poll(PLAYER, room, 0).unwrap().combat.unwrap();
     let mut rows = own["rows"].as_array().unwrap().iter();
     let mine = rows.find(|r| r["key"] == "owner").unwrap()["id"].clone();

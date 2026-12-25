@@ -251,9 +251,13 @@ fn a_name_is_enough_and_each_name_is_used_once() {
         &mut t.service,
         t.room,
         HOST,
-        json!({"kind":"guest","id":id,"name":"Kit","hp":9,"max_hp":9,"score":3}),
+        json!({"kind":"guest","id":id,"name":"Kit","hp":9,"max_hp":9,"score":3,"passive_perception":13}),
     );
     let kit = row(&view(&t.service, t.room, HOST), &id);
+    // R221: only the DM reads it.
+    assert_eq!(kit["enemy"]["guest"]["passive_perception"], 13);
+    let seen = view(&t.service, t.room, PLAYER).to_string();
+    assert!(!seen.contains("passive_perception"), "{seen}");
     assert_eq!((&kit["score"], &kit["enemy"]["hp"]), (&json!(3), &json!(9)));
 }
 

@@ -108,10 +108,10 @@ function renderRows(table) {
   $("add-all").onclick = () => ask("add", { rows: missing });
   for (const row of rows) {
     const item = document.createElement("li");
-    item.dataset.current = String(row.id === encounter.current);
+    item.dataset.current = String(row.id === encounter.current || Boolean(row.with) && row.with === encounter.current);
     const name = document.createElement("span");
     name.className = "name";
-    name.textContent = rowLabel(row) + (row.down ? " · down" : "");
+    name.textContent = rowLabel(row) + (row.down ? " · down" : "") + (row.stance ? { fled: " · fled", surrendered: " · surrendered", ally: " · ally" }[row.stance] : "");
     name.title = KIND[row.kind] || row.kind;
     const actions = document.createElement("span");
     actions.className = "actions";

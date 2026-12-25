@@ -17,7 +17,14 @@ fn the_sheet_and_dashboard_share_one_palette_block() {
 
 #[test]
 fn palettes_leave_gold_and_status_colours_alone() {
-    for token in ["--gold", "--red", "--green", "--amber", "--crimson", "--teal"] {
+    for token in [
+        "--gold",
+        "--red",
+        "--green",
+        "--amber",
+        "--crimson",
+        "--teal",
+    ] {
         assert!(
             !block(SHEET).contains(&format!("{token}:")),
             "a palette overrides {token}"
@@ -35,7 +42,10 @@ fn every_palette_in_the_pickers_has_styles() {
             .skip(1)
             .map(|rest| &rest[..rest.find('"').unwrap()])
             .collect();
-        assert_eq!(names, ["midnight", "forest", "arcane", "stone", "contrast", "light"]);
+        assert_eq!(
+            names,
+            ["midnight", "forest", "arcane", "stone", "contrast", "light"]
+        );
         for name in &names[1..] {
             assert!(block(SHEET).contains(&format!(":root[data-palette=\"{name}\"]")));
         }
@@ -54,13 +64,21 @@ fn both_pages_apply_the_saved_palette_before_drawing() {
 #[test]
 fn daylight_has_a_generated_section_in_both_sheets() {
     for css in [SHEET, DASHBOARD] {
-        let start = css.find("/* light-palette:start").expect("generated light section");
+        let start = css
+            .find("/* light-palette:start")
+            .expect("generated light section");
         assert!(css[start..].contains("/* light-palette:end */"));
-        assert!(css[..start].contains(":root[data-palette=\"light\"] {"), "hand-set tokens first");
+        assert!(
+            css[..start].contains(":root[data-palette=\"light\"] {"),
+            "hand-set tokens first"
+        );
         let section = &css[start..];
         assert!(section.contains("color-scheme: light"));
         for token in ["--gold:", "--red:", "--green:", "--amber:"] {
-            assert!(section.contains(token), "Daylight darkens {token} to read on a light page");
+            assert!(
+                section.contains(token),
+                "Daylight darkens {token} to read on a light page"
+            );
         }
         // Nothing after the section, so it wins over every rule it copies.
         assert!(section.trim_end().ends_with("/* light-palette:end */"));
@@ -94,6 +112,9 @@ fn daylight_keeps_gold_red_and_green_hues() {
         let dark = value(DASHBOARD, token);
         let light = value(section, token);
         let shift = (hue(&dark) - hue(&light)).abs();
-        assert!(shift.min(360.0 - shift) < 12.0, "{token} moved from {dark} to {light}");
+        assert!(
+            shift.min(360.0 - shift) < 12.0,
+            "{token} moved from {dark} to {light}"
+        );
     }
 }

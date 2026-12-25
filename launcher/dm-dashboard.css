@@ -234,6 +234,10 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-stat .icon { color: var(--muted); }
 .dm-ac .icon { color: #9cc3ef; }
 .dm-stat-label { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.dm-saves { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; }
+.dm-saves > div { display: grid; justify-items: center; line-height: 1.25; }
+.dm-saves dt { color: var(--faint); font-size: 12px; }
+.dm-saves dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dm-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .dm-tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 3px; font-size: 13px; border: 1px solid var(--line); color: var(--muted); }
 .dm-dying { border-color: #8a3b3b; color: #ffc4c4; background: #2c1719; font-weight: 650; }
@@ -702,6 +706,8 @@ ul.dm-concentration { list-style: none; margin: 0 0 8px; padding: 0; display: gr
 .dm-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .dm-rest[hidden] { display: none; }
 .dm-rest-title { font-weight: 650; margin-right: auto; }
+.dm-time { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.dm-time[hidden] { display: none; }
 .dm-rest-status { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 13px; }
 .dm-rest-status:empty { display: none; }
 /* Saved rosters and reusable enemies */
@@ -1257,6 +1263,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-stat .icon { color: var(--muted); }
 :root[data-palette="light"] .dm-ac .icon { color: #446c97; }
 :root[data-palette="light"] .dm-stat-label { color: var(--faint); }
+:root[data-palette="light"] .dm-saves dt { color: var(--faint); }
 :root[data-palette="light"] .dm-tag { border-color: var(--line); color: var(--muted); }
 :root[data-palette="light"] .dm-dying { border-color: #c46765; color: #8f5758; background-color: #f6eaea; }
 :root[data-palette="light"] .dm-turn-dying { color: #a64549; }

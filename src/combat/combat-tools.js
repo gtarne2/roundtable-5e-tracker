@@ -478,17 +478,7 @@ const combatTools = (() => {
     dawn.close();
     encounterTracker.update((progress, state) => {
       if (seconds && !progress.partyClock) effectControls.advanceTime(state, seconds);
-      const changes = [];
-      for (const pool of encounterTracker.resources(state, true).filter((entry) => entry.recovery === "dawn")) {
-        const spent = Math.min(progress.used[pool.key] || 0, pool.capacity);
-        if (!spent) continue;
-        const rolled = pool.dawnDie ? Math.floor(Math.random() * pool.dawnDie) + 1 + pool.dawnBonus : spent;
-        const restored = Math.min(spent, rolled);
-        if (spent > restored) progress.used[pool.key] = spent - restored;
-        else delete progress.used[pool.key];
-        changes.push(pool.name + " recovered " + restored);
-      }
-      const label = ["Dawn", ...changes].join(" · ");
+      const label = ["Dawn", ...encounterTracker.recoverAtDawn(state)].join(" · ");
       previewEncounter.log(state, "resource", label);
       byId("encounter-status").textContent = label;
       return "recording dawn";

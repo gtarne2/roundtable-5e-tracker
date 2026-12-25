@@ -247,9 +247,10 @@ const turnReminders = (() => {
     const have = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals?.conditions;
     return sentTo(room, row.damage_recipient).filter(hold => hold.dc && (!have || have.includes(hold.name)));
   }
-  // R186: enemies that can take a legendary action now that someone else's turn is over.
-  function legendary({room, ended, able, shownName}) {
-    return room.combat.rows.filter(row => row.enemy && !row.guest && row.id !== ended && row.id !== room.combat.current
+  // R186: enemies that can take a legendary action now that someone else's turn is over. `resting`
+  // holds the rows whose turn ended and those whose turn starts, whole groups included (R220).
+  function legendary({room, resting, able, shownName}) {
+    return room.combat.rows.filter(row => row.enemy && !row.guest && !row.stance && !resting.has(row.id)
       && row.enemy.hp !== 0 && row.actions?.legendary_left > 0 && able(row)).map(row => {
       const left = row.actions.legendary_left;
       const picks = row.actions.rules.filter(rule => rule.policy.cost === "legendary" && rule.policy.legendary <= left && !rule.counter.spent && rule.counter.remaining !== 0)
@@ -354,7 +355,7 @@ const turnReminders = (() => {
     if (!enemy && edge === "start") {
       const seen = new Set();
       for (const other of board.rows) {
-        if (!other.enemy || other.guest || other.enemy.hp === 0) continue;
+        if (!other.enemy || other.guest || other.enemy.hp === 0 || other.stance) continue;
         for (const rule of turnRules(other.enemy.template)) {
           const key = other.enemy.template.monster.name + "/" + rule.name;
           if (rule.on !== "others" || seen.has(key)) continue;

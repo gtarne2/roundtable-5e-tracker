@@ -78,6 +78,10 @@
     const row = board.rows.find(entry => entry.id === board.current);
     if (!row) return {who: "Practice fight", how: ""};
     if (row.enemy) {
+      // R220: goblins act together. After one attacks, point at the next that still can.
+      const acting = board.rows.filter(entry => (entry === row || entry.with === row.id) && entry.enemy.hp > 0);
+      const spent = acting.filter(entry => entry.actions && !entry.actions.action), left = acting.filter(entry => !spent.includes(entry));
+      if (spent.length && left.length) return {who: left[0].name, how: "They share this turn. Click " + left[0].name + " in the turn order to attack with it too, or press Next Turn."};
       if (row.enemy.hp <= 0) return {who: row.name, how: "It's down. Press Next Turn."};
       if (row.actions && !row.actions.action) return {who: row.name, how: "Press Next Turn."};
       const opening = row === board.rows.find(entry => entry.enemy);

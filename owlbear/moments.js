@@ -65,6 +65,7 @@ export class KillWatch {
   constructor() {
     this.fight = null;
     this.down = new Map();
+    this.out = new Map();
   }
 
   update(table) {
@@ -74,19 +75,22 @@ export class KillWatch {
     const rows = encounter.rows || [];
     const fresh = encounter.id !== this.fight;
     const kills = [];
-    const enemies = rows.filter((r) => r.kind === "enemy");
-    const allDown = enemies.length > 0 && enemies.every((r) => r.down);
+    // R222: a friend is not an enemy to beat, and one that fled or surrendered is out of it.
+    const enemies = rows.filter((r) => r.kind === "enemy" && r.stance !== "ally");
+    const out = (r) => Boolean(r.down || r.stance);
+    const allDown = enemies.length > 0 && enemies.every(out);
     // Victory: the last enemy standing just fell, in a running fight this page watched.
-    this.victory = !fresh && Boolean(encounter.running) && allDown && enemies.some((r) => this.down.get(r.id) === false);
+    this.victory = !fresh && Boolean(encounter.running) && allDown && enemies.some((r) => this.out.get(r.id) === false);
     if (!fresh && encounter.running) {
       for (const row of rows) {
-        if (row.kind !== "enemy" || !row.down || !row.revealed) continue;
+        if (row.kind !== "enemy" || row.stance === "ally" || !row.down || !row.revealed) continue;
         if (this.down.get(row.id) !== false) continue;
         kills.push({ row: row.id, name: row.name || "Enemy", line: killLine(row.felled) });
       }
     }
     this.fight = encounter.id;
     this.down = new Map(rows.filter((r) => r.kind === "enemy").map((r) => [r.id, Boolean(r.down)]));
+    this.out = new Map(enemies.map((r) => [r.id, out(r)]));
     return kills;
   }
 }

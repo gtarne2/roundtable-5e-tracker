@@ -900,11 +900,14 @@ impl Room {
     ) -> Result<Change, Rejection> {
         if !valid_label(source)
             || matches!(effect, Effect::Buff(buff) if !buff.valid())
-            || (matches!(effect, Effect::Rest(_) | Effect::Inspiration)
-                && !self
-                    .members
-                    .get(&sender)
-                    .is_some_and(|m| m.principal == Principal::LocalHost))
+            || matches!(effect, Effect::Time(seconds) if seconds.get() > MAX_TIME)
+            || (matches!(
+                effect,
+                Effect::Rest(_) | Effect::Inspiration | Effect::Time(_)
+            ) && !self
+                .members
+                .get(&sender)
+                .is_some_and(|m| m.principal == Principal::LocalHost))
             || recipient == sender
             || (self.mode == HostMode::Dm
                 && self

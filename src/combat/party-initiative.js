@@ -41,11 +41,11 @@ const partyInitiative = (() => {
     const fields = new Map();
     const progress = state.progress || {};
     const add = (id, object, key) => fields.set(id, {object,key});
-    for (const key of ["elapsedSeconds","economyUsed","economyOverrides","spellTurnReminder","turnSequence"])
+    for (const key of ["elapsedSeconds","economyUsed","economyOverrides","spellTurnReminder","turnSequence","rageAsk"])
       add(key, progress, key);
     for (const key of ["active","pending"]) add("focus/" + key, state.focus, key);
     for (const effect of progress.effects || [])
-      for (const key of ["remaining","clockLimit","ended","endedByConcentration","targetRemoved","anchorRemoved"])
+      for (const key of ["remaining","clockLimit","ended","endedByConcentration","targetRemoved","anchorRemoved","kept"])
         add("effect/" + effect.id + "/" + key,effect,key);
     for (const card of state.companions?.cards || [])
       for (const key of ["remaining","timerUnit","rounds"]) add("companion/" + card.id + "/" + key,card,key);
@@ -902,7 +902,7 @@ const partyInitiative = (() => {
     nodes.push(line);
     return nodes;
   }
-  const isEnemy = row => row.key !== "owner" && !String(row.key).startsWith("companion:") && !row.member_id && !Array.isArray(row.shared);
+  const isEnemy = row => row.key !== "owner" && !String(row.key).startsWith("companion:") && !row.member_id && !Array.isArray(row.shared) && row.stance !== "ally";
   const templates = {
     available: () => Boolean(board()?.joined),
     mapLinked: () => Boolean(board()?.map_linked),

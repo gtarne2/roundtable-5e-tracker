@@ -14,7 +14,7 @@ const HIDDEN = "DM turn";
 
 /** The name players know a row by. */
 export function publicName(row) {
-  if (row.kind === "enemy") return row.revealed ? row.name || "Enemy" : HIDDEN;
+  if (row.kind === "enemy") return row.revealed ? (row.group && row.group.name) || row.name || "Enemy" : HIDDEN;
   // R111: a lair reads as a DM turn while its creature is hidden.
   if (row.kind === "lair") return row.revealed ? "Lair" : HIDDEN;
   return row.name || (row.kind === "companion" ? "Companion" : "Player");
@@ -22,7 +22,9 @@ export function publicName(row) {
 
 /** Enemies at 0 HP lose their turns, as in the tracker (R102); players and companions keep
  * theirs for death saves. */
-const skipped = (row) => (row.kind === "enemy" || row.kind === "lair") && row.down;
+const skipped = (row) => (row.kind === "enemy" || row.kind === "lair")
+  // R222: fled and surrendered enemies too. R220: monsters that act together share one turn.
+  && (row.down || row.stance === "fled" || row.stance === "surrendered" || Boolean(row.with));
 
 /**
  * The bar for a table feed, or null when there is nothing to show: no feed, the fight is not

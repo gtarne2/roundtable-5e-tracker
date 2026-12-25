@@ -408,3 +408,28 @@ fn fixed_cost(text: &str, resource: &str, unit: &str, plural: &str) -> Option<u3
     let first = costs.next()?;
     costs.all(|cost| cost == first).then_some(first)
 }
+/// Arcane Recovery and the Circle of the Land's Natural Recovery: once per long rest, a short
+/// rest brings back slots of up to half the class level, rounded up, together.
+pub(super) fn slot_recovery(character: &ImportedCharacter) -> Option<(&'static str, u32)> {
+    [("Arcane Recovery", "Wizard"), ("Natural Recovery", "Druid")]
+        .into_iter()
+        .find_map(|(feature, class)| {
+            let named = |name: Option<&str>| name.is_some_and(|name| name.contains(feature));
+            character
+                .build_elements
+                .iter()
+                .any(|entry| {
+                    named(entry.saved_name.as_deref())
+                        || named(entry.definition.as_ref().and_then(|d| d.name.as_deref()))
+                })
+                .then_some(())?;
+            let level = character.class_levels.iter().find_map(|(id, level)| {
+                lookup(character, id)?
+                    .name
+                    .as_deref()?
+                    .eq_ignore_ascii_case(class)
+                    .then_some(*level)
+            })?;
+            Some((feature, level.div_ceil(2)))
+        })
+}

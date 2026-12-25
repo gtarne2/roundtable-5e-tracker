@@ -279,7 +279,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(
         "<section class=\"sheet-page\" id=\"character-dialog\" data-view-scroll=\"character\" aria-labelledby=\"character-page-title\" hidden><h2 id=\"character-page-title\">Character</h2>",
     );
-    render_character_reference(&mut html, &sheet.profile);
+    render_character_reference(&mut html, &sheet.profile, sheet.slot_recovery);
     render_full_sheet(&mut html, &sheet.profile);
     html.push_str("</section>\
         <section class=\"sheet-page\" id=\"features-page\" data-view-scroll=\"features\" aria-labelledby=\"features-title\" hidden><div class=\"sheet-heading\"><h2 id=\"features-title\">Features &amp; Traits</h2><button type=\"button\" id=\"manage-feature-groups\">Organize groups</button></div><div id=\"feature-groups\"></div></section>\
@@ -1288,7 +1288,11 @@ fn render_full_sheet(html: &mut String, profile: &CharacterProfile) {
     html.push_str("</div></details>");
 }
 
-fn render_character_reference(html: &mut String, profile: &CharacterProfile) {
+fn render_character_reference(
+    html: &mut String,
+    profile: &CharacterProfile,
+    slot_recovery: Option<(&str, u32)>,
+) {
     let rolls = &profile.rolls;
     // Trackers the table forgets between fights: Heroic Inspiration, Exhaustion and Hit Dice.
     // character-trackers.js fills them; the Hit Dice pool and Constitution come from the save.
@@ -1301,8 +1305,11 @@ fn render_character_reference(html: &mut String, profile: &CharacterProfile) {
         .collect::<Vec<_>>()
         .join(",");
     let trackers = format!(
-        "<section class=\"character-trackers\" id=\"character-trackers\" aria-label=\"Inspiration, exhaustion and Hit Dice\" data-hit-dice=\"{pool}\" data-con=\"{}\"></section>",
-        profile.stats.modifiers[2].unwrap_or(0)
+        "<section class=\"character-trackers\" id=\"character-trackers\" aria-label=\"Inspiration, exhaustion and Hit Dice\" data-hit-dice=\"{pool}\" data-con=\"{}\"{}></section>",
+        profile.stats.modifiers[2].unwrap_or(0),
+        slot_recovery.map_or_else(String::new, |(name, levels)| format!(
+            " data-slot-recovery=\"{name}\" data-slot-levels=\"{levels}\""
+        ))
     );
     // Abilities lead: score, modifier and the saving throw in one tile.
     html.push_str("<section class=\"reference-card character-abilities\" aria-label=\"Ability scores and saving throws\"><div class=\"ability-score-heading\"><h3>Abilities</h3><div class=\"ability-score-rolls\">");

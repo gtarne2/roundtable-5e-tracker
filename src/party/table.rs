@@ -4,6 +4,7 @@
 //! Both live on the `Fight`, so they share its revision, storage and privacy rules. Players see
 //! only calls addressed to them, and the log names hidden enemies as "A hidden creature".
 
+use super::initiative::Stance;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -93,6 +94,10 @@ pub(super) struct Named {
     pub enemy: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member: Option<Uuid>,
+    /// R220: the name several enemies share when they acted together and nobody said which
+    /// one did it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 impl Named {
@@ -106,6 +111,8 @@ impl Named {
                 .or_else(|| self.alias.clone())
                 .unwrap_or_else(|| "A hidden creature".into())
         };
+        let known = dm || self.alias.is_some() || revealed(self.id).is_some();
+        let name = self.group.clone().filter(|_| known).unwrap_or(name);
         let mut view = json!({"id": self.id, "name": name, "enemy": self.enemy});
         if let Some(member) = self.member {
             view["member_id"] = json!(member);
@@ -151,6 +158,8 @@ pub(super) enum LogEvent {
     Reaction { by: Named, note: String },
     /// R111: the DM picked what a lair does on its turn.
     Lair { by: Named, action: String },
+    /// R222: an enemy fled, surrendered or changed sides.
+    Stance { who: Named, stance: Stance },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -203,6 +212,9 @@ impl LogEntry {
             }
             LogEvent::Reaction { by, note } => {
                 json!({"kind": "reaction", "by": named(by), "note": note})
+            }
+            LogEvent::Stance { who, stance } => {
+                json!({"kind": "stance", "who": named(who), "stance": stance})
             }
             LogEvent::Lair { by, action } => {
                 json!({"kind": "lair", "by": named(by), "action": action})
