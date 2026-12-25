@@ -62,6 +62,13 @@ role() {
     ps -axo pid,ppid,etime,command | grep -i "aurora-party\|osascript" | grep -v grep || true
     return 1
 }
+# The launcher waits for its service and the browser. Stopping the service before the launcher has left makes it
+# show an error window, and opening the app would only bring that launcher forward.
+left() {
+    for _ in $(seq 40); do pgrep -f "aurora-party player$" >/dev/null || return 0; sleep 0.5; done
+    echo "The launcher still runs"
+    return 1
+}
 pid() { head -1 "$data/dm-service.pid" 2>/dev/null; }
 
 open "$app"
@@ -102,18 +109,17 @@ open "$app"
 role 1 6-role
 press "Resume last room" 7-resume
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
+left
 kill "$(pid)"
-# While the launcher still waits for the browser, opening the app would only bring that one forward.
-for _ in $(seq 40); do pgrep -f "aurora-party player$" >/dev/null || break; sleep 0.5; done
 
 # A practice fight asks nothing more.
 open "$app"
 role 3 8-practice
 for _ in $(seq 40); do [ -s "$data/practice-service.pid" ] && break; sleep 0.5; done
 practice="$(head -1 "$data/practice-service.pid")"
+left
 kill -0 "$practice"
 kill "$practice"
-for _ in $(seq 40); do pgrep -f "aurora-party player$" >/dev/null || break; sleep 0.5; done
 
 # A character without a file: the form's own service starts and its page answers.
 open "$app"
@@ -121,5 +127,6 @@ role 2 9-role
 press "Type it in" 10-character
 for _ in $(seq 40); do pgrep -f "player --form-service" >/dev/null && break; sleep 0.5; done
 form="$(pgrep -f "player --form-service" | head -1)" || { echo "The character form did not start"; exit 1; }
+left
 kill "$form"
 echo "Mac windows: ok"
