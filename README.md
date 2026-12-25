@@ -24,7 +24,7 @@ and `.\launcher\build.cmd`, then open the launcher in `target\release`.
 
 To see how it plays first, click **Try a practice fight**. It opens the DM dashboard on a ready-made party and fight, with no files or other players needed. The Mac app has the same choice.
 
-For multiplayer, open **Party…** in the launcher. Choose **Host Party** with a character or **Host as DM** for a lobby without a save. Select the host's Wi-Fi adapter. In **Session → Party** (or the DM lobby), click **Copy invite**. Each player selects their character, chooses **Party… → Join**, and pastes the invitation. Use **Resume party** or **Resume DM room** after restarting the launcher.
+For multiplayer, use the buttons at the top of the launcher. Choose **Host as DM** for a lobby without a save, or **Host as a player** with a character. Select the host's Wi-Fi adapter. In **Session → Party** (or the DM lobby), click **Copy invite**. Each player clicks **Join a party**, picks their character if they haven't yet, and pastes the invitation. Use **Rejoin last party** or **Resume DM room** after restarting the launcher.
 
 A player who prefers paper can join from a phone or tablet on the same Wi-Fi. The DM opens **Room → Phones and tablets**, turns it on, and the player scans the QR code. Their phone shows the turn order, keeps their HP and sends their damage to the DM. Adding the page to the phone's Home Screen gives it a Roundtable 5e icon.
 

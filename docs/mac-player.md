@@ -47,7 +47,7 @@ hosting keeps running.
 2. Check your name and click **Host**. If the Mac is on more than one network, pick the one your
    players use: **Wi-Fi** at one table, or **Tailscale** when people play from different homes.
 3. The DM dashboard opens in the browser. Click **Copy invite** and send it to your players. They
-   choose **Party… → Join** on Windows, or **Open my character → Join a party** on a Mac.
+   choose **Join a party** on Windows, or **Open my character → Join a party** on a Mac.
 4. If macOS asks whether Roundtable may accept incoming connections, click **Allow**. It only asks
    when the Mac's firewall is on.
 
