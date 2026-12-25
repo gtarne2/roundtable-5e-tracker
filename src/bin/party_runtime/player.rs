@@ -2,12 +2,15 @@
 //!
 //! It first asks whether to host as the DM (`host.rs`) or open a player sheet. For a player it
 //! does what `TrackerLauncher.cs` and `RefreshBridge.cs` do on Windows: pick an
-//! Aurora save and content, join (or rejoin) a party with an invitation, write the sheet with
+//! character file (and Aurora content), join (or rejoin) a party with an invitation, write the sheet with
 //! the party and refresh URLs, open it in the browser, and keep the loopback services running
 //! while the sheet checks in.
 
-use super::{Error, Launch, vault::Vault};
-use aurora_combat_tracker::preview;
+use super::{Error, Launch, character_form, vault::Vault};
+use aurora_combat_tracker::{
+    import::{EXTENSIONS, made_here},
+    preview,
+};
 use axum::{
     Router,
     body::Bytes,
@@ -35,6 +38,7 @@ const SETTINGS: &str = "player-launcher.txt";
 #[cfg(not(windows))]
 const LAST_ROLE: &str = "launcher-role.txt";
 const SERVICE: &str = "player-service";
+const FORM_SERVICE: &str = "character-form";
 
 #[derive(Serialize, Deserialize)]
 enum Plan {
@@ -54,8 +58,9 @@ struct Service {
 /// `aurora-party player` asks with dialogs, then hands the party and refresh services to a
 /// background copy of itself and exits. The app can then be opened again at any time (macOS
 /// only activates an app that is still running), and opening it again replaces the old service.
-/// `--service` (a player's sheet) and `--host-service` (a DM room) are that background copy:
-/// it reads its job from stdin. The two are separate, so one Mac can host and also play.
+/// `--service` (a player's sheet), `--host-service` (a DM room) and `--practice-service` (R156)
+/// are that background copy: it reads its job from stdin. They are separate, so one Mac can
+/// host and also play, and a practice fight leaves both alone.
 pub fn run(service: Option<&str>) -> Result<(), Error> {
     let directory = crate::app_data()?;
     match service {
@@ -68,9 +73,14 @@ pub fn run(service: Option<&str>) -> Result<(), Error> {
             );
             return runtime()?.block_on(open(directory, job));
         }
+        Some("--form-service") => return form_service(&directory),
         #[cfg(not(windows))]
         Some("--host-service") => {
             return runtime()?.block_on(super::host::open(directory, read_job()?));
+        }
+        #[cfg(not(windows))]
+        Some("--practice-service") => {
+            return runtime()?.block_on(super::host::open_practice(directory));
         }
         Some(other) => return Err(format!("Unknown option {other}").into()),
     }
@@ -78,10 +88,13 @@ pub fn run(service: Option<&str>) -> Result<(), Error> {
     match choose_role(&directory)? {
         Some(Role::Dm) => return super::host::launch(&directory),
         Some(Role::Player) => {}
+        Some(Role::Practice) => return super::host::practice(&directory),
         None => return Ok(()),
     }
-    let Some((save, sources)) = choose_files(&directory)? else {
-        return Ok(());
+    let (save, sources) = match choose_files(&directory)? {
+        Choice::Files(save, sources) => (save, sources),
+        Choice::Make => return make_character(&directory),
+        Choice::Quit => return Ok(()),
     };
     let profile = format!("sheet:{}", fs::canonicalize(&save)?.display());
     let saved = Vault::new(&directory, profile.clone())?.load(None)?;
@@ -100,13 +113,75 @@ pub fn run(service: Option<&str>) -> Result<(), Error> {
     Ok(())
 }
 
+/// Opens the form for a new character, or the one that is still open. The page needs a
+/// background copy like a sheet does, so the app itself can be opened again meanwhile.
+fn make_character(directory: &Path) -> Result<(), Error> {
+    #[cfg(unix)]
+    if running(directory, FORM_SERVICE).is_some()
+        && let Ok(text) = fs::read_to_string(pid_file(directory, FORM_SERVICE))
+        && let Some(url) = text.lines().nth(1)
+    {
+        open_browser(Path::new(url));
+        return Ok(());
+    }
+    let job = character_form::Job {
+        folder: Some(characters_folder()?),
+        ..Default::default()
+    };
+    let ready = start_service(directory, FORM_SERVICE, "--form-service", &job)?;
+    println!("{ready}");
+    open_browser(&page(&ready)?);
+    Ok(())
+}
+
+/// A plain folder in the home folder: easy to find in a file dialog, and macOS asks for no
+/// permission there as it does for Documents.
+fn characters_folder() -> Result<PathBuf, Error> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    Ok(PathBuf::from(home.ok_or("There is no home folder")?).join("Roundtable Characters"))
+}
+
+/// The form's background copy. After saving, it goes on as the launcher would.
+fn form_service(directory: &Path) -> Result<(), Error> {
+    let job: character_form::Job = read_job()?;
+    let saved = runtime()?.block_on(character_form::run(job, |url| {
+        let _ = fs::write(
+            pid_file(directory, FORM_SERVICE),
+            format!("{}\n{url}\n", std::process::id()),
+        );
+        println!("{}", serde_json::json!({"sheet": url}));
+        Ok(std::io::stdout().flush()?)
+    }));
+    forget(directory, FORM_SERVICE);
+    let Some(character_form::Saved { saved, then }) = saved? else {
+        return Ok(());
+    };
+    remember(directory, &saved, &[]);
+    let plan = match then.as_str() {
+        "join" => match join_plan(&saved)? {
+            Some(plan) => plan,
+            None => return Ok(()),
+        },
+        _ => Plan::Solo,
+    };
+    let job = Service {
+        profile: format!("sheet:{}", fs::canonicalize(&saved)?.display()),
+        save: saved,
+        sources: Vec::new(),
+        plan,
+    };
+    let ready = start_service(directory, SERVICE, "--service", &job)?;
+    open_browser(&page(&ready)?);
+    Ok(())
+}
+
 fn read_job<T: serde::de::DeserializeOwned>() -> Result<T, Error> {
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;
     Ok(serde_json::from_str(&line)?)
 }
 
-fn runtime() -> Result<tokio::runtime::Runtime, Error> {
+pub(super) fn runtime() -> Result<tokio::runtime::Runtime, Error> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -117,13 +192,16 @@ fn runtime() -> Result<tokio::runtime::Runtime, Error> {
 enum Role {
     Dm,
     Player,
+    Practice,
 }
 
-/// The first question. Return picks what this Mac did last time.
+/// The first question. Return picks what this Mac did last time. A list, because a Mac dialog
+/// holds three buttons and there are three answers besides Cancel.
 #[cfg(not(windows))]
 fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
     const DM: &str = "Host as DM";
     const PLAYER: &str = "Open my character";
+    const PRACTICE: &str = "Try a practice fight";
     let file = directory.join(LAST_ROLE);
     let last = fs::read_to_string(&file).unwrap_or_default();
     // Someone who already plays on this Mac keeps the player's side as the default.
@@ -131,14 +209,16 @@ fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
         "" => !directory.join(SETTINGS).exists(),
         role => role == "dm",
     };
-    let choice = ask::buttons_default(
-        "Are you running the game or playing a character?",
-        &["Quit", PLAYER, DM],
-        if was_dm { 2 } else { 1 },
+    let choice = ask::list(
+        "Are you running the game or playing a character?\n\n\
+         New here? A practice fight comes with a party and monsters, and needs no files.",
+        &[DM, PLAYER, PRACTICE].map(String::from),
+        if was_dm { 0 } else { 1 },
     )?;
     let (role, name) = match choice.as_deref() {
         Some(DM) => (Role::Dm, "dm"),
         Some(PLAYER) => (Role::Player, "player"),
+        Some(PRACTICE) => return Ok(Some(Role::Practice)),
         _ => return Ok(None),
     };
     let _ = fs::write(file, name);
@@ -271,6 +351,7 @@ async fn open(directory: PathBuf, job: Service) -> Result<(), Error> {
             pending: None,
             seen: Instant::now(),
         }),
+        form: Mutex::default(),
     });
     let first = bridge.clone();
     let revision =
@@ -305,6 +386,8 @@ async fn join(mode: &str, profile: String, name: String, invite: String) -> Resu
         invite,
         bind: None,
         bestiary: Vec::new(),
+        scenes: None,
+        directory: None,
     })
     .await?;
     tokio::spawn(server);
@@ -324,6 +407,8 @@ pub(super) struct Bridge {
     scenes: String,
     party_url: Option<String>,
     state: Mutex<BridgeState>,
+    /// The character form opened from the sheet.
+    form: Mutex<Option<(String, std::thread::JoinHandle<()>)>>,
 }
 
 struct BridgeState {
@@ -351,6 +436,7 @@ impl Bridge {
                 pending: None,
                 seen: Instant::now(),
             }),
+            form: Mutex::default(),
         });
         serve_bridge(listener, bridge.clone());
         Ok(bridge)
@@ -386,7 +472,7 @@ impl Bridge {
         let destination = self.previews.join(format!("{}.html", built.profile));
         let mut state = self.state.lock().unwrap();
         if state.preview.as_ref().is_some_and(|p| p != &destination) {
-            return Err("The Aurora save resolved to a different tracker session.".into());
+            return Err("The character file resolved to a different tracker session.".into());
         }
         state.preview = Some(destination);
         state.pending = Some((revision.clone(), html.clone()));
@@ -447,6 +533,12 @@ async fn refresh(
             Ok(staged) => staged.map(|(_, html)| html),
             Err(error) => Err(error.into()),
         }
+    } else if action == "edit" {
+        let bridge = bridge.clone();
+        match tokio::task::spawn_blocking(move || edit(&bridge)).await {
+            Ok(opened) => opened.map(|()| String::new()),
+            Err(error) => Err(error.into()),
+        }
     } else if let Some(revision) = action.strip_prefix("apply/") {
         bridge.apply(revision).map(|_| String::new())
     } else {
@@ -470,6 +562,41 @@ async fn refresh(
     response
 }
 
+/// Opens the character form (R157) for the sheet's own character. The sheet takes the change
+/// when the player comes back to it.
+fn edit(bridge: &Bridge) -> Result<(), Error> {
+    let file = bridge
+        .save
+        .clone()
+        .filter(|save| made_here(save))
+        .ok_or("This character was not made in Roundtable")?;
+    let mut open = bridge.form.lock().unwrap();
+    if let Some((url, form)) = open.as_ref()
+        && !form.is_finished()
+    {
+        open_browser(Path::new(url));
+        return Ok(());
+    }
+    let job = character_form::Job {
+        file: Some(file),
+        folder: None,
+        from_sheet: true,
+    };
+    let (sender, ready) = std::sync::mpsc::channel();
+    let form = std::thread::spawn(move || {
+        let run = character_form::run(job, |url| Ok(sender.send(url.to_owned())?));
+        if let Err(error) = runtime().and_then(|runtime| runtime.block_on(run)) {
+            eprintln!("{error}");
+        }
+    });
+    let url = ready
+        .recv_timeout(Duration::from_secs(10))
+        .map_err(|_| "The character form did not start")?;
+    open_browser(Path::new(&url));
+    *open = Some((url, form));
+    Ok(())
+}
+
 pub(super) fn attribute(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('"', "&quot;")
@@ -478,7 +605,7 @@ pub(super) fn attribute(text: &str) -> String {
 }
 
 /// The save and content sources, remembered between launches like the Windows launcher's list.
-fn choose_files(directory: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>, Error> {
+fn choose_files(directory: &Path) -> Result<Choice, Error> {
     let settings = directory.join(SETTINGS);
     let remembered: Vec<PathBuf> = fs::read_to_string(&settings)
         .unwrap_or_default()
@@ -497,25 +624,36 @@ fn choose_files(directory: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>, Err
             save.file_name().unwrap_or_default().to_string_lossy()
         );
         match ask::buttons(&message, &["Quit", "Change files…", "Continue"])?.as_deref() {
-            Some("Continue") => return Ok(Some((save.clone(), sources.to_vec()))),
+            Some("Continue") => return Ok(Choice::Files(save.clone(), sources.to_vec())),
             Some("Change files…") => {}
-            _ => return Ok(None),
+            _ => return Ok(Choice::Quit),
         }
     }
-    let Some(save) = ask::file("Select your Aurora character (.dnd5e)")? else {
-        return Ok(None);
+    let message = "Do you have a character file? If not, type in your character from a paper \
+        sheet and Roundtable fills in the rest.";
+    match ask::buttons(message, &["Quit", "Type it in", "Choose a file…"])?.as_deref() {
+        Some("Choose a file…") => {}
+        Some("Type it in") => return Ok(Choice::Make),
+        _ => return Ok(Choice::Quit),
+    }
+    let prompt = "Select your character: an Aurora save (.dnd5e), a D&D Beyond PDF, or a file \
+        exported from Foundry VTT, Fight Club 5e or Fantasy Grounds";
+    let Some(save) = ask::file(prompt)? else {
+        return Ok(Choice::Quit);
     };
-    if !save
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("dnd5e"))
-    {
-        return Err("Select an Aurora character save ending in .dnd5e".into());
+    let is = |known: &str| {
+        save.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(known))
+    };
+    if !EXTENSIONS.into_iter().any(is) {
+        return Err("Select a character file ending in .dnd5e, .pdf, .json or .xml".into());
     }
     let mut sources = Vec::new();
     let message = "Choose the folder with the Aurora content (XML) files this character uses. \
         On a Windows PC with Aurora it is Documents\\5e Character Builder\\custom. \
         Subfolders are included.";
-    loop {
+    // Only an Aurora save keeps its rules text in other files.
+    while is("dnd5e") {
         let more = if sources.is_empty() {
             ask::buttons(message, &["No content", "Choose folder…"])?
         } else {
@@ -531,13 +669,24 @@ fn choose_files(directory: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>, Err
                 }
             }
             Some(_) => break,
-            None => return Ok(None),
+            None => return Ok(Choice::Quit),
         }
     }
+    remember(directory, &save, &sources);
+    Ok(Choice::Files(save, sources))
+}
+
+enum Choice {
+    Files(PathBuf, Vec<PathBuf>),
+    /// Type the character into the form.
+    Make,
+    Quit,
+}
+
+fn remember(directory: &Path, save: &Path, sources: &[PathBuf]) {
     let mut lines = vec![save.display().to_string()];
     lines.extend(sources.iter().map(|path| path.display().to_string()));
-    let _ = fs::write(&settings, lines.join("\n") + "\n");
-    Ok(Some((save, sources)))
+    let _ = fs::write(directory.join(SETTINGS), lines.join("\n") + "\n");
 }
 
 fn choose_plan(save: &Path, saved: bool) -> Result<Option<Plan>, Error> {
@@ -550,26 +699,30 @@ fn choose_plan(save: &Path, saved: bool) -> Result<Option<Plan>, Error> {
     let plan = match ask::buttons(message, &options)?.as_deref() {
         Some("Play solo") => Plan::Solo,
         Some("Rejoin last party") => Plan::Resume,
-        Some("Join a party") => {
-            let stem = save.file_stem().unwrap_or_default().to_string_lossy();
-            let Some(name) = ask::text("Your display name in the party", &stem, "Next")? else {
-                return Ok(None);
-            };
-            let Some(invite) = ask::text("Paste the invitation from your DM", "", "Join")? else {
-                return Ok(None);
-            };
-            Plan::Join {
-                name: name.trim().into(),
-                invite: invite.trim().into(),
-            }
-        }
+        Some("Join a party") => return join_plan(save),
         _ => return Ok(None),
     };
     Ok(Some(plan))
 }
 
+fn join_plan(save: &Path) -> Result<Option<Plan>, Error> {
+    let stem = save.file_stem().unwrap_or_default().to_string_lossy();
+    let Some(name) = ask::text("Your display name in the party", &stem, "Next")? else {
+        return Ok(None);
+    };
+    let Some(invite) = ask::text("Paste the invitation from your DM", "", "Join")? else {
+        return Ok(None);
+    };
+    Ok(Some(Plan::Join {
+        name: name.trim().into(),
+        invite: invite.trim().into(),
+    }))
+}
+
 pub(super) fn open_browser(sheet: &Path) {
     if std::env::var_os("AURORA_NO_BROWSER").is_some() {
+        // For the rehearsals, which open the page themselves.
+        eprintln!("page: {}", sheet.display());
         return;
     }
     #[cfg(target_os = "macos")]

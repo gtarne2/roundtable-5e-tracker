@@ -194,12 +194,17 @@ impl Link {
 }
 
 /// Bind the bridge on 127.0.0.1, preferring the well-known port, and serve it in the background.
-pub async fn start(host: lan::Shared, room: Uuid, store: PathBuf) -> Result<Link, Error> {
-    let listener =
-        match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, owlbear::PREFERRED_PORT)).await {
-            Ok(listener) => listener,
-            Err(_) => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
-        };
+/// `port` is `PREFERRED_PORT`, which the extension knows, or 0 for a room no map pairs with.
+pub async fn start(
+    host: lan::Shared,
+    room: Uuid,
+    store: PathBuf,
+    port: u16,
+) -> Result<Link, Error> {
+    let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+        Ok(listener) => listener,
+        Err(_) => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?,
+    };
     let mut pairing = Pairing::new();
     pairing.restore(load_sessions(&store), Instant::now());
     let link = Link {

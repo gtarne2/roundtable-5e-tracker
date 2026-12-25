@@ -7,6 +7,8 @@ default-run = "combat-sheet"
 
 [dependencies]
 indexmap = { version = "2", features = ["serde"] }
+# Reads the form fields of character sheet PDFs.
+lopdf = { version = "0.48", default-features = false }
 roxmltree = "0.21"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -28,4 +30,4 @@ qrcode = { version = "0.15.0", default-features = false }
 libc = "0.2" # The Mac launcher lists network addresses with getifaddrs.
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_System_SystemInformation"] }

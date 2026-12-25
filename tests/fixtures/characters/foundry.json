@@ -1,0 +1,502 @@
+{
+ "name": "Odalys Reed",
+ "type": "character",
+ "system": {
+  "abilities": {
+   "str": {
+    "value": 8,
+    "proficient": 0,
+    "bonuses": {
+     "check": "",
+     "save": ""
+    }
+   },
+   "dex": {
+    "value": 17,
+    "proficient": 1,
+    "bonuses": {
+     "check": "",
+     "save": ""
+    }
+   },
+   "con": {
+    "value": 14,
+    "proficient": 0,
+    "bonuses": {
+     "check": "",
+     "save": ""
+    }
+   },
+   "int": {
+    "value": 12,
+    "proficient": 1,
+    "bonuses": {
+     "check": "",
+     "save": ""
+    }
+   },
+   "wis": {
+    "value": 10,
+    "proficient": 0,
+    "bonuses": {
+     "check": "",
+     "save": ""
+    }
+   },
+   "cha": {
+    "value": 14,
+    "proficient": 0,
+    "bonuses": {
+     "check": "",
+     "save": ""
+    }
+   }
+  },
+  "attributes": {
+   "ac": {
+    "calc": "default",
+    "flat": null,
+    "formula": ""
+   },
+   "hp": {
+    "value": 20,
+    "max": null,
+    "temp": null,
+    "bonuses": {
+     "level": "1",
+     "overall": ""
+    }
+   },
+   "init": {
+    "ability": "",
+    "bonus": ""
+   },
+   "movement": {
+    "walk": null,
+    "units": null
+   },
+   "senses": {
+    "darkvision": null,
+    "units": null,
+    "special": ""
+   },
+   "spellcasting": "int"
+  },
+  "details": {
+   "alignment": "Chaotic Neutral",
+   "ideal": "<p>Never pay for a <strong>locked</strong> door.</p>",
+   "biography": {
+    "value": "<p>Raised above a shop.</p><script>alert(1)</script>"
+   }
+  },
+  "traits": {
+   "languages": {
+    "value": [
+     "common",
+     "cant"
+    ],
+    "custom": ""
+   },
+   "dr": {
+    "value": []
+   },
+   "weaponProf": {
+    "value": [
+     "sim",
+     "rapier"
+    ],
+    "custom": "",
+    "mastery": {
+     "value": [
+      "rapier"
+     ]
+    }
+   }
+  },
+  "currency": {
+   "pp": 1,
+   "gp": 42,
+   "ep": 0,
+   "sp": 5,
+   "cp": 0
+  },
+  "skills": {
+   "ste": {
+    "value": 2,
+    "ability": "dex",
+    "bonuses": {
+     "check": "",
+     "passive": ""
+    }
+   },
+   "prc": {
+    "value": 1,
+    "ability": "wis",
+    "bonuses": {
+     "check": "",
+     "passive": ""
+    }
+   },
+   "dec": {
+    "value": 1,
+    "ability": "cha",
+    "bonuses": {
+     "check": "",
+     "passive": ""
+    }
+   }
+  },
+  "tools": {
+   "thief": {
+    "value": 1,
+    "ability": "dex"
+   }
+  },
+  "bonuses": {
+   "mwak": {
+    "attack": "",
+    "damage": ""
+   },
+   "abilities": {
+    "check": "",
+    "save": "",
+    "skill": ""
+   }
+  },
+  "spells": {}
+ },
+ "items": [
+  {
+   "_id": "class0000000001",
+   "name": "Rogue",
+   "type": "class",
+   "system": {
+    "identifier": "rogue",
+    "levels": 5,
+    "source": {
+     "book": "PHB",
+     "rules": "2024"
+    },
+    "hd": {
+     "denomination": "d8",
+     "spent": 0
+    },
+    "spellcasting": {
+     "progression": "none",
+     "ability": ""
+    },
+    "advancement": [
+     {
+      "_id": "hp",
+      "type": "HitPoints",
+      "value": {
+       "1": "max",
+       "2": "avg",
+       "3": "avg",
+       "4": "avg",
+       "5": "avg"
+      }
+     },
+     {
+      "_id": "sneak",
+      "type": "ScaleValue",
+      "title": "Sneak Attack",
+      "configuration": {
+       "identifier": "sneak-attack",
+       "type": "dice",
+       "scale": {
+        "1": {
+         "number": 1,
+         "faces": 6
+        },
+        "3": {
+         "number": 2,
+         "faces": 6
+        },
+        "5": {
+         "number": 3,
+         "faces": 6
+        },
+        "7": {
+         "number": 4,
+         "faces": 6
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "_id": "subclass00000001",
+   "name": "Arcane Trickster",
+   "type": "subclass",
+   "system": {
+    "identifier": "arcane-trickster",
+    "classIdentifier": "rogue",
+    "spellcasting": {
+     "progression": "third",
+     "ability": "int"
+    },
+    "advancement": []
+   }
+  },
+  {
+   "_id": "race000000000001",
+   "name": "Tiefling",
+   "type": "race",
+   "system": {
+    "movement": {
+     "walk": 30,
+     "units": "ft"
+    },
+    "senses": {
+     "darkvision": 60,
+     "units": "ft"
+    },
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "_id": "background000001",
+   "name": "Criminal",
+   "type": "background",
+   "system": {
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "_id": "feature000000001",
+   "name": "Sneak Attack",
+   "type": "feat",
+   "system": {
+    "description": {
+     "value": "<p>Sample text: add [[/damage @scale.rogue.sneak-attack]] damage and see @UUID[Compendium.sample.item.abc]{another rule}.</p>"
+    },
+    "type": {
+     "value": "class",
+     "subtype": ""
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "class0000000001.sneak"
+    }
+   }
+  },
+  {
+   "_id": "feature000000002",
+   "name": "Sample Trick",
+   "type": "feat",
+   "system": {
+    "description": {
+     "value": "<p>A made-up trick.</p>"
+    },
+    "type": {
+     "value": "class",
+     "subtype": ""
+    },
+    "uses": {
+     "max": "@prof",
+     "spent": 1,
+     "recovery": [
+      {
+       "period": "lr",
+       "type": "recoverAll"
+      }
+     ]
+    },
+    "activities": {
+     "a": {
+      "type": "save",
+      "activation": {
+       "type": "bonus"
+      },
+      "save": {
+       "ability": [
+        "wis"
+       ],
+       "dc": {
+        "calculation": "int",
+        "formula": ""
+       }
+      }
+     }
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "subclass00000001.x"
+    }
+   }
+  },
+  {
+   "_id": "feature000000003",
+   "name": "Tough Sample",
+   "type": "feat",
+   "system": {
+    "description": {
+     "value": "<p>A made-up feat that adds to Armor Class.</p>"
+    },
+    "type": {
+     "value": "feat",
+     "subtype": ""
+    }
+   },
+   "effects": [
+    {
+     "name": "Sample",
+     "disabled": false,
+     "transfer": true,
+     "changes": [
+      {
+       "key": "system.attributes.ac.bonus",
+       "mode": 2,
+       "value": "1"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "_id": "weapon0000000001",
+   "name": "Rapier",
+   "type": "weapon",
+   "system": {
+    "type": {
+     "value": "martialM",
+     "baseItem": "rapier"
+    },
+    "magicalBonus": "1",
+    "properties": [
+     "fin",
+     "mgc"
+    ],
+    "equipped": true,
+    "quantity": 1,
+    "mastery": "vex",
+    "damage": {
+     "base": {
+      "number": 1,
+      "denomination": 8,
+      "bonus": "",
+      "types": [
+       "piercing"
+      ]
+     }
+    },
+    "range": {
+     "value": null,
+     "long": null,
+     "reach": 5,
+     "units": "ft"
+    },
+    "activities": {
+     "a": {
+      "type": "attack",
+      "activation": {
+       "type": "action"
+      },
+      "attack": {
+       "ability": "",
+       "bonus": ""
+      },
+      "damage": {
+       "includeBase": true,
+       "parts": []
+      }
+     }
+    },
+    "description": {
+     "value": "<p>A sample blade.</p>"
+    }
+   }
+  },
+  {
+   "_id": "armor00000000001",
+   "name": "Studded Leather Armor",
+   "type": "equipment",
+   "system": {
+    "type": {
+     "value": "light",
+     "baseItem": "studded"
+    },
+    "armor": {
+     "value": 12,
+     "dex": null,
+     "magicalBonus": null
+    },
+    "equipped": true,
+    "quantity": 1,
+    "description": {
+     "value": ""
+    }
+   }
+  },
+  {
+   "_id": "potion0000000001",
+   "name": "Potion of Healing",
+   "type": "consumable",
+   "system": {
+    "type": {
+     "value": "potion"
+    },
+    "quantity": 2,
+    "uses": {
+     "max": "1",
+     "spent": 0,
+     "recovery": []
+    },
+    "description": {
+     "value": "<p>Sample potion.</p>"
+    }
+   }
+  },
+  {
+   "_id": "spell00000000001",
+   "name": "Sample Bolt",
+   "type": "spell",
+   "system": {
+    "level": 1,
+    "school": "evo",
+    "method": "spell",
+    "prepared": 1,
+    "source": {
+     "book": "Book of Samples"
+    },
+    "activation": {
+     "type": "action",
+     "value": 1
+    },
+    "range": {
+     "value": "90",
+     "units": "ft"
+    },
+    "duration": {
+     "value": "1",
+     "units": "minute"
+    },
+    "target": {},
+    "properties": [
+     "vocal",
+     "somatic",
+     "material",
+     "concentration"
+    ],
+    "materials": {
+     "value": "a bent pin"
+    },
+    "description": {
+     "value": "<p>The target makes a Wisdom saving throw or takes 2d8 psychic damage.</p>"
+    },
+    "activities": {}
+   }
+  }
+ ],
+ "effects": [],
+ "flags": {}
+}

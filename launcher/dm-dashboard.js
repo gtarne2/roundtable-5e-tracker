@@ -119,11 +119,18 @@ const dmSettings = (() => {
   }
   window.addEventListener("storage", (event) => { if (event.key === PALETTE_KEY) applyPalette(event.newValue); });
   document.getElementById("dm-settings-open").onclick = () => dialog.showModal();
+  // R156: a practice fight's own choices. They last as long as the page and are never saved.
+  const lent = {};
   return {
-    get: name => Boolean(values[name] ?? DEFAULTS[name]),
+    get: name => Boolean(lent[name] ?? values[name] ?? DEFAULTS[name]),
+    lend(name, on) {
+      lent[name] = on;
+      document.dispatchEvent(new Event("dm-settings-change"));
+    },
     // A switch elsewhere on the page that is also a setting, such as Roll for me.
     set(name, on) {
-      if (name in DEFAULTS && Boolean(values[name]) !== on) change(name, on, false);
+      if (name in lent) this.lend(name, on);
+      else if (name in DEFAULTS && Boolean(values[name]) !== on) change(name, on, false);
     }
   };
 })();
@@ -253,23 +260,52 @@ const renderDmParty = (() => {
     lastState = state;
     const members = (state?.members || []).filter(member => member.member_id !== state.self_id);
     if (inspector) renderInspector(members.find(member => member.member_id === inspector));
-    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members]);
+    // R155: players who aren't using the app, in the order or waiting for the next fight.
+    const guests = state?.ended ? [] : [...(state?.combat?.rows || []).filter(row => row.guest), ...(state?.combat?.guests || [])];
+    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members, guests]);
     if (next === signature) return;
     signature = next;
     const focused = document.activeElement.dataset.inspectMember;
-    rows.hidden = !members.length;
-    empty.hidden = Boolean(members.length);
-    hint.hidden = Boolean(members.length || !state || state.ended);
+    rows.hidden = !members.length && !guests.length;
+    empty.hidden = !rows.hidden;
+    hint.hidden = Boolean(!rows.hidden || !state || state.ended);
     empty.textContent = !state ? "Waiting for the party helper." : state.ended ? "Room closed." : "Waiting for players to join.";
     const rowFor = member => lastState?.combat?.rows?.find(row => row.damage_recipient === member.member_id);
-    function showInTurnPanel(member) {
-      const row = rowFor(member);
+    const showInTurnPanel = member => showRow(rowFor(member));
+    function showRow(row) {
       const order = document.getElementById("dm-order");
       if (!row || !order || ![...order.options].some(option => option.value === row.id)) return false;
       order.value = row.id;
       order.dispatchEvent(new Event("change"));
       document.getElementById("dm-enemy-detail")?.scrollIntoView({block: "nearest", behavior: "smooth"});
       return true;
+    }
+    function guestCard({id, enemy}) {
+      const card = node("article", null, "dm-member");
+      card.dataset.guest = id;
+      const head = node("header", null, "dm-member-head"), who = node("span", null, "dm-member-who"), name = node("h3", enemy.name, "dm-member-name");
+      who.append(partyAvatar.make(enemy.guest, enemy.name), name);
+      head.append(who);
+      card.append(head);
+      if (lastState.combat.rows.some(row => row.id === id)) {
+        name.classList.add("dm-member-link");
+        name.title = "Show " + enemy.name + " in the turn panel";
+        name.onclick = () => showRow(lastState.combat.rows.find(row => row.id === id));
+      }
+      if (enemy.hp != null) {
+        const hpRow = node("div", null, "dm-hp-row"), value = node("span", null, "dm-hp-text");
+        value.append(ownIcon("hp"), node("span", hp({current_hp:enemy.hp, max_hp:enemy.max_hp}), "dm-hp-value"));
+        hpRow.append(value, hpMeter(enemy.hp, enemy.max_hp));
+        card.append(hpRow);
+      }
+      if (enemy.ac != null && ac.checked) {
+        const stats = node("div", null, "dm-member-stats"), shield = node("span", null, "dm-stat dm-ac");
+        shield.title = "Armor Class";
+        shield.append(icon("checked-shield"), node("span", "AC", "dm-stat-label"), node("strong", String(enemy.ac)));
+        stats.append(shield);
+        card.append(stats);
+      }
+      return card;
     }
     rows.replaceChildren(...members.map(member => {
       const card = node("article", null, "dm-member");
@@ -352,7 +388,7 @@ const renderDmParty = (() => {
       }
       if (!vitals) card.append(foot);
       return card;
-    }));
+    }), ...guests.map(guestCard));
     if (focused) (rows.querySelector(`[data-inspect-member="${CSS.escape(focused)}"]`) || ac).focus({preventScroll:true});
   }
   ac.onchange = () => {
@@ -445,7 +481,7 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     for (const {name, rules} of entries) {
       const rule = node("article");
       rule.append(node("h4", name));
-      if (rules) rule.append(node("p", rules));
+      if (rules) rule.append(node("p", rules, "dm-sheet-rule"));
       section.append(rule);
     }
     sections.push(section);
@@ -528,6 +564,10 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     }
     return palette.toString();
   };
+  // R158: a smart TV gets the same colours with its data, again whenever the DM picks others.
+  const paint = () => fetch(url + "/tv_colors", {method:"POST", cache:"no-store", referrerPolicy:"no-referrer", body: JSON.stringify(colors())}).catch(() => {});
+  paint();
+  new MutationObserver(paint).observe(document.documentElement, {attributes: true, attributeFilter: ["data-palette"]});
   button.addEventListener("click", async () => {
     try {
       const response = await fetch(url + "/screen", {method:"POST", cache:"no-store", referrerPolicy:"no-referrer"});
@@ -556,6 +596,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     toggle.className = on ? "dm-danger-quiet" : "dm-primary";
     if (!on) return;
     el("dm-phones-address").textContent = state.address;
+    el("dm-phones-named").hidden = !state.name;
+    el("dm-phones-name").textContent = state.name || "";
     el("dm-phones-code").textContent = state.code;
     el("dm-phones-closed").hidden = state.invites_open;
     const svg = el("dm-phones-qr");
@@ -584,5 +626,54 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     request = send;
     dialog.showModal();
     ask("phones");
+  };
+})();
+
+// The table screen on a smart TV (R158): the switch, the address to type and whether a TV has it
+// open. Like the phone page, the party panel opens it from the Room menu.
+;(() => {
+  const el = id => document.getElementById(id);
+  const dialog = el("dm-tv");
+  if (!dialog) return;
+  let request, on = false, timer = null, latest = 0, waiting = 0;
+  function show(state) {
+    on = Boolean(state.on);
+    el("dm-tv-on").hidden = !on;
+    el("dm-tv-note").hidden = on;
+    const toggle = el("dm-tv-toggle");
+    toggle.textContent = on ? "Turn off" : "Turn on";
+    toggle.className = on ? "dm-danger-quiet" : "dm-primary";
+    if (!on) { waiting = 0; return; }
+    el("dm-tv-address").textContent = state.address;
+    const status = state.watching ? "The TV is showing the table screen." : "Waiting for the TV to open it.";
+    if (el("dm-tv-status").textContent !== status) el("dm-tv-status").textContent = status;
+    waiting = state.watching ? 0 : waiting || Date.now();
+    el("dm-tv-help").hidden = !waiting || Date.now() - waiting < 30000 || state.vpn;
+    el("dm-tv-vpn").hidden = !state.vpn;
+  }
+  async function ask(action) {
+    clearTimeout(timer);
+    const mine = ++latest;
+    el("dm-tv-toggle").disabled = action !== "tv";
+    let state, problem = "";
+    try { state = await request(action); }
+    catch (error) { problem = error.message; }
+    // A press overtook this check, so its answer is out of date.
+    if (mine !== latest) return;
+    if (state) show(state);
+    // A failed press keeps its message until the next one.
+    if (problem || action !== "tv") el("dm-tv-error").textContent = problem;
+    el("dm-tv-toggle").disabled = false;
+    if (dialog.open) timer = setTimeout(() => ask("tv"), 2000);
+  }
+  el("dm-tv-toggle").onclick = () => ask(on ? "tv_off" : "tv_on");
+  el("dm-tv-close").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => clearTimeout(timer));
+  window.openSmartTv = send => {
+    request = send;
+    waiting = 0;
+    el("dm-tv-error").textContent = "";
+    dialog.showModal();
+    ask("tv");
   };
 })();

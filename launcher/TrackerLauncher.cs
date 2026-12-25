@@ -45,16 +45,26 @@ internal sealed class TrackerLauncher : Form
     private readonly Button remove = new Button { Text = "Remove" };
     private readonly Button up = new Button { Text = "Move up" };
     private readonly Button down = new Button { Text = "Move down" };
+    // R157: characters typed into the browser form.
+    private readonly Button make = new Button { Text = "New character..." };
+    private readonly Button edit = new Button { Text = "Edit...", Visible = false };
+    private CharacterForm newForm;
+    private CharacterForm editForm;
     private readonly Button open = new Button { Text = "Open Combat Sheet" };
+    private readonly Button practice = new Button { Text = "Try a practice fight" };
     private readonly Label status = new Label();
-    private readonly Panel selection = new Panel { Dock = DockStyle.Top, Height = 414 };
+    private readonly Panel selection = new Panel { Dock = DockStyle.Top, Height = 450 };
     private string characterPath;
+    private string editing;
     private RefreshBridge bridge;
     private PartySession party;
     // A DM room kept running while this PC also opens a player sheet, for testing both sides
     // on one machine. Its dashboard bridge stays with it.
     private PartySession hostedParty;
     private RefreshBridge hostedBridge;
+    // The practice fight has its own pair, so it can start and end beside a real session.
+    private PartySession practiceParty;
+    private RefreshBridge practiceBridge;
     private readonly Stopwatch lifecycleTick = Stopwatch.StartNew();
     private readonly Stopwatch hostProbe = new Stopwatch();
     private bool checkingHost;
@@ -97,7 +107,7 @@ internal sealed class TrackerLauncher : Form
             Icon = new Icon(stream);
         // The tray takes the drawing made for its own size rather than a shrunken large one.
         tray.Icon = new Icon(Icon, SystemInformation.SmallIconSize);
-        ClientSize = new Size(640, 491);
+        ClientSize = new Size(640, 527);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
         StartPosition = FormStartPosition.CenterScreen;
@@ -108,27 +118,33 @@ internal sealed class TrackerLauncher : Form
         var add = new Button { Text = "Add files..." };
         var folder = new Button { Text = "Add folder..." };
         Controls.Add(selection);
-        Place(selection, new Label { Text = "Aurora character (.dnd5e)" }, 16, 15, 608, 22);
+        Place(selection, new Label { Text = "Character from Aurora, D&&D Beyond (PDF), Foundry VTT, Fight Club 5e or Fantasy Grounds" }, 16, 15, 608, 22);
         Place(selection, character, 16, 40, 510, 25);
         Place(selection, browse, 536, 38, 88, 26);
-        Place(selection, new Label { Text = "Content XML (optional). Put overrides last." }, 16, 80, 608, 22);
-        Place(selection, content, 16, 105, 510, 178);
-        Place(selection, add, 536, 105, 88, 26);
-        Place(selection, folder, 536, 136, 88, 26);
-        Place(selection, remove, 536, 167, 88, 26);
-        Place(selection, up, 536, 198, 88, 26);
-        Place(selection, down, 536, 229, 88, 26);
+        Place(selection, new Label { Text = "No character file? Type your character in from a paper sheet." }, 16, 76, 372, 22);
+        Place(selection, edit, 394, 71, 106, 26);
+        Place(selection, make, 506, 71, 118, 26);
+        Place(selection, new Label { Text = "Aurora content XML (optional). Put overrides last." }, 16, 116, 608, 22);
+        Place(selection, content, 16, 141, 510, 178);
+        Place(selection, add, 536, 141, 88, 26);
+        Place(selection, folder, 536, 172, 88, 26);
+        Place(selection, remove, 536, 203, 88, 26);
+        Place(selection, up, 536, 234, 88, 26);
+        Place(selection, down, 536, 265, 88, 26);
         var bestiaryFiles = new Button { Text = "Add files..." };
         var bestiaryFolder = new Button { Text = "Add folder..." };
-        Place(selection, new Label { Text = "5etools bestiary JSON (optional). Loaded into the monster library when you host as DM." }, 16, 293, 608, 22);
-        Place(selection, bestiary, 16, 318, 510, 88);
-        Place(selection, bestiaryFiles, 536, 318, 88, 26);
-        Place(selection, bestiaryFolder, 536, 349, 88, 26);
-        Place(selection, bestiaryRemove, 536, 380, 88, 26);
-        Place(this, status, 16, 419, 608, 22);
-        Place(this, open, 452, 445, 172, 30);
+        Place(selection, new Label { Text = "5etools bestiary JSON (optional). Loaded into the monster library when you host as DM." }, 16, 329, 608, 22);
+        Place(selection, bestiary, 16, 354, 510, 88);
+        Place(selection, bestiaryFiles, 536, 354, 88, 26);
+        Place(selection, bestiaryFolder, 536, 385, 88, 26);
+        Place(selection, bestiaryRemove, 536, 416, 88, 26);
+        Place(this, status, 16, 455, 608, 22);
+        Place(this, open, 452, 481, 172, 30);
+        Place(this, practice, 16, 481, 150, 30);
+        Place(this, new Label { Text = "New here? No files needed." }, 174, 488, 274, 22);
+        practice.Click += async delegate { await OpenPractice(); };
         var partyButton = new Button { Text = "Party..." };
-        Place(selection, partyButton, 536, 259, 88, 26);
+        Place(selection, partyButton, 536, 295, 88, 26);
         var partyMenu = new ContextMenuStrip();
         foreach (var entry in new[] { new[] { "Host Party", "host" }, new[] { "Host as DM", "dm" },
             new[] { "Join", "join" }, new[] { "Resume party", "resume" }, new[] { "Resume DM room", "resume-dm" } })
@@ -141,8 +157,9 @@ internal sealed class TrackerLauncher : Form
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Open launcher", null, delegate { ShowLauncher(); });
         trayMenu.Items.Add("Reopen current session", null, delegate {
-            if (bridge == null) return;
-            try { OpenBrowser(bridge.PreviewPath); bridge.KeepAlive(); }
+            var session = bridge ?? practiceBridge;
+            if (session == null) return;
+            try { OpenBrowser(session.PreviewPath); session.KeepAlive(); }
             catch (Exception error) {
                 MessageBox.Show(error.Message, "Could not reopen session", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
@@ -165,11 +182,16 @@ internal sealed class TrackerLauncher : Form
             if (bridge != null) bridge.Dispose();
             if (party != null) party.Dispose();
             DisposeHosted();
+            if (newForm != null) newForm.Dispose();
+            if (editForm != null) editForm.Dispose();
+            DisposePractice();
             partyMenu.Dispose();
             tray.Dispose();
             trayMenu.Dispose();
         };
 
+        make.Click += async delegate { await MakeCharacter(null); };
+        edit.Click += async delegate { await MakeCharacter(characterPath); };
         browse.Click += delegate { ChooseCharacter(); };
         bestiaryFiles.Click += delegate { AddBestiaryFiles(); };
         bestiaryFolder.Click += delegate { AddBestiaryFolder(); };
@@ -272,9 +294,17 @@ internal sealed class TrackerLauncher : Form
         // After sleep, let browsers renew their lease before evaluating idle shutdown.
         if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && bridge != null) bridge.KeepAlive();
         if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && hostedBridge != null) hostedBridge.KeepAlive();
+        if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && practiceBridge != null) practiceBridge.KeepAlive();
         lifecycleTick.Restart();
         if (activate.WaitOne(0)) ShowLauncher();
-        if (Visible || !selection.Enabled || bridge == null || !bridge.IsIdle || checkingHost) return;
+        if (!selection.Enabled) return;
+        if (practiceBridge != null)
+        {
+            if (!practiceBridge.IsIdle) return;
+            DisposePractice();
+            if (!Visible && bridge == null) { Close(); return; }
+        }
+        if (Visible || bridge == null || !bridge.IsIdle || checkingHost) return;
 
         var currentBridge = bridge;
         var currentParty = party;
@@ -296,7 +326,7 @@ internal sealed class TrackerLauncher : Form
             finally { checkingHost = false; }
         }
         if (!IsDisposed && !Visible && selection.Enabled && currentBridge == bridge &&
-            currentParty == party && currentBridge.IsIdle) Close();
+            currentParty == party && currentBridge.IsIdle && practiceBridge == null) Close();
     }
 
     private static void OpenBrowser(string path)
@@ -310,12 +340,20 @@ internal sealed class TrackerLauncher : Form
         parent.Controls.Add(control);
     }
 
+    // The importer reads the file itself to tell the apps apart.
+    private const string CharacterFilter =
+        "Character files (*.dnd5e;*.pdf;*.json;*.xml)|*.dnd5e;*.pdf;*.json;*.xml"
+        + "|Aurora character (*.dnd5e)|*.dnd5e"
+        + "|D&D Beyond or official character sheet (*.pdf)|*.pdf"
+        + "|Foundry VTT export (*.json)|*.json"
+        + "|Fight Club 5e or Fantasy Grounds export (*.xml)|*.xml";
+
     private void ChooseCharacter()
     {
         string directory = characterPath != null
             ? Path.GetDirectoryName(characterPath)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "5e Character Builder");
-        string[] paths = ChooseFiles("Select an Aurora character", "Aurora character (*.dnd5e)|*.dnd5e", directory);
+        string[] paths = ChooseFiles("Select a character", CharacterFilter, directory);
         if (paths.Length == 0)
             return;
         SetCharacter(paths[0]);
@@ -397,6 +435,8 @@ internal sealed class TrackerLauncher : Form
     private void UpdateButtons()
     {
         open.Enabled = selection.Enabled && characterPath != null;
+        edit.Visible = CharacterForm.Made(characterPath);
+        practice.Enabled = selection.Enabled;
         remove.Enabled = content.SelectedIndex >= 0;
         bestiaryRemove.Enabled = bestiary.SelectedIndex >= 0;
         up.Enabled = content.SelectedIndex > 0;
@@ -426,6 +466,65 @@ internal sealed class TrackerLauncher : Form
         SetCharacter(paths[0]);
         foreach (string path in paths.Skip(1).Where(path => path.Length > 0))
             content.Items.Add(path);
+    }
+
+    // Opens the form for a new character or for a file it made, then goes on as the player chose.
+    private async Task MakeCharacter(string file)
+    {
+        make.Enabled = edit.Enabled = false;
+        CharacterForm form = null;
+        try
+        {
+            // The page that is still open keeps what was typed into it.
+            var current = file == null ? newForm : editForm;
+            if (current != null && current.IsOpen && (file == null || editing == file))
+            {
+                OpenBrowser(current.Url);
+                return;
+            }
+            if (current != null) current.Dispose();
+            form = await CharacterForm.Start(file, false);
+            if (IsDisposed) { form.Dispose(); return; }
+            if (file == null) newForm = form;
+            else { editForm = form; editing = file; }
+            OpenBrowser(form.Url);
+            status.Text = "Fill in your character in the browser.";
+        }
+        catch (Exception error)
+        {
+            if (!IsDisposed) MessageBox.Show(this, error.Message, "Could not open the character form", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        finally { if (!IsDisposed) make.Enabled = edit.Enabled = true; }
+
+        Dictionary<string, string> saved = null;
+        try { saved = await form.Saved(); }
+        catch (Exception) { } // The form was closed with the launcher, or replaced.
+        if (IsDisposed || !selection.Enabled) return;
+        status.Text = "";
+        if (saved == null) return;
+        SetCharacter(saved["saved"]);
+        UpdateButtons();
+        if (saved["then"] == "join")
+        {
+            ShowLauncher();
+            await OpenParty("join");
+        }
+        else await OpenSheet();
+    }
+
+    // The open sheet's "Edit character". The sheet reads the file again when the player returns.
+    private async Task EditFromSheet(string file)
+    {
+        if (editForm != null && editForm.IsOpen && editing == file)
+        {
+            OpenBrowser(editForm.Url);
+            return;
+        }
+        if (editForm != null) editForm.Dispose();
+        editForm = await CharacterForm.Start(file, true);
+        editing = file;
+        OpenBrowser(editForm.Url);
     }
 
     private async Task OpenParty(string mode)
@@ -484,6 +583,50 @@ internal sealed class TrackerLauncher : Form
         }
     }
 
+    // R156: one click, no character or network to choose. A room or sheet that is open keeps running.
+    private async Task OpenPractice()
+    {
+        PartySession candidate = null;
+        RefreshBridge candidateBridge = null;
+        try {
+            selection.Enabled = false;
+            UpdateButtons();
+            status.Text = "Setting up the fight...";
+            DisposePractice();
+            candidate = await PartySession.Start(PartySession.Practice(appData));
+            if (IsDisposed) return;
+            var previews = Path.Combine(appData, "Previews");
+            candidateBridge = new RefreshBridge(previews, null);
+            var lobby = candidate.WriteLobby(previews, candidateBridge.Url);
+            candidateBridge.TrackLobby(lobby);
+            OpenBrowser(lobby);
+            practiceParty = candidate;
+            practiceBridge = candidateBridge;
+            candidate = null;
+            candidateBridge = null;
+            tray.Visible = true;
+            Hide();
+        } catch (Exception error) {
+            if (!IsDisposed) MessageBox.Show(this, error.Message, "Could not open the practice fight", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        } finally {
+            if (candidateBridge != null) candidateBridge.Dispose();
+            if (candidate != null) candidate.Dispose();
+            if (!IsDisposed) {
+                selection.Enabled = true;
+                UpdateButtons();
+                status.Text = "";
+            }
+        }
+    }
+
+    private void DisposePractice()
+    {
+        if (practiceBridge != null) practiceBridge.Dispose();
+        if (practiceParty != null) practiceParty.Dispose();
+        practiceBridge = null;
+        practiceParty = null;
+    }
+
     private void DisposeHosted()
     {
         if (hostedBridge != null) hostedBridge.Dispose();
@@ -502,6 +645,8 @@ internal sealed class TrackerLauncher : Form
         try
         {
             candidate = new RefreshBridge(Path.Combine(appData, "Previews"), directory => GeneratePreview(sources, directory), attached == null ? null : attached.Url);
+            string source = sources[0];
+            if (CharacterForm.Made(source)) candidate.Edit = () => EditFromSheet(source);
             string preview = await candidate.Open();
             if (IsDisposed)
                 return false;

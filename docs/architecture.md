@@ -7,6 +7,8 @@ The Windows Forms launcher invokes `combat-sheet` to generate a local player she
 | Area | Entry points and responsibility | Details |
 | --- | --- | --- |
 | Aurora import and refresh | `src/bin/combat-sheet.rs`, `src/aurora.rs`, and `src/aurora/` resolve the save against ordered XML definitions. `launcher/RefreshBridge.cs` stages and applies an updated sheet. | [Import](#aurora-content-import) · [Re-import](#re-importing-a-character) |
+| Characters from other apps | `src/import.rs` tells the file apart and hands an Aurora save to `src/aurora/`. `src/import/` reads the others into one `Sheet`, which `sheet.rs` turns into the same `ImportedCharacter`. | [Other apps](#characters-from-other-apps) |
+| Typed-in characters | `src/import/form.rs` holds the file format and works out the numbers. `src/bin/party_runtime/character_form.rs` and `character-form.html` are the page and its loopback server. `launcher/CharacterForm.cs` and `player.rs` start it. | [Typed-in characters](#typed-in-characters) |
 | Player combat and persistence | `src/combat.rs` projects the imported character. `src/combat/html.rs` embeds `src/combat/` HTML, CSS, and ordered JavaScript. `encounter.js` owns browser writes and undo. `src/session.rs` and the Rust combat modules provide a separate testable core. | [Combat sheet](#combat-sheet) · [Encounter tracking](#encounter-tracking) · [Backups and controls](#session-portability-and-combat-controls) |
 | Native launch and connection | `launcher/TrackerLauncher.cs` and `PartySession.cs` own file selection, lifecycle, and lobby generation. `src/bin/aurora-party.rs` and `src/bin/party_runtime/` handle loopback, LAN, credential storage, and publication. | [Launcher and transport](#windows-launcher-and-party-transport) |
 | Room protocol and storage | `src/party.rs` exposes `RoomService`. `src/party/` handles wire types, room state, persistence, and shared initiative. Player-side `src/combat/party*.js` modules publish allowed data and apply addressed updates through the sheet writer. | [Room service](#home-wi-fi-multiplayer) · [HP delivery](#recipient-owned-healing-and-temporary-hp) · [Shared turns](#shared-initiative-and-turn-boundaries) |
@@ -20,6 +22,7 @@ The Windows Forms launcher invokes `combat-sheet` to generate a local player she
 | Table tools | `src/party/table.rs` (reaction calls and the fight log on the `Fight`), `launcher/dm-table.js` (calls form, lasting areas, difficulty, recap), `src/combat/party-initiative.js` (player calls and recap), `fightRecap` in `src/combat/party.js`. Summons: `spell_summons` in the overlay, `summonCard` in `src/combat/concentration.js`, `conjure` in `companions.js`. | [Table tools](#table-tools) |
 | macOS app | `macos/` (bundle files), `tools/package-macos.sh`, `src/bin/party_runtime/player.rs` (first question, player), `src/bin/party_runtime/host.rs` (DM) and `src/preview.rs`. | [macOS launcher](#macos-launcher) |
 | Phone companion | `src/bin/party_runtime/phone.rs` serves the page and its requests on the LAN. `src/phone/` holds the page. The switch and QR code are in `launcher/dm-dashboard.*`. | [Phone companion](#phone-companion) |
+| Practice fight | `src/bin/party_runtime/practice.rs` seats and plays the heroes in `content/practice/`. `launcher/dm-practice.js` is the dashboard's line, and `src/combat/practice-sheet.js` starts Lark's sheet fresh. | [Practice fight](#practice-fight) |
 | Verification | `tests/` holds Rust integration tests and Playwright rehearsals. `tests/fixtures/` holds synthetic character, XML, and wire data. `launcher/build.cmd` assembles the Windows package. | [Development checks](development.md#validation-matrix) |
 
 For a UI rework, use the [multiplayer UI handoff](multiplayer-ui.md) to map the user flows to their owning files and browser scenarios.
@@ -65,7 +68,19 @@ A DM room can open a second listener for phones and tablets (R152). It uses plai
 
 `phone.rs` accepts only the requests listed in `PhoneRequest` and passes them to `lan::dispatch`, the same function that answers sheet helpers. A phone is therefore an ordinary room member with a random credential of its own, and gets a player's projection and authority. Requests need the exact `Host` and a matching `Origin`, which stops DNS rebinding and other sites. Joining needs the six-character code while invitations are open, and ten wrong codes in a minute block that address. The code is stored in the DM's room binding (`phone_code`), so a resumed room keeps it. The QR link carries it after the `#`, which browsers don't send.
 
-The page keeps the character in `localStorage` under `roundtable-phone-v1`. Each offer's effect is saved with its ID before the receipt is sent, so a retry never applies twice and a take-back reverses exactly what it did. Damage uses the existing `send_spell` edit, so the DM applies it from the same queue as area spells. If the DM's address changes, the browser treats it as a new site and the player enters their name and HP again.
+The page keeps the character in `localStorage` under `roundtable-phone-v1`. Each offer's effect is saved with its ID before the receipt is sent, so a retry never applies twice and a take-back reverses exactly what it did. Damage uses the existing `send_spell` edit, so the DM applies it from the same queue as area spells.
+
+The page can be saved to a phone's home screen (R159). It has the icon and Apple's meta tags but no web manifest, because without one the icon opens the address it was saved from. An iPhone gives that icon storage separate from Safari's, so once joined the address is `#CODE~character`, with the credential, and a home-screen page with empty storage starts from it. A page in an ordinary browser tab ignores and removes that part, so a link sent to a friend brings only the code. One player can then have two copies of the page. Each has a random `copy` ID, `phone.rs` remembers in memory which one resumed or joined last (`Holder`), refuses HP from the other, and gives a copy that takes over the HP the other left off with.
+
+Browsers key storage and icons to the address, which can change between games. Windows 10 and later and macOS announce the computer's own name on the local network (mDNS), so the listener also answers as `<computer>.local`. A page opened by address asks `/here` under that name before joining and moves there when the same listener answers within two seconds. Phones that can't look the name up, such as Android before 12, stay on the address; if that changes, they scan the QR code and enter their name and HP again. A plain HTTP page can't work offline, so an icon opened while phones are off shows the browser's own error.
+
+## Practice fight
+
+The practice fight (R156) is a real DM room, so it can't drift from the app it demonstrates. `Launch.mode` is `practice`: the helper binds to loopback, opens a new folder under `Practice` in the app data and clears the older ones, joins four members, adds the enemies through the same edits a dashboard sends and starts. Each hero is a task that talks to `lan::dispatch` like a sheet or phone, and gets a player's projection and authority.
+
+Lark's sheet takes over the member with an ordinary resume of the same credential; the task for Lark holds still from then on. The page is the usual preview of `content/practice/lark.dnd5e`, with a script in its head that clears its own browser storage for each new run. `tools/build-practice-hero.cjs` writes Lark's files from the bundled SRD text.
+
+The room view's `practice` field (null in other rooms) carries the run id, which is what the dashboard shows its line for. `dmSettings.lend` turns on **Roll for me** for that page without saving it. The Windows launcher and the Mac app each keep the practice helper apart from a real room.
 
 ### macOS launcher
 
@@ -213,6 +228,16 @@ R153 gives tables without a map the turn order on a TV or projector. A display i
 
 The screen's data is built by allowlist in `Fight::screen_view`. It is not the Owlbear feed, which carries hidden enemies' aliases and member IDs for the DM's own extension. A hidden enemy is its row ID, "DM turn" and whether it is down, which the page needs to skip its turns. `RoomService::screen_view` adds the conditions and downed state players share, removes member IDs and lists who is at the table. `screen.rs` adds the DM's moment switches. `screen.html` is one self-contained file that fetches a relative `state`, so another listener can mount `screen::page` and `screen::state` under its own key. It reuses the kill and victory logic in `owlbear/moments.js`, inlined when the page is first served.
 
+`tv.rs` mounts that page for smart TVs (R158) on a listener of its own, not the phones' one, so each has its own switch and the TV's address can be the bare IP number on port 80. It falls back to 8080 and then any free port, and the room binding keeps the port (`tv_port`) for the next session. macOS does not let an app take port 80 on one adapter, so a Mac shows `:8080`. The listener answers three GET routes under the exact `Host` only. There is no code to type with a remote; the DM's switch is the permission, and `Fight::screen_view` is all it can give. The dashboard sends its palette with `tv_colors`, and the page gets it with its data. Plain HTTP pages can't hold a wake lock, so the page loops a 1.6 KB black video instead. Because LG's 2018 browser is Chrome 53, `screen.html` and `owlbear/moments.js` keep to ES2015 and CSS without grid or flex gaps.
+
+### Players without the app
+
+R155 players are called guests in the code. A guest row is an `Enemy` with `guest` set, because that struct already has everything a combatant the DM runs needs: optional HP and AC, conditions, timers and the edits that change them. Everything that means "enemy" asks `Row::foe()`, and everything that means "a person at the table" also accepts `Row::guest()`; the dashboard has `isFoe` and `isPlayer` for the same split. A new rule about enemies should use `foe()`, or it will reach guests.
+
+The room view gives a guest row `guest: true`, an empty `shared` list and a `look`, so sheets that only know players' rows treat it as one. `enemy`, with HP and AC, goes to the DM alone. The Owlbear and table screen views call it `kind: "player"`, with the row ID in place of a member ID.
+
+A guest who leaves the order waits in `Fight.bench` under the same row ID, which keeps their map token and its art from fight to fight. Taking them out, clearing the field, loading and importing all go through one step at the end of `Fight::edit`; only `forget_guest` deletes. Restoring a roster brings back their place, not their old HP. A strike's final damage to a guest lowers HP in the room and is recorded as handled with the amount `taken`, since there is no sheet to offer it to.
+
 ### Owlbear Rodeo link
 
 Stage O1 of the [Owlbear Rodeo plan](https://claude.ai/artifact/JNNdKTKdKgaRoF34zaqj7m) links one Owlbear room to the DM's room. The Stage 0 rehearsal on Chrome 158 showed that Owlbear does not delegate `loopback-network` to extension iframes. Chrome therefore denies a direct `fetch` from the extension to 127.0.0.1 without a prompt. The extension reaches the helper through a pop-up bridge window instead.
@@ -329,6 +354,30 @@ Callers pass content files in Aurora load order. The last definition with the sa
 The launcher stores selected folders alongside individual file paths. The CLI rescans each folder on import, recursively collects XML files, and expands the folder in sorted path order at its position in the source list. A separately listed file after that folder takes precedence for duplicate definitions.
 
 The import catalog follows exact IDs named by grants, ID-based selections, and embedded descriptions. This makes related options such as the Artillerist's cannon variants available even when the save names only the parent feature. The catalog records unavailable targets and visits each ID once. Saved selections retain their own lists, and rule data retains conditions such as levels and support expressions for later evaluation by the app.
+
+## Characters from other apps
+
+`import::import_file` is the only entry point for a character, used by the preview, the session and the Mac app. It looks at the contents of the file, not only its extension. Everything after import sees an `ImportedCharacter`, so the sheet, the party room and the scenes need no knowledge of the source app.
+
+Each reader (`pdf.rs`, `foundry.rs`, `fight_club.rs`, `fantasy_grounds.rs`) fills a neutral `Sheet` with what its file states. `sheet.rs` alone builds definitions, resources, spell slots and attacks from it, with identifiers made from names so that pins, notes and spent uses survive a refresh. To add an app, write a reader and a branch in `App::of`.
+
+- **Stated totals win.** D&D Beyond and Fantasy Grounds store AC, saves and attack bonuses, and the reader keeps them. Foundry and Fight Club store choices and effects, so their readers repeat the app's sums (`formula.rs`, `numbers.rs`).
+- **Rules text** comes from the file. `library.rs` looks up a missing text in the bundled SRD, in the character's edition first. Nothing else is bundled or fetched.
+- **Local files only.** D&D Beyond has no public API, and its terms forbid automated collection, so a character link is not accepted. The player's own PDF export is read instead, by its form fields. `lopdf` parses the PDF without its optional features.
+- **Not trusted.** Files may be damaged or edited: numbers are clamped, nesting is limited, and markup passes through the same `ContentNode` tree as Aurora text.
+- **Not carried over:** companions and vehicles, portraits, and current HP or spent uses. An imported character has no Aurora save, so Inventory shows currency without **Export Aurora copy**.
+
+Left out: Roll20 and Demiplane offer players no documented character file. The official 2024 fillable PDF names its boxes `Text1`, `Text2` and so on, which says nothing about their meaning.
+
+## Typed-in characters
+
+The form (R157) writes a small JSON file (`"format": "roundtable-character"`) that `import_file` reads like any other character. Everything after import is shared, so there is no second kind of sheet.
+
+- **The file keeps only what was typed.** `Form::sheet` works out the rest from the SRD on every read, so a new level is one changed number and better rules data reaches old characters. An empty value means "worked out"; a typed one wins.
+- **One place for the sums.** The page has no rules of its own. It posts the form to `numbers`, and `Form::worked_out` runs the same steps as the import, so a grey number on the page is the number on the sheet.
+- **A page in the browser, not a native window.** Windows and the Mac share it. `aurora-party character` serves it on 127.0.0.1 behind a random path, writes the file atomically, reports where it went as one JSON line and exits. It closes itself after 30 minutes without the page. A draft stays in the browser's local storage until it is saved.
+- **Editing from the sheet** goes through the refresh bridge (`edit`). The sheet applies the refreshed character itself when it regains focus, because the player has just reviewed the change on the form.
+- **Names are matched loosely** (`library::same_subclass`), so "Fiend" finds "The Fiend" and the other edition's subclass names work. Everything else that is not in the SRD is kept as written and never guessed.
 
 ## Saving currency
 

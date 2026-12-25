@@ -103,6 +103,11 @@ pub const MAX_INSIDE_REPORTS: usize = 64;
 /// Most token spots one report may carry.
 pub const MAX_SPOT_REPORTS: usize = 500;
 
+/// R91: HP as a share of the maximum, rounded to a twentieth so no number can be read back.
+fn hp_fraction(current: u32, max: u32) -> f64 {
+    (f64::from(current.min(max)) / f64::from(max) * 20.0).round() / 20.0
+}
+
 /// The downed state and conditions a player's shared vitals put on their row, for the map and
 /// for other players' turn lists.
 fn add_sheet_status(row: &mut serde_json::Value, vitals: &Vitals) {
@@ -406,6 +411,7 @@ impl RoomService {
                     .and_then(|id| id.parse::<Uuid>().ok())
                     .and_then(|member| self.live.get(&(room_id, member)))
                     .and_then(|presence| presence.token.as_ref());
+                // R155: a player without the app has no sheet, and carries its own look.
                 if let Some(look) = look {
                     row["look"] = serde_json::json!(look);
                 }
@@ -414,9 +420,7 @@ impl RoomService {
                 if let Some((current, max)) =
                     vitals.and_then(|v| Some((v.current_hp?, v.max_hp.filter(|m| *m > 0)?)))
                 {
-                    let fraction =
-                        (f64::from(current.min(max)) / f64::from(max) * 20.0).round() / 20.0;
-                    row["hp_fraction"] = serde_json::json!(fraction);
+                    row["hp_fraction"] = serde_json::json!(hp_fraction(current, max));
                 }
                 if let Some(vitals) = vitals {
                     add_sheet_status(row, vitals);
@@ -456,6 +460,7 @@ impl RoomService {
                 .iter()
                 .filter(|(id, m)| m.active && **id != dm)
                 .map(|(_, m)| m.name.as_str())
+                .chain(room.fight.guest_names())
                 .collect::<Vec<_>>()
         );
         Ok(view)

@@ -1,6 +1,6 @@
 # Roundtable: 5e Tracker
 
-A personal Windows companion app for fifth edition (5e) characters built in the Aurora character builder. It brings attacks, spells, scrolls, and companion abilities together on a combat sheet and keeps encounter state between sessions. A DM can host a home Wi-Fi party with a dashboard, monster library and shared initiative, and link it to an Owlbear Rodeo map.
+A personal Windows companion app for fifth edition (5e) characters. It opens characters made in Aurora, D&D Beyond, Foundry VTT, Fight Club 5e and Fantasy Grounds. It brings attacks, spells, scrolls, and companion abilities together on a combat sheet and keeps encounter state between sessions. A DM can host a home Wi-Fi party with a dashboard, monster library and shared initiative, and link it to an Owlbear Rodeo map.
 
 Current development happens on the `dev` branch. Start with the [handoff](docs/handoff.md) for what ships, what is open and what is planned.
 
@@ -18,13 +18,15 @@ Extract the Windows package and double-click **Roundtable 5e Tracker.exe**.
 If you are running from source, first run `cargo build --release --bins`
 and `.\launcher\build.cmd`, then open the launcher in `target\release`.
 
-1. Click **Browse** and select your Aurora `.dnd5e` save.
-2. Click **Add folder** to scan a parent folder and all its subfolders for XML each time you open the sheet. You can also use **Add files** for individual XML files or open the sheet with the save alone. Files inside a folder load in path order. To give an override priority, add it separately and move it below the folder.
+1. Click **Browse** and select your character file. See [Characters from other apps](#characters-from-other-apps) for how to get one. No file? Click **New character...** and [type it in](#characters-without-a-file).
+2. For an Aurora save, click **Add folder** to scan a parent folder and all its subfolders for XML each time you open the sheet. You can also use **Add files** for individual XML files or open the sheet with the save alone. Files inside a folder load in path order. To give an override priority, add it separately and move it below the folder.
 3. Click **Open Combat Sheet** to open it in your default browser.
+
+To see how it plays first, click **Try a practice fight**. It opens the DM dashboard on a ready-made party and fight, with no files or other players needed. The Mac app has the same choice.
 
 For multiplayer, open **Party…** in the launcher. Choose **Host Party** with a character or **Host as DM** for a lobby without a save. Select the host's Wi-Fi adapter. In **Session → Party** (or the DM lobby), click **Copy invite**. Each player selects their character, chooses **Party… → Join**, and pastes the invitation. Use **Resume party** or **Resume DM room** after restarting the launcher.
 
-A player who prefers paper can join from a phone or tablet on the same Wi-Fi. The DM opens **Room → Phones and tablets**, turns it on, and the player scans the QR code. Their phone shows the turn order, keeps their HP and sends their damage to the DM.
+A player who prefers paper can join from a phone or tablet on the same Wi-Fi. The DM opens **Room → Phones and tablets**, turns it on, and the player scans the QR code. Their phone shows the turn order, keeps their HP and sends their damage to the DM. Adding the page to the phone's Home Screen gives it a Roundtable 5e icon.
 
 The party room works on one local network. If players are in different homes or on different networks, use [Tailscale](https://tailscale.com/download) (free, works like Hamachi). The DM creates a tailnet, every player installs Tailscale and joins it, and everyone stays signed in during the session. When hosting, the DM selects the **Tailscale** adapter (its address starts with `100.`) instead of Wi-Fi, then copies the invite as usual; the invitation carries the DM's Tailscale address, so players paste it the same way. If the room was first hosted on Wi-Fi, choose the Tailscale adapter when resuming and send a fresh invitation. The DM's Windows firewall still needs to allow the Roundtable party helper (`aurora-party.exe`). Do not forward ports on your router to expose the party room to the internet.
 
@@ -40,7 +42,33 @@ When the DM applies damage to an enemy, choose a damage type and the card applie
 
 Damage and healing sent to a player appear on their encounter rail with what accepting would do (for example HP 27 → 15 and the concentration DC), and a sheet setting can accept them automatically with Undo.
 
+Someone at the table who doesn't want to use the app can still play: **Add a player** on the DM dashboard puts them in the turn order and on the Owlbear map. Only a name is needed. Give them a max HP to track it for them, or leave it blank and they keep their own.
+
 During a fight, the DM can ask players about a reaction from an enemy card (**Leaves reach**, **Casts a spell**, **Attacks**): each asked player answers **React** or **Pass** on their encounter rail. A player whose reaction is spent, or who has nothing that answers that kind of call, isn't prompted; their sheet passes and the dashboard says why. The dashboard rates the encounter's difficulty for the party level and size (2014 or 2024 rules), lists **Lasting spell areas** such as Spirit Guardians so their damage can be rolled and queued when an enemy enters or starts its turn inside, and shows a fight recap when the encounter ends, which players can add to their Journal. At 0 HP the HP card tracks death saves: type the d20 you rolled or click **Success** or **Failure** (or turn on ⚙ Settings → Roll death saves for me), and the DM sees them on your party card. **Party rest** on the DM dashboard asks every player to take a short or long rest on their own sheet. Summon spells from Tasha's, the 2024 Player's Handbook and Fizban's (such as Summon Beast) offer **Add it to Companions** in the cast dialog, with the creature's numbers at the chosen slot.
+
+### Characters from other apps
+
+| App | How to get the file |
+| --- | --- |
+| Aurora | Use the `.dnd5e` save itself. Add your Aurora content folder so the sheet has its rules text. |
+| D&D Beyond | Open the character, click **Manage** near its name, then **Export to PDF**. Use the PDF as downloaded: printing it to a new PDF removes the boxes the tracker reads. |
+| Foundry VTT | Right-click the character in the Actors tab and choose **Export Data** (`.json`). Players may need the GM to allow this or do it for them. |
+| Fight Club 5e | Export the character from the app as `.xml` and move the file to your computer. The shortened copy for a Game Master (`… GM.xml`) does not hold enough. |
+| Fantasy Grounds | Export the character from the character selection window (`.xml`). |
+
+The official 2014 fillable character sheet PDF works too. The tracker reads only the file you pick. It does not sign in to these services or download anything from them, and D&D Beyond links do not work.
+
+Numbers come from the file, or are worked out from it when the app does not store them. Look the sheet over once before you play. Rules text comes from the file as well, and from the free SRD when the file has none; a spell or feature from another book then shows only its name and numbers. Companions and pets are not in these files in a usable form, so add them under **Companions**.
+
+After levelling up, export again, save it over the old file with the same name, and use **Session → Refresh character**. A file with another name opens as a new character with its own HP and notes.
+
+### Characters without a file
+
+If you only have a paper sheet, click **New character...** in the launcher (**Type it in** on a Mac). A page opens in your browser. Type your name, class, level, Armor Class, Hit Points, ability scores, weapons and spells, then click **Save and open my sheet**. **Save and join a party** goes on to the invitation instead.
+
+The free SRD rules of 2014 or 2024 fill in the rest: saving throws, spell slots, class and species features, weapon numbers, and rules texts. The numbers they work out are grey, and you can type over any of them. Names from other books work too, but only show what you type, so look their text up in your book.
+
+The character is saved in `Documents\Roundtable Characters` (`Roundtable Characters` in your home folder on a Mac). To level up or fix something, use **Session → Edit character** on the sheet or **Edit...** in the launcher. Your open sheet takes the change when you go back to it.
 
 ### Owlbear Rodeo
 
@@ -51,13 +79,15 @@ preview supported damage, healing, or projectile counts. Class features can use 
 and shared pools such as Ki or Sorcery Points.
 
 The launcher remembers your file selections and stays in the Windows notification area. After editing
-the character in Aurora, open **Session → Refresh from Aurora** and review the changes before applying
+the character in its own app, open **Session → Refresh character** and review the changes before applying
 them. Use the launcher to edit the content file list. **Session** also exports and restores tracker
-backups. To move an existing tracker session to an Aurora copy, open that copy and restore the backup there.
+backups. To move an existing tracker session to another character file, open that copy and restore the backup there.
 
 ### Table screen
 
 If your table uses paper maps or no map, press **Table screen** on the DM dashboard, drag the new window to a TV or projector and press **F**. It shows the round, whose turn it is, who is next and everyone's conditions. Hidden enemies read only "DM turn", and no HP numbers appear.
+
+A smart TV can open the same screen in its own web browser, with no cable. Press **Room → Smart TV** on the DM dashboard, turn it on, and type the address it shows into the TV's browser with the remote. The TV has to be on the same Wi-Fi, and any device on that Wi-Fi can open the page while it is on. Roku devices have no web browser.
 
 ## Play on a Mac
 
@@ -103,7 +133,7 @@ On **Features & Traits**, choose **Organize groups** to collect and reorder the 
 
 Open an item in **Inventory** to follow its linked attacks. Use **Table notes** on an item or attack to add a reminder or choose which gear a saved attack uses.
 
-In **Inventory**, edit copper, silver, electrum, gold, and platinum in **Currency**. Pending edits persist when you reload. Choose **Export Aurora copy** to download an updated `.dnd5e` file, then open it in Aurora.
+In **Inventory**, edit copper, silver, electrum, gold, and platinum in **Currency**. Pending edits persist when you reload. For an Aurora character, choose **Export Aurora copy** to download an updated `.dnd5e` file, then open it in Aurora.
 
 In **Active effects**, add a condition or effect such as **Berserk**, choose its target, and set when it ends. Include a mechanical note such as **Advantage on Strength checks**. For start or end of turn, choose whose turn to follow and how many matching boundaries to count. Use **Advance game time** for elapsed time outside initiative. Edit an effect to adjust its remaining duration, or use **End effect** to end it manually.
 
@@ -121,6 +151,6 @@ Roundtable: 5e Tracker's own code is released under the [MIT License](LICENSE). 
 - Some icons are by Lorc and Delapouite from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). See [third-party assets](docs/third-party-assets.md).
 - Rust libraries and the Owlbear Rodeo SDK are listed with their licenses in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which ships in every package.
 
-The tracker does not include any book text beyond the SRD. Monsters you import from 5etools files, and characters and content from Aurora, stay on your own computer.
+The tracker does not include any book text beyond the SRD. Monsters you import from 5etools files, and characters and content from Aurora or another app, stay on your own computer.
 
-Roundtable: 5e Tracker is an unofficial fan tool. It is not affiliated with, endorsed or sponsored by Wizards of the Coast, or by the makers of Aurora or Owlbear Rodeo. Dungeons & Dragons and D&D are trademarks of Wizards of the Coast LLC. Aurora and Owlbear Rodeo belong to their respective owners.
+Roundtable: 5e Tracker is an unofficial fan tool. It is not affiliated with, endorsed or sponsored by Wizards of the Coast, or by the makers of Aurora, D&D Beyond, Foundry VTT, Fight Club 5e, Fantasy Grounds or Owlbear Rodeo. Dungeons & Dragons and D&D are trademarks of Wizards of the Coast LLC. Those names belong to their respective owners.

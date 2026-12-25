@@ -5,6 +5,7 @@ pub mod concentration;
 pub mod effects;
 pub mod encounter;
 pub mod fivetools;
+pub mod import;
 pub mod inventory;
 pub mod mechanics;
 pub mod monsters;

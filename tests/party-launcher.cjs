@@ -19,9 +19,9 @@ const csc=path.join(process.env.SystemRoot,"Microsoft.NET","Framework64","v4.0.3
 const harness=path.join(pkg,"PartyHarness.exe");
 const dmAssets=["html","js","css"].map(ext=>"/resource:"+path.join(root,"launcher","dm-dashboard."+ext)+",dm-dashboard."+ext);
 dmAssets.push("/resource:"+path.join(scratch,"combat-scenes.html")+",combat-scenes.html");
-for (const file of ["dm-initiative.js","dm-monsters.js","dm-monster-assist.js","dm-monster-actions.js","dm-reminders.js","dm-table.js","dm-rules.js"]) dmAssets.push("/resource:"+path.join(root,"launcher",file)+","+file);
+for (const file of ["dm-initiative.js","dm-monsters.js","dm-monster-assist.js","dm-monster-actions.js","dm-reminders.js","dm-table.js","dm-practice.js","dm-rules.js"]) dmAssets.push("/resource:"+path.join(root,"launcher",file)+","+file);
 for (const file of ["rules-search.js","rules-search.css","fonts.css","theme.css"]) dmAssets.push("/resource:"+path.join(root,"src","combat",file)+","+file);
-execFileSync(csc,["/nologo","/main:PartyHarness","/out:"+harness,"/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Web.Extensions.dll","/resource:"+path.join(root,"src","combat","party.js")+",party.js",...dmAssets,...["tests/PartyHarness.cs","launcher/TrackerLauncher.cs","launcher/RefreshBridge.cs","launcher/PartySession.cs"].map(f=>path.join(root,f))],{cwd:root});
+execFileSync(csc,["/nologo","/main:PartyHarness","/out:"+harness,"/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Web.Extensions.dll","/resource:"+path.join(root,"src","combat","party.js")+",party.js",...dmAssets,...["tests/PartyHarness.cs","launcher/TrackerLauncher.cs","launcher/RefreshBridge.cs","launcher/PartySession.cs","launcher/CharacterForm.cs"].map(f=>path.join(root,f))],{cwd:root});
 const processes=new Map(), profiles=[];
 async function launch(profile,mode,invite="") {
   const data=path.join(pkg,profile);

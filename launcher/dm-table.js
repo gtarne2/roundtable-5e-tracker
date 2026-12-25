@@ -350,7 +350,11 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   }
   function difficulty(enemies) {
     if (!enemies.length) return null;
-    const size = prefs.size || players().length || (room.members || []).filter(m => m.member_id !== room.self_id).length || 1;
+    // R155: guests count once they are in the order, or while nobody is yet. One who waits out a
+    // fight that others have joined isn't part of it.
+    const seated = room.combat.rows.filter(row => row.guest).length, app = players().length;
+    const guests = seated || (app ? 0 : (room.combat.guests || []).length);
+    const size = prefs.size || (app || (room.members || []).filter(m => m.member_id !== room.self_id).length) + guests || 1;
     const level = prefs.level;
     const known = enemies.map(xpOf).filter(xp => xp !== null);
     const unknown = enemies.length - known.length;
@@ -378,10 +382,17 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
       detail: "2014 DMG thresholds for " + size + " level-" + level + " characters: Easy " + thousands(easy) + ", Medium " + thousands(medium) + ", Hard " + thousands(hard) + ", Deadly " + thousands(deadly) + ".",
       standing, count: enemies.length};
   }
-  let difficultyKey;
+  let difficultyKey, practising = false;
   function renderDifficulty(force = false) {
+    // The practice party brings its own level (R156). It isn't saved over the DM's.
+    if (room?.practice && !practising) {
+      practising = true;
+      prefs = {...prefs, level: room.practice.level, size: null};
+      levelInput.value = prefs.level;
+      sizeInput.value = "";
+    }
     const board = room?.combat;
-    const result = board && difficulty(board.rows.map(row => row.enemy).filter(Boolean));
+    const result = board && difficulty(board.rows.filter(row => row.enemy && !row.guest).map(row => row.enemy));
     const key = JSON.stringify([result, prefs]);
     if (!force && key === difficultyKey) return;
     difficultyKey = key;

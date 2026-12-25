@@ -193,12 +193,17 @@ async fn party(State(state): State<Shared>, Json(p): Json<Packet>) -> Result<Jso
     dispatch(state, p).await
 }
 
+/// The identity the room keeps for a credential, so the credential itself is never stored.
+pub fn member_key(credential: Uuid) -> Uuid {
+    let digest = Sha256::digest(credential.as_bytes());
+    Uuid::from_slice(&digest[..16]).unwrap()
+}
+
 /// One authenticated player request, from a sheet's helper or a phone (`phone.rs`). The
 /// credential is the only identity either of them has, so both get the same player authority.
 pub async fn dispatch(state: Shared, p: Packet) -> Result<Json<Value>, Failure> {
     let mut host = state.lock().await;
-    let digest = Sha256::digest(p.credential.as_bytes());
-    let id = Uuid::from_slice(&digest[..16]).unwrap();
+    let id = member_key(p.credential);
     let who = Principal::Paired(id);
     let failed = |e| (StatusCode::CONFLICT, message(e));
     if matches!(

@@ -6,3 +6,4 @@
 /content/rules/upstream/** -text
 /content/rules/*.json text eol=lf
 /content/rules/*.txt text eol=lf
+/content/practice/** text eol=lf

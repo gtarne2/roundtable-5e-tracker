@@ -36,8 +36,9 @@ legend { padding: 0 0 6px; color: var(--muted); }
 .pair, .trio { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
-#join, #ended { display: grid; gap: 18px; max-width: 460px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 20px 28px; }
-#join h1, #ended h1 { font-size: 32px; }
+#join, #ended, #elsewhere { display: grid; gap: 18px; max-width: 460px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 20px 28px; }
+#finding { padding: max(28px, env(safe-area-inset-top)) 20px; text-align: center; }
+#join h1, #ended h1, #elsewhere h1 { font-size: 32px; }
 
 #game { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
 #turn { padding: max(12px, env(safe-area-inset-top)) 18px 12px; border-bottom: 1px solid var(--line); }
@@ -63,6 +64,7 @@ main { padding: 0 0 12px; }
 #order [data-down] .name { color: var(--faint); }
 #order [data-down][data-side=enemy] .name, #order [data-dead] .name { text-decoration: line-through; }
 #order-hint { padding: 14px 18px; }
+#icon-hint { padding: 0 18px 14px; }
 
 #roll { display: grid; grid-template-columns: minmax(0, 1fr) 6.5ch auto; gap: 10px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
 #roll input { text-align: center; font-weight: 700; }

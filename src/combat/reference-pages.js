@@ -8,7 +8,9 @@ function setupReferencePages(rows) {
 
   const currencyForm = byId("inventory-currency");
   if (currencyForm) {
-    const [filename, template] = JSON.parse(byId("aurora-currency-file").textContent);
+    // Only an Aurora character can be exported again.
+    const aurora = byId("aurora-currency-file");
+    const [filename, template] = aurora ? JSON.parse(aurora.textContent) : [];
     const fields = [...currencyForm.querySelectorAll("input")];
     const imported = fields.map((field) => field.valueAsNumber);
     const status = byId("currency-save-status");
@@ -18,7 +20,7 @@ function setupReferencePages(rows) {
       if (Object.hasOwn(edits, field.id)) field.value = edits[field.id];
     });
     currencyForm.addEventListener("input", (event) => {
-      status.textContent = "";
+      if (status) status.textContent = "";
       const field = event.target;
       if (!fields.includes(field)) return;
       if (field.value === String(imported[fields.indexOf(field)])) delete edits[field.id];
@@ -28,6 +30,7 @@ function setupReferencePages(rows) {
     });
     currencyForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (!aurora) return;
       const balances = fields.map((field) => field.valueAsNumber);
       const parts = template.map((part) => {
         if (typeof part === "string") return part;

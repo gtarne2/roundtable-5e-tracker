@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds launcher/icon/roundtable.ico, the Windows app icon (R136): a round table seen from
-// above with a d20 on it. Needs Playwright, so the result is committed and builds only read it.
+// above with a d20 on it, and the same picture for a phone's home screen (R159). Needs Playwright, so the result is committed and builds only read it.
 //
 //   node tools/build-app-icon.cjs [preview-folder]
 //
@@ -13,7 +13,9 @@ const { chromium } = require("playwright");
 const output = path.join(__dirname, "..", "launcher", "icon", "roundtable.ico");
 // 100% to 250% display scaling for the tray (16 up) and the taskbar (24 and 32 up), then Explorer.
 const sizes = [16, 20, 24, 28, 32, 40, 48, 64, 96, 128, 256];
-const INK = "#1d160b", TABLE = "#3a2616", GOLD = "#e3b457";
+// iPhones and iPads scale 180 px down; Android asks for 192 px.
+const phoneSizes = [180, 192];
+const INK = "#1d160b", TABLE = "#3a2616", GOLD = "#e3b457", GROUND = "#2b2118";
 
 function die(radius) {
   const at = (angle, r) => [128 + r * Math.sin(angle * Math.PI / 180), 128 - r * Math.cos(angle * Math.PI / 180)];
@@ -71,22 +73,28 @@ function bitmap(size, rgba) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
   const images = [];
+  const draw = (size, viewBox, art) => page.evaluate(async ({ svg, size }) => {
+    const image = new Image();
+    image.src = "data:image/svg+xml," + encodeURIComponent(svg);
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return { png: canvas.toDataURL().split(",")[1], rgba: Array.from(context.getImageData(0, 0, size, size).data) };
+  }, { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${viewBox}">${art}</svg>`, size });
   for (const size of sizes) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 256 256">${size < 40 ? small() : large()}</svg>`;
-    const drawn = await page.evaluate(async ({ svg, size }) => {
-      const image = new Image();
-      image.src = "data:image/svg+xml," + encodeURIComponent(svg);
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = size;
-      const context = canvas.getContext("2d");
-      context.drawImage(image, 0, 0);
-      return { png: canvas.toDataURL().split(",")[1], rgba: Array.from(context.getImageData(0, 0, size, size).data) };
-    }, { svg, size });
+    const drawn = await draw(size, "0 0 256 256", size < 40 ? small() : large());
     const png = Buffer.from(drawn.png, "base64");
     // Windows expects PNG only in the 256 px entry; .NET Framework cannot read it in smaller ones.
     images.push(size === 256 ? png : bitmap(size, drawn.rgba));
     if (process.argv[2]) fs.writeFileSync(path.join(process.argv[2], `icon-${size}.png`), png);
+  }
+  // Phones cut the corners themselves and show transparency as black, so this one is a full
+  // square with room around the table for the cut.
+  for (const size of phoneSizes) {
+    const drawn = await draw(size, "-22 -22 300 300", `<rect x="-22" y="-22" width="300" height="300" fill="${GROUND}"/>${large()}`);
+    fs.writeFileSync(path.join(__dirname, "..", "src", "phone", `icon-${size}.png`), Buffer.from(drawn.png, "base64"));
   }
   await browser.close();
   const head = Buffer.alloc(6 + 16 * sizes.length);

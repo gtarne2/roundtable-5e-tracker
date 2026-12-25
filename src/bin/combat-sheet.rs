@@ -11,7 +11,7 @@ use aurora_combat_tracker::preview::{self, Preview};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let first = args.next().ok_or(
-        "usage: combat-sheet [--preview-dir <directory>] <save.dnd5e> [content.xml or folder ...]",
+        "usage: combat-sheet [--preview-dir <directory>] <character file> [content.xml or folder ...]",
     )?;
     let (preview_dir, save) = if first == "--preview-dir" {
         let directory = args.next().ok_or("--preview-dir requires a directory")?;

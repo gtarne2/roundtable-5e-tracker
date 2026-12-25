@@ -9,13 +9,32 @@ shots="$2"
 data="$HOME/Library/Application Support/Aurora Combat Tracker"
 mkdir -p "$shots"
 
-# Waits for a window with one of these buttons, takes a picture of it, and clicks the button.
+# Looks for a button in the windows of every osascript process, and clicks it when asked to. The
+# script that looks is an osascript process too, so "the first one" is not always the app's dialog.
+button() {
+    osascript - "$1" "$2" <<'SCRIPT'
+on run {wanted, act}
+    tell application "System Events"
+        repeat with candidate in (every process whose name is "osascript")
+            try
+                set found to first button of window 1 of candidate whose name is wanted
+                if act is "click" then click found
+                return true
+            end try
+        end repeat
+    end tell
+    return false
+end run
+SCRIPT
+}
+
+# Waits for a window with this button, takes a picture of it, and clicks the button.
 press() {
     local name="$1" picture="$2"
-    for _ in $(seq 40); do
-        if osascript -e 'tell application "System Events" to exists (first button of window 1 of (first process whose name is "osascript") whose name is "'"$name"'")' 2>/dev/null | grep -q true; then
+    for _ in $(seq 60); do
+        if button "$name" look 2>/dev/null | grep -q true; then
             screencapture -x "$shots/$picture.png" || true
-            osascript -e 'tell application "System Events" to click (first button of window 1 of (first process whose name is "osascript") whose name is "'"$name"'")' >/dev/null
+            button "$name" click >/dev/null
             return
         fi
         sleep 0.5
@@ -28,10 +47,25 @@ press() {
     tail -n 20 "$data"/*.log "$data"/*.pid || true
     return 1
 }
+# The first question is a list: 1 hosts as the DM, 2 opens a character, 3 starts a practice fight.
+role() {
+    local window='window 1 of (first process whose name is "osascript")'
+    for _ in $(seq 40); do
+        if osascript -e "tell application \"System Events\" to select row $1 of table 1 of scroll area 1 of $window" >/dev/null 2>&1; then
+            press "OK" "$2"
+            return
+        fi
+        sleep 0.5
+    done
+    screencapture -x "$shots/$2-missing.png" || true
+    echo "No list for $2"
+    ps -axo pid,ppid,etime,command | grep -i "aurora-party\|osascript" | grep -v grep || true
+    return 1
+}
 pid() { head -1 "$data/dm-service.pid" 2>/dev/null; }
 
 open "$app"
-press "Host as DM" 1-role
+role 1 1-role
 press "Host" 2-name
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 room="$(pid)"
@@ -59,14 +93,33 @@ fi
 echo "Chrome runs the dashboard: $shown"
 
 open "$app"
-press "Host as DM" 4-role-again
+role 1 4-role-again
 press "Stop hosting" 5-running
 for _ in $(seq 20); do kill -0 "$room" 2>/dev/null || break; sleep 0.5; done
 if kill -0 "$room" 2>/dev/null; then echo "The room still runs"; exit 1; fi
 
 open "$app"
-press "Host as DM" 6-role
+role 1 6-role
 press "Resume last room" 7-resume
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 kill "$(pid)"
+# While the launcher still waits for the browser, opening the app would only bring that one forward.
+for _ in $(seq 40); do pgrep -f "aurora-party player$" >/dev/null || break; sleep 0.5; done
+
+# A practice fight asks nothing more.
+open "$app"
+role 3 8-practice
+for _ in $(seq 40); do [ -s "$data/practice-service.pid" ] && break; sleep 0.5; done
+practice="$(head -1 "$data/practice-service.pid")"
+kill -0 "$practice"
+kill "$practice"
+for _ in $(seq 40); do pgrep -f "aurora-party player$" >/dev/null || break; sleep 0.5; done
+
+# A character without a file: the form's own service starts and its page answers.
+open "$app"
+role 2 9-role
+press "Type it in" 10-character
+for _ in $(seq 40); do pgrep -f "player --form-service" >/dev/null && break; sleep 0.5; done
+form="$(pgrep -f "player --form-service" | head -1)" || { echo "The character form did not start"; exit 1; }
+kill "$form"
 echo "Mac windows: ok"

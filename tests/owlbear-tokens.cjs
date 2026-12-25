@@ -544,6 +544,24 @@ async function main() {
       assert(!later.includes("g1"), "a token the DM deleted is not put back");
       assert(later.includes("g3") && tok("g3").visible === false, "an enemy added mid-fight goes in hidden");
     }
+    // R155: a player without the app gets a token by themselves, since nobody else can place it,
+    // and keeps it while they wait between fights.
+    {
+      const ROOM4 = "44444444-4444-4444-8444-444444444444";
+      const setup = (id, rows, bench = []) => ({ room_id: ROOM4, encounter: { id, revision: 1, running: false, round: 1, current: null, rows, bench } });
+      const tok = (id) => items().find((i) => i.metadata[t.LINK]?.row === id && i.metadata[t.LINK]?.room === ROOM4);
+      const sam = { id: "p1", kind: "player", guest: true, member_id: "p1", name: "Sam", look: { class: "Cleric" } };
+      await t.placeNewRows(setup("e4", [sam]));
+      assert(tok("p1") && tok("p1").visible, "the token goes on the map, for everyone");
+      assert(tok("p1").image.url.includes("cleric"), "with their class icon: " + tok("p1").image.url);
+      const kept = tok("p1").id;
+      await t.syncTokens(setup("e5", [], ["p1"]));
+      assert(tok("p1")?.id === kept, "waiting between fights keeps the token");
+      await t.placeNewRows(setup("e5", [sam]));
+      assert(items().filter((i) => i.metadata[t.LINK]?.row === "p1" && i.metadata[t.LINK]?.room === ROOM4).length === 1, "and the next fight adds no second one");
+      await t.syncTokens(setup("e5", []));
+      assert(!tok("p1"), "a forgotten player's token goes");
+    }
     // R109: a loaded prepared fight puts each token back where it stood, with the picture it
     // had, on the same map only. Spots for the helper come from linked enemy tokens.
     {

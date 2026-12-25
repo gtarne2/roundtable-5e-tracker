@@ -43,6 +43,9 @@ pub(super) struct Room {
 struct DamageResolution {
     action_id: Uuid,
     result: DamageResult,
+    /// R155: what a guest took, applied to the DM's own record of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    taken: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -701,9 +704,22 @@ impl Room {
         self.fight.check_revision(cmd)?;
         let recipient = self.damage_target(action_id, strike_id)?;
         let mut change = Change::new(Receipt::Done);
+        let mut taken = None;
         let result = match decision {
             DamageDecision::Handled => DamageResult::Handled,
             DamageDecision::Final(0) => DamageResult::NoDamage,
+            DamageDecision::Final(amount)
+                if recipient.is_none()
+                    && let Some(guest) = self.fight.struck_guest(action_id, strike_id) =>
+            {
+                if amount > 100_000 {
+                    return Err(Rejection::InvalidInput);
+                }
+                self.fight.hurt_guest(guest, amount);
+                self.fight.log_strike_damage(action_id, strike_id, amount);
+                taken = Some(amount);
+                DamageResult::Handled
+            }
             DamageDecision::Final(amount) => {
                 change = self.send(
                     dm,
@@ -719,8 +735,14 @@ impl Room {
                 DamageResult::Sent(offer_id)
             }
         };
-        self.damage
-            .insert(strike_id, DamageResolution { action_id, result });
+        self.damage.insert(
+            strike_id,
+            DamageResolution {
+                action_id,
+                result,
+                taken,
+            },
+        );
         self.fight.revised();
         Ok(change)
     }

@@ -904,6 +904,7 @@ const partyInitiative = (() => {
   // Enemies and companions get none.
   function lookFor(row) {
     if (row?.key === "owner") return {class: document.body.dataset.class || "", portrait: window.portraitToken?.url?.() || null};
+    if (row?.guest) return row.look || {};
     if (!board() || !Array.isArray(row?.shared) || !row.member_id) return null;
     const member = (view.members || []).find(member => member.member_id === row.member_id);
     return member ? member.look || {} : null;

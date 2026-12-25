@@ -63,7 +63,7 @@ const consumableCards = (() => {
     list.replaceChildren(...reviewing.map(({key, amount, old, used}, index) => {
       const row = document.createElement("label");
       const title = [...stacks()].find((stack) => stack.dataset.consumable === key)?.closest("article")?.querySelector(".option-title")?.textContent || key;
-      row.textContent = `${title} · Previous import ${old ?? "unknown"} · New import ${amount ?? "unknown"} · Pending tracker use ${used}. Units already reflected in Aurora`;
+      row.textContent = `${title} · Previous import ${old ?? "unknown"} · New import ${amount ?? "unknown"} · Pending tracker use ${used}. Units your character file already counts`;
       const field = document.createElement("input");
       Object.assign(field, {name: String(index), type: "number", min: "0", max: String(used), value: "0", required: true});
       row.append(field);

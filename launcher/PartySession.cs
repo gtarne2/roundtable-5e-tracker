@@ -43,11 +43,7 @@ internal sealed class PartySession : IDisposable
                 session.helperJob.Dispose();
                 session.helperJob = null;
             }
-            // ASCII JSON escapes keep display names independent of the Windows console code page.
-            var line = new StringBuilder();
-            foreach (char c in serializer.Serialize(options))
-                line.Append(c < 128 ? c.ToString() : "\\u" + ((int)c).ToString("x4"));
-            proc.StandardInput.WriteLine(line.ToString());
+            proc.StandardInput.WriteLine(Ascii(options));
             proc.StandardInput.Flush();
             var errors = proc.StandardError.ReadToEndAsync();
             var read = proc.StandardOutput.ReadLineAsync();
@@ -59,6 +55,16 @@ internal sealed class PartySession : IDisposable
             return session;
         } catch { session.Dispose(); throw; }
     }
+
+    // ASCII JSON escapes keep names and paths independent of the Windows console code page.
+    internal static string Ascii(object value)
+    {
+        var line = new StringBuilder();
+        foreach (char c in new JavaScriptSerializer().Serialize(value))
+            line.Append(c < 128 ? c.ToString() : "\\u" + ((int)c).ToString("x4"));
+        return line.ToString();
+    }
+
     internal async Task<bool> HasActiveRoom()
     {
         if (helper == null || helper.HasExited) return false;
@@ -100,7 +106,7 @@ internal sealed class PartySession : IDisposable
             "<title>DM dashboard · Roundtable: 5e Tracker</title><style>" + ReadAsset("fonts.css") + ReadAsset("dm-dashboard.css") + ReadAsset("rules-search.css") + ReadAsset("theme.css") +
             "</style>" + CombatScenes() + "</head><body data-party-lobby='true' data-party-url='" + WebUtility.HtmlEncode(Url) +
             "' data-refresh-url='" + WebUtility.HtmlEncode(refreshUrl) + "'>" +
-            ReadAsset("dm-dashboard.html") + "<script>" + ReadAsset("dm-dashboard.js") + "\n" + ReadAsset("dm-initiative.js") + "\n" + ReadAsset("dm-monsters.js") + "\n" + ReadAsset("dm-monster-assist.js") + "\n" + ReadAsset("dm-monster-actions.js") + "\n" + ReadAsset("dm-reminders.js") + "\n" + ReadAsset("dm-table.js") + "\n" + ReadAsset("rules-search.js") + "\n" + ReadAsset("dm-rules.js") + "\n" + ReadAsset("party.js") +
+            ReadAsset("dm-dashboard.html") + "<script>" + ReadAsset("dm-dashboard.js") + "\n" + ReadAsset("dm-initiative.js") + "\n" + ReadAsset("dm-monsters.js") + "\n" + ReadAsset("dm-monster-assist.js") + "\n" + ReadAsset("dm-monster-actions.js") + "\n" + ReadAsset("dm-reminders.js") + "\n" + ReadAsset("dm-table.js") + "\n" + ReadAsset("dm-practice.js") + "\n" + ReadAsset("rules-search.js") + "\n" + ReadAsset("dm-rules.js") + "\n" + ReadAsset("party.js") +
             "</script></body></html>", new UTF8Encoding(false));
         return lobby;
     }
@@ -168,6 +174,15 @@ internal sealed class PartySession : IDisposable
 
     [DllImport("kernel32.dll")]
     private static extern bool AssignProcessToJobObject(SafeFileHandle job, IntPtr process);
+
+    // R156: a ready-made party and fight, kept apart from the user's own rooms and characters.
+    internal static object Practice(string appData)
+    {
+        Directory.CreateDirectory(appData);
+        var scenes = Path.Combine(appData, "practice-scenes.html");
+        File.WriteAllText(scenes, CombatScenes(), new UTF8Encoding(false));
+        return new { mode = "practice", profile = "dm", name = "DM", scenes };
+    }
 
     internal static object Choose(Form parent, string mode, string character, string[] bestiary)
     {
