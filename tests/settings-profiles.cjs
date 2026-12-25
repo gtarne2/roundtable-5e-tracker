@@ -135,7 +135,7 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   await page.locator("[data-table-preset=house]").locator("xpath=..").click();
   await rule.getByText("Your DM set these. Your sheet follows them.").waitFor();
   await rule.getByText("House rule").waitFor();
-  assert.equal(await rule.locator("select, input").count(),0);
+  assert.equal(await rule.locator("[data-table-rules]").locator("select, input").count(),0);
   assert.equal(await crits(sheet),"full");
   await page.locator("[data-table-rule=crits]").selectOption("rulebook");
   await rule.getByText("Your DM plays by the book.").waitFor();

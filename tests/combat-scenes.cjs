@@ -981,7 +981,12 @@ async function runPlayer() {
         followups:()=>[{key:"cannon:8",name:"Eldritch Cannon: Protector",companion:8,variant:"protector",roll:"1d8",detail:"Allies within 10 feet gain temporary hit points."}],
         followupButton:action=>Object.assign(document.createElement("button"),{onclick:()=>{fired.push(action.key);document.dispatchEvent(new Event("preview-encounter-change"));}})};
       const companionControls={available:()=>true,createCannon:id=>created.push(id)};
-      const effectControls = {entries:()=>[],spellParticipants:()=>new Map(),recordShield:state=>state.progress.shield=true};
+      const effectControls = {entries:()=>[],lastRound:()=>false,spellParticipants:()=>new Map(),recordShield:state=>state.progress.shield=true};
+      const turnNotes = {acted:()=>{},cast:()=>{}};
+      const hitReminders = {cast:()=>{},arrive:(state,taken)=>({taken}),land:()=>false};
+      const saveNotes = {show:()=>{},swing:()=>({swing:0,why:""})};
+      const beastShape = {burst:()=>null};
+      const buffReminders = {quarry:()=>null,keepRage:()=>{}};
       ${read("src/combat/concentration.js")}
       ${read("src/combat/party-windows.js")}
       const replies = [];

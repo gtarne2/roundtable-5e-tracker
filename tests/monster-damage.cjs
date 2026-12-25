@@ -59,7 +59,7 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
         const progress = state.progress ||= previewEncounter.emptyProgress();
         progress.hp = {current:hp,max:100,temporary:temp};
         state.focus.sequence += 1;
-        state.focus.rules = rules;
+        state.focus.rules = state.focus.edition = rules;
         state.focus.active = {id:state.focus.sequence,name:"Synthetic Ward",label:"Concentration",remaining:null};
         state.focus.pending = [];
         return true;
