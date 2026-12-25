@@ -463,7 +463,7 @@ fn dm_seats_a_player_and_only_the_current_owner_ends_their_turn() {
     )
     .unwrap();
     let view = board(&service, room);
-    assert_eq!(view["current"], row(&view, "Ogre")["id"]);
+    assert_eq!(view["current"], row(&view, "Brute")["id"]);
     // The owner cannot end the enemy's turn.
     rejected(
         edit(

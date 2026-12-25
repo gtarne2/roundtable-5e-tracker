@@ -97,8 +97,10 @@ pub(super) struct Named {
 
 impl Named {
     fn view(&self, dm: bool, revealed: &dyn Fn(Uuid) -> Option<String>) -> Value {
-        let name = if dm || !self.enemy {
+        let name = if !self.enemy {
             self.name.clone()
+        } else if dm {
+            revealed(self.id).unwrap_or_else(|| self.name.clone())
         } else {
             revealed(self.id)
                 .or_else(|| self.alias.clone())

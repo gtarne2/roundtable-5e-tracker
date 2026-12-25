@@ -289,9 +289,12 @@ function initiativeWriter(request) {
     const other = members.find(member => member.member_id === (incoming ? offer.sender : offer.recipient));
     const who = !other ? "" : other.member_id === state.dm_id ? "the DM" : partyActions.memberLabel(other);
     const what = {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind];
+    // R169: the attacker, when the room knows it: "The Giggling goblin's Scimitar hits you for 5".
+    if (incoming && offer.hit) return offer.hit + " for " + offer.effect.amount;
+    const giver = incoming && offer.from || who;
     // "DM" and "DM damage" only repeat what "from the DM" says.
     const source = who === "the DM" && /^DM( damage)?$/.test(offer.source) ? "" : offer.source + " · ";
-    return source + offer.effect.amount + " " + what + (who ? (incoming ? " from " : " to ") + who : "");
+    return source + offer.effect.amount + " " + what + (giver ? (incoming ? " from " : " to ") + giver : "");
   }
   // What accepting would do, worked out on a copy of this sheet's HP and concentration.
   function preview(offer) {
@@ -504,7 +507,8 @@ function initiativeWriter(request) {
         const buff = offer.effect.kind === "buff" && offer.effect.amount;
         const rest = offer.effect.kind === "rest" && offer.effect.amount;
         const what = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
-        heading.textContent = `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
+        heading.textContent = incoming && (offer.hit || offer.from) ? `${offerLine(offer, members, state)} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`
+          : `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
         row.append(heading);
         function action(label, work) {
           const control = document.createElement("button");

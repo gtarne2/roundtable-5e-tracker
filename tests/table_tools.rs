@@ -1133,3 +1133,205 @@ fn a_box_on_the_map_damages_several_at_once() {
             .all(|a| !a["results"].is_null())
     );
 }
+
+fn wren_offers(t: &Table) -> Vec<Value> {
+    t.service
+        .poll(ALLY, t.room, 0)
+        .unwrap()
+        .offers
+        .iter()
+        .map(|offer| serde_json::to_value(offer).unwrap())
+        .collect()
+}
+
+/// Two revealed wolves the players call "Grey hound".
+fn add_hounds(t: &mut Table) -> Vec<Value> {
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"add_monsters","template":wolf(),"count":2,"score":9,"alias":"Grey hound"}),
+    );
+    let hounds: Vec<Value> = view(&t.service, t.room, HOST)["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| {
+            r["enemy"]["alias"]
+                .as_str()
+                .is_some_and(|a| a.starts_with("Grey"))
+        })
+        .map(|r| r["id"].clone())
+        .collect();
+    for id in &hounds {
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"reveal","id":id,"revealed":true}),
+        );
+    }
+    hounds
+}
+
+#[test]
+fn an_enemy_has_one_name_on_every_dm_screen() {
+    let mut t = table();
+    let hounds = add_hounds(&mut t);
+    let row = |t: &Table| {
+        view(&t.service, t.room, HOST)["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == hounds[0])
+            .unwrap()
+            .clone()
+    };
+    // The stat block's own numbering ("Wolf 3") stays in the record only.
+    assert_eq!(row(&t)["name"], "Grey hound 1");
+    assert_eq!(row(&t)["enemy"]["name"], "Wolf 3");
+    let id: Uuid = serde_json::from_value(hounds[0].clone()).unwrap();
+    let op = t.service.map_hp(HOST, t.room, id, false, 4).unwrap();
+    t.service.execute(HOST, &command(t.room, op)).unwrap();
+    let hurt = |t: &Table| {
+        view(&t.service, t.room, HOST)["log"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["kind"] == "damage")
+            .unwrap()["to"]["name"]
+            .clone()
+    };
+    assert_eq!(hurt(&t), "Grey hound 1");
+    // Renamed during the fight: the log follows.
+    let mut enemy = row(&t)["enemy"].clone();
+    enemy["alias"] = json!("Old One-Eye");
+    for key in ["template", "timers"] {
+        enemy.as_object_mut().unwrap().remove(key);
+    }
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"enemy","id":hounds[0],"score":9,"enemy":enemy}),
+    );
+    assert_eq!(row(&t)["name"], "Old One-Eye");
+    assert_eq!(hurt(&t), "Old One-Eye");
+}
+
+#[test]
+fn damage_tells_the_player_who_hit_them() {
+    let mut t = table();
+    let hounds = add_hounds(&mut t);
+    let until = |t: &mut Table, id: &Value| {
+        while view(&t.service, t.room, HOST)["current"] != *id {
+            edit(&mut t.service, t.room, HOST, json!({"kind":"next"}));
+        }
+    };
+    let wren = view(&t.service, t.room, HOST)["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "Wren")
+        .unwrap()["id"]
+        .clone();
+    let wren_id: Uuid = serde_json::from_value(wren.clone()).unwrap();
+    let typed = |t: &mut Table| {
+        let op = t.service.map_hp(HOST, t.room, wren_id, false, 5).unwrap();
+        t.service.execute(HOST, &command(t.room, op)).unwrap();
+        wren_offers(t).pop().unwrap()
+    };
+    let bite = |t: &mut Table, attacker: &Value| {
+        let rows = view(&t.service, t.room, HOST)["rows"].clone();
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == *attacker)
+            .unwrap()
+            .clone();
+        let rule = row["actions"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == "Bite")
+            .unwrap()["id"]
+            .clone();
+        let (action, strike) = (Uuid::new_v4(), Uuid::new_v4());
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"monster_action","id":attacker,"action":{"kind":"record",
+                "action":{"id":action,"rule":rule,"note":"","strikes":[
+                    {"id":strike,"rule":rule,"target":wren,"target_note":"","total":null,
+                    "outcome":"hit","attack_roll":null,"assist_damage":false}]}}}),
+        );
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"finalize_damage","action_id":action,"strike_id":strike,
+                "decision":{"kind":"final","amount":7}}),
+        );
+        wren_offers(t).pop().unwrap()
+    };
+
+    // On another player's turn the DM's typed damage blames nobody.
+    assert!(typed(&mut t).get("from").is_none());
+
+    // A hidden wolf: its strike gives away neither its name nor its weapon.
+    let wolf = t.wolves[0].clone();
+    until(&mut t, &wolf);
+    assert!(typed(&mut t).get("from").is_none());
+    assert_eq!(bite(&mut t, &wolf)["hit"], "A hidden creature hits you");
+
+    until(&mut t, &hounds[0]);
+    assert_eq!(typed(&mut t)["from"], "Grey hound 1");
+    let offer = bite(&mut t, &hounds[0]);
+    assert_eq!(offer["hit"], "Grey hound 1's Bite hits you");
+    // The event a sheet hears carries the same words as the poll.
+    let events = t.service.poll(ALLY, t.room, 0).unwrap().events;
+    let events = serde_json::to_value(events).unwrap().to_string();
+    assert_eq!(events.matches("Grey hound 1's Bite hits you").count(), 1);
+
+    // An area the DM credits to an enemy, and one credited to a player's turn.
+    for (by, from) in [(&hounds[0], json!("Grey hound 1")), (&t.lark, Value::Null)] {
+        let area = Uuid::new_v4();
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"queue_damage","request":{"id":area,"label":"Howl","amount":6,
+                "targets":[wren],"by":by}}),
+        );
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"apply_area","id":area,"results":[{"row":wren,"amount":6}]}),
+        );
+        let offer = wren_offers(&t).pop().unwrap();
+        assert_eq!((&offer["source"], &offer["from"]), (&json!("Howl"), &from));
+    }
+
+    // A description takes an article.
+    let mut enemy = view(&t.service, t.room, HOST)["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == hounds[0])
+        .unwrap()["enemy"]
+        .clone();
+    enemy["alias"] = json!("Giggling goblin");
+    for key in ["template", "timers"] {
+        enemy.as_object_mut().unwrap().remove(key);
+    }
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"enemy","id":hounds[0],"score":9,"enemy":enemy}),
+    );
+    assert_eq!(typed(&mut t)["from"], "the Giggling goblin");
+}
