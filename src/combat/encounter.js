@@ -9,7 +9,10 @@ const previewEncounter = (() => {
     clearTimeout(statusTimer);
     if (status.textContent) statusTimer = setTimeout(() => { status.textContent = ""; }, 8000);
   }).observe(status, {childList: true, characterData: true, subtree: true});
-  const emptyFocus = () => ({ active: null, pending: [], last: null, sequence: 0, rules: "2014" });
+  // R178: the rules edition is the character's own, read from their class's book, unless the
+  // player picked one in Settings (`edition`). `rules` is always the one that applies.
+  const ownRules = document.body.dataset.rules === "2024" ? "2024" : "2014";
+  const emptyFocus = () => ({ active: null, pending: [], last: null, sequence: 0, rules: ownRules, edition: "" });
   const emptyProgress = () => ({round: 1, current: null, hp: null, actors: [], sequence: 0, used: {}, resources: [], effects: []});
   const integer = (number) => Number.isSafeInteger(number) && number >= 0;
   let persisted = Boolean(key);
@@ -44,7 +47,9 @@ const previewEncounter = (() => {
   function focusFrom(saved) {
     const focus = emptyFocus();
     if (!saved || typeof saved !== "object") return focus;
-    if (saved.rules === "2024") focus.rules = "2024";
+    // Older saves have no edition: a 2024 there was picked by hand, a 2014 was the start value.
+    const edition = saved.edition ?? (saved.rules === "2024" ? "2024" : "");
+    if (["2014", "2024"].includes(edition)) focus.rules = focus.edition = edition;
     if (integer(saved.sequence)) focus.sequence = saved.sequence;
     const active = saved.active;
     if (active && integer(active.id) && active.id <= focus.sequence && typeof active.name === "string"
@@ -324,5 +329,5 @@ const previewEncounter = (() => {
     }, true),
     canUndo: () => history.length > 0, undoLabel: () => history.at(-1)?.label || "",
     undoEntry: () => history.at(-1) ? {id: history.at(-1).id, label: history.at(-1).label, hp: history.at(-1).hp} : null,
-    reconcile: (callback) => reconciliations.push(callback) };
+    ownRules, reconcile: (callback) => reconciliations.push(callback) };
 })();

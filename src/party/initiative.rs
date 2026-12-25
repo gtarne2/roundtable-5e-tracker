@@ -1377,6 +1377,58 @@ impl Position {
         }
     }
 
+    /// The row that acts once `gone` has left `order`, whether that starts a new round, and the
+    /// defeated rows skipped on the way. None when nobody is left.
+    fn turn_after(&self, order: &[Uuid], gone: Uuid) -> Option<(Uuid, bool, Vec<Uuid>)> {
+        let at = order.iter().position(|id| *id == gone)?;
+        let left: Vec<(&Row, bool)> = (at + 1..at + order.len())
+            .filter_map(|i| {
+                let id = order[i % order.len()];
+                Some((self.rows.iter().find(|r| r.id == id)?, i >= order.len()))
+            })
+            .collect();
+        let to = left
+            .iter()
+            .position(|(row, _)| !defeated(&self.rows, row))
+            .unwrap_or(0);
+        let (row, wrapped) = left.get(to)?;
+        Some((
+            row.id,
+            *wrapped,
+            left[..to].iter().map(|(row, _)| row.id).collect(),
+        ))
+    }
+
+    /// Timers that counted the turns of a row no longer here count the start of the turn after
+    /// its place in the order, which comes when that row's turn would have ended.
+    fn move_anchors(&mut self, order: &[Uuid], current: Option<Uuid>) {
+        let present: BTreeSet<Uuid> = self.rows.iter().map(|r| r.id).collect();
+        let next = |gone: Uuid| {
+            let at = order.iter().position(|id| *id == gone)?;
+            (1..order.len())
+                .map(|k| order[(at + k) % order.len()])
+                .find(|id| present.contains(id))
+        };
+        for row in &mut self.rows {
+            let own = row.id;
+            let Participant::Enemy(enemy) = &mut row.actor else {
+                continue;
+            };
+            for timer in &mut enemy.timers {
+                let Some(gone) = timer.anchor.filter(|a| !present.contains(a)) else {
+                    continue;
+                };
+                let Some(next) = next(gone) else { continue };
+                // The start of the turn that is under way has been counted already.
+                if current == Some(gone) && timer.ends == TurnEdge::Start && timer.remaining > 0 {
+                    timer.remaining = timer.remaining.saturating_add(1);
+                }
+                timer.anchor = Some(next).filter(|id| *id != own);
+                timer.ends = TurnEdge::Start;
+            }
+        }
+    }
+
     // A prepared group or a file can arrive more than once. Give the chosen rows new IDs and
     // move every internal reference with them.
     fn assign_fresh_ids(&mut self, renew: impl Fn(&Row) -> bool) {
@@ -1603,6 +1655,10 @@ pub struct Clock {
     pub wrap: bool,
     pub seconds: u32,
     pub rounds: u32,
+    /// Defeated creatures whose turns were skipped on the way (R176), so an effect that ends on
+    /// one of those turns still ends. Only creatures the player may know about.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passed: Vec<String>,
 }
 
 /// "Bandit 2" is ("Bandit", Some(2)); a name without a trailing number is itself.
@@ -3170,6 +3226,9 @@ impl Fight {
         let old_separate = self.separate(actor);
         let was_running = self.running;
         let previous = self.current().cloned();
+        let order: Vec<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
+        // Rows whose turns were skipped between the old and the new current row.
+        let mut passed: Vec<Uuid> = vec![];
         let mut phase = Phase::Position;
         let mut wrap = false;
         let mut seconds = 0;
@@ -4142,6 +4201,12 @@ impl Fight {
                     .position(|r| Some(r.id) == self.position.current)
                     .ok_or(Rejection::InvalidTransition)?;
                 let (to, wrapped) = next_turn(rows, i);
+                passed.extend(
+                    (1..rows.len())
+                        .map(|k| (i + k) % rows.len())
+                        .take_while(|k| *k != to)
+                        .map(|k| rows[k].id),
+                );
                 wrap = wrapped;
                 if wrap {
                     self.position.round = self
@@ -4335,6 +4400,34 @@ impl Fight {
         self.position.rows.sort_by(turn_order);
         let present: BTreeSet<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
         self.position.spots.retain(|id, _| present.contains(id));
+        // R176: a creature that left the order. What counted its turns counts the turn after it.
+        if matches!(
+            cmd.edit,
+            Edit::Remove { .. } | Edit::Leave | Edit::Submit { .. }
+        ) {
+            self.position.move_anchors(
+                &order,
+                previous.as_ref().filter(|_| was_running).map(|r| r.id),
+            );
+            // It had the turn: the order goes on from its place, not from the top.
+            if let Some(gone) = previous
+                .as_ref()
+                .filter(|r| was_running && !present.contains(&r.id))
+                && let Some((to, over, skipped)) = self.position.turn_after(&order, gone.id)
+            {
+                wrap = over;
+                if wrap {
+                    self.position.round = self
+                        .position
+                        .round
+                        .checked_add(1)
+                        .ok_or(Rejection::InvalidInput)?;
+                }
+                self.position.current = Some(to);
+                passed = skipped;
+                phase = Phase::Step;
+            }
+        }
         if self.current().is_none() {
             self.position.current = if self.running {
                 self.position.rows.first().map(|r| r.id)
@@ -4380,7 +4473,8 @@ impl Fight {
                         TurnEdge::End => ended,
                     };
                     let mut spent = rounds;
-                    if edge == Some(anchor) {
+                    // R176: a fallen creature's place in the order still counts for the others.
+                    if edge == Some(anchor) || anchor != own && passed.contains(&anchor) {
                         spent = spent.saturating_add(1);
                     }
                     timer.remaining = timer.remaining.saturating_sub(spent);
@@ -4444,6 +4538,11 @@ impl Fight {
             };
             let to = self.current().map(|r| r.key(member));
             let from = previous.as_ref().map(|r| r.key(member));
+            let skipped = (passed.iter())
+                .filter_map(|id| self.position.rows.iter().find(|r| r.id == *id))
+                .filter(|r| r.foe().is_some_and(|enemy| enemy.revealed))
+                .map(|r| r.key(member))
+                .collect();
             let separate = self.separate(member);
             if old
                 && new
@@ -4466,6 +4565,7 @@ impl Fight {
                         seconds,
                         rounds,
                         separate,
+                        passed: skipped,
                     },
                 },
             ));

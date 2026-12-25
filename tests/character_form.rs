@@ -330,3 +330,47 @@ fn the_sheet_can_send_only_its_own_characters_back_to_the_form() {
     let error = import_file(&Scratch::new("Newer", &newer).0, &[]).unwrap_err();
     assert!(error.to_string().contains("newer Roundtable"), "{error}");
 }
+
+/// R178, R182 and R184: the class's book gives the edition, a 2024 short rest brings back one
+/// use, and drinking a potion costs an action in 2014 and a bonus action in 2024.
+#[test]
+fn the_edition_decides_rests_and_potions() {
+    for (rules, class, pool, recovery, potion) in [
+        ("2014", "fighter", "Second Wind", "short", 0),
+        ("2024", "fighter", "Second Wind", "one", 1),
+        ("2014", "barbarian", "Rage", "long", 0),
+        ("2024", "barbarian", "Rage", "one", 1),
+        ("2014", "druid", "Wild Shape", "short", 0),
+        ("2024", "druid", "Wild Shape", "one", 1),
+        ("2014", "cleric", "Channel Divinity", "short", 0),
+        ("2024", "cleric", "Channel Divinity", "one", 1),
+    ] {
+        let hero = character(
+            "Asha",
+            json!({
+                "rules": rules, "race": "Human", "classes": [{"name": class, "level": 5}],
+                "items": [{"name": "Potion of Healing", "quantity": 2}],
+            }),
+        );
+        let sheet = CombatSheet::from_character(&hero);
+        assert_eq!(sheet.edition, Some(rules), "{class}");
+        let found: Vec<_> = sheet
+            .resources
+            .iter()
+            .map(|r| (r.name.as_str(), r.recovery))
+            .collect();
+        assert!(
+            found
+                .iter()
+                .any(|(name, back)| name.starts_with(pool) && *back == recovery),
+            "{rules} {class}: {found:?}"
+        );
+        let at = sheet.groups.iter().position(|group| {
+            group
+                .options
+                .iter()
+                .any(|option| option.name == "Potion of Healing")
+        });
+        assert_eq!(at, Some(potion), "{rules} potion");
+    }
+}

@@ -88,7 +88,7 @@ const partyInitiative = (() => {
     progress.active = true;
     progress.round = tick.wrap ? tick.round - 1 : tick.round;
     if (tick.phase === "step" || tick.phase === "enter")
-      encounterTracker.enterTurn(state, tick.phase === "step" ? tick.from : null, tick.to, tick.wrap);
+      encounterTracker.enterTurn(state, tick.phase === "step" ? tick.from : null, tick.to, tick.wrap, tick.passed);
     if (tick.phase === "time") {
       if (tick.rounds) effectControls.advanceRounds(state, tick.rounds);
       else effectControls.advanceTime(state, tick.seconds);
@@ -330,7 +330,11 @@ const partyInitiative = (() => {
     return [...names];
   }
   function unable(call, used) {
-    if (encounterTracker.hp(previewEncounter.current())?.current === 0) return "down";
+    const state = previewEncounter.current();
+    if (encounterTracker.hp(state)?.current === 0) return "down";
+    // R177: Stunned, Paralyzed and the like take the reaction away while they last.
+    const cause = effectControls.incapacitated(state);
+    if (cause) return cause;
     if (used) return "used";
     const pattern = ANSWERS[call.trigger];
     return pattern && !sheetNames().some(name => pattern.test(name)) ? "no_reaction" : null;
@@ -343,7 +347,7 @@ const partyInitiative = (() => {
     if (autoPassed.has(call.id) || answeredHere.has(call.id)) return;
     autoPassed.add(call.id);
     // The DM's form remembers the other reasons for later calls. Being down passes this one only.
-    try { await templateEdit({kind: "answer_call", id: call.id, answer: {reacted: false, note: "", ...(reason === "down" ? {} : {unable: reason})}}); }
+    try { await templateEdit({kind: "answer_call", id: call.id, answer: {reacted: false, note: ["down", "used", "no_reaction"].includes(reason) ? "" : reason, ...(["used", "no_reaction"].includes(reason) ? {unable: reason} : {})}}); }
     catch (error) { autoPassed.delete(call.id); railError(error.message); }
   }
   function renderCalls(state) {
@@ -460,10 +464,10 @@ const partyInitiative = (() => {
       stakes.textContent = "Fail: " + parts(call.amount, extra?.amount) + type + " damage · Success: "
         + (half ? parts(halfOf(call.amount), extra && halfOf(extra.amount)) + type + " damage" : "no damage");
       const draft = saveDrafts.get(call.id) || {};
-      let bonus = null;
-      try { bonus = statEffects.shared(previewEncounter.current(), SAVE_KEYS[save.ability]); } catch {}
+      let bonus = null, die = 0;
+      try { ({bonus, die} = statEffects.saveParts(previewEncounter.current(), SAVE_KEYS[save.ability])); } catch {}
       const rolled = document.createElement("small");
-      if (draft.roll) rolled.textContent = "You rolled " + draft.roll.d20 + (draft.roll.bonus >= 0 ? " + " : " − ") + Math.abs(draft.roll.bonus) + " = " + (draft.roll.d20 + draft.roll.bonus) + ".";
+      if (draft.roll) rolled.textContent = "You rolled " + draft.roll.text + " = " + draft.roll.total + ".";
       const other = Object.assign(document.createElement("input"), {type: "number", min: 0, max: 100000, placeholder: "", value: draft.amount ?? ""});
       other.setAttribute("aria-label", "Damage you take, if not the usual amount");
       other.title = "For Evasion, a resistance or anything else that changes what you take";
@@ -490,11 +494,11 @@ const partyInitiative = (() => {
       card.append(stakes, passed, failed);
       if (Number.isInteger(bonus)) {
         const roll = Object.assign(document.createElement("button"), {type: "button", className: "quiet-button", disabled: saveBusy,
-          textContent: "Roll it for me (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + ")"});
+          textContent: "Roll it for me (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + (die ? " + 1d" + die : "") + ")"});
         roll.onclick = () => {
-          const d20 = Math.floor(Math.random() * 20) + 1;
-          saveDrafts.set(call.id, {...draft, roll: {d20, bonus}});
-          send(d20 + bonus >= save.dc ? "succeeded" : "failed");
+          const made = statEffects.rollSave(previewEncounter.current(), SAVE_KEYS[save.ability]);
+          saveDrafts.set(call.id, {...draft, roll: made});
+          send(made.total >= save.dc ? "succeeded" : "failed");
         };
         card.append(roll);
       }

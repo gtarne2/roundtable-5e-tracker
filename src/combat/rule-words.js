@@ -19,7 +19,7 @@ function conditionRules() {
   poisoned: "Disadvantage on attack rolls and ability checks.",
   prone: "Can only crawl unless it spends half its speed to stand. Its attacks have disadvantage. Attacks against it have advantage within 5 ft and disadvantage from farther away.",
   restrained: "Speed 0. Its attacks have disadvantage; attacks against it have advantage. Disadvantage on Dexterity saves.",
-  stunned: "Incapacitated; can't move. Fails Strength and Dexterity saves. Attacks against it have advantage. 2014: can speak only falteringly.",
+  stunned: "Incapacitated. Fails Strength and Dexterity saves. Attacks against it have advantage. 2014: also can't move and can speak only falteringly.",
   unconscious: "Incapacitated, can't move or speak, unaware; drops what it holds and falls prone. Fails Strength and Dexterity saves. Attacks against it have advantage, and hits from within 5 ft are critical hits.",
   concentrating: "Taking damage calls for a Constitution save, DC 10 or half the damage (whichever is higher; 2024 caps it at 30). Incapacitation or casting another concentration spell ends it.",
   };

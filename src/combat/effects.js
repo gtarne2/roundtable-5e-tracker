@@ -242,6 +242,12 @@ const effectControls = (() => {
   }
   previewEncounter.reconcile(endConcentrationEffects);
 
+  // R177: the condition that leaves the owner unable to act, or "".
+  const INCAPACITATING = /^(incapacitated|paralyzed|petrified|stunned|unconscious)\b/i;
+  function incapacitated(state) {
+    return entries(state).find((effect) => effect.target === "owner" && active(effect) && INCAPACITATING.test(effect.name))?.name || "";
+  }
+
   function recordShield(state, name, source) {
     const progress = state.progress ||= previewEncounter.emptyProgress();
     const effects = progress.effects ||= [];
@@ -633,5 +639,5 @@ const effectControls = (() => {
   render();
   return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
     view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, recordDodge, applyBuff, cleanMods, describeMods, modsFor,
-    chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
+    incapacitated, endConcentrationEffects, chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

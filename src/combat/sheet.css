@@ -1188,7 +1188,8 @@ li[data-down] .initiative-name { color: var(--faint); }
 .death-dot[data-kind=success].is-marked { background: var(--green); border-color: var(--green); }
 .death-dot[data-kind=failure].is-marked { background: var(--red); border-color: var(--red); }
 .death-save-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 5px; }
-.death-save-actions[hidden], .death-save-form[hidden], .death-save-roll[hidden] { display: none; }
+.death-save-close { width: 100%; margin-top: 5px; }
+.death-save-close[hidden], .death-save-actions[hidden], .death-save-form[hidden], .death-save-roll[hidden] { display: none; }
 .death-save-form { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .death-save-roll { grid-column: 1 / -1; }
 .death-save-form input { min-width: 0; padding: 2px 6px; text-align: center; font-weight: 700; }

@@ -273,3 +273,36 @@ fn monster_hp_can_be_rolled_from_hit_dice() {
     }
     assert!(seen.len() > 3, "rolls vary: {seen:?}");
 }
+
+/// R176: removing the creature whose turn it is moves on from its place in the order.
+#[test]
+fn removing_the_current_creature_goes_on_to_the_next_one() {
+    let (_db, mut service) = open();
+    let id = Uuid::new_v4();
+    room(&mut service, id, json!({}));
+    let wolves: Vec<Value> = rows(&service, id)
+        .into_iter()
+        .filter(|r| r.get("enemy").is_some())
+        .collect();
+    edit(&mut service, id, HOST, json!({"kind":"start"}));
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    assert_eq!(name_of(&service, id, "current"), "Wolf 1");
+    edit(
+        &mut service,
+        id,
+        HOST,
+        json!({"kind":"remove","id":wolves[0]["id"]}),
+    );
+    assert_eq!(board(&service, id)["current"], wolves[1]["id"]);
+    assert_eq!(board(&service, id)["round"], 1);
+    // The last one in the order hands over to the top, in a new round.
+    edit(
+        &mut service,
+        id,
+        HOST,
+        json!({"kind":"remove","id":wolves[1]["id"]}),
+    );
+    assert_eq!(name_of(&service, id, "current"), "Lark");
+    assert_eq!(board(&service, id)["round"], 2);
+}

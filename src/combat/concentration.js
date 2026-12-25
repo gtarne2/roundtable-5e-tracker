@@ -78,7 +78,7 @@ const concentrationControls = (() => {
     const additional = focus.pending.length - 1;
     prompt.textContent = current ? `Constitution save DC ${current.dc} · ${current.damage} damage`
       + (additional > 0 ? ` · ${additional} more pending` : "") : "";
-    rules.value = focus.rules;
+    rules.value = focus.edition || "";
     last.hidden = !focus.last;
     last.textContent = focus.last
       ? `Last save: ${focus.last.result === "success" ? "succeeded" : "failed"} against DC ${focus.last.dc}.`
@@ -788,12 +788,10 @@ const concentrationControls = (() => {
     });
   });
 
-  function applyDamage(state, amount, ruleset = state.focus.rules) {
+  function applyDamage(state, amount) {
     const focus = state.focus;
     const before = encounterTracker.hp(state);
     const hp = encounterTracker.damageOwner(state, amount);
-    const previousRules = focus.rules;
-    focus.rules = ruleset;
     const downed = before?.current === 0 && amount - (hp.absorbed || 0) > 0;
     if (hp.changed || focus.active || downed) previewEncounter.log(state, "damage", `Took ${amount} damage${hp.current == null ? "" : ` · ${hp.current} HP left`}`);
     // R89: damage at or to 0 HP feeds the death saves (a failure, or instant death).
@@ -814,26 +812,43 @@ const concentrationControls = (() => {
       });
       return {changed: true, feedback};
     }
-    return {changed: hp.changed || previousRules !== ruleset, feedback};
+    return {changed: hp.changed, feedback};
   }
 
+  rules.options[0].textContent = "Automatic (" + previewEncounter.ownRules + ")";
+  rules.addEventListener("change", () => {
+    previewEncounter.transact((state) => {
+      const focus = state.focus;
+      focus.edition = rules.value;
+      focus.rules = rules.value || previewEncounter.ownRules;
+      return "choosing the " + focus.rules + " rules";
+    });
+  });
+  // R177: whatever leaves you Incapacitated ends your concentration. Undo brings both back.
+  previewEncounter.reconcile((state) => {
+    const cause = state.focus.active && effectControls.incapacitated(state);
+    if (!cause) return;
+    previewEncounter.log(state, "effect", cause + " ended concentration on " + state.focus.active.name);
+    const text = cause + " ended your concentration on " + state.focus.active.name + ".";
+    // After the change is saved, which clears the line.
+    setTimeout(() => { status.textContent = text; });
+    clear(state.focus);
+    effectControls.endConcentrationEffects(state);
+  });
   damage.addEventListener("submit", (event) => {
     event.preventDefault();
     const amount = Number(new FormData(damage).get("damage"));
     if (!Number.isInteger(amount) || amount < 1 || amount > 0xffffffff) return;
-    const ruleset = rules.value;
     damage.elements.namedItem("damage").value = "";
     previewEncounter.transact((state) => {
-      const result = applyDamage(state, amount, ruleset);
+      const result = applyDamage(state, amount);
       status.textContent = result.feedback;
       return result.changed;
     }, {label: "recording damage"});
     partyInitiative.templates.logHp(false, amount);
-    rules.value = previewEncounter.current().focus.rules;
     byId("damage-dialog").close();
   });
   byId("damage-dialog").addEventListener("close", () => {
-    rules.value = previewEncounter.current().focus.rules;
     damage.elements.namedItem("damage").value = "";
     incoming.value = "";
     renderReactions();
@@ -867,12 +882,6 @@ const concentrationControls = (() => {
     if (button) recordSave(Number(reminder.dataset.promptId), button.dataset.saveResult);
     if (event.target.closest("[data-save-roll]")) rollSave(Number(reminder.dataset.promptId));
   });
-  // R95: with the assist on, Roll save rolls d20 + the Constitution save and records it.
-  function conSave() {
-    const text = document.querySelector('.ability-tile [data-stat="con"]')?.textContent || "";
-    const value = Number(text.replace(/[^\d+-]/g, ""));
-    return /\d/.test(text) && Number.isInteger(value) ? value : 0;
-  }
   function showRoll() {
     const on = sheetSettings.get("rollConcentration");
     for (const button of document.querySelectorAll("[data-save-roll]")) button.hidden = !on;
@@ -883,9 +892,10 @@ const concentrationControls = (() => {
   function rollSave(id) {
     const current = previewEncounter.current().focus.pending[0];
     if (!current || current.id !== id) return;
-    const die = Math.floor(Math.random() * 20) + 1, bonus = conSave(), total = die + bonus;
+    // R95: with the assist on, Roll save rolls d20 + the Constitution save and records it.
+    const {total, text} = statEffects.rollSave(previewEncounter.current(), "con");
     recordSave(id, total >= current.dc ? "success" : "failure");
-    status.textContent = `Constitution save ${total} (d20 ${die}${bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : ""}) against DC ${current.dc}: ` + (total >= current.dc ? "concentration kept." : "concentration lost.");
+    status.textContent = `Constitution save ${total} (${text}) against DC ${current.dc}: ` + (total >= current.dc ? "concentration kept." : "concentration lost.");
   }
   document.addEventListener("preview-encounter-change", () => remind(previewEncounter.current()));
 

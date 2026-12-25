@@ -83,8 +83,24 @@ const statEffects = (() => {
     return value + (key === "ac" ? mods.ac : ["str", "dex", "con", "int", "wis", "cha"].includes(key) ? mods.save : 0);
   }
 
+  /** A saving throw rolled for the player (R183): the shared bonus, dice such as Bless's d4, and
+      exhaustion by the character's edition. `bonus` is null when the sheet has no such save. */
+  function saveParts(state, key) {
+    const bonus = shared(state, key), level = characterTrackers.exhaustion(state), modern = state.focus?.rules === "2024";
+    return {bonus: bonus === null ? null : bonus - (modern ? 2 * level : 0), die: effectControls.modsFor(state).saveDie || 0,
+      disadvantage: !modern && level >= 3};
+  }
+  function rollSave(state, key) {
+    const d = (sides) => Math.floor(Math.random() * sides) + 1;
+    const {bonus, die, disadvantage} = saveParts(state, key), flat = bonus || 0;
+    const first = d(20), second = disadvantage ? d(20) : first, extra = die ? d(die) : 0;
+    const d20 = Math.min(first, second);
+    return {d20, total: d20 + flat + extra, text: "d20 " + (disadvantage ? first + " and " + second + ", exhaustion keeps " + d20 : d20)
+      + (flat ? (flat > 0 ? " + " : " − ") + Math.abs(flat) : "") + (die ? " + " + extra + " on the d" + die : "")};
+  }
+
   document.addEventListener("preview-encounter-change", render);
   document.addEventListener("preview-stat-overrides", render);
   render();
-  return {render, shared, speed, roll};
+  return {render, shared, saveParts, rollSave, speed, roll};
 })();

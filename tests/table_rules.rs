@@ -871,3 +871,70 @@ fn table_rules_belong_to_the_room() {
     service.execute(HOST, &command(room, Resume)).unwrap();
     assert_eq!(seen(&service, HOST), json!({"crits":"full"}));
 }
+
+/// R176: an effect that ends on a creature's turn still ends once that creature is down or gone.
+#[test]
+fn timers_outlive_the_creature_whose_turns_they_count() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    let (wolves, wren) = room_with_wolves(&mut service, room);
+    let add = |id: &Value, name: &str, remaining: u32, ends: &str, anchor: &Value| json!({"kind":"add_timer","id":id,"timer":{"id":Uuid::new_v4(),"name":name,"remaining":remaining,"ends":ends,"anchor":anchor}});
+    edit(
+        &mut service,
+        room,
+        HOST,
+        add(&wolves[1], "Frightened", 2, "end", &wolves[0]),
+    );
+    edit(
+        &mut service,
+        room,
+        HOST,
+        add(&wolves[1], "Poisoned", 1, "start", &wolves[0]),
+    );
+    let left = |service: &RoomService| -> Vec<u64> {
+        timers(service, room, &wolves[1])
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["remaining"].as_u64().unwrap())
+            .collect()
+    };
+    let row = board(&service, room)["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == wolves[0])
+        .unwrap()
+        .clone();
+    let mut enemy = row["enemy"].clone();
+    enemy["hp"] = json!(0);
+    enemy.as_object_mut().unwrap().remove("template");
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"enemy","id":wolves[0],"score":row["score"],"enemy":enemy}),
+    );
+    edit(&mut service, room, HOST, json!({"kind":"start"}));
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    assert_eq!(board(&service, room)["current"], wren);
+    assert_eq!(left(&service), vec![2, 1], "the fallen wolf's turn is next");
+    // Wren to Wolf 2 skips the fallen Wolf 1, whose turn starts and ends on the way.
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    assert_eq!(board(&service, room)["current"], wolves[1]);
+    assert_eq!(left(&service), vec![1, 0]);
+    // Removed: what counted its turns counts the turn after its place instead.
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"remove","id":wolves[0]}),
+    );
+    assert_eq!(left(&service), vec![1, 0]);
+    for _ in 0..2 {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+        assert_eq!(left(&service), vec![1, 0]);
+    }
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    assert_eq!(left(&service), vec![0, 0]);
+}
