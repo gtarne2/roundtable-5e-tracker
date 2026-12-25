@@ -126,9 +126,9 @@ async function main() {
     const nameOf = (id) => items().filter((i) => i.metadata[t.MARKER] === "name" && i.attachedTo === tokenFor(id).id);
     assert(nameOf("w1").length === 1 && nameOf("w1")[0].type === "LABEL" && nameOf("w1")[0].layer === "TEXT" && nameOf("w1")[0].text.plainText === "Wolf A"
       && nameOf("w1")[0].visible && nameOf("w1")[0].disableHit && nameOf("w1")[0].pointerDirection === "UP", "the name label sits on the Text layer");
-    // R139: names shrink with a zoomed-out map, and ones drawn by an older version are redrawn once.
+    // R162: names have a small fixed screen size, and ones drawn by an older version are redrawn once.
     const drawn = nameOf("w1")[0];
-    assert(drawn.minViewScale > 0 && drawn.minViewScale < 1, "names may shrink below their 100% zoom size");
+    assert(drawn.fontSize === 14 && drawn.minViewScale === 1 && drawn.maxViewScale > 1, "names are 14 screen pixels on a zoomed-out map, whatever the grid");
     scene.get(drawn.id).metadata[t.MARKER + "/look"] = undefined;
     await t.syncTokens(table(rows));
     const redrawn = nameOf("w1");
