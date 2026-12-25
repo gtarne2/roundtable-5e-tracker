@@ -4,6 +4,7 @@ use super::interruptions::{
     Answer, Question, QuestionView, Resolution, Window, WindowEdit, WindowRef,
 };
 use super::monster_actions::{DamageDecision, DamageRoll, Outcome};
+use super::table::{HpChange, HpSent};
 use super::wire::*;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -317,23 +318,39 @@ impl Room {
                 effect,
             } => {
                 let mut change = self.send(id, *recipient, *action_id, source, *effect)?;
+                let Receipt::Offer { offer_id, .. } = change.receipt else {
+                    unreachable!()
+                };
                 // Healing one player gives another goes in the fight log (R94), and so does
                 // temporary HP (R101).
                 if let Effect::Healing(amount) | Effect::TemporaryHp(amount) = effect {
                     let temp = matches!(effect, Effect::TemporaryHp(_));
                     self.fight
-                        .log_heal_offer(id, *recipient, amount.get(), source, temp);
+                        .log_heal_offer(id, *recipient, amount.get(), source, temp, offer_id);
                 }
                 // Damage the DM sends outside an attack, such as from the map (R95).
                 if let Effect::Damage(amount) = effect
                     && principal == Principal::LocalHost
                 {
                     self.fight
-                        .log_damage_offer(*recipient, amount.get(), source);
+                        .log_damage_offer(*recipient, amount.get(), source, offer_id);
                     if source == "DM" {
                         let from = self.fight.typed_damage_from(*recipient);
                         self.credit(&mut change, from, None);
                     }
+                }
+                // R173: the DM can take either back.
+                if let Effect::Damage(amount) | Effect::Healing(amount) = effect
+                    && principal == Principal::LocalHost
+                    && self.mode == HostMode::Dm
+                {
+                    let sent = HpSent {
+                        member: *recipient,
+                        offer: offer_id,
+                        amount: amount.get(),
+                        healing: matches!(effect, Effect::Healing(_)),
+                    };
+                    self.fight.keep_sent(sent, source, None);
                 }
                 return Ok(change);
             }
@@ -436,9 +453,12 @@ impl Room {
                 if let Edit::ApplyArea { id: area, .. } | Edit::AnswerSave { id: area, .. } =
                     cmd.edit
                 {
+                    let mut kept = None;
                     let offers = match &cmd.edit {
                         Edit::ApplyArea { results, .. } if dm => {
-                            self.fight.apply_area(cmd, area, results)?
+                            let (hp, offers) = self.fight.apply_area(cmd, area, results)?;
+                            kept = Some(hp);
+                            offers
                         }
                         // R105: a player's own save. The offer comes from the DM, as for an
                         // area the DM applies.
@@ -458,7 +478,7 @@ impl Room {
                         let source: String = source.chars().take(120).collect();
                         // One offer per area and player, so a replay cannot send it twice.
                         let action_id = Uuid::from_u128(area.as_u128() ^ member.as_u128());
-                        let Ok(amount) = amount.try_into() else {
+                        let Ok(amount) = std::num::NonZeroU32::try_from(amount) else {
                             continue;
                         };
                         // A player who left still has a row until the DM removes it; skip them.
@@ -467,8 +487,29 @@ impl Room {
                         {
                             self.credit(&mut sent, from, None);
                             change.deliveries.extend(sent.deliveries);
+                            if let (Some(hp), Receipt::Offer { offer_id, .. }) =
+                                (&mut kept, sent.receipt)
+                            {
+                                hp.sent.push(HpSent {
+                                    member,
+                                    offer: offer_id,
+                                    amount: amount.get(),
+                                    healing: false,
+                                });
+                            }
                         }
                     }
+                    if let Some(hp) = kept {
+                        self.fight.keep_change(hp);
+                    }
+                    return Ok(change);
+                }
+                if let Edit::UndoHp { id: undone } = cmd.edit {
+                    if !dm {
+                        return Err(Rejection::Forbidden);
+                    }
+                    let undone = self.fight.undo_hp(cmd, undone)?;
+                    self.take_back(&undone, &mut change);
                     return Ok(change);
                 }
                 if let Edit::FinalizeDamage {
@@ -726,8 +767,12 @@ impl Room {
                 if amount > 100_000 {
                     return Err(Rejection::InvalidInput);
                 }
-                self.fight.hurt_guest(guest, amount);
-                self.fight.log_strike_damage(action_id, strike_id, amount);
+                let mut kept = HpChange::new(Uuid::new_v4(), None);
+                kept.strike = Some(strike_id);
+                kept.steps.extend(self.fight.hurt_guest(guest, amount));
+                self.fight
+                    .log_strike_damage(action_id, strike_id, amount, kept.id);
+                self.fight.keep_change(kept);
                 taken = Some(amount);
                 DamageResult::Handled
             }
@@ -744,7 +789,17 @@ impl Room {
                 };
                 let hit = self.fight.strike_words(action_id, strike_id);
                 self.credit(&mut change, None, hit);
-                self.fight.log_strike_damage(action_id, strike_id, amount);
+                self.fight
+                    .log_strike_damage(action_id, strike_id, amount, offer_id);
+                if let Some(member) = recipient {
+                    let sent = HpSent {
+                        member,
+                        offer: offer_id,
+                        amount,
+                        healing: false,
+                    };
+                    self.fight.keep_sent(sent, "", Some(strike_id));
+                }
                 DamageResult::Sent(offer_id)
             }
         };
@@ -758,6 +813,27 @@ impl Room {
         );
         self.fight.revised();
         Ok(change)
+    }
+
+    /// R173: the players' side of an undone HP change. A sheet that hasn't taken an offer never
+    /// will; one that has is asked to take it back. The strike it came from is open again.
+    fn take_back(&mut self, undone: &HpChange, change: &mut Change) {
+        if let Some(strike) = undone.strike {
+            self.damage.remove(&strike);
+        }
+        for sent in &undone.sent {
+            let Some(offer) = self.offers.get_mut(&sent.offer) else {
+                continue;
+            };
+            match offer.status {
+                Status::Pending => offer.status = Status::Withdrawn,
+                Status::Claimed | Status::Accepted if !offer.reversal_requested => {
+                    offer.reversal_requested = true;
+                }
+                _ => continue,
+            }
+            change.addressed(offer);
+        }
     }
 
     fn damage_target(&self, action_id: Uuid, strike_id: Uuid) -> Result<Option<Uuid>, Rejection> {
@@ -819,11 +895,12 @@ impl Room {
         {
             return Err(Rejection::InvalidInput);
         }
-        if self
-            .offers
-            .values()
-            .any(|o| (o.sender, o.recipient, o.action_id) == (sender, recipient, action_id))
-        {
+        // An offer that was taken back no longer counts: the right amount may follow it (R173).
+        if self.offers.values().any(|o| {
+            (o.sender, o.recipient, o.action_id) == (sender, recipient, action_id)
+                && o.status != Status::Withdrawn
+                && !o.reversal_requested
+        }) {
             return Err(Rejection::InvalidTransition);
         }
         let offer_id = Uuid::new_v4();

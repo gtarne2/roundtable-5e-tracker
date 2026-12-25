@@ -156,6 +156,9 @@ pub(super) enum LogEvent {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct LogEntry {
     pub round: u32,
+    /// R173: the DM's HP change this entry came from, so undoing it takes the entry back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<Uuid>,
     #[serde(flatten)]
     pub event: LogEvent,
 }
@@ -207,6 +210,83 @@ impl LogEntry {
         };
         view["round"] = json!(self.round);
         view
+    }
+}
+
+/// R173: one HP change the DM made, kept so Undo can take back exactly that change. One press of
+/// Damage, Heal, Set HP or Apply is one change, however many creatures it reached.
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct HpChange {
+    pub id: Uuid,
+    /// The spell or label, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    /// Enemies and players without the app, whose HP the room keeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<HpStep>,
+    /// Damage and healing sent to players' own sheets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sent: Vec<HpSent>,
+    /// The queued area this settled, and the rows it settled there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<(Uuid, Vec<Uuid>)>,
+    /// The monster strike whose damage this was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike: Option<Uuid>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct HpStep {
+    pub row: Uuid,
+    pub from: Option<u32>,
+    pub to: Option<u32>,
+    /// Damage a guest took who keeps their own HP, so there is no number to put back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<u32>,
+    /// Maximum HP before and after, when the same edit changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<(Option<u32>, Option<u32>)>,
+    /// A guest's conditions before and after, when the change cleared Stable or Dead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditions: Option<(String, String)>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct HpSent {
+    pub member: Uuid,
+    pub offer: Uuid,
+    pub amount: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub healing: bool,
+}
+
+/// HP changes the DM can step back through.
+pub(super) const MAX_HP_CHANGES: usize = 20;
+
+impl HpChange {
+    pub(super) fn new(id: Uuid, what: Option<String>) -> Self {
+        Self {
+            id,
+            what,
+            steps: vec![],
+            sent: vec![],
+            area: None,
+            strike: None,
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.steps.is_empty() && self.sent.is_empty()
+    }
+
+    /// What the dashboard's Undo button names.
+    pub(super) fn view(&self) -> Value {
+        json!({"id": self.id, "what": self.what,
+            "area": self.area.as_ref().map(|(area, _)| area), "strike": self.strike,
+            "rows": self.steps.iter().map(|s| json!({"row": s.row, "from": s.from, "to": s.to,
+                "told": s.told})).collect::<Vec<_>>(),
+            "sent": self.sent.iter().map(|s| json!({"member_id": s.member, "amount": s.amount,
+                "healing": s.healing})).collect::<Vec<_>>()})
     }
 }
 

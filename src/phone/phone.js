@@ -244,7 +244,14 @@ function change(text, apply) {
     if (me.change !== number) return notice("Something changed since. Fix your HP by hand.", {tone: "error"});
     const asked = concentrationChecks.findIndex(item => item.change === number);
     if (asked >= 0) concentrationChecks.splice(asked, 1);
-    update(who => { Object.assign(who, before); who.change += 1; return true; });
+    update(who => {
+      Object.assign(who, before);
+      who.change += 1;
+      // Undone here, so there is nothing left to take back if the DM undoes it too (R173).
+      const offer = Object.keys(who.received).find(id => who.received[id].change === number);
+      if (offer) who.takenBack = [...who.takenBack, offer].slice(-100);
+      return true;
+    });
   }});
   return {check, number};
 }
@@ -279,7 +286,7 @@ async function accept(offer, apply) {
     const before = marks(me);
     apply?.();
     const kept = update(who => {
-      who.received[offer_id] = {hp: who.hp - before.hp, temp: who.temp - before.temp};
+      who.received[offer_id] = {hp: who.hp - before.hp, temp: who.temp - before.temp, was: before, change: who.change};
       const ids = Object.keys(who.received);
       for (const old of ids.slice(0, Math.max(0, ids.length - 200))) delete who.received[old];
       return true;
@@ -298,10 +305,48 @@ function applyOffer(offer) {
 async function settle() {
   if (settling) return;
   settling = true;
+  settleReturns();
   try {
     for (const offer of incoming()) if (AUTO.includes(offer.effect.kind)) await accept(offer, () => applyOffer(offer));
   } catch {} // The offer stays open, and the next poll tries again.
   finally { settling = false; }
+}
+
+// R173: the DM undid damage or healing this phone took by itself, so it goes back by itself.
+// Older changes, and healing that would leave you at 0 HP, ask first.
+const returned = who => (view?.offers || []).filter(o => o.recipient === view.self_id && o.reversal_requested && who.received[o.offer_id] && !who.takenBack.includes(o.offer_id));
+function giveBack(who, offer) {
+  const delta = who.received[offer.offer_id];
+  if (delta.was && delta.change === who.change) Object.assign(who, {hp: delta.was.hp, temp: delta.was.temp, saves: structuredClone(delta.was.saves)});
+  else {
+    who.hp = Math.max(0, Math.min(who.max || Infinity, who.hp - delta.hp));
+    who.temp = Math.max(0, who.temp - delta.temp);
+    if (who.hp > 0) who.saves = null;
+  }
+  // Falling to 0 HP ended the spell.
+  if (delta.was?.concentration && delta.was.hp > 0 && delta.was.hp + delta.hp === 0 && who.hp > 0) who.concentration ||= delta.was.concentration;
+  const asked = concentrationChecks.findIndex(item => item.change === delta.change);
+  if (asked >= 0) concentrationChecks.splice(asked, 1);
+  who.change += 1;
+  who.takenBack = [...who.takenBack, offer.offer_id].slice(-100);
+}
+function settleReturns() {
+  for (const offer of returned(me)) {
+    if (offer.sender !== view.dm_id || !["damage", "healing"].includes(offer.effect.kind)) continue;
+    let text = "";
+    update(who => {
+      const delta = who.received[offer.offer_id];
+      if (who.takenBack.includes(offer.offer_id) || delta?.change == null || who.hp > 0 && who.hp - delta.hp <= 0) return false;
+      giveBack(who, offer);
+      text = "The DM took back " + offer.effect.amount + " " + offer.effect.kind + ".";
+      return true;
+    });
+    if (text) {
+      // An Undo from before would put the old number back.
+      for (const old of notices) old.undo = null;
+      notice(text);
+    }
+  }
 }
 
 // Short lines above your HP. They leave by themselves.
@@ -467,7 +512,7 @@ function describeBuff(buff) {
 }
 function renderPrompts(combat) {
   const offers = incoming().filter(offer => !AUTO.includes(offer.effect.kind));
-  const reversals = (view?.offers || []).filter(o => o.recipient === view.self_id && o.reversal_requested && me.received[o.offer_id] && !me.takenBack.includes(o.offer_id));
+  const reversals = returned(me);
   const calls = (combat?.calls || []).filter(call => !call.answer);
   const saves = (combat?.save_calls || []).filter(call => !call.answer);
   const questions = view?.questions || [];
@@ -523,15 +568,9 @@ function renderPrompts(combat) {
     }
   }
   for (const offer of reversals) {
-    const delta = me.received[offer.offer_id];
     const done = undo => async () => update(who => {
-      if (undo) {
-        who.hp = Math.max(0, Math.min(who.max || Infinity, who.hp - delta.hp));
-        who.temp = Math.max(0, who.temp - delta.temp);
-        if (who.hp > 0) who.saves = null;
-        who.change += 1;
-      }
-      who.takenBack = [...who.takenBack, offer.offer_id].slice(-100);
+      if (undo) giveBack(who, offer);
+      else who.takenBack = [...who.takenBack, offer.offer_id].slice(-100);
       return true;
     });
     const what = {damage: "damage", healing: "healing", temporary_hp: "temporary HP"}[offer.effect.kind];
