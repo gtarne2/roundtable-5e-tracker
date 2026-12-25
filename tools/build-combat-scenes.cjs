@@ -45,7 +45,7 @@ function potionArchwayOriginal() {
 }
 
 const sceneContract = () => read("src/scenes/contract.js");
-const sceneClientScripts = () => [sceneContract(), read("src/scenes/controller.js")];
+const sceneClientScripts = () => [sceneContract(), read("src/scenes/controller.js"), read("src/combat/rule-words.js")];
 
 function buildScenes(additionalScenes = []) {
   const scenes = [

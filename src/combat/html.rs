@@ -326,6 +326,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("party-sharing.js"));
     html.push_str(include_str!("party-windows.js"));
     html.push_str(include_str!("party.js"));
+    html.push_str(include_str!("rule-words.js"));
     html.push_str(include_str!("import-report.js"));
     html.push_str("</script></body></html>");
     html

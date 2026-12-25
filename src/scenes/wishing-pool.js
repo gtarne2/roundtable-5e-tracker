@@ -19,6 +19,8 @@ const menu = $('[data-action="options"]');
 const skywell = document.body.classList.contains("skywell");
 // R141: Skywell adds its own table (src/scenes/skywell.js) on top of these controls.
 const sky = skywell ? skywellTable : null;
+// Where a rules word explains itself (R163): the paper under a lantern, on its plaque and in a note.
+document.documentElement.dataset.ruleWords = "#lanterns .ails, #plaque .ailing, #plaque .aside, #note .run > p, .dossier > p";
 const living = () => Boolean(sky?.living());
 let view, inspected, page = 0, rosterTop = 0;
 let noticeTimer, lastLanterns, lastSheet, staleAim = false, soundOn = false;

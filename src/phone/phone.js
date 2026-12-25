@@ -374,7 +374,9 @@ function render() {
   $("me-hp").querySelector("b").textContent = me.hp;
   $("me-max").textContent = me.max ? " / " + me.max : "";
   $("me-temp").textContent = me.temp ? "+" + me.temp + " temp" : "";
-  $("me-status").textContent = [me.ac != null && "AC " + me.ac, me.inspiration && "Inspired", me.concentration && "Concentrating on " + me.concentration, ...me.conditions].filter(Boolean).join(" · ");
+  const status = [me.ac != null && "AC " + me.ac, me.inspiration && "Inspired", me.concentration && "Concentrating on " + me.concentration, ...me.conditions].filter(Boolean).join(" · ");
+  // Left alone while it says the same, so an open rules card stays open.
+  if ($("me-status").textContent !== status) $("me-status").textContent = status;
   $("death").hidden = me.hp > 0;
   const saves = {successes: 0, failures: 0, ...me.saves};
   $("death-title").textContent = saves.dead ? "You're dead" : saves.stable ? "Stable at 0 HP" : "Death saves";

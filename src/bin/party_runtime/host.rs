@@ -263,6 +263,7 @@ fn dashboard(party_url: &str, refresh_url: &str, scenes: &str) -> String {
         sheet!("rules-search.js"),
         launcher!("dm-rules.js"),
         sheet!("party.js"),
+        sheet!("rule-words.js"),
     ]
     .join("\n");
     format!(
@@ -412,7 +413,7 @@ mod tests {
             assert!(page.contains(&text), "{file} is missing");
             files += 1;
         }
-        assert_eq!(files, 16);
+        assert_eq!(files, 17);
         assert!(page.contains("<!-- scenes --></head>"));
         assert!(page.contains("data-party-url=\"http://a/'&quot;\""));
     }

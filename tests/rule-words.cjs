@@ -7,8 +7,7 @@ const {pathToFileURL} = require("node:url");
 const {chromium} = require("playwright");
 
 const root = path.resolve(__dirname, "..");
-const party = fs.readFileSync(path.join(root, "src", "combat", "party.js"), "utf8");
-const ruleWords = new Function(party.slice(party.indexOf("function conditionRules()")) + ";return ruleWords;")();
+const ruleWords = new Function(fs.readFileSync(path.join(root, "src", "combat", "rule-words.js"), "utf8") + ";return ruleWords;")();
 const words = text => ruleWords.find(text).map(found => found.word + ">" + found.name);
 
 for (const [text, expected] of [
