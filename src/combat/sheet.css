@@ -1221,6 +1221,10 @@ body[data-shaped] #action-groups .option-row:has([data-attack-kind]) { opacity: 
 #shape-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
 #shape-other input[type=number] { width: 5em; }
 #shape-other label { margin-right: 10px; }
+/* R212, R213: in the actions block, one line above the options. */
+#buff-reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px; }
+#buff-reminders[hidden] { display: none; }
+#buff-reminders .hit-reminder-actions { flex: 1; }
 .party-offers-more { justify-self: start; }
 .party-offer-accept { font-weight: 700; }
 
