@@ -161,6 +161,11 @@
 .tracker-stepper strong { min-width: 2ch; text-align: center; font: 700 22px/1 var(--serif); font-variant-numeric: tabular-nums; }
 .tracker-exhaustion:not([data-level="0"]) { border-color: #6e4e51; }
 .tracker-exhaustion:not([data-level="0"]) .tracker-stepper strong { color: #fac9c7; }
+.tracker-resistances { margin-top: 8px; }
+.tracker-resist-list { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+.tracker-resist-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(8em, 1fr)); gap: 4px 10px; }
+.tracker-card > .tracker-resist-types { grid-column: 1 / -1; }
+.tracker-resist-types label { margin: 0; font-size: 13px; }
 .tracker-dice { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .tracker-die { display: inline-flex; align-items: center; gap: 6px; }
 .tracker-die-size { color: var(--gold); font-weight: 700; }

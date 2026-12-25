@@ -108,6 +108,7 @@ const playbook = (() => {
     updateAbility(id, (ability, _progress, state) => {
       if (ability.kind !== "use" && ability.active) {
         ability.active = false;
+        playerTraits.featureEnded(state, ability.name);
         useFeedback(ability.name + " deactivated.");
         return "deactivating " + ability.name;
       }
@@ -120,6 +121,7 @@ const playbook = (() => {
       ability.uses = (ability.uses || 0) + 1;
       ability.active = ability.kind !== "use";
       regainAction(state, ability.name);
+      playerTraits.featureUsed(state, ability.name);
       useFeedback(ability.name + (ability.active ? " activated." : " used."));
       return "using " + ability.name;
     });
@@ -208,6 +210,7 @@ const playbook = (() => {
         return false;
       }
       regainAction(state, name);
+      playerTraits.featureUsed(state, name);
       const cost = current.resourceKey ? " · " + (amount ?? current.cost) + " from " + current.pool.name : "";
       useFeedback(name + " used" + cost + ".");
       previewEncounter.log(state, "action", "Used " + name + cost, "option:" + key);
@@ -770,6 +773,7 @@ const playbook = (() => {
         }
       }
       progress.followupUses = {};
+      hitReminders.rested(state);
       recharge.push(...characterTrackers.applyRest(state, kind));
       byId("encounter-status").textContent = [kind === "long" ? "Long rest completed." : "Short rest completed.", ...recharge].join(" ");
       return true;

@@ -197,6 +197,7 @@ const concentrationControls = (() => {
           return false;
         }
         if (proposal.healing && proposal.recipients.includes("owner")) selfHeal = Math.max(0, (encounterTracker.hp(state)?.current ?? hpBefore) - hpBefore) || 0;
+        hitReminders.cast(state, proposal, slotLevel(proposal, method, pool) || proposal.level);
         if (proposal.effect === "shield") effectControls.recordShield(state, proposal.name, source);
         if (proposal.summon && proposal.summonCreate) {
           const card = summonCard(proposal.summon, slotLevel(proposal, method, pool) || proposal.summon.level, proposal.summonForm);
@@ -788,39 +789,49 @@ const concentrationControls = (() => {
     });
   });
 
-  function applyDamage(state, amount) {
+  // source says what is known about the damage (hitReminders.fromOffer): its types and who dealt it.
+  function applyDamage(state, dealt, source = {}) {
+    const hit = hitReminders.arrive(state, dealt, source);
+    const amount = hit.taken;
+    const halved = amount !== dealt;
     const focus = state.focus;
     const before = encounterTracker.hp(state);
     const hp = encounterTracker.damageOwner(state, amount);
     const downed = before?.current === 0 && amount - (hp.absorbed || 0) > 0;
-    if (hp.changed || focus.active || downed) previewEncounter.log(state, "damage", `Took ${amount} damage${hp.current == null ? "" : ` · ${hp.current} HP left`}`);
+    if (hp.changed || focus.active || downed || halved) previewEncounter.log(state, "damage", `Took ${amount} damage${halved ? ` of ${dealt} (${hit.why.join(", ")})` : ""}${hp.current == null ? "" : ` · ${hp.current} HP left`}`);
     // R89: damage at or to 0 HP feeds the death saves (a failure, or instant death).
     const dying = deathSaves.damaged(state, before, amount - (hp.absorbed || 0));
     const feedback = (hp.current == null ? "HP unavailable."
       : hp.absorbed ? `${hp.absorbed} absorbed by temporary HP · ${hp.temporary} temp and ${hp.current} HP left.`
-      : hp.changed ? `${amount} damage recorded · ${hp.current} HP left.` : downed ? `${amount} damage at 0 HP.` : "HP is already 0.") + dying;
+      : hp.changed ? `${amount} damage recorded · ${hp.current} HP left.` : downed ? `${amount} damage at 0 HP.` : "HP is already 0.") + (halved ? ` ${hit.why.join(", ")}: ${amount} of ${dealt}.` : "") + dying;
     if (hp.dropped && focus.active) {
+      // R202: while something on the sheet can still keep them up, concentration waits for it.
+      if (hitReminders.land(state, hit, before)) return {changed: true, feedback};
       clear(focus);
       return {changed: true, feedback: feedback + " Concentration ended."};
     }
     if (downed) return {changed: true, feedback};
-    if (focus.active) {
+    if (focus.active && amount > 0) {
       const dc = Math.max(10, Math.floor(amount / 2));
       focus.sequence += 1;
       focus.pending.push({
         id: focus.sequence, damage: amount, dc: focus.rules === "2024" ? Math.min(dc, 30) : dc,
       });
+      hitReminders.land(state, hit, before, focus.sequence);
       return {changed: true, feedback};
     }
-    return {changed: hp.changed, feedback};
+    hitReminders.land(state, hit, before);
+    return {changed: hp.changed || halved, feedback};
   }
 
   rules.options[0].textContent = "Automatic (" + previewEncounter.ownRules + ")";
   rules.addEventListener("change", () => {
+    // Read now: a redraw while this waits its turn would put the old choice back.
+    const edition = rules.value;
     previewEncounter.transact((state) => {
       const focus = state.focus;
-      focus.edition = rules.value;
-      focus.rules = rules.value || previewEncounter.ownRules;
+      focus.edition = edition;
+      focus.rules = edition || previewEncounter.ownRules;
       return "choosing the " + focus.rules + " rules";
     });
   });

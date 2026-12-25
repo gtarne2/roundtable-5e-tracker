@@ -6,7 +6,7 @@ use super::table::{
     CallAnswer, HpChange, HpSent, HpStep, LogEntry, LogEvent, MAX_CALL_RECIPIENTS, MAX_CALLS,
     MAX_HP_CHANGES, MAX_LOG, Named, NewCall, ReactionCall, short_text,
 };
-use super::wire::{Event, Rejection};
+use super::wire::{Credit, DamageShare, Event, Rejection};
 use crate::monsters::Snapshot;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -865,8 +865,8 @@ pub(super) struct AreaOffer {
     pub amount: u32,
     /// The spell, its damage type and the player's save, such as "Fireball (area, fire, saved)".
     pub source: String,
-    /// Who it came from, when the player may know (R169).
-    pub from: Option<String>,
+    /// Who it came from, when the player may know (R169), and its damage types (R200).
+    pub credit: Credit,
 }
 
 /// What `Fight::map_hp` asks the room to do.
@@ -1781,6 +1781,14 @@ fn spoken(rows: &[Row], id: Uuid) -> Option<String> {
         Participant::Enemy(enemy) if enemy.revealed => with_article(&enemy.alias),
         Participant::Enemy(_) => "a hidden creature".into(),
         Participant::Player { name, .. } | Participant::Companion { name, .. } => name.clone(),
+    })
+}
+
+/// An enemy every player can see, so its row may be named to them.
+fn shown_foe(rows: &[Row], id: Uuid) -> bool {
+    rows.iter().any(|row| {
+        row.id == id
+            && matches!(&row.actor, Participant::Enemy(enemy) if enemy.guest.is_none() && enemy.revealed)
     })
 }
 
@@ -2788,6 +2796,35 @@ impl Fight {
             .as_ref()
             .filter(|by| !area.dm || by.enemy)
             .and_then(|by| spoken(&self.position.rows, by.id));
+        let caster_known = cast_by.is_some_and(|by| shown_foe(&self.position.rows, by));
+        // R200: each type's part of what the player takes. The DM may have typed another total,
+        // so two types only split when the total is what the roll or its half adds up to.
+        let parts: Vec<(u32, String)> = [
+            area.damage_type
+                .clone()
+                .map(|kind| (area.request.amount, kind)),
+            area.extra
+                .clone()
+                .map(|extra| (extra.amount, extra.damage_type)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let shares = |total: u32| -> Vec<DamageShare> {
+            let split = |cut: u32| parts.iter().map(|part| part.0 / cut).sum::<u32>() == total;
+            let cut = [1, 2].into_iter().find(|cut| split(*cut));
+            parts
+                .iter()
+                .map(|(amount, kind)| DamageShare {
+                    damage_type: kind.clone(),
+                    amount: if parts.len() == 1 {
+                        Some(total)
+                    } else {
+                        cut.map(|cut| amount / cut)
+                    },
+                })
+                .collect()
+        };
         let what = Some(area.spell.clone());
         let round = self.position.round;
         let mut change = HpChange::new(Uuid::new_v4(), what.clone());
@@ -2813,11 +2850,17 @@ impl Fight {
                     change.steps.extend(hp_step(result.row, &was, enemy, lost));
                 }
                 Participant::Player { member, .. } if result.amount > 0 => {
+                    let from = from.clone().filter(|_| cast_by != Some(result.row));
                     offers.push(AreaOffer {
                         member: *member,
                         amount: result.amount,
                         source: source(result.save.as_deref()),
-                        from: from.clone().filter(|_| cast_by != Some(result.row)),
+                        credit: Credit {
+                            by: cast_by.filter(|_| from.is_some() && caster_known),
+                            from,
+                            types: shares(result.amount),
+                            ..Credit::default()
+                        },
                     });
                     lost = result.amount;
                 }
@@ -2951,9 +2994,48 @@ impl Fight {
         })
     }
 
+    /// Everything a recorded strike's damage says on the player's sheet: the words, who to
+    /// answer, and the damage types its stat block prints (R200).
+    pub(super) fn strike_credit(&self, action: Uuid, strike: Uuid, amount: u32) -> Credit {
+        let rows = &self.position.rows;
+        let Some((row, struck)) = rows
+            .iter()
+            .find_map(|row| Some((row, row.actions.strike(action, strike)?.0)))
+        else {
+            return Credit::default();
+        };
+        let (types, melee) = row.actions.strike_damage(
+            row.foe().and_then(|enemy| enemy.template.as_deref()),
+            struck,
+        );
+        let only = types.len() == 1;
+        Credit {
+            hit: self.strike_words(action, strike),
+            by: Some(row.id).filter(|by| shown_foe(rows, *by)),
+            melee,
+            types: types
+                .into_iter()
+                .map(|damage_type| DamageShare {
+                    damage_type,
+                    amount: only.then_some(amount),
+                })
+                .collect(),
+            ..Credit::default()
+        }
+    }
+
     /// Who damage the DM typed for a player came from (R169): the enemy or lair whose turn it
     /// is, as in the fight log. Nobody on a player's turn, or while the enemy is hidden.
-    pub(super) fn typed_damage_from(&self, recipient: Uuid) -> Option<String> {
+    pub(super) fn typed_damage_from(&self, recipient: Uuid) -> Credit {
+        let by = self.typed_damage_source(recipient);
+        Credit {
+            from: by.and_then(|by| spoken(&self.position.rows, by)),
+            by: by.filter(|by| shown_foe(&self.position.rows, *by)),
+            ..Credit::default()
+        }
+    }
+
+    fn typed_damage_source(&self, recipient: Uuid) -> Option<Uuid> {
         let rows = &self.position.rows;
         let to = player_row(rows, recipient).filter(|_| self.running)?;
         let by = turn_source(rows, self.position.current, to, false)?;
@@ -2963,7 +3045,7 @@ impl Fight {
             Participant::Lair(lair) => self.lair_public(lair),
             _ => false,
         };
-        known.then(|| spoken(rows, by.id))?
+        known.then_some(by.id)
     }
 
     /// Log healing a member offered another member, while the fight runs (R94). A player's

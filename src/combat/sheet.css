@@ -1171,6 +1171,15 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-offer-notice > span { flex: 1; min-width: 0; }
 .party-offer-notice button { padding: 1px 8px; min-height: 0; }
 .party-card[data-earlier] { opacity: .7; }
+/* R200: what a player can still do about the hit they just took. */
+.hit-reminders { display: grid; gap: 4px; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); }
+.hit-reminders[hidden] { display: none; }
+.hit-reminder-note { margin: 0; font-size: .85em; }
+.hit-reminder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.hit-reminder-actions button { padding: 3px 9px; min-height: 0; font-size: .9em; }
+.hit-reminder-form, .hit-reminder-form label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; font-size: .9em; }
+.hit-reminder-form input { width: 5.5em; padding: 3px 6px; min-height: 0; }
+.hit-reminder-actions .hit-reminder-close { margin-left: auto; }
 .party-offers-more { justify-self: start; }
 .party-offer-accept { font-weight: 700; }
 

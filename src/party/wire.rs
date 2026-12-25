@@ -253,6 +253,33 @@ pub struct Offer {
     /// A recorded strike in words, before the amount: "The Giggling goblin's Scimitar hits you".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hit: Option<String>,
+    /// The attacker's row, when `from` or `hit` names it, so the sheet can answer it (R203).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Uuid>,
+    /// Whether a recorded strike was a melee attack. Absent when nobody said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melee: Option<bool>,
+    /// The damage by type, for the player's own resistances (R200). Empty when nobody said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<DamageShare>,
+}
+
+/// One damage type of an offer. The amount is absent when only the total is known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DamageShare {
+    pub damage_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<u32>,
+}
+
+/// What the room adds to a damage offer about where it came from.
+#[derive(Default)]
+pub(super) struct Credit {
+    pub from: Option<String>,
+    pub hit: Option<String>,
+    pub by: Option<Uuid>,
+    pub melee: Option<bool>,
+    pub types: Vec<DamageShare>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

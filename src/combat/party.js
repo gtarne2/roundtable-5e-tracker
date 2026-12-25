@@ -228,7 +228,7 @@ function initiativeWriter(request) {
           return "applying " + offer.source;
         }
         if (kind === "damage") {
-          return concentrationControls.applyDamage(draft, amount).changed && "recording party damage";
+          return concentrationControls.applyDamage(draft, amount, hitReminders.fromOffer(offer)).changed && "recording party damage";
         }
         const changed = kind === "healing" ? encounterTracker.healOwner(progress, "direct", amount)
           : kind === "temporary_hp" && encounterTracker.grantOwnerTemporaryHp(progress, amount);
@@ -241,7 +241,7 @@ function initiativeWriter(request) {
       const entry = previewEncounter.undoEntry();
       if (entry && entry.id !== before) {
         appliedBy.set(offer_id, {entry: entry.id, hp: entry.hp});
-        try { localStorage.setItem(APPLIED_BY, JSON.stringify([...appliedBy].slice(-50).map(([offer, by]) => [offer, by.entry, by.hp]))); } catch {}
+        saveAppliedBy();
       }
       return true;
     }, true);
@@ -266,7 +266,17 @@ function initiativeWriter(request) {
   // that exact Undo, or give the HP back when more has happened since.
   const APPLIED_BY = "aurora-party-applied-by";
   const appliedBy = new Map();
+  function saveAppliedBy() {
+    try { localStorage.setItem(APPLIED_BY, JSON.stringify([...appliedBy].slice(-50).map(([offer, by]) => [offer, by.entry, by.hp]))); } catch {}
+  }
   try { for (const [offer, entry, hp] of JSON.parse(localStorage.getItem(APPLIED_BY) || "[]")) appliedBy.set(offer, {entry, hp}); } catch {}
+  // R201: a halved hit moved less HP than it first did, so a take-back returns only that much.
+  document.addEventListener("preview-encounter-change", () => {
+    const hit = previewEncounter.current().progress?.hit, by = appliedBy.get(hit?.offer);
+    if (!by || !by.hp?.from || JSON.stringify([by.hp.from.current, by.hp.to.current]) === JSON.stringify([hit.before.current, hit.after.current])) return;
+    by.hp = {from: {...by.hp.from, ...hit.before}, to: {...by.hp.to, ...hit.after}};
+    saveAppliedBy();
+  });
   const TAKEN_BACK = "aurora-party-taken-back";
   let takenBack = [];
   // Another tab of this sheet may have added to it.
@@ -336,7 +346,8 @@ function initiativeWriter(request) {
     const who = !other ? "" : other.member_id === state.dm_id ? "the DM" : partyActions.memberLabel(other);
     const what = {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind];
     // R169: the attacker, when the room knows it: "The Giggling goblin's Scimitar hits you for 5".
-    if (incoming && offer.hit) return offer.hit + " for " + offer.effect.amount;
+    const kind = incoming && offer.effect.kind === "damage" && offer.hit ? hitReminders.typeWords(offer.types) : "";
+    if (incoming && offer.hit) return offer.hit + " for " + offer.effect.amount + (kind ? " " + kind : "");
     const giver = incoming && offer.from || who;
     // "DM" and "DM damage" only repeat what "from the DM" says.
     const source = who === "the DM" && /^DM( damage)?$/.test(offer.source) ? "" : offer.source + " · ";
@@ -347,14 +358,16 @@ function initiativeWriter(request) {
     const state = previewEncounter.current();
     const hp = encounterTracker.hp(state);
     if (!hp) return "Set your HP on the sheet first";
-    const amount = offer.effect.amount;
     const temporary = hp.temporary || 0;
+    // R200: what gets through the character's own resistances.
+    const met = offer.effect.kind === "damage" && hitReminders.reduce(state, offer.effect.amount, offer.types);
+    const amount = met ? met.taken : offer.effect.amount;
     if (offer.effect.kind === "damage") {
       const absorbed = Math.min(temporary, amount);
       const current = Math.max(0, hp.current - (amount - absorbed));
-      const parts = ["HP " + hp.current + " → " + current + (absorbed ? " (" + absorbed + " from temp HP)" : "")];
+      const parts = [...(amount === offer.effect.amount ? [] : ["you take " + amount + " (" + met.why.join(", ") + ")"]), "HP " + hp.current + " → " + current + (absorbed ? " (" + absorbed + " from temp HP)" : "")];
       if (current === 0 && hp.current > 0) parts.push("drops you to 0");
-      if (state.focus?.active) parts.push(current === 0 ? "ends your concentration" : "Concentration save DC " + Math.min(state.focus.rules === "2024" ? 30 : 0xffffffff, Math.max(10, Math.floor(amount / 2))));
+      if (state.focus?.active && amount) parts.push(current === 0 ? "ends your concentration" : "Concentration save DC " + Math.min(state.focus.rules === "2024" ? 30 : 0xffffffff, Math.max(10, Math.floor(amount / 2))));
       return parts.join(" · ");
     }
     if (offer.effect.kind === "healing") {

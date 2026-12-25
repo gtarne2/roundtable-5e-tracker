@@ -29,6 +29,8 @@ const tableRules = (() => {
     ],
     sheet: [
       {key: "concentrationReminder", name: "A concentration check when I take damage", hint: "Pops up with the save DC. When off, the check waits in the Concentration box."},
+      {key: "remindHit", name: "What I can do when I'm hit", hint: "Reactions such as Uncanny Dodge or Absorb Elements, and damage I deal back."},
+      {key: "remindDrop", name: "What keeps me up at 0 HP", hint: "Relentless Endurance, Death Ward and the like."},
       {key: "turnChime", name: "A soft chime when I'm up next and when my turn starts", off: true},
     ],
   };
