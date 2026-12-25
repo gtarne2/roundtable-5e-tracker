@@ -243,16 +243,85 @@ function keptArt(spot) {
   };
 }
 
+/**
+ * R164: the map pictures in the open scene, in scene units: top left corner, and size in
+ * squares. A turned or mirrored picture is left out, because its squares can't be counted.
+ */
+async function mapPictures() {
+  const dpi = await OBR.scene.grid.getDpi();
+  const items = await OBR.scene.items.getItems((item) => item.type === "IMAGE" && item.layer === "MAP");
+  const maps = [];
+  for (const item of items) {
+    const x = (item.scale?.x ?? 1) / item.grid.dpi;
+    const y = (item.scale?.y ?? 1) / item.grid.dpi;
+    if (!(x > 0 && y > 0) || (item.rotation || 0) % 360) continue;
+    maps.push({
+      left: item.position.x - item.grid.offset.x * x * dpi, top: item.position.y - item.grid.offset.y * y * dpi,
+      columns: item.image.width * x, rows: item.image.height * y,
+      // As the helper keeps it: one line, at most 100 characters.
+      name: [...String(item.name || "").replace(/\p{Cc}+/gu, " ").trim()].slice(0, 100).join(""),
+      dpi,
+    });
+  }
+  return maps;
+}
+
+/** The point as squares on the smallest map picture under it, or null. */
+function mapSquare(point, maps) {
+  const round = (value) => Math.round(value * 1000) / 1000;
+  const under = maps
+    .map((map) => ({ map, x: round((point.x - map.left) / map.dpi), y: round((point.y - map.top) / map.dpi) }))
+    .filter(({ map, x, y }) => x >= 0 && y >= 0 && x <= round(map.columns) && y <= round(map.rows))
+    .sort((a, b) => a.map.columns * a.map.rows - b.map.columns * b.map.rows)[0];
+  if (!under) return null;
+  const { map, x, y } = under;
+  return { x, y, columns: round(map.columns), rows: round(map.rows), ...(map.name ? { name: map.name } : {}) };
+}
+
+/**
+ * Where a saved spot is in the open scene, or null. The scene it was saved in uses the exact
+ * point (R109). Another scene uses the square on the same map picture (R164): one with the same
+ * size in squares, and the same name when the spot has one. Two such pictures in different
+ * places could mean either, so neither is used.
+ */
+function spotPoint(spot, scene, maps) {
+  if (!spot) return null;
+  if (scene && spot.scene === scene) return { x: spot.x, y: spot.y };
+  const saved = spot.map;
+  if (!saved) return null;
+  const same = maps.filter((map) => Math.abs(map.columns - saved.columns) < 0.5 && Math.abs(map.rows - saved.rows) < 0.5 && (!saved.name || saved.name === map.name));
+  const [first] = same;
+  if (!first || same.some((map) => Math.hypot(map.left - first.left, map.top - first.top) > map.dpi / 2)) return null;
+  return { x: first.left + saved.x * first.dpi, y: first.top + saved.y * first.dpi };
+}
+
+/** The saved places that fit the open scene, by row ID. */
+export async function savedPlaces(table) {
+  const places = {};
+  const rows = table.encounter.rows.filter((row) => row.spot);
+  if (!rows.length || !(await OBR.scene.isReady())) return places;
+  const scene = await sceneTag();
+  const maps = await mapPictures();
+  for (const row of rows) {
+    const point = spotPoint(row.spot, scene, maps);
+    if (point) places[row.id] = point;
+  }
+  return places;
+}
+
 /** Where each linked enemy token stands now, and its picture, for the helper (R109). */
 export async function tokenSpots(table, scene) {
   if (!scene) return [];
   const enemies = new Set(table.encounter.rows.filter((row) => row.kind === "enemy").map((row) => row.id));
   const items = await OBR.scene.items.getItems((item) => item.type === "IMAGE" && Boolean(linkOf(item, table.room_id)));
+  const maps = table.map_squares ? await mapPictures() : [];
   const spots = [];
   for (const item of items) {
     const row = linkOf(item, table.room_id).row;
     if (!enemies.has(row)) continue;
     const spot = { x: item.position.x, y: item.position.y, scene };
+    const map = mapSquare(item.position, maps);
+    if (map) spot.map = map;
     const image = item.image;
     if (image && /^https:\/\//.test(image.url) && image.url.length <= 2048) {
       spot.art = {
@@ -297,7 +366,7 @@ const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1,
  * Put tokens for the given rows on the map. A companion goes in a free cell beside its owner's
  * token when that token is on the map; the rest go in a row of cells around the DM's view centre.
  */
-export async function addTokens(table, rowIds, { hidden = false, near = null, scene = null } = {}) {
+export async function addTokens(table, rowIds, { hidden = false, near = null, places = {} } = {}) {
   if (!(await OBR.scene.isReady())) throw new Error("Open a scene in Owlbear first.");
   const room = table.room_id;
   const onMap = await linkedRows(room);
@@ -313,11 +382,11 @@ export async function addTokens(table, rowIds, { hidden = false, near = null, sc
   const taken = characters.map((item) => item.position);
   const free = (spot) => !taken.some((p) => Math.abs(p.x - spot.x) < dpi / 2 && Math.abs(p.y - spot.y) < dpi / 2);
   for (const row of rows) {
-    // R109: a loaded prepared fight puts the token back where it stood, on the same map.
-    if (row.spot && scene && row.spot.scene === scene) {
-      const spot = { x: row.spot.x, y: row.spot.y };
-      taken.push(spot);
-      items.push(buildToken(row, room, spot, art, hidden, keptArt(row.spot)));
+    // R109, R164: a loaded or imported fight puts the token where it was saved.
+    const place = places[row.id];
+    if (place) {
+      taken.push(place);
+      items.push(buildToken(row, room, place, art, hidden, keptArt(row.spot)));
       continue;
     }
     const owner = await ownerToken(table, row, onMap);
@@ -980,9 +1049,9 @@ export async function placeNewRows(table) {
   const companions = ready.filter((row) => row.kind === "companion" && !onMap[row.id]).map((row) => row.id);
   let elsewhere = 0;
   if (own.length) {
-    const scene = await sceneTag();
-    elsewhere = ready.filter((row) => own.includes(row.id) && row.spot && row.spot.scene !== scene).length;
-    await addTokens(table, own, { scene });
+    const places = await savedPlaces(table);
+    elsewhere = ready.filter((row) => own.includes(row.id) && row.spot && !places[row.id]).length;
+    await addTokens(table, own, { places });
   }
   if (companions.length) await addTokens(table, companions);
   for (const row of ready) placed.add(row.id);

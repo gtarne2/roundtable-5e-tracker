@@ -875,6 +875,9 @@ struct PortableRow {
     id: Uuid,
     score: i32,
     actor: PortableActor,
+    /// R164: where the enemy's Owlbear token stands. Older apps skip it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spot: Option<MapSpot>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1079,7 +1082,16 @@ impl PortableEncounter {
         }
         let mut separate = BTreeSet::new();
         let mut rows = vec![];
+        let mut spots = BTreeMap::new();
         for row in &self.rows {
+            if let Some(spot) = &row.spot {
+                if !matches!(&row.actor, PortableActor::Enemy { enemy, .. } if enemy.guest.is_none())
+                    || !spot.valid()
+                {
+                    return Err(invalid);
+                }
+                spots.insert(row.id, spot.clone());
+            }
             let actor = match &row.actor {
                 PortableActor::Enemy { enemy, actions } => {
                     if !valid_enemy(enemy)
@@ -1159,12 +1171,17 @@ impl PortableEncounter {
                 .map(|offset| (start + offset) % rows.len())
                 .find_map(|i| rows[i].as_ref().map(|r| r.id))
         });
-        Ok(Position {
+        let placed: BTreeSet<Uuid> = spots.keys().copied().collect();
+        let mut position = Position {
             rows: rows.into_iter().flatten().collect(),
             round: self.round,
             current,
-            spots: BTreeMap::new(),
-        })
+            spots,
+        };
+        // The extension places each row once, so an enemy with a spot comes in as a new row.
+        // Importing the same file again then puts its token back where the file has it.
+        position.assign_fresh_ids(|row| placed.contains(&row.id));
+        Ok(position)
     }
 }
 
@@ -1335,9 +1352,15 @@ impl Position {
         }
     }
 
-    // A prepared group can arrive more than once. Move every internal reference with it.
-    fn assign_fresh_ids(&mut self) {
-        let fresh: BTreeMap<_, _> = self.rows.iter().map(|r| (r.id, Uuid::new_v4())).collect();
+    // A prepared group or a file can arrive more than once. Give the chosen rows new IDs and
+    // move every internal reference with them.
+    fn assign_fresh_ids(&mut self, renew: impl Fn(&Row) -> bool) {
+        let fresh: BTreeMap<_, _> = self
+            .rows
+            .iter()
+            .map(|r| (r.id, if renew(r) { Uuid::new_v4() } else { r.id }))
+            .collect();
+        self.current = self.current.and_then(|id| fresh.get(&id).copied());
         for row in &mut self.rows {
             row.id = fresh[&row.id];
             match &mut row.actor {
@@ -1410,6 +1433,22 @@ pub struct MapSpot {
     pub scene: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<SpotArt>,
+    /// The same place in squares on the map picture (R164), for a scene with another tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<MapSquare>,
+}
+
+/// A token's centre in squares from a map picture's top left corner (R164), and the picture's
+/// size in squares and its name in Owlbear, which find the same map in another scene.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MapSquare {
+    pub x: f64,
+    pub y: f64,
+    pub columns: f64,
+    pub rows: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// An Owlbear token image: its URL, size, grid and scale, as `buildImage` takes them.
@@ -1458,6 +1497,16 @@ impl MapSpot {
                         .iter()
                         .all(|v| fine(*v, 1000.0) && *v != 0.0)
                     && fine(art.rotation, 360_000.0)
+            })
+            && self.map.as_ref().is_none_or(|map| {
+                [map.columns, map.rows]
+                    .iter()
+                    .all(|v| fine(*v, 10_000.0) && *v > 0.0)
+                    && (0.0..=map.columns).contains(&map.x)
+                    && (0.0..=map.rows).contains(&map.y)
+                    && map.name.as_ref().is_none_or(|name| {
+                        !name.is_empty() && name.len() <= 400 && !name.chars().any(char::is_control)
+                    })
             })
     }
 }
@@ -1697,7 +1746,9 @@ impl Fight {
         )
         .unwrap_or_default()
     }
-    pub fn export(&self) -> PortableEncounter {
+    /// `live` holds the enemy tokens' spots as the DM's Owlbear extension last reported them
+    /// (R164). An enemy without one keeps the spot it was loaded with.
+    pub fn export(&self, live: &BTreeMap<Uuid, MapSpot>) -> PortableEncounter {
         let seat = |member: Uuid| {
             self.position
                 .rows
@@ -1742,6 +1793,10 @@ impl Fight {
                         id: row.id,
                         score: row.score,
                         actor,
+                        spot: row
+                            .foe()
+                            .and_then(|_| live.get(&row.id).or(self.position.spots.get(&row.id)))
+                            .cloned(),
                     })
                 })
                 .collect(),
@@ -3853,7 +3908,7 @@ impl Fight {
                         self.position = saved;
                     }
                     SaveKind::Prepared => {
-                        saved.assign_fresh_ids();
+                        saved.assign_fresh_ids(|_| true);
                         for row in &mut saved.rows {
                             if let Participant::Enemy(enemy) = &row.actor {
                                 row.actions.seed_legendary(enemy.template.as_deref());

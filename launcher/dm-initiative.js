@@ -1685,7 +1685,8 @@ function setupDmInitiative(request, refresh) {
       a.download = "encounter-" + new Date().toISOString().slice(0, 10) + ".json";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      status.textContent = "Exported the encounter without player identities, recorded strikes or pending exchanges.";
+      const spots = file.rows.filter(row => row.spot).length;
+      status.textContent = "Exported the encounter" + (spots ? " with " + spots + (spots === 1 ? " map position," : " map positions,") : "") + " without player identities, recorded strikes or pending exchanges.";
     } catch (error) { status.textContent = error.message; }
   };
   el("dm-import-encounter").onchange = async event => {
@@ -1705,10 +1706,12 @@ function setupDmInitiative(request, refresh) {
       const rows = encounter.rows, seats = rows.filter(r => r.actor?.kind === "player");
       const enemies = rows.filter(r => r.actor?.kind === "enemy" && !r.actor.enemy?.guest).length;
       const guests = rows.filter(r => r.actor?.enemy?.guest).length;
+      const spots = rows.filter(r => r.spot).length;
       const current = rows.find(r => r.id === encounter.current);
       const currentName = current && (current.actor.enemy?.name ?? current.actor.name);
       el("dm-encounter-import-summary").textContent = [
         enemies + (enemies === 1 ? " enemy" : " enemies"), (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players"),
+        spots ? spots + (spots === 1 ? " map position" : " map positions") : "",
         "Round " + encounter.round, currentName ? currentName + "'s turn" : ""
       ].filter(Boolean).join(" · ");
       const players = (room.members || []).filter(m => m.member_id !== room.self_id);
@@ -1746,7 +1749,7 @@ function setupDmInitiative(request, refresh) {
     }
     if (await change({kind:"import", encounter:pendingEncounter.encounter, seats}, room)) {
       importDialog.close();
-      status.textContent = "Imported the encounter. Review the order, then Start encounter.";
+      status.textContent = "Imported the encounter." + (pendingEncounter.encounter.rows.some(row => row.spot) ? " Owlbear puts the tokens where they were saved." : "") + " Review the order, then Start encounter.";
     } else importForm.querySelector("[role=status]").textContent = status.textContent;
   };
 

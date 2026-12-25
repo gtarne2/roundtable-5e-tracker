@@ -325,6 +325,8 @@ async fn api(
             host.service.saw_map(link.room);
             view["selected"] = link.selection();
             view["markers"] = link.markers();
+            // R164: an older helper refuses a spot with a map square, so the extension asks first.
+            view["map_squares"] = true.into();
             view
         }),
         "select" => Ok(link.select(request.row, "map")),

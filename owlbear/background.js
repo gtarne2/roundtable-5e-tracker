@@ -3,7 +3,7 @@
 // it over a BroadcastChannel, because they close often.
 import OBR, { buildEffect } from "./obr-sdk-3.1.0.js";
 import { BridgeClient } from "./bridge-client.js";
-import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, sceneTag, syncTokens, tokenSpots, unlinkToken } from "./tokens.js";
+import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, syncTokens, tokenSpots, unlinkToken } from "./tokens.js";
 import { autoMatch } from "./players.js";
 import { insideReports, listenForDraws, syncTemplates } from "./template-sync.js";
 import { keepTemplateArt } from "./template-effects.js";
@@ -51,7 +51,7 @@ async function syncMap() {
     await syncTokens(state.table);
     state.onMap = await linkedRows(state.table.room_id);
     state.mapNotes = await syncTemplates(state.table);
-    if (elsewhere) spotNote = { until: Date.now() + 120000, text: `${elsewhere === 1 ? "One token was" : `${elsewhere} tokens were`} saved on another map, so ${elsewhere === 1 ? "it went" : "they went"} in the middle of your view.` };
+    if (elsewhere) spotNote = { until: Date.now() + 120000, text: `${elsewhere === 1 ? "One token was" : `${elsewhere} tokens were`} saved on another map, so ${elsewhere === 1 ? "it went" : "they went"} in the middle of your view. If that map is another scene, open it and press Add all to map.` };
     if (spotNote.until > Date.now()) state.mapNotes = [...state.mapNotes, spotNote.text];
     await reportInside();
     await reportSpots();
@@ -270,7 +270,10 @@ channel.onmessage = async (event) => {
     await answer(msg, () => client.request("hp", { row: msg.row, amount: msg.amount, healing: Boolean(msg.healing) }));
     await refresh();
   }
-  if (msg.type === "add") await answer(msg, () => addTokens(needTable(), msg.rows || []));
+  if (msg.type === "add") await answer(msg, async () => {
+    const table = needTable();
+    return addTokens(table, msg.rows || [], { places: await savedPlaces(table) });
+  });
   if (msg.type === "remove") await answer(msg, () => removeTokens(needTable().room_id, msg.rows || []));
   // The popover saved new art for a row: put it on that row's token now.
   if (msg.type === "art") await answer(msg, () => applyPickedArt(needTable(), msg.row));

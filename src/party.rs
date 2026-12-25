@@ -647,7 +647,8 @@ impl RoomService {
         if principal != Principal::LocalHost || room.mode != HostMode::Dm {
             return Err(Rejection::Forbidden.into());
         }
-        Ok(room.fight.export())
+        let none = BTreeMap::new();
+        Ok(room.fight.export(self.spots.get(&room_id).unwrap_or(&none)))
     }
 
     pub fn check_window(
