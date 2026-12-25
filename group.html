@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Damage them all</title>
+<link rel="stylesheet" href="popover.css">
+</head>
+<body class="hp-page group-page">
+<div class="hp-head">
+  <h1 id="who">Damage them all</h1>
+  <p id="summary" class="hint" role="status"></p>
+</div>
+<form id="group-form" class="hp-form">
+  <input id="amount" type="number" min="1" max="100000" inputmode="numeric" aria-label="Damage" placeholder="Damage" required autofocus>
+  <button class="primary" id="send">Damage</button>
+</form>
+<p id="error" class="error" role="alert" hidden></p>
+<ul id="creatures" class="shares" aria-label="Who takes it"></ul>
+<script type="module" src="group.js"></script>
+</body>
+</html>
