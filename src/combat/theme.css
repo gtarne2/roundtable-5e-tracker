@@ -308,5 +308,9 @@ input[type=file]::file-selector-button { margin-right: 8px; padding: 3px 10px; f
 .rule-line select { width: 100%; }
 .rule-value { color: var(--muted); }
 .rule-tag { margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line-hover); border-radius: 3px; font-size: 11px; font-style: normal; white-space: nowrap; color: var(--muted); }
+/* R238: text size. A 3D scene fills the window and has its own size. */
+.size-pick { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 6px; }
+.size-pick label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+:root:has(#combat-scene[open]) { zoom: 1 !important; }
 .reminder-list label { display: block; margin: 10px 0 0; }
 .reminder-list .settings-hint { margin: 2px 0 0 22px; }

@@ -426,7 +426,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
     if (board.running) sawRunning = true;
     else {
       // Only the end of a fight with something in its log opens it; a later log change never does.
-      if (sawRunning && recap) popup(true);
+      if (sawRunning && recap && dmSettings.get("recapPopup")) popup(true);
       sawRunning = false;
     }
     if (!recap) recapPopup.close();

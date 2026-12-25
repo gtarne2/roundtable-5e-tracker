@@ -14,7 +14,37 @@ const tableRules = (() => {
       ["rulebook", "Roll the damage dice twice"],
       ["full", "Full dice, plus a roll of the same dice"]],
       hint: "For a 2d6 + 4 attack, the rulebook rolls 4d6 + 4. Full dice is 12 + 2d6 + 4. The bonus counts once either way."},
+    {key: "potions", name: "Drinking a potion", options: [
+      ["rulebook", "By the book"],
+      ["bonus", "Always a bonus action"]],
+      hint: "The rulebook asks for an action in 2014 and a bonus action in 2024."},
+    {key: "deathSaves", name: "Death saves", options: [
+      ["open", "The DM sees the count"],
+      ["secret", "The DM sees only Dying"]],
+      hint: "When secret, the player keeps the count on their own sheet until they are stable or dead."},
+    {key: "revival", name: "Healed from 0 HP", options: [
+      ["rulebook", "No cost"],
+      ["exhaustion", "One level of exhaustion"]],
+      hint: "The sheet adds the level by itself. Waking up from a rest doesn't count."},
+    {key: "reinforcements", name: "More monsters of the same kind", options: [
+      ["group", "Join their group's initiative"],
+      ["own", "Get their own initiative"]],
+      hint: "For monsters you add when some of the same kind are already in the turn order. You can still type another number."},
+    {key: "initiative", name: "Initiative", options: [
+      ["once", "Roll once for the fight"],
+      ["round", "Roll again every round"]],
+      hint: "Every round means more typing: each round waits for new numbers from the players."},
+    {key: "rests", name: "Rest lengths", options: [
+      ["rulebook", "Short 1 hour, long 8 hours"],
+      ["gritty", "Gritty: short 8 hours, long 7 days"],
+      ["heroic", "Heroic: short 5 minutes, long 1 hour"]]},
   ];
+  // What a short and a long rest take under each choice of "rests".
+  const RESTS = {
+    rulebook: {short: [3600, "1 hour"], long: [28800, "8 hours"]},
+    gritty: {short: [28800, "8 hours"], long: [604800, "7 days"]},
+    heroic: {short: [300, "5 minutes"], long: [3600, "1 hour"]},
+  };
   // What "Our table" starts with, before the DM changes a rule.
   const HOUSE = {crits: "full"};
   const REMINDERS = {
@@ -190,5 +220,66 @@ const tableRules = (() => {
     // Whether this browser has ever chosen, so a new one can take over the rules a room already has.
     chosen: () => chosen,
     adopt: rules => save(rules),
+    // E.g. [28800, "8 hours"] for a short rest at a gritty table: seconds, then words.
+    rest: kind => RESTS[current().rests][kind],
+  };
+})();
+
+// R238: text size, for this browser. It scales the whole page, so boxes grow with their words. A
+// zoomed page still measures widths against the real window, so the "narrow screen" rules and the
+// vh and vw lengths in the styles are scaled to match, and scripts ask textSize.wide().
+const textSize = (() => {
+  const KEY = "roundtable-text-size-v1", SIZES = {normal: 1, large: 1.15, larger: 1.3};
+  const root = document.documentElement, choices = [...document.querySelectorAll("[data-text-size]")];
+  const original = new Map(), listeners = new Set();
+  let factor = 1;
+  const once = (rule, read) => { if (!original.has(rule)) original.set(rule, read()); return original.get(rule); };
+  function restyle(rules) {
+    for (const rule of rules) {
+      if (rule.media) {
+        const text = once(rule, () => rule.media.mediaText);
+        const scaled = text.replace(/([\d.]+)px/g, (_, n) => +(n * factor).toFixed(2) + "px");
+        if (rule.media.mediaText !== scaled) rule.media.mediaText = scaled;
+      } else if (rule.selectorText) {
+        const lengths = once(rule, () => /[\d.]d?v[hw]\b/.test(rule.cssText) ? [...rule.style]
+          .map(name => [name, rule.style.getPropertyValue(name), rule.style.getPropertyPriority(name)])
+          .filter(([, value]) => /[\d.]d?v[hw]\b/.test(value)) : []);
+        for (const [name, value, priority] of lengths)
+          rule.style.setProperty(name, value.replace(/([\d.]+)(d?v[hw])\b/g, (_, n, unit) => +(n / factor).toFixed(3) + unit), priority);
+      }
+      if (rule.cssRules?.length) restyle(rule.cssRules);
+    }
+  }
+  function apply(name) {
+    const known = Object.hasOwn(SIZES, name) ? name : "normal";
+    for (const input of choices) input.checked = input.value === known;
+    if (SIZES[known] === factor) return;
+    factor = SIZES[known];
+    root.style.zoom = factor === 1 ? "" : factor;
+    for (const sheet of document.styleSheets) restyle(sheet.cssRules);
+    for (const changed of listeners) changed();
+  }
+  try { apply(localStorage.getItem(KEY)); } catch { apply("normal"); }
+  for (const input of choices) input.addEventListener("change", () => {
+    if (!input.checked) return;
+    apply(input.value);
+    try { localStorage.setItem(KEY, input.value); } catch {}
+  });
+  window.addEventListener("storage", event => { if (event.key === KEY) apply(event.newValue); });
+  return {
+    get factor() { return factor; },
+    // matchMedia("(min-width: …px)") that counts in the page's own, scaled pixels.
+    wide(pixels) {
+      let query, tell = () => {};
+      const changed = () => tell();
+      const measure = () => {
+        query?.removeEventListener("change", changed);
+        query = matchMedia(`(min-width: ${pixels * factor}px)`);
+        query.addEventListener("change", changed);
+      };
+      measure();
+      listeners.add(() => { measure(); tell(); });
+      return {get matches() { return query.matches; }, set onchange(listener) { tell = listener; }};
+    },
   };
 })();

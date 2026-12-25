@@ -101,6 +101,17 @@
         <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
         <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
         <label><input type="checkbox" data-dm-setting="openMore"> Keep "More options" sections open</label>
+        <label><input type="checkbox" data-dm-setting="recapPopup"> Open the recap when a fight ends</label>
+        <p class="dm-waiting-hint">When off, Show recap waits below the turn order.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
+        <legend>Text size</legend>
+        <div class="size-pick" role="radiogroup" aria-label="Text size">
+          <label><input type="radio" name="text-size" value="normal" data-text-size checked> Normal</label>
+          <label><input type="radio" name="text-size" value="large" data-text-size> Large</label>
+          <label><input type="radio" name="text-size" value="larger" data-text-size> Larger</label>
+        </div>
+        <p class="dm-waiting-hint">Everything on the page grows with the words. Shared by the DM dashboard and character sheets in this browser. The 3D scenes keep their own size.</p>
       </fieldset>
       <fieldset class="dm-settings-group">
         <legend>Colours</legend>
@@ -215,6 +226,11 @@
         <p id="dm-start-check-text"></p>
         <div class="dm-controls"><button type="button" id="dm-start-anyway" class="dm-secondary">Roll for them and start</button><button type="button" id="dm-start-wait">Wait</button></div>
       </div>
+      <form id="dm-reroll" class="dm-start-check dm-reroll" hidden>
+        <p id="dm-reroll-text"></p>
+        <ul id="dm-reroll-list"></ul>
+        <div class="dm-controls"><button type="button" id="dm-reroll-monsters" class="dm-secondary">Roll for the monsters</button></div>
+      </form>
       <ul id="dm-reminders" class="dm-concentration" aria-label="Turn reminders" aria-live="polite" hidden></ul>
       <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>
@@ -416,6 +432,7 @@
         <label>Quantity <input name="count" type="number" min="1" max="100" value="1" required></label>
         <label>Initiative <input name="score" type="number" min="-2147483648" max="2147483647" value="0" required></label>
         <button type="button" id="monster-roll-init" title="Roll a d20 plus this monster's initiative bonus">Roll</button>
+        <small id="monster-joins" class="dm-muted" role="status" hidden></small>
         <label>Players see <input name="alias" type="text" maxlength="120" placeholder="Same as name" title="The name players see once revealed. Several are numbered: Bandit 1, Bandit 2."></label>
         <label id="monster-lair-label" class="dm-check" hidden title="Adds a lair turn on initiative 20 (after ties). Untick when the fight is away from its lair."><input type="checkbox" name="lair" checked> In its lair</label>
         <label>Add to <select name="target" id="monster-target"><option value="">This encounter</option><option value="__new">New prepared fight…</option></select></label>

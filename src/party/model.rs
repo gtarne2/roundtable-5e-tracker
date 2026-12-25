@@ -545,6 +545,8 @@ impl Room {
                 } else {
                     Default::default()
                 };
+                self.fight.roll_each_round =
+                    (self.rules.as_ref()).is_some_and(|rules| rules.is("initiative", "round"));
                 change.deliveries.extend(self.fight.edit(
                     id,
                     &self.members[&id].name,

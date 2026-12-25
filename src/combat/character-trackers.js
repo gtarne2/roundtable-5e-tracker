@@ -49,6 +49,11 @@ const characterTrackers = (() => {
     previewEncounter.log(state, "effect", next ? `Exhaustion ${next}` : "Exhaustion cleared");
     return "changing exhaustion";
   }
+  // R234: the house rule that being healed from 0 HP costs a level. Returns what to tell the player.
+  function revived(state) {
+    return tableRules.is("revival", "exhaustion") && setExhaustion(state, exhaustion(state) + 1)
+      ? ` Back from 0 HP costs a level of exhaustion: now ${exhaustion(state)}.` : "";
+  }
   function setSpent(state, die, count) {
     const total = pool.find((entry) => entry.die === die)?.count || 0;
     const next = Math.max(0, Math.min(total, count));
@@ -236,5 +241,5 @@ const characterTrackers = (() => {
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return {inspired, exhaustion, setInspiration, openRest, applyRest, inspirationName};
+  return {revived, inspired, exhaustion, setInspiration, openRest, applyRest, inspirationName};
 })();

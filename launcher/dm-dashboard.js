@@ -43,7 +43,7 @@ window.partyAvatar = (() => {
 // other mix is Custom, so nothing can claim a profile it no longer follows.
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true,
+  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true, recapPopup: true,
     ...tableRules.reminders("dm", "data-dm-setting")};
   const BASE = {autoSaves: true, assistDefault: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
   const PROFILES = {
@@ -450,6 +450,7 @@ function dmDeathSaves(vitals) {
   if (!saves) return null;
   if (saves.dead) return "Dead";
   if (saves.stable) return "Stable at 0 HP";
+  if (tableRules.is("deathSaves", "secret")) return "Dying";
   return "Dying · " + saves.successes + " success" + (saves.successes === 1 ? "" : "es") + ", "
     + saves.failures + " failure" + (saves.failures === 1 ? "" : "s");
 }

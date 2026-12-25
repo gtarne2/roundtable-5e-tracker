@@ -688,6 +688,10 @@ pub enum Edit {
     EndTurn {
         id: Uuid,
     },
+    /// R239: the DM sends new rolls while the table rolls initiative for the next round.
+    Reroll {
+        scores: BTreeMap<Uuid, i32>,
+    },
     /// The DM places a connected player in the order with a score they rolled
     /// at the table. The player can still resubmit their own score.
     Seat {
@@ -1561,6 +1565,13 @@ pub struct Fight {
     /// order, with a fresh fight log, instead of resuming where the last one stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ended: bool,
+    /// R239: the round is over and the table is rolling initiative for the next one. Holds the
+    /// rows that haven't rolled yet. The last creature keeps the turn until the next round starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rolling: Option<BTreeSet<Uuid>>,
+    /// The table rule behind `rolling`. The room sets it before each edit.
+    #[serde(skip)]
+    pub(super) roll_each_round: bool,
 }
 
 impl Default for Fight {
@@ -1578,6 +1589,8 @@ impl Default for Fight {
             hp_changes: Vec::new(),
             bench: Vec::new(),
             ended: false,
+            rolling: None,
+            roll_each_round: false,
         }
     }
 }
@@ -1891,6 +1904,11 @@ impl Fight {
         let i = rows
             .iter()
             .position(|r| self.running && Some(r.id) == self.position.current)?;
+        let i = if self.rolling.is_some() {
+            rows.len() - 1
+        } else {
+            i
+        };
         Some(rows[next_turn(rows, i).0].id)
     }
 
@@ -1914,6 +1932,17 @@ impl Fight {
                 }
                 view
             }).collect::<Vec<_>>()});
+        if let Some(due) = &self.rolling {
+            // Players hear only about their own rows, so a hidden enemy stays hidden.
+            view["rolling"] = json!(
+                self.position
+                    .rows
+                    .iter()
+                    .filter(|r| due.contains(&r.id) && (dm || r.member() == Some(viewer)))
+                    .map(|r| r.id)
+                    .collect::<Vec<_>>()
+            );
+        }
         if dm {
             // R155: guests waiting outside the order.
             view["guests"] = json!(&self.bench);
@@ -2212,7 +2241,7 @@ impl Fight {
             })
             .collect();
         json!({"fight": self.id, "running": self.running, "round": self.position.round,
-            "current": self.position.current, "rows": rows})
+            "current": self.position.current, "rolling": self.rolling.is_some(), "rows": rows})
     }
 
     /// Map-facing projection for the DM's virtual tabletop link (Owlbear Rodeo): row IDs,
@@ -3255,6 +3284,9 @@ impl Fight {
                     }
                 }
                 rows.retain(|r| r.member() != Some(actor) || retained.contains(&r.id));
+                if let Some(due) = &mut self.rolling {
+                    due.retain(|id| !retained.contains(id));
+                }
             }
             Edit::Leave => {
                 rows.retain(|r| r.member() != Some(actor));
@@ -4127,8 +4159,21 @@ impl Fight {
                     });
                 }
             }
+            Edit::Reroll { scores } if self.rolling.is_some() => {
+                for row in rows.iter_mut() {
+                    if let Some(score) = scores.get(&row.id) {
+                        row.score = *score;
+                    }
+                }
+                if let Some(due) = &mut self.rolling {
+                    due.retain(|id| !scores.contains_key(id));
+                }
+            }
             Edit::Next | Edit::EndTurn { .. } if self.running && !rows.is_empty() => {
                 if let Edit::EndTurn { id } = &cmd.edit {
+                    if self.rolling.is_some() {
+                        return Err(Rejection::InvalidTransition);
+                    }
                     let own = rows
                         .iter()
                         .find(|r| Some(r.id) == self.position.current)
@@ -4141,17 +4186,29 @@ impl Fight {
                     .iter()
                     .position(|r| Some(r.id) == self.position.current)
                     .ok_or(Rejection::InvalidTransition)?;
-                let (to, wrapped) = next_turn(rows, i);
+                let (mut to, wrapped) = next_turn(rows, i);
                 wrap = wrapped;
-                if wrap {
-                    self.position.round = self
-                        .position
-                        .round
-                        .checked_add(1)
-                        .ok_or(Rejection::InvalidInput)?;
+                if self.rolling.take().is_some() {
+                    // The new rolls are in: the round starts at the top of the new order. Anyone
+                    // who didn't roll keeps their last number.
+                    (to, _) = next_turn(rows, rows.len() - 1);
+                    wrap = true;
+                } else if wrap && self.roll_each_round {
+                    let due = rows.iter().filter(|r| !is_lair(r) && !defeated(rows, r));
+                    self.rolling = Some(due.map(|r| r.id).collect());
+                    wrap = false;
                 }
-                self.position.current = Some(rows[to].id);
-                phase = Phase::Step;
+                if self.rolling.is_none() {
+                    if wrap {
+                        self.position.round = self
+                            .position
+                            .round
+                            .checked_add(1)
+                            .ok_or(Rejection::InvalidInput)?;
+                    }
+                    self.position.current = Some(rows[to].id);
+                    phase = Phase::Step;
+                }
             }
             Edit::Advance {
                 amount,
@@ -4344,6 +4401,13 @@ impl Fight {
         }
         if self.position.rows.is_empty() {
             self.running = false;
+        }
+        // Ending the fight, or moving the turn by hand, calls the new rolls off.
+        if !self.running || matches!(cmd.edit, Edit::Correct { .. } | Edit::Load { .. }) {
+            self.rolling = None;
+        }
+        if let Some(due) = &mut self.rolling {
+            due.retain(|id| present.contains(id));
         }
         for row in &mut self.position.rows {
             if let Participant::Enemy(enemy) = &row.actor {

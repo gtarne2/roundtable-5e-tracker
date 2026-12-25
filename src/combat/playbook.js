@@ -653,7 +653,7 @@ const playbook = (() => {
     byId("rest-heading").textContent = kind === "long" ? "Long rest" : "Short rest";
     const recovering = pools(state).filter((pool) => resets(pool.recovery, kind)).map((pool) =>
       pool.rechargeDie ? `${pool.name} (1d${pool.rechargeDie} charges)` : pool.name);
-    byId("rest-summary").textContent = recovering.length ? `Restores: ${recovering.join(", ")}.` : "No resources are set to recover on this rest.";
+    byId("rest-summary").textContent = (tableRules.is("rests", "rulebook") ? "" : `Takes ${tableRules.rest(kind)[1]} at your table. `) + (recovering.length ? `Restores: ${recovering.join(", ")}.` : "No resources are set to recover on this rest.");
     byId("long-rest-choices").hidden = kind !== "long";
     const hp = encounterTracker.hp(state);
     const healing = byId("rest-form").elements.healing;
@@ -732,7 +732,7 @@ const playbook = (() => {
           ability.active = imbuements.get(String(ability.id));
         }
       }
-      const seconds = kind === "long" ? 28800 : 3600;
+      const [seconds] = tableRules.rest(kind);
       for (const effect of progress.effects || []) {
         if (!effect.ended && resets(effect.kind, kind)) {
           effect.ended = true;

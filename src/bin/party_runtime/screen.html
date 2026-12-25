@@ -176,6 +176,8 @@ function chips(list, row) {
 /** The turns after the current one, once round the order. Creatures and lairs at 0 HP lose
  * theirs; players keep theirs for death saves. */
 function upcoming(view, at) {
+  // R239: between rounds the table rolls again, so the list is the new order so far.
+  if (view.rolling) return view.rows.filter((row) => !(isFoe(row) && row.down));
   const list = [];
   let marked = false;
   for (let step = 1; step < view.rows.length; step += 1) {
@@ -248,12 +250,18 @@ function draw(view) {
   $("now-label").textContent = now.action ? "Lair action" : "Now";
   $("now-name").textContent = now.action || now.name;
   $("now-name").classList.toggle("masked", sideOf(now) === "hidden");
-  const state = stateOf(now);
+  if (view.rolling) {
+    $("round").textContent = `Round ${view.round + 1}`;
+    $("now-label").textContent = "Everyone";
+    $("now-name").textContent = "Roll initiative";
+    $("now-name").classList.remove("masked");
+  }
+  const state = view.rolling ? "" : stateOf(now);
   $("now-state").hidden = !state;
   $("now-state").textContent = state;
   $("now-state").dataset.state = state.toLowerCase();
   $("now").classList.toggle("beat", state === "Dying" && view.moments.pulse);
-  chips($("now-chips"), now);
+  chips($("now-chips"), view.rolling ? {} : now);
 
   fill($("next"), upcoming(view, at).map((row) => {
     if (!row.kind) return make("li", `Round ${row.round}`, "round-mark");
@@ -277,7 +285,7 @@ function draw(view) {
   $("fallen").hidden = fallen.length === 0;
   $("fallen-names").textContent = fallen.join(", ");
 
-  const key = `${view.fight}/${view.round}/${now.id}`;
+  const key = `${view.fight}/${view.round}/${view.rolling ? "rolling" : now.id}`;
   if (turn !== null && turn !== key) {
     $("now").classList.remove("turned");
     void $("now").offsetWidth;

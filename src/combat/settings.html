@@ -43,6 +43,15 @@
   </section>
   <section id="sheet-settings-screen" class="settings-page" role="tabpanel" aria-labelledby="sheet-settings-tab-screen">
     <fieldset class="settings-group">
+      <legend>Text size</legend>
+      <div class="size-pick" role="radiogroup" aria-label="Text size">
+        <label><input type="radio" name="text-size" value="normal" data-text-size checked> Normal</label>
+        <label><input type="radio" name="text-size" value="large" data-text-size> Large</label>
+        <label><input type="radio" name="text-size" value="larger" data-text-size> Larger</label>
+      </div>
+      <p class="settings-hint">Everything on the page grows with the words. Shared by the DM dashboard and character sheets in this browser. The 3D scenes keep their own size.</p>
+    </fieldset>
+    <fieldset class="settings-group">
       <legend>Colours</legend>
       <div class="palette-pick" role="radiogroup" aria-label="Colour palette">
         <label><input type="radio" name="palette" value="midnight" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#110f0d"></span><span style="background:#25221d"></span><span style="background:#55504a"></span><span style="background:#cdc4b7"></span></span>Ink</label>
@@ -69,6 +78,11 @@
           <option value="#eceff1">White</option>
         </select></span></label>
       <p class="settings-hint">The outline that marks your templates as yours. Yellow and orange are left out so it never looks like the gold current-turn ring. The fill keeps each spell's own colour.</p>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>After a fight</legend>
+      <label><input type="checkbox" data-sheet-setting="recapPopup"> Open the recap when a fight ends</label>
+      <p class="settings-hint">When off, Show recap waits beside the turn order.</p>
     </fieldset>
     <fieldset class="settings-group">
       <legend>Turn tracking</legend>
