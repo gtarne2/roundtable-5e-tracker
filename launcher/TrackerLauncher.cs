@@ -53,7 +53,7 @@ internal sealed class TrackerLauncher : Form
     private readonly Button open = new Button { Text = "Open Combat Sheet" };
     private readonly Button practice = new Button { Text = "Try a practice fight" };
     private readonly Label status = new Label();
-    private readonly Panel selection = new Panel { Dock = DockStyle.Top, Height = 450 };
+    private readonly Panel selection = new Panel { Dock = DockStyle.Top, Height = 517 };
     private string characterPath;
     private string editing;
     private RefreshBridge bridge;
@@ -107,7 +107,7 @@ internal sealed class TrackerLauncher : Form
             Icon = new Icon(stream);
         // The tray takes the drawing made for its own size rather than a shrunken large one.
         tray.Icon = new Icon(Icon, SystemInformation.SmallIconSize);
-        ClientSize = new Size(640, 527);
+        ClientSize = new Size(640, 592);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
         StartPosition = FormStartPosition.CenterScreen;
@@ -118,41 +118,40 @@ internal sealed class TrackerLauncher : Form
         var add = new Button { Text = "Add files..." };
         var folder = new Button { Text = "Add folder..." };
         Controls.Add(selection);
-        Place(selection, new Label { Text = "Character from Aurora, D&&D Beyond (PDF), Foundry VTT, Fight Club 5e or Fantasy Grounds" }, 16, 15, 608, 22);
-        Place(selection, character, 16, 40, 510, 25);
-        Place(selection, browse, 536, 38, 88, 26);
-        Place(selection, new Label { Text = "No character file? Type your character in from a paper sheet." }, 16, 76, 372, 22);
-        Place(selection, edit, 394, 71, 106, 26);
-        Place(selection, make, 506, 71, 118, 26);
-        Place(selection, new Label { Text = "Aurora content XML (optional). Put overrides last." }, 16, 116, 608, 22);
-        Place(selection, content, 16, 141, 510, 178);
-        Place(selection, add, 536, 141, 88, 26);
-        Place(selection, folder, 536, 172, 88, 26);
-        Place(selection, remove, 536, 203, 88, 26);
-        Place(selection, up, 536, 234, 88, 26);
-        Place(selection, down, 536, 265, 88, 26);
+        // R170: the two ways into a game come first. Everything below them is set up once.
+        var host = PartyButton("Host as DM", "dm", 16, 12, 299, 38);
+        var join = PartyButton("Join a party", "join", 325, 12, 299, 38);
+        host.Font = join.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
+        Place(selection, new Label { Text = "Run the game. No character needed." }, 16, 54, 299, 20);
+        Place(selection, new Label { Text = "Play your character with the DM's invitation." }, 325, 54, 299, 20);
+        PartyButton("Resume DM room", "resume-dm", 16, 76, 146, 26);
+        PartyButton("Rejoin last party", "resume", 325, 76, 146, 26);
+        PartyButton("Host as a player", "host", 478, 76, 146, 26);
+        Place(selection, new Label { Text = "Character from Aurora, D&&D Beyond (PDF), Foundry VTT, Fight Club 5e or Fantasy Grounds" }, 16, 118, 608, 22);
+        Place(selection, character, 16, 143, 510, 25);
+        Place(selection, browse, 536, 141, 88, 26);
+        Place(selection, new Label { Text = "No character file? Type your character in from a paper sheet." }, 16, 179, 372, 22);
+        Place(selection, edit, 394, 174, 106, 26);
+        Place(selection, make, 506, 174, 118, 26);
+        Place(selection, new Label { Text = "Aurora content XML (optional). Put overrides last." }, 16, 212, 608, 22);
+        Place(selection, content, 16, 237, 510, 150);
+        Place(selection, add, 536, 237, 88, 26);
+        Place(selection, folder, 536, 268, 88, 26);
+        Place(selection, remove, 536, 299, 88, 26);
+        Place(selection, up, 536, 330, 88, 26);
+        Place(selection, down, 536, 361, 88, 26);
         var bestiaryFiles = new Button { Text = "Add files..." };
         var bestiaryFolder = new Button { Text = "Add folder..." };
-        Place(selection, new Label { Text = "5etools bestiary JSON (optional). Loaded into the monster library when you host as DM." }, 16, 329, 608, 22);
-        Place(selection, bestiary, 16, 354, 510, 88);
-        Place(selection, bestiaryFiles, 536, 354, 88, 26);
-        Place(selection, bestiaryFolder, 536, 385, 88, 26);
-        Place(selection, bestiaryRemove, 536, 416, 88, 26);
-        Place(this, status, 16, 455, 608, 22);
-        Place(this, open, 452, 481, 172, 30);
-        Place(this, practice, 16, 481, 150, 30);
-        Place(this, new Label { Text = "New here? No files needed." }, 174, 488, 274, 22);
+        Place(selection, new Label { Text = "5etools bestiary JSON (optional). Loaded into the monster library when you host as DM." }, 16, 396, 608, 22);
+        Place(selection, bestiary, 16, 421, 510, 88);
+        Place(selection, bestiaryFiles, 536, 421, 88, 26);
+        Place(selection, bestiaryFolder, 536, 452, 88, 26);
+        Place(selection, bestiaryRemove, 536, 483, 88, 26);
+        Place(this, status, 16, 522, 608, 22);
+        Place(this, open, 452, 548, 172, 30);
+        Place(this, practice, 16, 548, 150, 30);
+        Place(this, new Label { Text = "New here? No files needed." }, 174, 555, 274, 22);
         practice.Click += async delegate { await OpenPractice(); };
-        var partyButton = new Button { Text = "Party..." };
-        Place(selection, partyButton, 536, 295, 88, 26);
-        var partyMenu = new ContextMenuStrip();
-        foreach (var entry in new[] { new[] { "Host Party", "host" }, new[] { "Host as DM", "dm" },
-            new[] { "Join", "join" }, new[] { "Resume party", "resume" }, new[] { "Resume DM room", "resume-dm" } })
-        {
-            string mode = entry[1];
-            partyMenu.Items.Add(entry[0], null, async delegate { await OpenParty(mode); });
-        }
-        partyButton.Click += delegate { partyMenu.Show(partyButton, 0, partyButton.Height); };
         AcceptButton = open;
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Open launcher", null, delegate { ShowLauncher(); });
@@ -185,7 +184,6 @@ internal sealed class TrackerLauncher : Form
             if (newForm != null) newForm.Dispose();
             if (editForm != null) editForm.Dispose();
             DisposePractice();
-            partyMenu.Dispose();
             tray.Dispose();
             trayMenu.Dispose();
         };
@@ -332,6 +330,30 @@ internal sealed class TrackerLauncher : Form
     private static void OpenBrowser(string path)
     {
         using (Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })) { }
+    }
+
+    private Button PartyButton(string text, string mode, int x, int y, int width, int height)
+    {
+        var button = new Button { Text = text };
+        Place(selection, button, x, y, width, height);
+        button.Click += async delegate { if (HasCharacterFor(mode)) await OpenParty(mode); };
+        return button;
+    }
+
+    // Playing needs a character, so a first-time player is asked for one on the way in.
+    private bool HasCharacterFor(string mode)
+    {
+        if (mode == "dm" || mode == "resume-dm" || characterPath != null) return true;
+        ChooseCharacter();
+        if (characterPath == null)
+        {
+            status.Text = "Choose your character first. No file? Click New character... to type it in.";
+            return false;
+        }
+        // An Aurora save usually needs its content too, and the sheet would open without it.
+        if (content.Items.Count > 0 || !characterPath.EndsWith(".dnd5e", StringComparison.OrdinalIgnoreCase)) return true;
+        status.Text = "Using custom Aurora content? Add its folder above, then try again.";
+        return false;
     }
 
     private static void Place(Control parent, Control control, int x, int y, int width, int height)

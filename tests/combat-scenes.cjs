@@ -334,8 +334,7 @@ async function run() {
     await browser.close();
   }
 }
-// --original runs the same rehearsal in the version kept from before R131.
-const original = process.argv.includes("--original"), archwayId = original ? "potion-archway-original" : "potion-archway";
+const archwayId = "potion-archway";
 // Potion Archway needs WebGL. Every request in these runs is routed, so a
 // CDN font or library fetch fails the run: the scene must load offline.
 // These suites check what the scene does, not how it looks, so the graphics card's drawing calls do nothing and
@@ -380,7 +379,16 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
         policy:{cost:"action", uses:null}, counter:{remaining:null}}]}},
     {id:"lair", name:"Hollow", score:10, lair:{owner:"001", actions:[]}}], revision:1, running:true, current:player.id, next:"1", round:3});
   state.members = [{name:"Aster", member_id:"guest", online:true, inspection:{vitals:{current_hp:23, max_hp:32, effective_ac:17, conditions:["Blessed"]}}}];
-  await page.evaluate(id => localStorage.setItem("roundtable-scene-dm-" + id, JSON.stringify({quality:"smooth"})), archwayId);
+  // R174: a computer that last used the removed original opens Potion Archway, with the settings left there.
+  await page.evaluate(() => {
+    localStorage.setItem("roundtable-scene-dm", "potion-archway-original");
+    localStorage.setItem("roundtable-scene-dm-potion-archway-original", JSON.stringify({quality:"smooth"}));
+  });
+  await page.reload();
+  assert.equal(await page.locator("#scene-settings select").inputValue(), archwayId);
+  assert.equal(await page.locator("#scene-open").textContent(), "Potion Archway");
+  assert.deepEqual(await page.evaluate(() => ["", "-potion-archway", "-potion-archway-original"].map(end => localStorage.getItem("roundtable-scene-dm" + end))),
+    [archwayId, '{"quality":"smooth"}', null]);
   await switchScene(page, "#dm-settings-open", archwayId);
   await archwayReady(scene);
   // No menus over the room: no visible HTML panel, only the 3D scene's own UI.
@@ -393,7 +401,7 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   // The bottle tags say who is next.
   assert.match((await archwayApi(scene, "hud()")).tags[2][1], /Next/);
   // A character has the same bottle on the DM's screen and the players', though its row ID differs here.
-  if (!original) assert.deepEqual((await archwayApi(scene, "looks()")).find(([id]) => id === player.id).slice(1, 3), asterBottle);
+  assert.deepEqual((await archwayApi(scene, "looks()")).find(([id]) => id === player.id).slice(1, 3), asterBottle);
   // The DM sees shared vitals as potion fill.
   assert.equal((await archwayApi(scene, 'fill("' + player.id + '")')).known, true);
   step("target");
@@ -418,12 +426,10 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   // A monster's page says whose HP it changes, so its own page never reads like an attack.
   await bookHas(scene, "of Ogre · 2 · after resistances", "own HP heading");
   // R163: a condition's name lays a slip with its meaning on the page, and a tap takes it away.
-  if (!original) {
-    await press(scene, "rule Prone");
-    await bookHas(scene, "Can only crawl", "rules slip");
-    await press(scene, "rules slip");
-    await until(scene, () => !window.__archway.book().buttons.includes("rules slip"), "slip gone");
-  }
+  await press(scene, "rule Prone");
+  await bookHas(scene, "Can only crawl", "rules slip");
+  await press(scene, "rules slip");
+  await until(scene, () => !window.__archway.book().buttons.includes("rules slip"), "slip gone");
   await press(scene, "Damage");
   await bookHas(scene, "28 of 35", "ogre hit");
   assert.equal(writes.at(-1).edit.enemy.hp, 28);
@@ -474,13 +480,6 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   step("switch");
   // Switching renderers keeps the encounter and the viewer's target.
   await page.locator(".scene-exit").click();
-  if (original) {
-    // The two versions sit side by side: hop to the other one and leave it again mid-fight.
-    await switchScene(page, "#dm-settings-open", "potion-archway");
-    await archwayReady(scene);
-    await hudIs(scene, "acting", "Aster", "acting in the other archway");
-    await page.locator(".scene-exit").click();
-  }
   await switchScene(page, "#dm-settings-open", "wishing-pool");
   await scene.locator("#actor").filter({hasText:"Aster"}).waitFor();
   await scene.locator("#round").filter({hasText:"05"}).waitFor();
@@ -504,18 +503,15 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   assert.equal(await page.locator("#recap-popup[open]").count(), 0);
   if (drawn) await page.screenshot({path:path.join(scratch, "archway-tale.png")});
   // The bell starts the next fight without leaving the scene. A stray ring only asks, so it never replaces the tale.
-  // The version kept from before R131 still goes to Classic here.
-  if (!original) {
-    const over = {running:false, round:board.round, log:board.log};
-    await archwayApi(scene, "bell()");
-    await until(scene, () => /Ring again/.test(document.getElementById("rtNotice").textContent), "bell asks first");
-    assert.equal(writes.some(command => command.edit.kind === "start"), false);
-    await archwayApi(scene, "bell()");
-    await until(scene, () => window.__archway.hud().round === "1" && !window.__archway.tale().on, "bell starts the fight");
-    assert.equal(await page.locator("#combat-scene").evaluate(node => node.open), true);
-    Object.assign(board, over, {revision:board.revision + 1});
-    await until(scene, () => window.__archway.tale().on && !window.__archway.tale().rolling, "tale again");
-  }
+  const over = {running:false, round:board.round, log:board.log};
+  await archwayApi(scene, "bell()");
+  await until(scene, () => /Ring again/.test(document.getElementById("rtNotice").textContent), "bell asks first");
+  assert.equal(writes.some(command => command.edit.kind === "start"), false);
+  await archwayApi(scene, "bell()");
+  await until(scene, () => window.__archway.hud().round === "1" && !window.__archway.tale().on, "bell starts the fight");
+  assert.equal(await page.locator("#combat-scene").evaluate(node => node.open), true);
+  Object.assign(board, over, {revision:board.revision + 1});
+  await until(scene, () => window.__archway.tale().on && !window.__archway.tale().rolling, "tale again");
   assert.equal(await archwayApi(scene, 'hold("candle")'), -1);
   await until(scene, () => window.__archway.rest().phase >= 0, "long rest under way");
   assert.equal((await archwayApi(scene, "rest()")).kind, "long");
@@ -584,10 +580,8 @@ async function archwayPlayer(page, errors) {
   const vials = await archwayApi(frame, "vials()");
   assert.deepEqual(vials.map(([id, owner, , tag]) => [id, owner, tag]), [["pet", "owner", false], ["moth", "owner", false], ["guest/companion/0", "guest", false]]);
   assert.ok(vials.every(([, , dx]) => dx > 0), "vials stand to the right of their owners");
-  if (!original) {
-    assert.ok(await archwayApi(frame, "room()") > 0, "no bottle stands inside another");
-    assert.deepEqual((await archwayApi(frame, "looks()"))[0].slice(1, 3), asterBottle);
-  }
+  assert.ok(await archwayApi(frame, "room()") > 0, "no bottle stands inside another");
+  assert.deepEqual((await archwayApi(frame, "looks()"))[0].slice(1, 3), asterBottle);
   // Temporary HP floats on the potion, for the player and their companion.
   await until(frame, () => window.__archway.temp("owner").tA > .5, "temp HP layer");
   assert.equal((await archwayApi(frame, 'temp("pet")')).tmp, 2);
@@ -630,36 +624,34 @@ async function archwayPlayer(page, errors) {
   await archwayApi(frame, "paper()");
   await until(frame, () => window.__archway.parchment().holding && window.__archway.parchment().list.some(([name]) => name === "Starfall"), "player parchment");
   // R143: a small open book beside a line opens the grimoire at what that ability does; every resource is listed there.
-  if (!original) {
-    assert.equal(await archwayApi(frame, 'read("Starfall")'), true);
-    await bookHas(frame, "A private spell description.", "ability text");
-    const reader = await archwayApi(frame, "reader()");
-    assert.equal(reader.name, "Starfall");
-    assert.equal(reader.pages.includes("Water Walk"), false);
-    assert.deepEqual(reader.pools, [["1st", 3, 4], ["Rage", 2, 2]]);
-    assert.equal((await archwayApi(frame, "parchment()")).holding, false);
-    // A long text reads on through the corner, then turns to the next ability.
-    await press(frame, "read Eldritch Cannon");
-    await bookHas(frame, "• One at a time.", "list kept");
-    assert.ok((await archwayApi(frame, "book()")).text.includes("Range 60 feet"));
-    assert.doesNotMatch((await archwayApi(frame, "book()")).text.join("|"), /Test book/);
-    assert.ok((await archwayApi(frame, "reader()")).parts > 1);
-    await archwayApi(frame, "turn(1)");
-    const on = await archwayApi(frame, "reader()");
-    assert.deepEqual([on.name, on.part], ["Eldritch Cannon", 1]);
-    await press(frame, "Create Protector");
-    await page.waitForFunction(() => created.join() === "P");
-    // The cannon on the table: its own page says what it does and fires it, once a turn.
-    await until(frame, () => !window.__archway.pending(), "creation confirmed");
-    await archwayApi(frame, 'tap("pet")');
-    await bookHas(frame, "gain temporary hit points", "cannon page");
-    await press(frame, "Activate Protector");
-    await page.waitForFunction(() => fired.join() === "cannon:8");
-    await until(frame, () => window.__archway.parchment().list.some(([name, ok]) => name === "Activate Protector" && !ok), "cannon used");
-    if (await archwayApi(frame, "book().open")) await archwayApi(frame, "closeBook()");
-    await archwayApi(frame, "paper()");
-    await until(frame, () => window.__archway.parchment().holding, "parchment again");
-  }
+  assert.equal(await archwayApi(frame, 'read("Starfall")'), true);
+  await bookHas(frame, "A private spell description.", "ability text");
+  const reader = await archwayApi(frame, "reader()");
+  assert.equal(reader.name, "Starfall");
+  assert.equal(reader.pages.includes("Water Walk"), false);
+  assert.deepEqual(reader.pools, [["1st", 3, 4], ["Rage", 2, 2]]);
+  assert.equal((await archwayApi(frame, "parchment()")).holding, false);
+  // A long text reads on through the corner, then turns to the next ability.
+  await press(frame, "read Eldritch Cannon");
+  await bookHas(frame, "• One at a time.", "list kept");
+  assert.ok((await archwayApi(frame, "book()")).text.includes("Range 60 feet"));
+  assert.doesNotMatch((await archwayApi(frame, "book()")).text.join("|"), /Test book/);
+  assert.ok((await archwayApi(frame, "reader()")).parts > 1);
+  await archwayApi(frame, "turn(1)");
+  const on = await archwayApi(frame, "reader()");
+  assert.deepEqual([on.name, on.part], ["Eldritch Cannon", 1]);
+  await press(frame, "Create Protector");
+  await page.waitForFunction(() => created.join() === "P");
+  // The cannon on the table: its own page says what it does and fires it, once a turn.
+  await until(frame, () => !window.__archway.pending(), "creation confirmed");
+  await archwayApi(frame, 'tap("pet")');
+  await bookHas(frame, "gain temporary hit points", "cannon page");
+  await press(frame, "Activate Protector");
+  await page.waitForFunction(() => fired.join() === "cannon:8");
+  await until(frame, () => window.__archway.parchment().list.some(([name, ok]) => name === "Activate Protector" && !ok), "cannon used");
+  if (await archwayApi(frame, "book().open")) await archwayApi(frame, "closeBook()");
+  await archwayApi(frame, "paper()");
+  await until(frame, () => window.__archway.parchment().holding, "parchment again");
   // Unprepared spells stay off the parchment.
   assert.equal((await archwayApi(frame, "parchment()")).list.some(([name]) => name === "Water Walk"), false);
   // The back holds saves, checks and skills; a tap inks what to roll.
