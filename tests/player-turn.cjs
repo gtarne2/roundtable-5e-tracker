@@ -81,6 +81,13 @@ async function main() {
   await shot(sheet, "1-dodge");
   await undo(all);
 
+  // The damage box is off until the player asks for it.
+  await cast("Fire Bolt");
+  await until("The action is spent", async () => await actions.count() === 1);
+  assert.equal(await box.count(), 0, "off by default");
+  await undo(all);
+  await sheet.evaluate(() => document.querySelector('[data-sheet-setting="sendHits"]').click());
+
   // A spell attack leaves its own row, with the cursor in the damage box.
   await cast("Fire Bolt");
   await amount.waitFor();
