@@ -4,6 +4,7 @@
 import OBR, { buildEffect } from "./obr-sdk-3.1.0.js";
 import { BridgeClient } from "./bridge-client.js";
 import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, syncTokens, tokenSpots, unlinkToken } from "./tokens.js";
+import { boxTicks, boxedRows } from "./box.js";
 import { autoMatch } from "./players.js";
 import { insideReports, listenForDraws, syncTemplates } from "./template-sync.js";
 import { keepTemplateArt } from "./template-effects.js";
@@ -108,9 +109,22 @@ async function followDashboard() {
   picked.sent = selected.row;
   await OBR.player.select([item]);
 }
+// R165: enemies boxed together on the map are ticked on the dashboard, ready for Damage several.
+// Clearing the box clears those ticks. A tracker without this answers with an error, and the
+// box then only works from its own menu.
+let sentBox = "[]";
+async function followBox(ids) {
+  const items = ids.length > 1 ? await OBR.scene.items.getItems(ids) : [];
+  const rows = boxTicks(boxedRows(items, state.table, LINK));
+  const key = JSON.stringify(rows);
+  if (key === sentBox) return;
+  sentBox = key;
+  await client.request("box", { rows }).catch(() => {});
+}
 async function followMap(selection) {
   if (!state.table || !client || !client.paired) return;
   const ids = selection || [];
+  await followBox(ids);
   let row = null;
   if (ids.length === 1) {
     const [item] = await OBR.scene.items.getItems(ids);
@@ -274,6 +288,13 @@ channel.onmessage = async (event) => {
     const table = needTable();
     return addTokens(table, msg.rows || [], { places: await savedPlaces(table) });
   });
+  if (msg.type === "hits") {
+    await answer(msg, () => client.request("hits", { hits: msg.hits }).catch((error) => {
+      // The extension updates by itself, so the tracker on the DM's computer can be older.
+      throw error.message === "Unknown request." ? new Error("Update Roundtable on this computer to damage several at once.") : error;
+    }));
+    await refresh();
+  }
   if (msg.type === "remove") await answer(msg, () => removeTokens(needTable().room_id, msg.rows || []));
   // The popover saved new art for a row: put it on that row's token now.
   if (msg.type === "art") await answer(msg, () => applyPickedArt(needTable(), msg.row));
@@ -348,6 +369,20 @@ function createMenus() {
         height: 170,
         anchorElementId: elementId,
       });
+    },
+  });
+  // R165: the same for a box dragged around several tokens. "some" rather than "every", since a
+  // box also picks up drawings and spell areas; the page keeps to the linked creatures.
+  OBR.contextMenu.create({
+    id: "com.aurora-tracker/group",
+    icons: [{
+      icon: `${BASE}icon-hp.svg`,
+      label: "Damage them all",
+      filter: { roles: ["GM"], min: 2, some: [{ key: ["metadata", LINK], value: undefined, operator: "!=" }] },
+    }],
+    embed: { url: `${BASE}group.html?embed=1`, height: 150 },
+    onClick(context, elementId) {
+      OBR.popover.open({ id: "com.aurora-tracker/group", url: `${BASE}group.html`, width: 300, height: 260, anchorElementId: elementId });
     },
   });
   OBR.contextMenu.create({

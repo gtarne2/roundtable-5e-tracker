@@ -230,6 +230,22 @@ function setupDmInitiative(request, refresh) {
   // R105: tick several creatures, then give them one damage roll ("Damage several"). The
   // ticks are a pointer shortcut; the form lists the same creatures for the keyboard.
   const ticked = new Set();
+  // R165: the ticks that came from a box dragged around tokens in Owlbear.
+  const boxTicked = new Set();
+  let boxSeq = null;
+  function followBox() {
+    const boxed = room?.owlbear_boxed;
+    if (!boxed || boxed.seq === boxSeq) return;
+    // A box from before this page opened is old news.
+    const first = boxSeq === null;
+    boxSeq = boxed.seq;
+    if (first) return;
+    // A new box replaces the last one and leaves the DM's own ticks alone.
+    for (const id of boxTicked) ticked.delete(id);
+    boxTicked.clear();
+    for (const id of boxed.rows) if (!ticked.has(id)) { ticked.add(id); boxTicked.add(id); }
+    turnsKey = null;
+  }
   const tickable = row => Boolean(row.enemy || row.damage_recipient);
   function tickBox(row) {
     const label = make("label", null, "dm-turn-tick");
@@ -237,6 +253,7 @@ function setupDmInitiative(request, refresh) {
     const box = Object.assign(document.createElement("input"), {type:"checkbox", checked:ticked.has(row.id), tabIndex:-1});
     box.onchange = () => {
       if (box.checked) ticked.add(row.id); else ticked.delete(row.id);
+      boxTicked.delete(row.id);
       turnsKey = null;
       renderTurns();
     };
@@ -2434,6 +2451,7 @@ function setupDmInitiative(request, refresh) {
     table.render(room);
     if (signature === next) {
       followMap();
+      followBox();
       renderTurns();
       scene?.update(!panel.hidden);
       const row = selected();
@@ -2460,6 +2478,7 @@ function setupDmInitiative(request, refresh) {
     wasRunning = board.running;
     renderSaved(board);
     el("dm-round").textContent = board.running ? "Round " + board.round : "Encounter inactive";
+    followBox();
     controls();
     followMap();
   };

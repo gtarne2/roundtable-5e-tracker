@@ -2173,6 +2173,10 @@ impl Fight {
                         // Markers on the token, for conditions applied during the fight.
                         "conditions": enemy.marker_conditions(),
                     });
+                    // The map can't damage an enemy without tracked HP.
+                    if enemy.hp.is_none() {
+                        view["no_hp"] = json!(true);
+                    }
                     // R113: who felled a downed enemy, for the kill moment on the map.
                     if enemy.hp == Some(0)
                         && let Some(felled) = self.felled(row.id)
@@ -2689,6 +2693,49 @@ impl Fight {
             Participant::Player { member, .. } => Ok(MapHp::Player(*member)),
             Participant::Companion { .. } | Participant::Lair(_) => Err(Rejection::InvalidInput),
         }
+    }
+
+    /// An edit against the fight as it stands now.
+    pub(super) fn edit_now(&self, edit: Edit) -> FightEdit {
+        FightEdit {
+            encounter_id: self.id,
+            expected_revision: self.revision,
+            edit,
+        }
+    }
+
+    /// R165: one amount for creatures boxed on the map, as a Damage several request. Rows that
+    /// can't take damage here (companions, lairs, creatures without tracked HP) refuse it.
+    /// Credited like `map_hp`, to whoever's turn it is, unless they are one of the targets.
+    pub fn map_hits(&self, hits: &[AreaResult]) -> Result<DamageRequest, Rejection> {
+        let rows = &self.position.rows;
+        let hittable = |hit: &AreaResult| {
+            rows.iter()
+                .find(|r| r.id == hit.row)
+                .is_some_and(|r| match &r.actor {
+                    Participant::Enemy(enemy) => enemy.hp.is_some(),
+                    Participant::Player { .. } => true,
+                    Participant::Companion { .. } | Participant::Lair(_) => false,
+                })
+        };
+        let most = hits.iter().map(|hit| hit.amount).max().unwrap_or(0);
+        if most == 0 || !hits.iter().all(hittable) {
+            return Err(Rejection::InvalidInput);
+        }
+        Ok(DamageRequest {
+            id: Uuid::new_v4(),
+            label: "Area damage".into(),
+            amount: most,
+            targets: hits.iter().map(|hit| hit.row).collect(),
+            damage_type: None,
+            extra: None,
+            save: None,
+            by: self
+                .position
+                .current
+                .filter(|id| self.running && !hits.iter().any(|hit| hit.row == *id)),
+            nonmagical: false,
+        })
     }
 
     /// Damage the DM sends a player outside an attack, such as from the map (R95), credited

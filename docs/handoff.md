@@ -1,6 +1,7 @@
 # Current development handoff
 
 **Encounter files with Owlbear places (R164, extension 0.23.0) on `claude/project-thread-jz8xxa`, from `dev` 08679ae** — See [requirements](requirements.md) and the saved fights part of [architecture](architecture.md#owlbear-rodeo-link). Checked on Linux with `cargo test --locked`, `node tests/owlbear-tokens.cjs`, `node tests/owlbear-bridge.cjs` and the encounter portability rehearsal. **Not checked** — real Owlbear, above all how the Scene Importer extension lays down a `.uvtt` map picture. **Next** — Grant imports a game night fight with the shrine map open.
+**Box-select in Owlbear (R165, extension 0.24.0) on `claude/project-thread-bpe9ui`, from `dev` 08679ae** — A box around several tokens can be damaged from its menu, and ticks them on the dashboard. See "Box-select (R165)" in [architecture.md](architecture.md). No saved-data change. Checked on Linux with `cargo test --locked` and `node tests/owlbear-box.cjs` (real helper, dashboard and extension pages, stand-in Owlbear). **Not checked** — real Owlbear: that the menu entry shows for a box that also holds drawings (`some` filter), and that 150 px fits the names. **Next** — Grant tries it.
 
 **Combined update of 2026-12-24** — R154 to R159 and R161 (PRs #78, #80 to #85) are merged into `dev` together, on top of R160 (#86). The entries below were written on their own branches, so their branch names and "next free requirement" lines are out of date. Owlbear extension 0.22.0. **Next** — Grant tests on Windows, starting with Room → Smart TV. Next free requirement: R163.
 
