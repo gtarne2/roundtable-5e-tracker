@@ -881,7 +881,7 @@ const partyInitiative = (() => {
     nodes.push(line);
     return nodes;
   }
-  const isEnemy = row => row.key !== "owner" && !String(row.key).startsWith("companion:") && !row.member_id && !Array.isArray(row.shared);
+  const isEnemy = row => row.key !== "owner" && !String(row.key).startsWith("companion:") && !row.member_id && !Array.isArray(row.shared) && row.stance !== "ally";
   const templates = {
     available: () => Boolean(board()?.joined),
     mapLinked: () => Boolean(board()?.map_linked),

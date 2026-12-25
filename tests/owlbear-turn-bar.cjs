@@ -92,6 +92,17 @@ const table = (current, extra = {}) => ({
   mod.savePlace({ place: "bottom", size: "huge" });
   assert(mod.loadPlace().place === "bottom" && mod.loadPlace().size === "huge", "choices are kept");
 
+  // R220: a pack is one turn under its shared name. R222: an enemy that fled has none.
+  const pack = [
+    { id: "a", kind: "player", name: "Mira" },
+    { id: "f", kind: "enemy", name: "Wolf", revealed: true, down: false, stance: "fled" },
+    { id: "g1", kind: "enemy", name: "Goblin 1", revealed: true, down: false, group: { name: "Goblins", count: 2 } },
+    { id: "g2", kind: "enemy", name: "Goblin 2", revealed: true, down: false, with: "g1" },
+    { id: "t", kind: "player", name: "Thorn" },
+  ];
+  const packed = JSON.stringify(mod.turnBar(table("a", { rows: pack })));
+  assert(packed.includes("Goblins") && !packed.includes("Goblin 2") && !packed.includes("Wolf"), "one turn for the pack, none for the fled: " + packed);
+
   // The box: centred, clear of the toolbars, capped on a wide screen, anchored top or bottom.
   let box = mod.barBox(1920, 1080, { place: "top", size: "large" });
   assert(box.width === 1400 && box.height === 96 && box.anchorPosition.left === 960 && box.anchorPosition.top === 16, "top box on 1080p: " + JSON.stringify(box));

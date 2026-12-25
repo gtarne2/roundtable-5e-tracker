@@ -175,7 +175,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   // Web's 2d4 is for burning webs, not for standing in them.
   const hurts = t => Boolean(t.damage && ruleOf(t).damages);
   const lasting = () => (room.combat.templates || []).filter(t => t.lasts !== "turn" && !t.anchor && (hurts(t) || !ruleOf(t).unread));
-  let turnRow = null, turn = null, seen = new Map(), hit = new Map();
+  let turnRows = [], turn = null, seen = new Map(), hit = new Map();
   const prompts = [];
   let jumped = false;
   function watchZones() {
@@ -184,10 +184,12 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
     const key = board.running ? board.round + ":" + board.current : null;
     if (key !== turn) {
       // Next Turn moved on from the creature whose turn it was; Start and a reload did not.
-      const before = turn && key && !jumped ? board.rows.find(r => r.id === turnRow) : null;
+      const before = turn && key && !jumped ? board.rows.filter(r => turnRows.includes(r.id)) : [];
       const asked = hit;
       turn = key;
-      turnRow = key && board.current;
+      // R220: monsters that act together start and end their turns together.
+      const now = key ? board.rows.filter(r => r.id === board.current || r.with === board.current) : [];
+      turnRows = now.map(r => r.id);
       seen = new Map();
       hit = new Map();
       prompts.length = 0;
@@ -195,9 +197,10 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
         const inside = new Set(t.inside || []), {edges} = ruleOf(t);
         seen.set(t.id, inside);
         // Once a turn: a creature that walked in on its turn was asked then.
-        if (before?.enemy && edges.includes("end") && inside.has(before.id) && !asked.get(t.id)?.has(before.id)) prompt(t, before, "ended its turn in", false);
-        const current = board.rows.find(r => r.id === board.current);
-        if (current?.enemy && edges.includes("start") && inside.has(current.id)) prompt(t, current, "starts its turn in");
+        for (const row of before)
+          if (row.enemy && edges.includes("end") && inside.has(row.id) && !asked.get(t.id)?.has(row.id)) prompt(t, row, "ended its turn in", false);
+        for (const row of now)
+          if (row.enemy && edges.includes("start") && inside.has(row.id)) prompt(t, row, "starts its turn in");
       }
     }
     jumped = false;
@@ -358,7 +361,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
     const level = prefs.level;
     const known = enemies.map(xpOf).filter(xp => xp !== null);
     const unknown = enemies.length - known.length;
-    const standing = enemies.filter(enemy => enemy.hp !== 0).length;
+    const standing = enemies.filter(enemy => enemy.hp !== 0 && !enemy.stance).length;
     if (!known.length) return {rating:"Unrated", line:"No XP or challenge rating",
       detail:"Add a challenge rating or XP to estimate difficulty.", standing, count:enemies.length};
     const total = known.reduce((a, b) => a + b, 0);

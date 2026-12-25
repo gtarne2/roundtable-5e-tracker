@@ -147,7 +147,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
       !policy.recharge || counter.last_roll == null ? "" : "Last recharge roll " + counter.last_roll,
       policy.cost === "legendary" && !state.legendary_max ? "Set a legendary budget in Correct action economy" : ""
     ].filter(Boolean).join(" · ") : "";
-    const current = room?.combat.running && row?.id === room.combat.current;
+    const current = acts(row);
     let available = false;
     if (power && !counter.spent && counter.remaining !== 0 && !down(power)) {
       available = policy.cost === "manual"
@@ -179,6 +179,8 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     }
   }
 
+  // R220: monsters of one kind can share a turn.
+  const acts = row => Boolean(row && room?.combat.running && (row.id === room.combat.current || row.with === room.combat.current));
   const spentOut = power => power.counter.spent || power.counter.remaining === 0;
   // At 0 HP only reactions and hand-tracked abilities, such as a death burst, are left.
   const down = power => row.enemy?.hp === 0 && ["action", "bonus", "legendary"].includes(power.policy.cost);
@@ -191,7 +193,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     if (policy.cost === "legendary") return !state.legendary_max ? "" : "Not enough legendary uses left.";
     if (policy.cost === "reaction") return "Reaction already used.";
     if (!room.combat.running) return "Start the encounter first.";
-    if (row.id !== room.combat.current) return "Not " + row.name + "'s turn.";
+    if (!acts(row)) return "Not " + row.name + "'s turn.";
     return labels[policy.cost] + " already used this turn.";
   }
   // The damaging save spells this Spellcasting block lists, each opening Damage several filled in.
@@ -458,8 +460,8 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     panel.hidden = !actions;
     if (newEncounter && dialog.open) dialog.close();
     if (!actions) return;
-    el("dm-current-actions").hidden = !current?.enemy || row.id === current.id;
-    el("dm-actions-actor").textContent = row.name + (row.id === current?.id ? " · Current turn" : "");
+    el("dm-current-actions").hidden = !current?.enemy || acts(row);
+    el("dm-actions-actor").textContent = row.name + (acts(row) ? " · Current turn" : "");
     // Each pill is a quick table override: click to mark it spent or ready again.
     const pills = ["action", "bonus", "reaction"].map(key => {
       const pill = Object.assign(make("button", labels[key] + " " + (actions[key] ? "ready" : "spent")),

@@ -513,6 +513,13 @@ fn an_enemy_only_roster_resumes_the_same_turn_even_after_restart() {
     for who in [PLAYER, ALLY] {
         edit(&mut t.service, t.room, who, json!({"kind":"leave"}));
     }
+    let first = t.wolves[0].clone();
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"together","id":first,"together":false}),
+    );
     for _ in 0..3 {
         edit(&mut t.service, t.room, HOST, json!({"kind":"next"}));
     }
@@ -1514,7 +1521,8 @@ fn damage_tells_the_player_who_hit_them() {
     assert_eq!(bite(&mut t, &wolf)["hit"], "A hidden creature hits you");
 
     until(&mut t, &hounds[0]);
-    assert_eq!(typed(&mut t)["from"], "Grey hound 1");
+    // Two hounds share the turn (R220), and the DM didn't say which one it was.
+    assert_eq!(typed(&mut t)["from"], "a Grey hound");
     let offer = bite(&mut t, &hounds[0]);
     assert_eq!(offer["hit"], "Grey hound 1's Bite hits you");
     // The event a sheet hears carries the same words as the poll.

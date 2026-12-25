@@ -886,7 +886,7 @@ function fightRecap(log, round = 1) {
     if (!party.has(key)) party.set(key, {name: named.name, dealt: 0, taken: 0, healed: 0, temp: 0, regained: 0, best: null, downs: [], spells: [], reactions: []});
     return party.get(key);
   };
-  const defeated = [], lairs = [];
+  const defeated = [], lairs = [], fled = [], surrendered = [], turned = [];
   let unattributed = 0, enemyDamage = 0, otherToParty = 0;
   // R94: damage the party took, by the enemy whose turn it was (or the named attacker).
   const enemies = new Map();
@@ -917,6 +917,7 @@ function fightRecap(log, round = 1) {
     } else if (entry.kind === "spell") person(entry.by).spells.push(entry.spell);
     else if (entry.kind === "reaction") person(entry.by).reactions.push(entry.note);
     else if (entry.kind === "lair") lairs.push(entry.action);
+    else if (entry.kind === "stance") ({fled, surrendered, ally: turned})[entry.stance]?.push(entry.who.name);
   }
   const count = list => {
     const tally = new Map();
@@ -924,8 +925,11 @@ function fightRecap(log, round = 1) {
     return [...tally].map(([name, n]) => n > 1 ? name + " ×" + n : name).join(", ");
   };
   const lines = [];
-  lines.push(rounds + (rounds === 1 ? " round" : " rounds") + " · " + defeated.length + (defeated.length === 1 ? " enemy" : " enemies") + " defeated" + (enemyDamage ? " · " + enemyDamage + " damage to enemies" : ""));
+  lines.push(rounds + (rounds === 1 ? " round" : " rounds") + " · " + defeated.length + (defeated.length === 1 ? " enemy" : " enemies") + " defeated" + (fled.length ? " · " + fled.length + " fled" : "") + (surrendered.length ? " · " + surrendered.length + " surrendered" : "") + (enemyDamage ? " · " + enemyDamage + " damage to enemies" : ""));
   if (defeated.length) lines.push("Defeated: " + count(defeated));
+  // R222: enemies that left the fight without falling.
+  const others = [["Fled", fled], ["Surrendered", surrendered], ["Changed sides", turned]].filter(([, names]) => names.length).map(([label, names]) => [label, count(names)]);
+  for (const [label, names] of others) lines.push(label + ": " + names);
   const people = [...party.values()].sort((a, b) => b.dealt - a.dealt || a.name.localeCompare(b.name));
   for (const who of people) {
     const parts = [];
@@ -944,7 +948,7 @@ function fightRecap(log, round = 1) {
   if (enemies.size) lines.push("Enemy damage to the party: " + [...enemies].sort((a, b) => b[1] - a[1]).map(([name, n]) => name + " " + n).join(" · "));
   if (otherToParty) lines.push("Other damage to the party: " + otherToParty);
   if (lairs.length) lines.push("Lair actions: " + count(lairs));
-  return {rounds, defeated, people, enemyDamage, enemies: [...enemies].sort((a, b) => b[1] - a[1]), lines, text: lines.join("\n")};
+  return {rounds, defeated, others, people, enemyDamage, enemies: [...enemies].sort((a, b) => b[1] - a[1]), lines, text: lines.join("\n")};
 }
 
 // End-of-fight pop-up (R101): the recap as award tiles and a party table with the top value in
@@ -1168,6 +1172,7 @@ const recapPopup = (() => {
     const tally = new Map();
     for (const name of recap.defeated) tally.set(name, (tally.get(name) || 0) + 1);
     if (tally.size) extra("Defeated", [...tally].map(([name, n]) => n > 1 ? name + " ×" + n : name).join(", "));
+    for (const [label, names] of recap.others || []) extra(label, names);
     if (recap.enemies?.length > 1) extra("Enemy damage to the party", recap.enemies.map(([name, n]) => name + " " + n).join(" · "));
     const bar = element("div", null, "recap-actions");
     for (const action of actions) {

@@ -281,7 +281,7 @@ const turnReminders = (() => {
     if (!enemy && edge === "start") {
       const seen = new Set();
       for (const other of board.rows) {
-        if (!other.enemy || other.guest || other.enemy.hp === 0) continue;
+        if (!other.enemy || other.guest || other.enemy.hp === 0 || other.stance) continue;
         for (const rule of turnRules(other.enemy.template)) {
           const key = other.enemy.template.monster.name + "/" + rule.name;
           if (rule.on !== "others" || seen.has(key)) continue;

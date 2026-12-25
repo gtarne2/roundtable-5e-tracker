@@ -34,6 +34,24 @@ pub struct Enemy {
     /// always shown, and shares this struct for its optional HP, its AC and its conditions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guest: Option<Guest>,
+    /// R222: how this enemy left the fight without falling, or that it changed sides. Set by
+    /// its own edit, so Edit::Enemy keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stance: Option<Stance>,
+    /// R220: the DM split its group, so it takes a turn of its own. Kept by Edit::Enemy too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
+}
+
+/// R222: an enemy that no longer fights the party. None is an ordinary enemy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stance {
+    /// Out of the fight, and takes no turns.
+    Fled,
+    Surrendered,
+    /// Fights beside the party: it keeps its turns and counts as a friend.
+    Ally,
 }
 
 /// What the tracker knows about a player without the app beyond a combatant's own fields.
@@ -68,6 +86,15 @@ impl Enemy {
         } else {
             &self.alias
         }
+    }
+
+    /// Fled or surrendered: no more turns, and nothing left to beat.
+    fn gone(&self) -> bool {
+        matches!(self.stance, Some(Stance::Fled | Stance::Surrendered))
+    }
+
+    fn friend(&self) -> bool {
+        self.guest.is_some() || self.stance == Some(Stance::Ally)
     }
 
     fn marked(&self, word: &str) -> bool {
@@ -803,6 +830,17 @@ pub enum Edit {
     Group {
         id: Uuid,
     },
+    /// R220: enemies of this one's kind on its initiative take one turn together, or one each.
+    Together {
+        id: Uuid,
+        together: bool,
+    },
+    /// R222: enemies flee, surrender or change sides. None makes them ordinary enemies again.
+    Stance {
+        ids: Vec<Uuid>,
+        #[serde(default)]
+        stance: Option<Stance>,
+    },
     MoveUp {
         id: Uuid,
     },
@@ -1003,6 +1041,8 @@ fn monster_rows(
                     template: Some(Box::new(template.clone())),
                     timers: vec![],
                     guest: None,
+                    stance: None,
+                    apart: false,
                 }),
                 actions: Actions::for_snapshot(Some(template)),
             }
@@ -1010,35 +1050,144 @@ fn monster_rows(
         .collect())
 }
 
-/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R151). Players, guests
+/// An enemy at 0 HP, or one that fled or surrendered (R222). Its turn is skipped (R102) unless it may regenerate (R151). Players, guests
 /// (R155) and companions at 0 HP keep their turns, for death saves, until the DM marks a guest Dead.
 fn defeated(rows: &[Row], row: &Row) -> bool {
     match &row.actor {
         Participant::Enemy(e) => {
-            e.hp == Some(0)
-                && if e.guest.is_some() {
-                    e.marked(GUEST_DEAD)
-                } else {
-                    !e.may_regenerate()
-                }
+            e.gone()
+                || e.hp == Some(0)
+                    && if e.guest.is_some() {
+                        e.marked(GUEST_DEAD)
+                    } else {
+                        !e.may_regenerate()
+                    }
         }
         // R111: a lair acts only while its creature is up.
         Participant::Lair(lair) => lair
             .owner
             .and_then(|owner| rows.iter().find(|r| r.id == owner))
-            .is_some_and(|owner| matches!(&owner.actor, Participant::Enemy(e) if e.hp == Some(0))),
+            .is_some_and(|owner| matches!(&owner.actor, Participant::Enemy(e) if e.hp == Some(0) || e.gone())),
         _ => false,
     }
 }
 
-/// The row whose turn follows row `i`, skipping defeated enemies, and whether the order
-/// wrapped to a new round on the way. When everyone else is defeated it is the next row.
+/// Two enemies of one kind: the same monster, or the same name without its number.
+fn same_kind(a: &Enemy, b: &Enemy) -> bool {
+    match (&a.template, &b.template) {
+        (Some(a), Some(b)) => a.same_template(b),
+        // Numbered copies (Bandit 1, Bandit 2) group together.
+        (None, None) => name_stem(&a.name).0 == name_stem(&b.name).0,
+        _ => false,
+    }
+}
+
+/// R220: the rows that share row `i`'s turn. Neighbouring enemies of one kind on one side with
+/// one initiative act together, unless the DM split them; anyone else acts alone.
+fn turn_rows(rows: &[Row], i: usize) -> std::ops::Range<usize> {
+    let together = |a: &Row, b: &Row| match (a.foe(), b.foe()) {
+        (Some(x), Some(y)) => {
+            a.score == b.score
+                && !x.apart
+                && !y.apart
+                && x.friend() == y.friend()
+                && same_kind(x, y)
+        }
+        _ => false,
+    };
+    let (mut start, mut end) = (i, i + 1);
+    while start > 0 && together(&rows[start - 1], &rows[i]) {
+        start -= 1;
+    }
+    while end < rows.len() && together(&rows[end], &rows[i]) {
+        end += 1;
+    }
+    start..end
+}
+
+/// Every row whose turn it is while `current` has it.
+fn acting(rows: &[Row], current: Option<Uuid>) -> BTreeSet<Uuid> {
+    rows.iter()
+        .position(|r| Some(r.id) == current)
+        .map(|i| rows[turn_rows(rows, i)].iter().map(|r| r.id).collect())
+        .unwrap_or_default()
+}
+
+/// The row whose turn follows row `i` and everyone who shares it, skipping defeated enemies,
+/// and whether the order wrapped to a new round on the way. When everyone else is defeated it
+/// is the next row. A group's turn stands on one row, which players can see when any can be.
 fn next_turn(rows: &[Row], i: usize) -> (usize, bool) {
     let n = rows.len();
+    let last = turn_rows(rows, i).end - 1;
     let step = (1..=n)
-        .find(|k| !defeated(rows, &rows[(i + k) % n]))
+        .find(|k| !defeated(rows, &rows[(last + k) % n]))
         .unwrap_or(1);
-    ((i + step) % n, i + step >= n)
+    let to = (last + step) % n;
+    let lead = turn_rows(rows, to)
+        .find(|&k| !defeated(rows, &rows[k]) && rows[k].foe().is_some_and(|e| e.revealed))
+        .unwrap_or(to);
+    (lead, last + step >= n)
+}
+
+/// The name a group's members share: "Goblin" for Goblin 1 and Goblin 2.
+fn shared_stem(names: &[&str]) -> Option<String> {
+    let stem = name_stem(names.first()?).0;
+    names
+        .iter()
+        .all(|name| name_stem(name).0 == stem)
+        .then(|| stem.to_string())
+}
+
+/// R220: tell a screen which rows act together. The row that holds the turn, or will, gets
+/// `group: {name, count}`; the others get `with`, that row's ID. Fallen members are left out.
+/// `all` is for the DM. Anyone else never learns which hidden enemies belong with the ones
+/// they can see: an entirely hidden group is marked only for a `map` or a table screen, without
+/// a name.
+fn mark_groups(rows: &[Row], current: Option<Uuid>, views: &mut [Value], all: bool, map: bool) {
+    let mut at = 0;
+    while at < rows.len() {
+        let run = turn_rows(rows, at);
+        at = run.end;
+        let holds = |k: usize| Some(rows[k].id) == current;
+        let mut members: Vec<usize> = run
+            .filter(|&k| holds(k) || !defeated(rows, &rows[k]))
+            .collect();
+        let shown = |k: usize| rows[k].foe().is_some_and(|e| e.revealed);
+        let any_shown = members.iter().any(|&k| shown(k));
+        let hidden = !all && !any_shown;
+        if hidden && !map {
+            continue;
+        }
+        if !all && any_shown {
+            members.retain(|&k| shown(k) || holds(k));
+        }
+        let Some(lead) = members
+            .iter()
+            .copied()
+            .find(|&k| holds(k))
+            .or_else(|| members.iter().copied().find(|&k| shown(k)))
+            .or_else(|| members.first().copied())
+            .filter(|_| members.len() > 1)
+        else {
+            continue;
+        };
+        let names: Vec<&str> = members
+            .iter()
+            .filter(|&&k| !defeated(rows, &rows[k]) && (all || hidden || shown(k)))
+            .filter_map(|&k| rows[k].foe().map(Enemy::shown))
+            .collect();
+        for &k in members.iter().filter(|&&k| k != lead) {
+            views[k]["with"] = json!(rows[lead].id);
+        }
+        let count = names.len();
+        if !hidden && count > 1 && (all || shown(lead)) {
+            let name = match shared_stem(&names) {
+                Some(stem) => format!("{stem} × {count}"),
+                None => format!("{} and {} more", names[0], count - 1),
+            };
+            views[lead]["group"] = json!({"name": name, "count": count});
+        }
+    }
 }
 
 fn valid_enemy(enemy: &Enemy) -> bool {
@@ -1302,6 +1451,9 @@ impl Row {
                         row["enemy"] = json!(enemy);
                     }
                     return row;
+                }
+                if let Some(stance) = enemy.stance.filter(|_| dm || enemy.revealed) {
+                    row["stance"] = json!(stance);
                 }
                 if dm {
                     row["enemy"] = json!(enemy);
@@ -1689,13 +1841,15 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
             alias: None,
             enemy: false,
             member: None,
+            group: None,
         },
         Participant::Enemy(enemy) => Named {
             id,
             name: enemy.shown().into(),
             alias: enemy.revealed.then(|| enemy.alias.clone()),
-            enemy: true,
+            enemy: !(enemy.friend() && enemy.revealed),
             member: None,
+            group: None,
         },
         Participant::Player { member, name, .. } | Participant::Companion { member, name, .. } => {
             Named {
@@ -1704,6 +1858,7 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
                 alias: None,
                 enemy: false,
                 member: Some(*member),
+                group: None,
             }
         }
         Participant::Lair(lair) => Named {
@@ -1712,6 +1867,7 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
             alias: Some("Lair".into()),
             enemy: true,
             member: None,
+            group: None,
         },
     })
 }
@@ -1760,7 +1916,20 @@ fn turn_source(rows: &[Row], current: Option<Uuid>, target: Uuid, healing: bool)
     if current == target && !healing {
         return None;
     }
-    let by = named(rows, current)?;
+    let mut by = named(rows, current)?;
+    let group = acting(rows, Some(current));
+    if group.contains(&target) && !healing {
+        return None;
+    }
+    // R220: nobody said which goblin of six it was, so the log says "Goblin".
+    let mates: Vec<&Enemy> = rows
+        .iter()
+        .filter(|r| group.contains(&r.id) && (r.id == current || !defeated(rows, r)))
+        .filter_map(Row::foe)
+        .collect();
+    if mates.len() > 1 {
+        by.group = shared_stem(&mates.iter().map(|e| e.shown()).collect::<Vec<_>>());
+    }
     if healing && named(rows, target).is_some_and(|to| to.enemy != by.enemy) {
         return None;
     }
@@ -1894,10 +2063,17 @@ impl Fight {
         Some(rows[next_turn(rows, i).0].id)
     }
 
+    /// `mark_groups` for this fight.
+    fn grouped(&self, mut views: Vec<Value>, all: bool, map: bool) -> Vec<Value> {
+        let current = self.position.current.filter(|_| self.running);
+        mark_groups(&self.position.rows, current, &mut views, all, map);
+        views
+    }
+
     pub fn view(&self, viewer: Uuid, dm: bool) -> Value {
         let mut view = json!({"id":self.id,"revision":self.revision,"running":self.running,"round":self.position.round,
             "current":self.position.current,"next":self.upcoming(),"joined":self.members().contains(&viewer),
-            "rows":self.position.rows.iter().map(|r| {
+            "rows":self.grouped(self.position.rows.iter().map(|r| {
                 let mut view = r.view(viewer, dm);
                 if let Participant::Lair(lair) = &r.actor {
                     // R111: what it does this round, for every screen; a lair whose creature
@@ -1913,7 +2089,7 @@ impl Fight {
                     }
                 }
                 view
-            }).collect::<Vec<_>>()});
+            }).collect(), dm, false)});
         if dm {
             // R155: guests waiting outside the order.
             view["guests"] = json!(&self.bench);
@@ -2078,6 +2254,9 @@ impl Fight {
             view["log"] = json!(
                 self.log
                     .iter()
+                    // R222: a hidden enemy's escape stays the DM's to tell.
+                    .filter(|entry| dm || !matches!(&entry.event,
+                        LogEvent::Stance { who, .. } if who.alias.is_none() && revealed(who.id).is_none()))
                     .map(|entry| entry.view(dm, &revealed))
                     .collect::<Vec<_>>()
             );
@@ -2119,7 +2298,9 @@ impl Fight {
                 .find(|r| r.id == b.id)
                 .map(|r| &r.actor)
             {
-                Some(Participant::Enemy(enemy)) if enemy.revealed => Some(enemy.alias.clone()),
+                Some(Participant::Enemy(enemy)) if enemy.revealed => {
+                    Some(b.group.clone().unwrap_or_else(|| enemy.alias.clone()))
+                }
                 _ => None,
             }
         });
@@ -2144,6 +2325,9 @@ impl Fight {
                     }
                     if enemy.hp == Some(0) {
                         status.insert("down".into(), json!(true));
+                    }
+                    if let Some(stance) = enemy.stance {
+                        status.insert("stance".into(), json!(stance));
                     }
                     if bloodied && enemy.bloodied() {
                         status.insert("bloodied".into(), json!(true));
@@ -2177,8 +2361,8 @@ impl Fight {
                     let mut view = json!({
                         "id": row.id, "kind": "enemy", "revealed": enemy.revealed,
                         "name": if enemy.revealed { enemy.alias.as_str() } else { "DM turn" },
-                        // Turns at 0 HP are skipped, so the screen needs this even when hidden.
-                        "down": enemy.hp == Some(0),
+                        // Skipped turns: the screen needs this even when hidden.
+                        "down": enemy.hp == Some(0) || enemy.gone() && !enemy.revealed,
                     });
                     for (key, value) in statuses.get(&row.id).into_iter().flatten() {
                         view[key] = value.clone();
@@ -2211,6 +2395,7 @@ impl Fight {
                 }
             })
             .collect();
+        let rows = self.grouped(rows, false, true);
         json!({"fight": self.id, "running": self.running, "round": self.position.round,
             "current": self.position.current, "rows": rows})
     }
@@ -2258,6 +2443,9 @@ impl Fight {
                         // Markers on the token, for conditions applied during the fight.
                         "conditions": enemy.marker_conditions(),
                     });
+                    if let Some(stance) = enemy.stance {
+                        view["stance"] = json!(stance);
+                    }
                     // The map can't damage an enemy without tracked HP.
                     if enemy.hp.is_none() {
                         view["no_hp"] = json!(true);
@@ -2749,7 +2937,7 @@ impl Fight {
                     if let Some(before) = enemy.hp {
                         enemy.hurt(result.amount);
                         lost = before.min(result.amount);
-                        downed = lost > 0 && enemy.hp == Some(0) && enemy.guest.is_none();
+                        downed = lost > 0 && enemy.hp == Some(0) && !enemy.friend();
                     } else if enemy.guest.is_some() {
                         // They keep their own HP; the log still knows.
                         lost = result.amount;
@@ -2907,6 +3095,10 @@ impl Fight {
             Participant::Lair(lair) => self.lair_public(lair),
             _ => false,
         };
+        if let Some(stem) = by.group.filter(|_| known) {
+            let vowel = stem.starts_with(|c: char| "aeiou".contains(c.to_ascii_lowercase()));
+            return Some(format!("{} {stem}", if vowel { "an" } else { "a" }));
+        }
         known.then(|| spoken(rows, by.id))?
     }
 
@@ -3170,6 +3362,8 @@ impl Fight {
         let old_separate = self.separate(actor);
         let was_running = self.running;
         let previous = self.current().cloned();
+        // R220: everyone whose turn this was.
+        let had_turn = acting(&self.position.rows, self.position.current);
         let mut phase = Phase::Position;
         let mut wrap = false;
         let mut seconds = 0;
@@ -3683,11 +3877,9 @@ impl Fight {
                         matches!(&r.actor, Participant::Enemy(e) if matches!((e.hp, enemy.hp), (Some(b), Some(a)) if a > b))
                     });
                     let by = match source {
-                        Some(s) => named(rows, *s),
-                        None if self.running => {
-                            turn_source(rows, self.position.current, *id, healing)
-                        }
-                        None => None,
+                        Some(s) if Some(*s) != self.position.current => named(rows, *s),
+                        _ if self.running => turn_source(rows, self.position.current, *id, healing),
+                        _ => None,
                     };
                     let old_hp = rows
                         .iter()
@@ -3707,6 +3899,8 @@ impl Fight {
                     let mut updated = enemy.clone();
                     updated.template = previous.template.clone();
                     updated.timers = previous.timers.clone();
+                    updated.stance = previous.stance;
+                    updated.apart = previous.apart;
                     // An HP or condition change never turns a guest into an enemy, or back.
                     updated.guest = previous.guest.clone();
                     if updated.guest.is_some() {
@@ -3716,7 +3910,7 @@ impl Fight {
                             updated.risen();
                         }
                     }
-                    let guest = updated.guest.is_some();
+                    let friend = updated.friend();
                     row.actor = Participant::Enemy(updated);
                     if let (Some(before), Some(after)) = (old_hp, enemy.hp)
                         && after < before
@@ -3734,7 +3928,7 @@ impl Fight {
                                 what: None,
                             },
                         );
-                        if after == 0 && !guest {
+                        if after == 0 && !friend {
                             push_change(
                                 &mut self.log,
                                 round,
@@ -3767,6 +3961,8 @@ impl Fight {
                             template: None,
                             timers: vec![],
                             guest: None,
+                            stance: None,
+                            apart: false,
                             ..enemy.clone()
                         }),
                         actions: Actions::default(),
@@ -3826,6 +4022,8 @@ impl Fight {
                             .map(|c| c.trim().to_string())
                             .filter(|c| !c.is_empty()),
                     }),
+                    stance: None,
+                    apart: false,
                 };
                 if let Some(Benched { enemy: old, .. }) = &known {
                     enemy.conditions = old.conditions.clone();
@@ -3997,6 +4195,9 @@ impl Fight {
                     .ok_or(Rejection::InvalidInput)?;
                 row.id = Uuid::new_v4();
                 row.actions.duplicate();
+                if let Participant::Enemy(enemy) = &mut row.actor {
+                    enemy.stance = None;
+                }
                 rows.push(row);
                 let added = rows.len() - 1;
                 number_duplicates(rows, added);
@@ -4021,7 +4222,7 @@ impl Fight {
                     enemy.template.as_deref(),
                     action,
                     self.position.round,
-                    self.running && self.position.current == Some(*id),
+                    self.running && had_turn.contains(id),
                     &targets,
                 )?;
             }
@@ -4068,14 +4269,58 @@ impl Fight {
                 let (enemy, score) = (e.clone(), row.score);
                 for r in rows {
                     if let Some(other) = r.foe() {
-                        let matches = match (&enemy.template, &other.template) {
-                            (Some(a), Some(b)) => a.same_template(b),
-                            // Numbered copies (Bandit 1, Bandit 2) group together.
-                            (None, None) => name_stem(&enemy.name).0 == name_stem(&other.name).0,
-                            _ => false,
-                        };
-                        if matches {
+                        if same_kind(&enemy, other) {
                             r.score = score;
+                        }
+                    }
+                }
+            }
+            Edit::Together { id, together } => {
+                let enemy = rows
+                    .iter()
+                    .find(|r| r.id == *id)
+                    .and_then(|r| Some((r.foe()?.clone(), r.score)))
+                    .ok_or(Rejection::InvalidInput)?;
+                for row in rows.iter_mut().filter(|r| r.score == enemy.1) {
+                    if row.foe().is_some_and(|e| same_kind(e, &enemy.0))
+                        && let Participant::Enemy(e) = &mut row.actor
+                    {
+                        e.apart = !together;
+                    }
+                }
+            }
+            Edit::Stance { ids, stance } => {
+                if ids.is_empty() || ids.len() > MAX_IMPORT_ROWS {
+                    return Err(Rejection::InvalidInput);
+                }
+                for id in ids {
+                    let row = rows
+                        .iter_mut()
+                        .find(|r| r.id == *id && r.foe().is_some())
+                        .ok_or(Rejection::InvalidInput)?;
+                    if let Participant::Enemy(e) = &mut row.actor {
+                        e.stance = *stance;
+                        // A friend is no secret.
+                        if *stance == Some(Stance::Ally) && label(&e.alias) {
+                            e.revealed = true;
+                        }
+                    }
+                }
+                if self.running {
+                    // The recap reads how each one ended, so only the last word stays.
+                    self.log.retain(|entry| {
+                        !matches!(&entry.event, LogEvent::Stance { who, .. } if ids.contains(&who.id))
+                    });
+                    if let Some(stance) = stance {
+                        for who in ids.iter().filter_map(|id| named(rows, *id)) {
+                            // Whichever side it is on now, it came as an enemy.
+                            let who = Named { enemy: true, ..who };
+                            let stance = *stance;
+                            push_log(
+                                &mut self.log,
+                                self.position.round,
+                                LogEvent::Stance { who, stance },
+                            );
                         }
                     }
                 }
@@ -4345,30 +4590,25 @@ impl Fight {
         if self.position.rows.is_empty() {
             self.running = false;
         }
+        let has_turn = acting(&self.position.rows, self.position.current);
         for row in &mut self.position.rows {
             if let Participant::Enemy(enemy) = &row.actor {
                 let template = enemy.template.as_deref();
-                if phase == Phase::Step && previous.as_ref().is_some_and(|old| old.id == row.id) {
+                if phase == Phase::Step && had_turn.contains(&row.id) {
                     row.actions.boundary(template, Reset::End);
                 }
                 if wrap || rounds > 0 {
                     row.actions.boundary(template, Reset::Round);
                 }
-                if matches!(phase, Phase::Enter | Phase::Step)
-                    && self.position.current == Some(row.id)
-                {
+                if matches!(phase, Phase::Enter | Phase::Step) && has_turn.contains(&row.id) {
                     row.actions.boundary(template, Reset::Start);
                 }
             }
         }
         // Timed enemy conditions count the turn boundaries of their anchor row (the enemy itself
         // unless the DM picked another), and every round of advanced time.
-        let ended = (phase == Phase::Step)
-            .then(|| previous.as_ref().map(|r| r.id))
-            .flatten();
-        let started = matches!(phase, Phase::Enter | Phase::Step)
-            .then_some(self.position.current)
-            .flatten();
+        let ended = phase == Phase::Step;
+        let started = matches!(phase, Phase::Enter | Phase::Step);
         let ids: BTreeSet<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
         for row in &mut self.position.rows {
             let own = row.id;
@@ -4376,11 +4616,11 @@ impl Fight {
                 for timer in &mut enemy.timers {
                     let anchor = timer.anchor.filter(|a| ids.contains(a)).unwrap_or(own);
                     let edge = match timer.ends {
-                        TurnEdge::Start => started,
-                        TurnEdge::End => ended,
+                        TurnEdge::Start => started && has_turn.contains(&anchor),
+                        TurnEdge::End => ended && had_turn.contains(&anchor),
                     };
                     let mut spent = rounds;
-                    if edge == Some(anchor) {
+                    if edge {
                         spent = spent.saturating_add(1);
                     }
                     timer.remaining = timer.remaining.saturating_sub(spent);

@@ -19,7 +19,7 @@ export const SHARES = ["full", "half", "none"];
  * start left out, unless the box holds no standing enemies. */
 export function startShare(row, rows) {
   if (row.no_hp) return "none";
-  const standing = (r) => r.kind === "enemy" && !r.down && !r.no_hp;
+  const standing = (r) => r.kind === "enemy" && !r.down && !r.no_hp && !r.stance;
   if (rows.some(standing)) return standing(row) ? "full" : "none";
   return row.kind === "player" ? "full" : "none";
 }

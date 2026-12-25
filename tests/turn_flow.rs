@@ -207,7 +207,167 @@ fn defeated_enemies_lose_their_turn_and_players_keep_theirs() {
         json!({"kind":"correct","id":wolves[0]["id"]}),
     );
     assert_eq!(name_of(&service, id, "current"), "Wolf 1");
-    assert_eq!(name_of(&service, id, "next"), "Wolf 2");
+    assert_eq!(name_of(&service, id, "next"), "Lark");
+}
+
+/// The row with this players' name.
+fn find(service: &RoomService, room: Uuid, name: &str) -> Value {
+    let rows = rows(service, room).into_iter();
+    rows.into_iter().find(|r| r["name"] == name).unwrap()
+}
+
+/// R220: enemies of one kind on one initiative take one turn.
+#[test]
+fn a_group_of_monsters_takes_one_turn() {
+    let (_db, mut service) = open();
+    let id = Uuid::new_v4();
+    room(&mut service, id, json!({"count":3}));
+    let start = |service: &mut RoomService, edge: &str, remaining: u32, row: &Value| {
+        let timer = json!({"id":Uuid::new_v4(),"name":edge,"remaining":remaining,"ends":edge});
+        edit(
+            service,
+            id,
+            HOST,
+            json!({"kind":"add_timer","id":row["id"],"timer":timer}),
+        );
+    };
+    let third = find(&service, id, "Wolf 3");
+    start(&mut service, "start", 1, &third);
+    start(&mut service, "end", 1, &third);
+    edit(&mut service, id, HOST, json!({"kind":"start"}));
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    let lead = find(&service, id, "Wolf 1");
+    assert_eq!(lead["group"], json!({"name":"Wolf × 3","count":3}));
+    assert_eq!(find(&service, id, "Wolf 3")["with"], lead["id"]);
+    // Players hear nothing of a hidden group.
+    let seen = service.poll(PLAYER, id, 0).unwrap().combat.unwrap();
+    assert!(!seen.to_string().contains("\"with\"") && !seen.to_string().contains("\"group\""));
+
+    // Reveal the third: the group's turn will stand on the wolf players can see.
+    edit(
+        &mut service,
+        id,
+        HOST,
+        json!({"kind":"reveal","id":third["id"],"revealed":true}),
+    );
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    let view = board(&service, id);
+    assert_eq!(view["current"], third["id"]);
+    let left = |service: &RoomService| {
+        let row = find(service, id, "Wolf 3");
+        let timers = row["enemy"]["timers"].as_array().unwrap().clone();
+        timers
+            .iter()
+            .map(|t| t["remaining"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(left(&service), [0, 1], "every member's turn starts");
+    // The hidden two are nobody's business, and the count would give them away.
+    let seen = service.poll(PLAYER, id, 0).unwrap().combat.unwrap();
+    assert!(!seen.to_string().contains("\"with\"") && !seen.to_string().contains("\"group\""));
+
+    // Any member can act on the shared turn.
+    for name in ["Wolf 1", "Wolf 2"] {
+        let wolf = find(&service, id, name);
+        edit(
+            &mut service,
+            id,
+            HOST,
+            json!({"kind":"monster_action","id":wolf["id"],"action":{"kind":"record","action":{
+            "id":Uuid::new_v4(),"rule":"pack:actions.bite","note":"","strikes":[{"id":Uuid::new_v4(),"rule":"pack:actions.bite",
+            "target":null,"target_note":"","total":16,"outcome":"miss"}]}}}),
+        );
+        assert_eq!(find(&service, id, name)["actions"]["action"], false);
+    }
+    // The one holding the turn falls, and the others keep it.
+    let fallen = find(&service, id, "Wolf 3");
+    set_hp(&mut service, id, &fallen, 0);
+    assert_eq!(find(&service, id, "Wolf 3")["group"]["name"], "Wolf × 2");
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    assert_eq!(name_of(&service, id, "current"), "Lark");
+    assert_eq!(board(&service, id)["round"], 2);
+    assert_eq!(left(&service), [0, 0], "every member's turn ends");
+
+    // Split up, each takes its own turn.
+    edit(
+        &mut service,
+        id,
+        HOST,
+        json!({"kind":"together","id":lead["id"],"together":false}),
+    );
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    for name in ["Wolf 1", "Wolf 2", "Lark"] {
+        edit(&mut service, id, HOST, json!({"kind":"next"}));
+        assert_eq!(name_of(&service, id, "current"), name);
+    }
+}
+
+/// R222: fled and surrendered enemies lose their turns; one on the party's side keeps its own.
+#[test]
+fn enemies_flee_surrender_and_change_sides() {
+    let (_db, mut service) = open();
+    let id = Uuid::new_v4();
+    room(&mut service, id, json!({"count":4}));
+    let wolf = |service: &RoomService, n: u32| find(service, id, &format!("Wolf {n}"));
+    let stance = |service: &mut RoomService, n: u32, stance: Value| {
+        let row = wolf(service, n)["id"].clone();
+        edit(
+            service,
+            id,
+            HOST,
+            json!({"kind":"stance","ids":[row],"stance":stance}),
+        );
+    };
+    edit(&mut service, id, HOST, json!({"kind":"start"}));
+    stance(&mut service, 1, json!("fled"));
+    stance(&mut service, 2, json!("surrendered"));
+    stance(&mut service, 3, json!("ally"));
+    assert_eq!(wolf(&service, 3)["enemy"]["revealed"], true);
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    assert_eq!(name_of(&service, id, "current"), "Wolf 3");
+    assert!(wolf(&service, 3).get("group").is_none(), "it left its pack");
+    // An HP change keeps the side. A friend who falls is not a beaten enemy.
+    let third = wolf(&service, 3);
+    set_hp(&mut service, id, &third, 0);
+    assert_eq!(wolf(&service, 3)["stance"], "ally");
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    assert_eq!(name_of(&service, id, "current"), "Wolf 4");
+    // Changing your mind leaves one line for the recap, or none.
+    stance(&mut service, 2, json!("fled"));
+    stance(&mut service, 1, Value::Null);
+    edit(&mut service, id, HOST, json!({"kind":"end"}));
+    let log = board(&service, id)["log"].as_array().unwrap().clone();
+    let of = |kind: &str| {
+        log.iter()
+            .filter(|e| e["kind"] == kind)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let told: Vec<_> = of("stance")
+        .iter()
+        .map(|e| (e["who"]["name"].clone(), e["stance"].clone()))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (json!("Wolf 3"), json!("ally")),
+            (json!("Wolf 2"), json!("fled"))
+        ]
+    );
+    assert!(of("down").is_empty());
+    // Players hear about the friend, and nothing about the hidden one that fled.
+    let seen = service.poll(PLAYER, id, 0).unwrap().combat.unwrap();
+    assert!(!seen.to_string().contains("fled"));
+    assert!(
+        try_edit(
+            &mut service,
+            id,
+            PLAYER,
+            json!({"kind":"stance","ids":[third["id"]]})
+        )
+        .is_err()
+    );
 }
 
 /// R151: a troll dies only if it starts its turn at 0 HP and doesn't regenerate, so its turn

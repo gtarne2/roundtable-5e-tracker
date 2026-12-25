@@ -155,7 +155,9 @@ function fill(parent, children) {
   for (const child of children) parent.appendChild(child);
 }
 const isFoe = (row) => row.kind === "enemy" || row.kind === "lair";
-const sideOf = (row) => (isFoe(row) ? (row.revealed ? "other" : "hidden") : "party");
+const isGone = (row) => row.stance === "fled" || row.stance === "surrendered";
+const nameOf = (row) => (row.group ? row.group.name : row.name);
+const sideOf = (row) => (row.stance === "ally" ? "party" : isFoe(row) ? (row.revealed ? "other" : "hidden") : "party");
 
 /** What a row's state reads, the same words as the players' turn lists. */
 function stateOf(row) {
@@ -163,6 +165,7 @@ function stateOf(row) {
     if (isFoe(row)) return row.revealed ? "Down" : "";
     return row.dead ? "Dead" : row.stable ? "Stable" : "Dying";
   }
+  if (isGone(row)) return row.stance === "fled" ? "Fled" : "Surrendered";
   return row.bloodied ? "Bloodied" : "";
 }
 function chips(list, row) {
@@ -181,7 +184,8 @@ function upcoming(view, at) {
   for (let step = 1; step < view.rows.length; step += 1) {
     const index = at + step;
     const row = view.rows[index % view.rows.length];
-    if (isFoe(row) && row.down) continue;
+    // R220: monsters that act together share the turn of the one that holds it.
+    if (isFoe(row) && row.down || isGone(row) || row.with) continue;
     if (index >= view.rows.length && !marked) {
       marked = true;
       list.push({ round: view.round + 1 });
@@ -246,7 +250,7 @@ function draw(view) {
   $("round").textContent = `Round ${view.round}`;
   // R111: on the lair's turn, the big name is what the lair does.
   $("now-label").textContent = now.action ? "Lair action" : "Now";
-  $("now-name").textContent = now.action || now.name;
+  $("now-name").textContent = now.action || nameOf(now);
   $("now-name").classList.toggle("masked", sideOf(now) === "hidden");
   const state = stateOf(now);
   $("now-state").hidden = !state;
@@ -259,7 +263,7 @@ function draw(view) {
     if (!row.kind) return make("li", `Round ${row.round}`, "round-mark");
     const item = make("li");
     item.dataset.side = sideOf(row);
-    item.appendChild(make("span", row.name, "name"));
+    item.appendChild(make("span", nameOf(row), "name"));
     const state = stateOf(row);
     if (state) {
       const mark = make("span", state, "state");

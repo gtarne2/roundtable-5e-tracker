@@ -378,7 +378,7 @@ const failed = error => notice(/rejected|refused/.test(error.message) ? "The DM'
 // Reading the room's rows.
 const rows = () => view?.combat?.rows || [];
 const mine = () => rows().find(row => row.key === "owner");
-const side = row => row.lair_turn ? "lair" : row.member_id || row.guest ? "party" : row.score == null ? "hidden" : "enemy";
+const side = row => row.lair_turn ? "lair" : row.member_id || row.guest || row.stance === "ally" ? "party" : row.score == null ? "hidden" : "enemy";
 const enemies = () => rows().filter(row => side(row) === "enemy");
 const myTurn = () => view?.combat?.running && rows().find(row => row.id === view.combat.current && (row.key === "owner" || row.key.startsWith("companion:")));
 
@@ -403,10 +403,10 @@ function render() {
   $("turn").toggleAttribute("data-mine", Boolean(turn));
   $("turn-round").textContent = running ? "Round " + combat.round : "";
   $("turn-name").textContent = !view ? "Connecting…" : !running ? (over ? "The fight is over" : rows().length ? "Getting ready" : "No fight yet")
-    : turn ? (turn.key === "owner" ? "Your turn" : turn.name + "'s turn") : side(current || {}) === "hidden" ? "The DM's turn" : (current?.name || "Someone") + "'s turn";
+    : turn ? (turn.key === "owner" ? "Your turn" : turn.name + "'s turn") : side(current || {}) === "hidden" ? "The DM's turn" : (current?.group ? current.group.name : (current?.name || "Someone") + "'s turn");
   const next = rows().find(row => row.id === combat?.next);
   $("turn-next").textContent = !running ? (rows().length && !over ? "The DM hasn't started the fight." : "")
-    : !turn && next?.key === "owner" ? "You're next." : next ? "Next: " + (next.key === "owner" ? "you" : side(next) === "hidden" ? "the DM" : next.name) : "";
+    : !turn && next?.key === "owner" ? "You're next." : next ? "Next: " + (next.key === "owner" ? "you" : side(next) === "hidden" ? "the DM" : next.group?.name || next.name) : "";
   $("connection").hidden = online || !view;
   $("connection").textContent = "Can't reach the DM's computer. Trying again…";
   // Phones that can vibrate say it's your turn. Browsers refuse before the first tap.
@@ -450,10 +450,10 @@ function renderOrder(combat, running) {
   $("order").replaceChildren(...rows().map(row => {
     const kind = side(row), item = make("li");
     item.dataset.side = kind;
-    if (running && row.id === combat.current) { item.dataset.current = ""; item.setAttribute("aria-current", "true"); }
+    if (running && (row.id === combat.current || row.with === combat.current)) { item.dataset.current = ""; item.setAttribute("aria-current", "true"); }
     if (row.key === "owner") item.dataset.me = "";
     const own = row.key === "owner";
-    if (own ? me.hp === 0 : row.down) item.dataset.down = "";
+    if (own ? me.hp === 0 : row.down || row.stance === "fled" || row.stance === "surrendered") item.dataset.down = "";
     if (own ? me.saves?.dead : row.dead) item.dataset.dead = "";
     const action = row.key === "owner" ? null : kind === "enemy" && seat ? ["Damage", () => openHit(row.id)]
       : kind === "party" && row.member_id && Array.isArray(row.shared) ? ["Heal", () => openAlly(row)] : null;
@@ -461,7 +461,7 @@ function renderOrder(combat, running) {
     if (action) { body.type = "button"; body.onclick = action[1]; }
     body.append(make("span", row.score ?? "", "score"), make("span", row.key === "owner" ? me.name + " (you)" : row.name, "name"), make("span", action?.[0] || "", "do"));
     const status = own ? {down: me.hp === 0, dead: me.saves?.dead, stable: me.saves?.stable, conditions: me.conditions} : row;
-    const state = [status.dead ? "Dead" : status.stable ? "Stable" : status.down ? "Down" : row.bloodied && "Bloodied", ...(status.conditions || []),
+    const state = [{fled: "Fled", surrendered: "Surrendered", ally: "On your side"}[row.stance], status.dead ? "Dead" : status.stable ? "Stable" : status.down ? "Down" : row.bloodied && "Bloodied", ...(status.conditions || []),
       row.lair_action, waiting.has(row.id) && waiting.get(row.id) + " damage waiting for the DM"].filter(Boolean).join(" · ");
     if (state) body.append(make("span", state, "state"));
     item.append(body);

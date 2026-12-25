@@ -11,7 +11,7 @@ function projectPlayerScene(board, ready, busy, attention, ownStats, companions)
     }
     const masked = row.score == null;
     // R135/R141: what the player's own turn list already shows about others, never a number.
-    const shown = masked ? {} : {...(Array.isArray(row.conditions) && row.conditions.length ? {conditions:row.conditions.join(", ")} : {}),
+    const shown = masked ? {} : {...(row.stance || row.conditions?.length ? {conditions:[{fled:"Fled", surrendered:"Surrendered", ally:"On your side"}[row.stance], ...(row.conditions || [])].filter(Boolean).join(", ")} : {}),
       ...(row.down ? {down:true} : {}), ...(row.bloodied && !row.down ? {bloodied:true} : {})};
     return {...base, masked, kind:masked ? "DM turn" : "Combatant", ...shown};
   });

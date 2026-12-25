@@ -312,6 +312,11 @@ async function reviewSavedFights() {
   await button("Add to encounter",custom).click();
   await page.locator("#dm-difficulty-line").waitFor();
   assert.match(await page.locator("#dm-difficulty-line").innerText(), /Unrated/);
+  // Two guards would share a turn (R220). Split, each has its own to resume.
+  await page.locator("#dm-turns li").first().click();
+  await page.locator("#dm-more-enemy > summary").click();
+  await button("Give each its own turn").click();
+  await button("Act together again").waitFor();
   await button("Start encounter").click();
   await button("Next Turn").click();
   await page.locator("#dm-turns li").nth(1).and(page.locator("[aria-current=true]")).waitFor();

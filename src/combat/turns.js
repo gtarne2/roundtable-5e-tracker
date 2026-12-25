@@ -157,9 +157,13 @@ const encounterTracker = (() => {
   // R135: what the map shows on a token, for players without Owlbear open: Down or Bloodied, then
   // the row's conditions. The room sends only what this player may see.
   let openRule = null;
+  // R220: monsters that act together, such as "Goblin × 4".
+  const turnName = (row) => row.group?.name || row.name;
+  // R222: enemies that are no longer fighting the party.
+  const STANCES = {fled: "Fled", surrendered: "Surrendered", ally: "On your side"};
   function rowState(row) {
     const enemy = !Array.isArray(row.shared);
-    const state = row.down ? (enemy ? "Down" : row.dead ? "Dead" : row.stable ? "Stable" : "Dying") : row.bloodied ? "Bloodied" : "";
+    const state = row.stance && !row.down ? STANCES[row.stance] : row.down ? (enemy ? "Down" : row.dead ? "Dead" : row.stable ? "Stable" : "Dying") : row.bloodied ? "Bloodied" : "";
     if (!state) return null;
     const mark = html("span", state);
     mark.className = "row-state";
@@ -232,7 +236,7 @@ const encounterTracker = (() => {
     const current = byId("current-turn");
     current.hidden = !active || (party && active.key === "owner");
     current.textContent = current.hidden ? "" : !party && rows.length === 1 ? "Solo turn"
-      : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + active.name;
+      : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + turnName(active);
     current.classList.toggle("is-mine", party && mine(active));
     // In a shared fight the turn list shows this; the text stays for screen readers.
     current.classList.toggle("visually-hidden", party);
@@ -265,7 +269,7 @@ const encounterTracker = (() => {
         : mine(active) && active.key === "owner" && (progress.hp || initialHp())?.current === 0
           && !progress.deathSaves?.stable && !progress.deathSaves?.dead
           ? "Make a death save on your HP card before ending your turn."
-        : upNext ? (next.key === "owner" ? "You're up next." : next.name + " is up next.")
+        : upNext ? (next.key === "owner" ? "You're up next." : turnName(next) + " is up next.")
         : "";
       note.hidden = !note.textContent;
     }
@@ -330,14 +334,15 @@ const encounterTracker = (() => {
         hp.className = "initiative-hp";
         item.append(hp);
       }
-      if (row.key === active?.key) item.setAttribute("aria-current", "true");
-      else if (next && row.id === next.id) item.dataset.next = "true";
+      const sharesTurn = (other) => Boolean(party && row.with && row.with === other?.id);
+      if (row.key === active?.key || sharesTurn(active)) item.setAttribute("aria-current", "true");
+      else if (next && (row.id === next.id || sharesTurn(next))) item.dataset.next = "true";
       const mark = party && rowState(row);
       if (mark) name.append(mark);
       const status = party && rowStatus(row);
       if (status) item.append(status);
-      if (row.down) item.dataset.down = "true";
-      if (party) item.dataset.side = mine(row) ? "you" : row.member_id || Array.isArray(row.shared) ? "ally" : "other";
+      if (row.down || row.stance === "fled" || row.stance === "surrendered") item.dataset.down = "true";
+      if (party) item.dataset.side = mine(row) ? "you" : row.member_id || Array.isArray(row.shared) || row.stance === "ally" ? "ally" : "other";
       if (item.dataset.side === "ally") score.title = "In your party";
       const compact = item.cloneNode(true);
       if (row.rank === 2) {
