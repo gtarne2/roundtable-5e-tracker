@@ -1,0 +1,145 @@
+/* The phone companion (R152). Same ink palette, type and colour meanings as the Classic
+   screens: green is health, red is harm, blue is temporary HP, violet is concentration,
+   gold is whose turn it is and the main thing to do. Every control is at least 44px tall. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:root {
+  color-scheme: dark;
+  --base: #110f0d; --panel: #1c1916; --well: #171511; --surface: #25221d; --raised: #2d2924;
+  --line: #46423c; --line-soft: #37332d; --line-hover: #66625b;
+  --text: #f6f3ef; --muted: #cdc4b7; --faint: #9d9487;
+  --gold: #efc576; --teal: #8bdfc2; --green: #79d39a; --red: #ef7b70; --violet: #b9a2f5; --blue: #8ab8f0;
+  --on-gold: #1d160b; --round: 4px;
+  --serif: "Roundtable Serif", Georgia, serif;
+  color: var(--text); background: var(--base);
+  font: 18px/1.35 "Roundtable Sans", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+body { margin: 0; font-variant-numeric: lining-nums tabular-nums; touch-action: manipulation; }
+h1, h2, p { margin: 0; }
+h1, h2 { font-family: var(--serif); line-height: 1.15; overflow-wrap: anywhere; }
+.hint { color: var(--faint); font-size: 16px; font-weight: 400; }
+.error { color: var(--red); min-height: 1.4em; }
+
+button, input, select { font: inherit; color: inherit; min-height: 48px; min-width: 0; border: 1px solid var(--line); border-radius: var(--round); }
+button { padding: 8px 16px; background: var(--surface); cursor: pointer; }
+button:active { background: var(--raised); border-color: var(--line-hover); }
+button:disabled { opacity: .5; }
+button.main { background: var(--gold); border-color: var(--gold); color: var(--on-gold); font-weight: 700; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+input, select { width: 100%; padding: 8px 10px; background: var(--well); }
+input[type=checkbox] { width: 24px; height: 24px; min-height: 0; accent-color: var(--gold); }
+input.big { font-size: 34px; font-weight: 700; text-align: center; min-height: 68px; }
+label { display: grid; gap: 4px; align-content: end; color: var(--muted); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0 0 6px; color: var(--muted); }
+.pair, .trio { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+#join, #ended, #elsewhere { display: grid; gap: 18px; max-width: 460px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 20px 28px; }
+#finding { padding: max(28px, env(safe-area-inset-top)) 20px; text-align: center; }
+#join h1, #ended h1, #elsewhere h1 { font-size: 32px; }
+
+#game { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+#turn { padding: max(12px, env(safe-area-inset-top)) 18px 12px; border-bottom: 1px solid var(--line); }
+#turn h1 { font-size: 30px; }
+#turn[data-mine] h1 { color: var(--gold); font-size: 38px; }
+#connection { margin-top: 6px; color: var(--red); }
+main { padding: 0 0 12px; }
+
+/* One line a creature; the whole row is the button. */
+#order { list-style: none; margin: 0; padding: 0; }
+#order li { border-bottom: 1px solid var(--line-soft); border-left: 4px solid transparent; }
+#order li[data-current] { border-left-color: var(--gold); background: var(--surface); }
+#order button, #order .row { display: grid; grid-template-columns: 2.2ch minmax(0, 1fr) auto; gap: 0 14px; align-items: center; width: 100%; min-height: 56px;
+  padding: 8px 18px 8px 14px; text-align: left; border: 0; border-radius: 0; background: transparent; }
+#order button:active { background: var(--raised); }
+#order .score { text-align: right; color: var(--muted); font-weight: 700; }
+#order [data-side=party] .score { color: var(--teal); }
+#order [data-side=enemy] .score { color: var(--red); }
+#order .name { overflow-wrap: anywhere; font-size: 20px; }
+#order [data-current] .name, #order [data-me] .name { font-weight: 700; }
+#order .state { grid-column: 2; color: var(--muted); font-size: 16px; }
+#order .do { color: var(--faint); font-size: 16px; }
+#order [data-down] .name { color: var(--faint); }
+#order [data-down][data-side=enemy] .name, #order [data-dead] .name { text-decoration: line-through; }
+#order-hint { padding: 14px 18px; }
+#icon-hint { padding: 0 18px 14px; }
+
+#roll { display: grid; grid-template-columns: minmax(0, 1fr) 6.5ch auto; gap: 10px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
+#roll input { text-align: center; font-weight: 700; }
+
+.prompt { display: grid; gap: 12px; padding: 14px 18px 16px; border-bottom: 1px solid var(--line); background: var(--panel); border-left: 4px solid var(--gold); }
+.prompt strong { font-size: 20px; overflow-wrap: anywhere; }
+.prompt .answers { display: flex; flex-wrap: wrap; gap: 10px; }
+.prompt .answers > button { flex: 1 1 8em; }
+.prompt label.inline { display: flex; align-items: center; gap: 10px; }
+.prompt label.inline input[type=number] { width: 7ch; }
+
+#dock { position: sticky; bottom: 0; padding: 0 12px max(12px, env(safe-area-inset-bottom)); display: grid; gap: 10px; border-top: 1px solid var(--line); background: var(--panel); }
+.me { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: stretch; padding-top: 10px; }
+#me-open { display: grid; padding: 0 6px; text-align: left; background: transparent; border-color: transparent; }
+#me-name { color: var(--muted); font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#me-hp b { font-size: 34px; line-height: 1; color: var(--green); }
+#me-hp[data-down] b { color: var(--red); }
+#me-max { color: var(--faint); }
+#me-temp { color: var(--blue); font-weight: 700; margin-left: 8px; }
+#me-status { color: var(--muted); font-size: 16px; }
+#me-status:empty { display: none; }
+#hurt, #heal { padding: 8px 12px; }
+#hurt { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
+#heal, button.heal { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+button.temp { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 45%, var(--line)); }
+button.danger { color: var(--red); background: transparent; }
+#end-turn { min-height: 56px; font-size: 20px; }
+#death { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-top: 10px; }
+#death-title { grid-column: 1 / -1; color: var(--red); font-weight: 700; }
+#death button { padding: 8px 6px; }
+#notices:empty { display: none; }
+#notices button { flex: none; }
+.notice { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 6px 0; }
+.notice[data-tone=error] { color: var(--red); }
+.notice button { min-height: 44px; }
+
+dialog { width: min(480px, 100vw); max-width: none; max-height: 92dvh; margin: auto auto 0; padding: 20px 18px max(18px, env(safe-area-inset-bottom)); overflow: auto;
+  color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px 10px 0 0; }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog form { display: grid; gap: 16px; }
+dialog h2 { font-size: 26px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.actions > button { flex: 1 1 auto; }
+#me-sheet .actions { position: sticky; bottom: calc(-1 * max(18px, env(safe-area-inset-bottom))); margin: 0 -18px calc(-1 * max(18px, env(safe-area-inset-bottom))); padding: 12px 18px max(18px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); color: var(--text); cursor: pointer; }
+.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chip:has(:checked) { border-color: var(--gold); background: var(--raised); box-shadow: inset 0 0 0 1px var(--gold); font-weight: 700; }
+.chip:has(:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+label.tick { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--text); }
+summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); cursor: pointer; }
+summary::before { content: "+"; width: 1.2em; color: var(--gold); font-weight: 700; }
+details[open] > summary::before { content: "−"; }
+details[open] { display: grid; gap: 12px; }
+#hit-targets, #me-conditions { display: block; }
+
+/* A tablet, or a phone on its side: the order beside your own character. */
+@media (min-width: 740px) {
+  #game { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); grid-template-rows: auto 1fr; height: 100dvh; }
+  #turn { grid-column: 1 / -1; }
+  main { overflow: auto; }
+  #dock { position: static; align-content: end; border-top: 0; border-left: 1px solid var(--line); overflow: auto; }
+  dialog { margin: auto; border-radius: 6px; }
+}
+@media (min-width: 740px) and (min-height: 600px) {
+  #dock { align-content: start; }
+  #me-hp b { font-size: 64px; }
+  .me { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #me-open { grid-column: 1 / -1; padding: 6px; }
+  #me-name { font-size: 22px; color: var(--text); font-weight: 700; }
+  #notices { order: 5; }
+}
+
+/* Rules words and the card that explains one (R163). iPhones only send a tap to what looks tappable. */
+.rule-word { cursor: pointer; margin: 0 -2px; padding: 3px 2px 8px; text-decoration: underline dotted; text-decoration-color: var(--faint); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.rule-card { position: fixed; inset: auto; z-index: 5; margin: 0; width: max-content; max-width: min(420px, calc(100vw - 16px)); padding: 12px 16px 14px; border: 1px solid var(--line-hover); border-radius: var(--round);
+  background: var(--raised); color: var(--text); box-shadow: 0 10px 30px rgb(0 0 0 / .55); font-size: 17px; text-align: left; cursor: pointer; }
+.rule-card p { margin-top: 3px; color: var(--muted); }

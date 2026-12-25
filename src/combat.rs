@@ -1,18 +1,31 @@
 use std::collections::{HashSet, VecDeque};
 
 use crate::aurora::{
-    CharacterProfile, ContentDefinition, ContentElement, ContentNode, ImportedCharacter,
-    SpellcastingStats, is_feature_kind,
+    AuroraCurrency, CharacterProfile, ContentDefinition, ContentElement, ContentNode,
+    ImportedCharacter, SpellcastingStats, is_feature_kind,
 };
 use crate::companion::{CompanionRoster, CompanionTemplate, companion_templates};
 use crate::concentration::ConcentrationSpell;
 use crate::encounter::EncounterProgress;
 use crate::inventory::{ConsumableUses, consumable_amounts, consumable_key, is_scroll};
 
+mod feature_rules;
+mod hit_riders;
 mod html;
+mod infusion;
+mod mastery;
 mod moxie;
+mod spell_options;
+mod spell_scaling;
 
+pub use hit_riders::{HitRider, HitSpell, RiderCost};
+pub(crate) use html::RULES_DB;
 pub use html::{render_html, render_html_with_profile};
+pub use mastery::Mastery;
+pub use spell_options::{
+    AreaShape, SpellArea, SpellSave, area as spell_area, damage_type as spell_damage_type,
+    spell_save,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionGroup {
@@ -84,14 +97,29 @@ pub struct CombatOption {
     pub linked_item: Option<String>,
     pub summary: Option<String>,
     pub moxie: Option<moxie::MoxieUse>,
+    pub artificer_damage: bool,
     pub consumable: Option<ConsumableAmount>,
+    pub charge_cost: Option<u32>,
+    pub cast_previews: Vec<String>,
+    pub spell_options: spell_options::SpellOptions,
+    pub attunement: Option<String>,
+    pub initially_attuned: bool,
+    pub hit_maneuver: bool,
+    pub hit_spell: Option<HitSpell>,
+    /// R216: the 2024 weapon mastery property this character may use with it.
+    pub mastery: Option<Mastery>,
+    pub resource_binding: Option<feature_rules::ResourceBinding>,
+    pub feature_level_available: bool,
     pub concentration: Option<ConcentrationSpell>,
+    /// A feature that creates companion variants, such as Eldritch Cannon.
+    pub summon: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InventoryListing {
     pub index: usize,
     pub quantity: Option<u32>,
+    pub equipped: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +143,7 @@ pub struct CombatGroup {
 #[derive(Debug, PartialEq, Eq)]
 pub struct CombatSheet {
     pub character_name: Option<String>,
+    pub currency: Option<AuroraCurrency>,
     pub profile: CharacterProfile,
     pub groups: [CombatGroup; 4],
     pub companion_templates: Vec<CompanionTemplate>,
@@ -124,6 +153,25 @@ pub struct CombatSheet {
     pub casting_rolls: Vec<SpellcastingStats>,
     pub infusions: Vec<(String, String)>,
     pub reference_features: Vec<CombatOption>,
+    pub infusion_attacks: std::collections::BTreeMap<String, infusion::InfusionAttack>,
+    pub arcane_firearm: bool,
+    /// A feature that brings back spell slots on a short rest, such as Arcane Recovery, and the
+    /// combined slot levels it covers (R224).
+    pub slot_recovery: Option<(&'static str, u32)>,
+    pub attacks_per_action: u32,
+    pub sneak_attack: Option<String>,
+    pub hit_riders: Vec<HitRider>,
+    /// "2014" or "2024", from the book the character's class comes from; None when it isn't known.
+    pub edition: Option<&'static str>,
+    definitions: Vec<ImportDefinition>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ImportDefinition {
+    id: String,
+    name: String,
+    source: Option<String>,
+    fingerprint: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -132,6 +180,42 @@ pub struct CombatResource {
     pub name: String,
     pub capacity: u32,
     pub recovery: &'static str,
+    pub recharge_die: Option<u32>,
+    pub dawn_recharge: Option<(u32, u32)>,
+}
+
+fn import_definitions(character: &ImportedCharacter) -> Vec<ImportDefinition> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let sources: std::collections::BTreeMap<_, _> = character
+        .definitions
+        .iter()
+        .chain(&character.companion_definitions)
+        .collect();
+    sources
+        .into_iter()
+        .map(|(id, definition)| {
+            let mut hash = DefaultHasher::new();
+            let mut name = id.clone();
+            let source = definition.as_ref().map(|definition| {
+                if let Some(label) = &definition.name {
+                    name.clone_from(label);
+                }
+                format!("{:?}", definition.element).hash(&mut hash);
+                let path = definition.source_path.to_string_lossy();
+                match &definition.file_version {
+                    Some(version) => format!("{path} · version {version}"),
+                    None => path.into_owned(),
+                }
+            });
+            ImportDefinition {
+                id: id.clone(),
+                name,
+                source,
+                fingerprint: format!("{:016x}", hash.finish()),
+            }
+        })
+        .collect()
 }
 
 impl CombatSheet {
@@ -147,6 +231,7 @@ impl CombatSheet {
         companions.sync_imported(character);
         let mut sheet = Self {
             character_name: character.name.clone(),
+            currency: character.currency.clone(),
             profile: character.profile.clone(),
             companion_templates: companion_templates(character),
             companions,
@@ -155,6 +240,14 @@ impl CombatSheet {
             casting_rolls: character.spellcasting.clone(),
             infusions: character.infusions.clone(),
             reference_features: Vec::new(),
+            infusion_attacks: infusion::attack_bonuses(character),
+            slot_recovery: feature_rules::slot_recovery(character),
+            arcane_firearm: false,
+            attacks_per_action: feature_rules::attacks_per_action(character),
+            sneak_attack: feature_rules::sneak_attack(character),
+            hit_riders: hit_riders::hit_riders(character),
+            edition: edition(character),
+            definitions: import_definitions(character),
             groups: ActionGroup::ALL.map(|action| CombatGroup {
                 action,
                 options: Vec::new(),
@@ -288,6 +381,7 @@ impl CombatSheet {
                     inventory: Some(InventoryListing {
                         index,
                         quantity: item.inventory.as_ref().and_then(|entry| entry.quantity),
+                        equipped: item.inventory.as_ref().is_some_and(|entry| entry.equipped),
                     }),
                     consumable,
                 },
@@ -318,18 +412,97 @@ impl CombatSheet {
             );
         }
         sheet.add_features(character);
+        sheet.arcane_firearm = sheet
+            .groups
+            .iter()
+            .flat_map(|group| &group.options)
+            .chain(&sheet.reference_features)
+            .any(|entry| {
+                entry.pin_key.as_deref().is_some_and(|id| {
+                    id.starts_with("Feature:") && id.ends_with("_ARTILLERIST_ARCANE_FIREARM")
+                })
+            });
+        let mut charges = std::collections::BTreeMap::new();
         for option in sheet.groups.iter_mut().flat_map(|group| &mut group.options) {
+            option.artificer_damage &= sheet.arcane_firearm;
             if let Some(item) = option.inventory {
                 option.inventory_key = Some(item_keys[item.index].clone());
+                if option.consumable.is_none() {
+                    option.charge_cost = option
+                        .details
+                        .iter()
+                        .find(|detail| detail.label == "Cost")
+                        .and_then(|detail| charge_cost(&detail.value));
+                    if (option.charge_cost.is_some()
+                        || setter(
+                            character.equipment[item.index].definition.as_ref(),
+                            "charges",
+                        )
+                        .is_some()
+                        || plain_text(&option.description)
+                            .to_ascii_lowercase()
+                            .contains("at dawn"))
+                        && let Some(pool) = charged_pool(
+                            option,
+                            character.equipment[item.index].definition.as_ref(),
+                        )
+                    {
+                        if let Some((die, bonus)) = pool.dawn_recharge {
+                            let formula = if die == 0 {
+                                "All charges".to_owned()
+                            } else if bonus > 0 {
+                                format!("1d{die} + {bonus} charges")
+                            } else {
+                                format!("1d{die} charges")
+                            };
+                            option.detail("Recharge", Some(format!("{formula} at dawn")));
+                        }
+                        charges
+                            .entry(pool.key.clone())
+                            .and_modify(|existing: &mut Option<CombatResource>| {
+                                if existing.as_ref() != Some(&pool) {
+                                    *existing = None;
+                                }
+                            })
+                            .or_insert(Some(pool));
+                    }
+                }
                 if let Some(entry) = &character.equipment[item.index].inventory {
                     if entry.equipped {
                         option.detail("Equipped", Some("Yes"));
                     }
+                    option.initially_attuned = entry.attuned;
                     option.detail("Item notes", entry.notes.as_deref());
                 }
             }
         }
         sheet.resources = resources(character, &sheet.groups, &sheet.reference_features);
+        for option in sheet.groups.iter_mut().flat_map(|group| &mut group.options) {
+            if option.feature_level_available
+                && let Some(binding) = feature_rules::bind_pool(character, option, &sheet.resources)
+                && let Some(pool) = sheet.resources.iter().find(|pool| pool.key == binding.key)
+            {
+                let usage = binding.cost.map_or_else(
+                    || format!("Choose points from {}", pool.name),
+                    |cost| format!("{cost} {}", pool.name),
+                );
+                option.detail("Cost", Some(usage));
+                let rules = plain_text(&option.description).to_ascii_lowercase();
+                option.hit_maneuver = matches!(pool.name.as_str(), "Superiority Dice" | "Ki")
+                    && binding.cost.is_some()
+                    && rules.contains("when you hit");
+                option.detail(
+                    "Save DC",
+                    feature_rules::pool_save_dc(character, option, &binding),
+                );
+                option.resource_binding = Some(binding);
+            }
+        }
+        mastery::assign(
+            character,
+            sheet.groups.iter_mut().flat_map(|group| &mut group.options),
+        );
+        sheet.resources.extend(charges.into_values().flatten());
         sheet
     }
 
@@ -435,6 +608,7 @@ impl CombatSheet {
             },
         );
         let mechanics = linked_spell.or(definition);
+        let rules = feature_rules::RuleValues::new(character, id, definition);
         let time = setter(mechanics, "time");
         option.detail("Casting time", time.as_deref());
         option.detail("Range", setter(mechanics, "range"));
@@ -521,6 +695,13 @@ impl CombatSheet {
             if let Some(use_kind) = option.moxie {
                 option.detail("Trigger", use_kind.trigger);
             }
+            if let Some(summary) = &mut option.summary {
+                let resolved = rules.interpolate(summary);
+                if resolved != *summary && !resolved.contains("{{") {
+                    option.detail("At your level", Some(resolved.clone()));
+                }
+                option.summary = Some(resolved);
+            }
         }
         add_reference_facts(&mut option, definition.or(linked_spell));
         if !matches!(kind, OptionKind::Spell | OptionKind::Scroll) {
@@ -538,37 +719,131 @@ impl CombatSheet {
             text
         };
         let lower = text.to_ascii_lowercase();
-        if damage.is_none() {
-            let dice = dice_in(&text);
+        if kind == OptionKind::Spell {
+            let range = option
+                .details
+                .iter()
+                .find(|detail| detail.label == "Range")
+                .map(|detail| detail.value.clone());
+            option.spell_options = spell_options::SpellOptions::read(
+                &text,
+                range.as_deref(),
+                time.as_deref(),
+                option.spell_level,
+                setter(mechanics, "school"),
+                setter(mechanics, "materialComponent").as_deref(),
+            );
+            let spell = linked_spell.or(definition);
+            option.spell_options.apply_overlay(
+                spell
+                    .and_then(|spell| spell.name.as_deref())
+                    .unwrap_or(name),
+                spell.and_then(|spell| spell.source.as_deref()),
+                option.spell_level,
+            );
+            option.hit_spell = HitSpell::read(&text, time.as_deref());
+            option.detail("School", option.spell_options.school.clone());
+            option.detail("Trigger", option.spell_options.trigger.clone());
+        }
+        if inventory.is_some() {
+            option.attunement = attunement(definition);
+            option.detail("Attunement", option.attunement.clone());
+        }
+        let casts = matches!(kind, OptionKind::Spell | OptionKind::Scroll);
+        // A summoned creature's rolls belong to the creature, not to the cast.
+        let summons = casts
+            && (option.spell_options.summon.is_some() || spell_options::uses_stat_block(&lower));
+        let casting_modifier = spell_scaling::casting_modifier(character, spellcasting);
+        // Heroism's temporary hit points are the caster's modifier, which only this side knows.
+        if let (Some(buff), Some(modifier)) = (&mut option.spell_options.buff, casting_modifier)
+            && buff.contains("mark=heroism")
+        {
+            buff.push_str(&format!(",value={modifier}"));
+        }
+        let preview = (kind == OptionKind::Spell && !summons)
+            .then(|| {
+                spell_scaling::preview(&text, option.spell_level, character.level, casting_modifier)
+            })
+            .flatten();
+        // A damage field of the import's own stays on the row; the slot dice still apply to it
+        // when they start from the same roll.
+        if let Some(preview) = preview.filter(|preview| {
+            preview.label != "Damage"
+                || damage
+                    .as_ref()
+                    .is_none_or(|own| preview.roll.starts_with(own.as_str()))
+        }) {
+            if (damage.is_none() || preview.label != "Damage") && !preview.roll.is_empty() {
+                option.detail(preview.label, Some(preview.roll));
+            }
+            option.cast_previews = preview.slots;
+        } else if damage.is_none() && !summons {
+            // Web's 2d4 is for webs that are set alight, not for casting it or being caught.
+            let own: String = text
+                .split_inclusive('.')
+                .filter(|sentence| !sentence.contains("exposed to fire"))
+                .collect();
+            let dice = dice_in(&own);
             if !dice.is_empty() {
                 option.detail("Dice in description", Some(dice.join(" · ")));
             }
         }
+        option.artificer_damage = kind == OptionKind::Spell
+            && !summons
+            && spellcasting.is_some_and(|casting| {
+                casting
+                    .source_id
+                    .as_deref()
+                    .is_some_and(|id| id.ends_with("_CLASS_ARTIFICER"))
+                    || casting
+                        .name
+                        .as_deref()
+                        .is_some_and(|name| name.eq_ignore_ascii_case("Artificer"))
+            })
+            && (damage.is_some()
+                || lower
+                    .split(['.', '!', '?', ';'])
+                    .any(|clause| clause.contains("damage") && !dice_in(clause).is_empty()));
+        let casting_baseline = if kind == OptionKind::Spell {
+            casting_modifier
+                .zip(character.profile.rolls.proficiency_bonus)
+                .and_then(|(modifier, proficiency)| modifier.checked_add(proficiency))
+        } else {
+            None
+        };
         let attack = setter(definition, "attackBonus").or_else(|| {
-            lower
-                .contains("spell attack")
-                .then_some(spellcasting?.attack_bonus?)
-                .map(|bonus| format!("{bonus:+}"))
-        });
-        let dc = setter(definition, "saveDC").or_else(|| {
-            if !lower.contains("saving throw") {
+            if summons || !lower.contains("spell attack") {
                 return None;
             }
-            written_save_dc(&lower).or_else(|| spellcasting?.save_dc.map(|dc| dc.to_string()))
+            spellcasting
+                .and_then(|stats| stats.attack_bonus)
+                .map(i32::from)
+                .or(casting_baseline)
+                .map(|bonus| format!("{bonus:+}"))
+        });
+        let asks_save = if casts {
+            !summons && spell_options::asks_save(&text)
+        } else {
+            lower.contains("saving throw")
+        };
+        let dc = setter(definition, "saveDC").or_else(|| {
+            if !asks_save {
+                return None;
+            }
+            written_save_dc(&lower)
+                .or_else(|| spellcasting?.save_dc.map(|dc| dc.to_string()))
+                .or_else(|| casting_baseline?.checked_add(8).map(|dc| dc.to_string()))
         });
         option.detail(
             "Attack roll",
             attack.or_else(|| {
-                (kind == OptionKind::Scroll && lower.contains("spell attack"))
+                (kind == OptionKind::Scroll && !summons && lower.contains("spell attack"))
                     .then(|| "Unavailable".into())
             }),
         );
         option.detail(
             "Save DC",
-            dc.or_else(|| {
-                (kind == OptionKind::Scroll && lower.contains("saving throw"))
-                    .then(|| "Unavailable".into())
-            }),
+            dc.or_else(|| (kind == OptionKind::Scroll && asks_save).then(|| "Unavailable".into())),
         );
 
         match kind {
@@ -595,20 +870,95 @@ impl CombatSheet {
             ),
         }
 
+        option.summon = kind == OptionKind::Feature && crate::companion::is_summon(id, definition);
+        // The tracker's overlay knows when some features are used; the import's own timing
+        // (its time setter or sheet action) still wins.
+        let overlay_timing = (kind == OptionKind::Feature)
+            .then(|| {
+                crate::mechanics::overlay().feature(
+                    definition
+                        .and_then(|definition| definition.name.as_deref())
+                        .unwrap_or(name),
+                    definition.and_then(|definition| definition.source.as_deref()),
+                )
+            })
+            .flatten()
+            .map(|feature| match feature.activation {
+                crate::mechanics::Activation::Action => ActionGroup::Action,
+                crate::mechanics::Activation::Bonus => ActionGroup::BonusAction,
+                crate::mechanics::Activation::Reaction => ActionGroup::Reaction,
+                crate::mechanics::Activation::None => ActionGroup::Other,
+            });
         let fallback = match time.as_deref() {
             Some(time) => ActionGroup::from_label(time),
             None if kind == OptionKind::Attack => Some(ActionGroup::Action),
+            // Creating an Eldritch Cannon takes an action; its text also mentions the bonus
+            // action that activates it, which would otherwise leave it under Other options.
+            None if option.summon => Some(ActionGroup::Action),
+            None if overlay_timing.is_some() => overlay_timing,
             None => option
                 .moxie
                 .and_then(|usage| usage.timing)
-                .or_else(|| activation_in(&lower)),
+                .or_else(|| activation_in(&lower))
+                .or_else(|| {
+                    (kind == OptionKind::Item)
+                        .then(|| potion_timing(character, name, definition))
+                        .flatten()
+                }),
         };
         if definition.is_none() && linked_spell.is_none() {
             option.detail("Aurora content", Some("Definition unavailable"));
         }
-        for activation in activations(definition, fallback) {
+        let variants = activations(definition, fallback);
+        let class_level = (kind == OptionKind::Feature
+            && variants.iter().any(|variant| variant.level.is_some()))
+        .then(|| rules.class_level())
+        .flatten();
+        for activation in &variants {
+            let level = activation.level.and_then(|level| level.parse::<u32>().ok());
+            let available = activation.level.is_none()
+                || level
+                    .zip(class_level)
+                    .is_some_and(|(need, have)| need <= have);
+            let higher_variant = class_level.is_some_and(|have| {
+                variants.iter().any(|other| {
+                    other.group == activation.group
+                        && other
+                            .level
+                            .and_then(|level| level.parse::<u32>().ok())
+                            .is_some_and(|minimum| minimum > level.unwrap_or(0) && minimum <= have)
+                })
+            });
+            let lower_variant = !available
+                && variants
+                    .iter()
+                    .any(|other| other.group == activation.group && other.level.is_none());
+            if kind == OptionKind::Feature && (higher_variant || lower_variant) {
+                continue;
+            }
             let mut entry = option.clone();
-            entry.detail("Uses", activation.usage);
+            entry.feature_level_available = kind != OptionKind::Feature || available;
+            if kind == OptionKind::Feature
+                && activation.group == ActionGroup::Reaction
+                && !entry.details.iter().any(|detail| detail.label == "Trigger")
+            {
+                let trigger = entry
+                    .summary
+                    .as_deref()
+                    .and_then(feature_reaction_trigger)
+                    .or_else(|| feature_reaction_trigger(&text));
+                entry.detail("Trigger", trigger);
+            }
+            entry.detail(
+                "Uses",
+                activation.usage.map(|usage| {
+                    if kind == OptionKind::Feature {
+                        rules.interpolate(usage)
+                    } else {
+                        usage.to_owned()
+                    }
+                }),
+            );
             entry.detail("Level", activation.level);
             self.push(activation.group, entry);
         }
@@ -631,7 +981,9 @@ fn feature_reference(
     let mut option = CombatOption::new(OptionKind::Feature, name);
     option.pin_key = Some(format!("Feature:{id}"));
     option.description = description(character, id, definition);
-    option.summary = feature_summary(definition);
+    option.summary = feature_summary(definition).map(|summary| {
+        feature_rules::RuleValues::new(character, id, definition).interpolate(&summary)
+    });
     add_reference_facts(&mut option, definition);
     option.detail("Duration", setter(definition, "duration"));
     option
@@ -673,6 +1025,7 @@ fn resources(
     references: &[CombatOption],
 ) -> Vec<CombatResource> {
     let mut result = Vec::new();
+    result.extend(infusion::resources(character));
     let moxie = groups
         .iter()
         .flat_map(|group| &group.options)
@@ -709,6 +1062,8 @@ fn resources(
                 } else {
                     "short"
                 },
+                recharge_die: None,
+                dawn_recharge: None,
             });
         }
     }
@@ -716,9 +1071,19 @@ fn resources(
     for option in groups
         .iter()
         .flat_map(|group| &group.options)
+        .chain(references)
         .filter(|option| option.kind == OptionKind::Feature)
     {
         let Some(key) = &option.pin_key else { continue };
+        if !option.feature_level_available {
+            continue;
+        }
+        if let Some(pool) = feature_rules::shared_pool(character, option) {
+            if !result.iter().any(|resource| resource.key == pool.key) {
+                result.push(pool);
+            }
+            continue;
+        }
         for detail in option
             .details
             .iter()
@@ -734,7 +1099,20 @@ fn resources(
                 continue;
             }
             let period = period.to_ascii_lowercase();
-            let recovery = if period.contains("short rest") {
+            let improved_inspiration = key
+                == "Feature:ID_WOTC_PHB_CLASS_FEATURE_BARD_BARDIC_INSPIRATION"
+                && character.features().any(|feature| {
+                    feature.content_id == "ID_WOTC_PHB_CLASS_FEATURE_BARD_FONT_OF_INSPIRATION"
+                        && feature_summary(feature.definition.as_ref()).is_some_and(|text| {
+                            text.to_ascii_lowercase().contains("short or long rest")
+                        })
+                });
+            let recovery = if regains_one(&plain_text(&option.description)) {
+                "one"
+            } else if improved_inspiration
+                || period.contains("short rest")
+                || period.contains("short or long rest")
+            {
                 "short"
             } else if period.contains("long rest") {
                 "long"
@@ -760,6 +1138,8 @@ fn resources(
             name: name.to_owned(),
             capacity,
             recovery,
+            recharge_die: None,
+            dawn_recharge: None,
         })
     }));
     result
@@ -782,6 +1162,7 @@ impl CombatOption {
     fn new(kind: OptionKind, name: &str) -> Self {
         Self {
             name: name.to_owned(),
+            summon: false,
             spell_level: None,
             preparation: None,
             heat_metal: false,
@@ -796,7 +1177,18 @@ impl CombatOption {
             linked_item: None,
             summary: None,
             moxie: None,
+            artificer_damage: false,
             consumable: None,
+            charge_cost: None,
+            cast_previews: Vec::new(),
+            spell_options: Default::default(),
+            attunement: None,
+            initially_attuned: false,
+            hit_maneuver: false,
+            hit_spell: None,
+            mastery: None,
+            resource_binding: None,
+            feature_level_available: true,
             concentration: None,
         }
     }
@@ -905,6 +1297,93 @@ fn add_activation<'a>(
     if !list.contains(&variant) {
         list.push(variant);
     }
+}
+
+fn feature_reaction_trigger(text: &str) -> Option<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    text.split(['.', '!', '?']).find_map(|sentence| {
+        let sentence = sentence.trim();
+        let lower = sentence.to_ascii_lowercase();
+        if !lower.starts_with("when ") && !lower.starts_with("if ") {
+            return None;
+        }
+        let end = [
+            ", you can use your reaction",
+            ", you can use a reaction",
+            ", you can use your own reaction",
+            ", you can expend your reaction",
+        ]
+        .iter()
+        .find_map(|phrase| lower.find(phrase))?;
+        Some(sentence[..end].to_owned())
+    })
+}
+
+/// The rules edition a book's name or code belongs to.
+fn book_edition(source: &str) -> &'static str {
+    let code = crate::mechanics::overlay()
+        .book_code(source)
+        .unwrap_or(source);
+    let modern = source.contains("2024")
+        || source.contains("5.2")
+        || ["XPHB", "XDMG", "EFA"].contains(&code)
+        || source.contains("Forge of the Artificer");
+    if modern { "2024" } else { "2014" }
+}
+
+fn edition(character: &ImportedCharacter) -> Option<&'static str> {
+    character
+        .class_levels
+        .iter()
+        .max_by_key(|(_, level)| **level)
+        .and_then(|(id, _)| lookup(character, id))
+        .or_else(|| {
+            character
+                .definitions
+                .values()
+                .flatten()
+                .find(|entry| entry.kind.as_deref() == Some("Class"))
+        })
+        .and_then(|class| class.source.as_deref())
+        .filter(|source| !source.trim().is_empty())
+        .map(book_edition)
+}
+
+/// Drinking a potion, or giving one to someone, takes an action in the 2014 rules and a bonus
+/// action in the 2024 rules. The potion's own text rarely says so.
+fn potion_timing(
+    character: &ImportedCharacter,
+    name: &str,
+    definition: Option<&ContentDefinition>,
+) -> Option<ActionGroup> {
+    let potion = name
+        .split(|ch: char| !ch.is_alphabetic())
+        .any(|word| word.eq_ignore_ascii_case("potion"));
+    potion.then(|| {
+        let edition = definition
+            .and_then(|definition| definition.source.as_deref())
+            .filter(|source| !source.trim().is_empty())
+            .map(book_edition)
+            .or_else(|| edition(character));
+        match edition {
+            Some("2024") => ActionGroup::BonusAction,
+            _ => ActionGroup::Action,
+        }
+    })
+}
+
+/// 2024 Rage, Channel Divinity, Wild Shape and Second Wind: "You regain one expended use when
+/// you finish a Short Rest, and you regain all expended uses when you finish a Long Rest."
+fn regains_one(text: &str) -> bool {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.to_ascii_lowercase();
+    text.match_indices("regain one ").any(|(at, _)| {
+        let sentence = text[at..].split('.').next().unwrap_or_default();
+        sentence.contains("expended use")
+            && sentence
+                .split_once("short rest")
+                .is_some_and(|(before, after)| before.len() < 80 && after.contains("long rest"))
+    })
 }
 
 fn activation_in(text: &str) -> Option<ActionGroup> {
@@ -1056,7 +1535,23 @@ fn dice_in(text: &str) -> Vec<&str> {
                     && sides.bytes().all(|ch| ch.is_ascii_digit())
             })
         })
-        .filter(|token| seen.insert(token.to_ascii_lowercase()))
+        .map(|token| {
+            // Keep a flat bonus with its dice: "2d4 + 2" is not "2d4".
+            let start = token.as_ptr() as usize - text.as_ptr() as usize;
+            let after = &text[start + token.len()..];
+            let bonus = after
+                .trim_start()
+                .strip_prefix(['+', '-', '−'])
+                .map(str::trim_start)
+                .and_then(|number| {
+                    let rest = number.trim_start_matches(|ch: char| ch.is_ascii_digit());
+                    (rest.len() < number.len()
+                        && !rest.starts_with(|ch: char| ch.is_ascii_alphanumeric()))
+                    .then_some(rest)
+                });
+            bonus.map_or(token, |rest| &text[start..text.len() - rest.len()])
+        })
+        .filter(|roll| seen.insert(roll.to_ascii_lowercase()))
         .collect()
 }
 
@@ -1064,26 +1559,31 @@ fn written_save_dc(text: &str) -> Option<String> {
     let tokens = words(text);
     let mut numbers = tokens
         .windows(2)
-        .filter(|pair| pair[0] == "dc")
-        .filter_map(|pair| pair[1].parse::<u16>().ok());
+        .enumerate()
+        .filter(|(at, pair)| {
+            // "DC = 8 + your proficiency bonus" is a sum, not a DC of 8.
+            pair[0] == "dc"
+                && !matches!(tokens.get(at + 2), Some(&("your" | "the" | "plus" | "proficiency")) if pair[1] == "8")
+        })
+        .filter_map(|(_, pair)| pair[1].parse::<u16>().ok());
     let first = numbers.next()?;
     numbers.all(|dc| dc == first).then(|| first.to_string())
 }
 
 fn written_charge_cost(text: &str) -> Option<String> {
     let tokens = words(text);
-    let mut charges = tokens.windows(3).filter_map(|words| {
-        if !matches!(words[0], "spend" | "spending" | "expend" | "expending")
-            || !matches!(words[2], "charge" | "charges")
-        {
+    let mut charges = tokens.iter().enumerate().filter_map(|(index, verb)| {
+        if !matches!(*verb, "spend" | "spending" | "expend" | "expending") {
             return None;
         }
-        match words[1] {
-            "one" => Some(1),
-            "two" => Some(2),
-            "three" => Some(3),
-            value => value.parse::<u16>().ok(),
+        let (amount, tail) = tokens.get(index + 1..)?.split_first()?;
+        if !matches!(
+            tail,
+            ["charge" | "charges", ..] | ["of", "its", "charges", ..]
+        ) {
+            return None;
         }
+        spell_options::count(amount)
     });
     let first = charges.next()?;
     charges.all(|amount| amount == first).then(|| {
@@ -1095,8 +1595,126 @@ fn written_charge_cost(text: &str) -> Option<String> {
     })
 }
 
+fn charge_cost(label: &str) -> Option<u32> {
+    let label = label.to_ascii_lowercase();
+    let tokens = words(&label);
+    let [amount, unit] = tokens.as_slice() else {
+        return None;
+    };
+    if !matches!(*unit, "charge" | "charges") {
+        return None;
+    }
+    let amount = match *amount {
+        "one" => 1,
+        "two" => 2,
+        "three" => 3,
+        value => value.parse().ok()?,
+    };
+    (amount > 0).then_some(amount)
+}
+
+fn charged_pool(
+    option: &CombatOption,
+    definition: Option<&ContentDefinition>,
+) -> Option<CombatResource> {
+    let key = option.inventory_key.as_deref()?;
+    let usage = option
+        .details
+        .iter()
+        .find(|detail| detail.label == "Uses")
+        .and_then(|detail| detail.value.split_once('/'));
+    let description = plain_text(&option.description).to_ascii_lowercase();
+    let tokens = words(&description);
+    let dawn_recharge = dawn_formula(&description);
+    let capacity = setter(definition, "charges")
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .or_else(|| usage.and_then(|(value, _)| value.trim().parse().ok()))
+        .or_else(|| {
+            tokens.windows(3).find_map(|phrase| match phrase {
+                ["has", value, "charges"] => spell_options::count(value),
+                _ => None,
+            })
+        })?;
+    let recovery = usage.map_or("", |(_, period)| {
+        match period.trim().to_ascii_lowercase().as_str() {
+            "short rest" | "short or long rest" => "short",
+            "long rest" | "day" => "long",
+            _ => "",
+        }
+    });
+    (capacity > 0).then(|| CombatResource {
+        key: format!("Charge:{key}"),
+        name: format!("{} charges", option.name),
+        capacity,
+        recovery: if dawn_recharge.is_some() {
+            "dawn"
+        } else {
+            recovery
+        },
+        recharge_die: None,
+        dawn_recharge,
+    })
+}
+
+fn dawn_formula(description: &str) -> Option<(u32, u32)> {
+    description.split(['.', '!', '?']).find_map(|sentence| {
+        if !sentence.contains("at dawn") {
+            return None;
+        }
+        let (_, recovery) = sentence
+            .split_once("regains ")
+            .or_else(|| sentence.split_once("regain "))?;
+        let (formula, _) = recovery
+            .split_once(" expended charges")
+            .or_else(|| recovery.split_once(" charges"))?;
+        if formula.trim() == "all" {
+            return Some((0, 0));
+        }
+        let (die, bonus) = match formula.split_once('+') {
+            Some((die, bonus)) => (die.trim(), bonus.trim().parse::<u32>().ok()?),
+            None => (formula.trim(), 0),
+        };
+        let sides: u32 = die.strip_prefix("1d")?.parse().ok()?;
+        (sides > 1 && sides.checked_add(bonus).is_some()).then_some((sides, bonus))
+    })
+}
+
+fn attunement(definition: Option<&ContentDefinition>) -> Option<String> {
+    let marker = definition?
+        .element
+        .children_named("setters")
+        .flat_map(|setters| setters.children_named("set"))
+        .find(|set| {
+            attr(set, "name") == Some("attunement")
+                && plain_text(&set.children)
+                    .trim()
+                    .eq_ignore_ascii_case("true")
+        })?;
+    Some(
+        match attr(marker, "addition").filter(|value| !value.trim().is_empty()) {
+            Some(addition) => format!("Requires attunement {addition}"),
+            None => "Requires attunement".into(),
+        },
+    )
+}
+
 fn words(text: &str) -> Vec<&str> {
     text.split(|ch: char| !ch.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dice_keep_their_flat_bonus() {
+        assert_eq!(
+            super::dice_in("You regain 2d4 + 2 hit points."),
+            ["2d4 + 2"]
+        );
+        assert_eq!(
+            super::dice_in("1d8+3 slashing, or 2d6 + 1d4, or 1d6 - 1 (1d4 + your modifier)"),
+            ["1d8+3", "2d6", "1d4", "1d6 - 1"]
+        );
+    }
 }

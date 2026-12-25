@@ -27,7 +27,8 @@ function setupQuickActions(groups, updateAction) {
   }
   for (const group of groups) {
     for (const source of group.querySelectorAll(".option-row[data-pin]")) {
-      if (!source.querySelector("[data-cast-spell], [data-use], [data-record-attack], [data-feature-use]")) continue;
+      if (source.querySelector("[data-feature-level-blocked]")) continue;
+      if (!source.querySelector("[data-cast-spell], [data-use], [data-record-attack], [data-feature-use], [data-charge-key]")) continue;
       const key = keyFor(source);
       if (!staticActions.has(key)) staticActions.set(key, {key, source, name: source.querySelector(".option-title").textContent});
     }
@@ -59,6 +60,7 @@ function setupQuickActions(groups, updateAction) {
     toggle.setAttribute("aria-label", (value ? "Show" : "Hide") + " Quick Actions");
     toggle.setAttribute("aria-expanded", String(!value));
     if (!value) sessionView.restoreScroll(items);
+    combatTools.placeStrike();
   }
   function setPinned(entry, pinned) {
     layoutPreferences.setQuickAction(entry, pinned);
@@ -95,12 +97,14 @@ function setupQuickActions(groups, updateAction) {
   function optionAction(entry, state) {
     const article = node("article");
     article.dataset.pin = entry.source.dataset.pin;
+    article.dataset.sheetEntry = entry.source.dataset.sheetEntry || "";
     const title = node("span", entry.name);
     title.className = "option-title visually-hidden";
     const badge = node("span");
     badge.dataset.optionBadge = "";
     badge.className = "status-chip";
     const tools = entry.source.querySelector(".option-execute").cloneNode(true);
+    tools.querySelector("[data-bind-charge]")?.remove();
     const source = entry.source.querySelector("[data-focus-spell]");
     article.append(title, tools, badge);
     if (source) article.append(source.cloneNode(true));
@@ -112,7 +116,7 @@ function setupQuickActions(groups, updateAction) {
       tools.title = "Set up tracking on this feature to use it.";
     }
     const verb = run.matches("[data-use]") ? "Use" : run.textContent;
-    run.textContent = verb + " " + entry.name;
+    run.textContent = run.matches("[data-record-attack]") ? run.getAttribute("aria-label") : verb + " " + entry.name;
     run.setAttribute("aria-label", run.textContent);
     if (tools.title) run.title = tools.title;
     const stack = tools.querySelector("[data-consumable]");
@@ -138,7 +142,11 @@ function setupQuickActions(groups, updateAction) {
         container.append(details);
       }
     } else if (entry.id) {
-      container.append(button(entry.name, () => companionControls.createCannon(entry.id)));
+      const create = button(entry.name, () => companionControls.createCannon(entry.id));
+      const reason = actionEconomy.reason(state, "owner", "action");
+      create.disabled = Boolean(reason);
+      if (reason) create.title = reason;
+      container.append(create);
     } else if (!entry.source) {
       const control = node("button", entry.name);
       control.disabled = true;
@@ -165,12 +173,13 @@ function setupQuickActions(groups, updateAction) {
     const signature = next.map((entry) => entry.outerHTML).join("");
     if (signature === lastRender) return;
     lastRender = signature;
-    toggle.hidden = next.length === 0;
+    byId("quick-actions").hidden = next.length === 0;
     const expanded = new Set([...items.querySelectorAll("details[open]")]
       .map((details) => details.closest("[data-quick-entry]").dataset.quickEntry));
     const focused = document.activeElement.closest("[data-quick-entry]");
     const focusedKey = focused?.dataset.quickEntry;
     const focusedRemove = document.activeElement.matches(".quick-remove");
+    const focusedText = document.activeElement.textContent;
     for (const entry of next) {
       const details = entry.querySelector("details");
       if (details) {
@@ -179,10 +188,14 @@ function setupQuickActions(groups, updateAction) {
       }
     }
     items.replaceChildren(...next);
+    // Put a strike follow-up back first, so focus can land on its next rider rather than on ×.
+    combatTools.placeStrike();
     sessionView.restoreScroll(items);
     if (focusedKey) {
-      const replacement = next.find((entry) => entry.dataset.quickEntry === focusedKey)
-        ?.querySelector(focusedRemove ? ".quick-remove" : "button:not(:disabled)");
+      const entry = next.find((entry) => entry.dataset.quickEntry === focusedKey);
+      const open = [...entry?.querySelectorAll("button:not(:disabled)") || []];
+      const replacement = focusedRemove ? entry?.querySelector(".quick-remove")
+        : open.find((control) => control.textContent === focusedText) || open[0];
       (replacement || byId("quick-manage")).focus({preventScroll: true});
     }
   }

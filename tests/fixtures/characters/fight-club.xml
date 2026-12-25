@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up bard in the layout Fight Club 5e exports. No rules text from any book. -->
+<pc version="5">
+<character><version>38</version><name>Tamsin Quill</name>
+<race><name>Gnome (Test)</name><speed>25</speed>
+<feat><name>Darkvision</name><text>You see 60 feet into the dark in this sample text.</text></feat>
+<feat><name>Sample Knack</name><text>A made-up trait.</text></feat>
+<feat><name>Size</name><text>Your size is Small.</text></feat>
+<mod><category>1</category><type>2</type><value>1</value></mod></race>
+<class><name>Bard</name><level>5</level><hd>2</hd>
+<proficiency>1</proficiency><proficiency>5</proficiency><proficiency>104</proficiency><proficiency>112</proficiency>
+<armor>light</armor><weapons>simple, rapiers, longswords</weapons><tools>three instruments of your choice</tools>
+<slots>3,4,3,2,0,0,0,0,0,0,</slots>
+<feat><name>Bardic Inspiration</name><text>Sample text: hand a friend a die.
+
+Source: Player's Handbook p. 53</text></feat>
+<feat><name>Bard College: College of Samples</name><text>You joined a made-up college.</text><optional>1</optional></feat>
+<feat><name>College of Samples: Sample Flourish</name><text>A made-up college feature.</text><optional>1</optional></feat>
+<feat><name>Bard College</name><text>Choose a college.</text></feat>
+<feat><name>Bardic Inspiration (d8)</name><text>The die grows.</text></feat>
+<feat><name>Expertise</name><text>Sample text.</text><mod><category>4</category><type>4</type></mod></feat>
+<feat><name>Jack of All Trades</name><text>Sample text.</text><mod><category>4</category><value>1</value></mod><mod><category>4</category><type>12</type><value>1</value></mod></feat>
+<autolevel><level>6</level><feat><name>Later Feature</name><text>Not yet.</text><mod><category>1</category><value>9</value></mod></feat></autolevel>
+<spellAbility>5</spellAbility>
+<spell><name>Vicious Mockery</name><school>4</school><time>1 action</time><range>60 feet</range><v>1</v><duration>Instantaneous</duration><text>Sample text: an insult that stings.</text></spell>
+<spell><name>Sample Shriek</name><school>5</school><level>2</level><ritual>1</ritual><time>1 action</time><range>Self (15-foot cone)</range><v>1</v><m>1</m><materials>a cracked bell</materials><duration>Concentration, up to 1 minute</duration><text>Each creature in the cone makes a Constitution saving throw.
+A second paragraph.
+
+Source: Book of Samples, p. 7</text></spell>
+</class>
+<background><name>Entertainer</name><align>Chaotic Good</align><ideals>Every table needs a song.</ideals>
+<feat><name>Description</name><text>Skipped.</text></feat>
+<feat><name>Feature: Sample Welcome</name><text>A made-up background feature.</text></feat>
+<proficiency>100</proficiency></background>
+<feat><name>Lucky</name><text>A made-up version of a feat.</text></feat>
+<attack><name>Sample Spark</name><type>3</type><attackBonus>0</attackBonus><damage>3d6</damage><damageType>13</damageType></attack>
+<tracker><label>Luck</label><resetType>2</resetType><value>1</value><formula>3</formula></tracker>
+<tracker><label>Bardic Inspiration (d8)</label><resetType>1</resetType><value>4</value><formula>4</formula></tracker>
+<tracker><label>Tavern Favors</label><resetType>2</resetType><value>2</value><formula>2</formula></tracker>
+<item><name>Leather Armor</name><detail>Light Armor</detail><type>1</type><slot>5</slot><ac>11</ac></item>
+<item><name>Plate Armor</name><detail>Heavy Armor</detail><type>1</type><ac>18</ac></item>
+<item><name>Rapier +1</name><detail>martial Weapon, Melee Weapon</detail><type>5</type><slot>2</slot><damage1H>1d8</damage1H><damageType>2</damageType><weaponProperty>1026</weaponProperty></item>
+<item><name>Greataxe</name><detail>martial Weapon, Melee Weapon</detail><type>5</type><damage1H>1d12</damage1H><damageType>3</damageType><weaponProperty>1280</weaponProperty></item>
+<item><name>Arrow</name><type>7</type><quantity>20</quantity></item>
+<item><name>Potion of Healing</name><quantity>2</quantity></item>
+<container><name>Backpack</name><weight>5.0</weight><item><name>Bedroll</name></item></container>
+<container><name>Coin Pouch</name><weight>1.0</weight><item><name>Gold (gp)</name><type>15</type><quantity>48</quantity></item><item><name>Copper (cp)</name><type>15</type><quantity>7</quantity></item></container>
+<container><name>Potions</name></container>
+<note><name>Languages</name><text>Common
+Gnomish</text></note>
+<note><name>Proficiencies List</name><text>Lute
+Disguise kit
+Simple Weapons</text></note>
+<abilities>10,16,13,12,8,18,</abilities><hpMax>33</hpMax><hpCurrent>12</hpCurrent>
+</character></pc>

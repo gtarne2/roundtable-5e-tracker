@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    aurora::{ImportError, ImportedCharacter, import_character_with_content},
+    aurora::{ImportError, ImportedCharacter},
     combat::CombatSheet,
     companion::CompanionRoster,
     companion::CompanionTurn,
@@ -347,5 +347,5 @@ fn load_character(
     content_paths: &[PathBuf],
 ) -> Result<ImportedCharacter, ImportError> {
     let paths: Vec<_> = content_paths.iter().map(PathBuf::as_path).collect();
-    import_character_with_content(save_path, &paths)
+    crate::import::import_file(save_path, &paths)
 }

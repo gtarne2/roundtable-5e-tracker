@@ -1,0 +1,101 @@
+# Build the Windows zip on every push to dev, so Grant can download the latest build without
+# a Rust toolchain. A zip holding one folder goes to the rolling "dev-build" pre-release (always the same link)
+# and to the run's Artifacts.
+name: Windows build
+
+on:
+  push:
+    branches: [dev]
+    paths-ignore: ["owlbear/**", "docs/**", "**.md"]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Third-party notices are current
+        run: python tools/build-third-party-notices.py --check
+      - name: Rules database is current
+        run: node tools/build-rules-db.cjs --check
+      - name: Daylight palette is current
+        run: node tools/build-light-palette.cjs --check
+      - name: Build the helpers
+        run: cargo build --release --locked --bins
+      - name: Build the launcher
+        shell: cmd
+        run: launcher\build.cmd
+      # The files sit in one folder and GitHub makes the only zip, so a download is opened once and nothing
+      # spills loose. It is uploaded before the slow tests: a build to try is ready while they still run.
+      - name: Gather the app into one folder
+        id: package
+        shell: pwsh
+        env:
+          # A pull request is built merged into dev; name it after the branch's own commit, which is the one people see.
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $folder = "target\dist\Roundtable 5e Tracker"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          foreach ($f in "Roundtable 5e Tracker.exe", "combat-sheet.exe", "aurora-party.exe", "SRD-5.1-NOTICES.txt", "SRD-5.2.1-NOTICES.txt", "SRD-RULES-NOTICES.txt", "THIRD-PARTY-NOTICES.txt", "LICENSE.txt") {
+            Copy-Item (Join-Path "target\release" $f) $folder -ErrorAction Stop
+          }
+          "short=$($env:COMMIT.Substring(0, 7))" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Roundtable-Windows-${{ steps.package.outputs.short }}
+          path: target/dist
+          if-no-files-found: error
+      - name: Rust tests
+        run: cargo test --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install browser test tools
+        shell: pwsh
+        run: |
+          npm install --prefix target/browser-tools --no-save --no-package-lock playwright@1.62.1
+          npx --prefix target/browser-tools playwright install chromium
+      - name: Rehearse player turns, saved fights and DM replies on Windows
+        shell: pwsh
+        run: |
+          $env:NODE_PATH = (Resolve-Path 'target/browser-tools/node_modules').Path
+          node tests/party-launcher.cjs --initiative
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/party-launcher.cjs --saved-fights
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/party-launcher.cjs --strike-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/party-launcher.cjs --strike-windows --fallback-writer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:AURORA_PARTY = (Resolve-Path 'target/release/aurora-party.exe').Path
+          node tests/phone.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/character-form.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/smart-tv.cjs
+      # Pull requests only check that the build works; pushes to dev publish it.
+      - name: Zip the folder for the release
+        if: github.event_name == 'push' || github.ref == 'refs/heads/dev'
+        shell: pwsh
+        run: Compress-Archive -Path "target\dist\Roundtable 5e Tracker" -DestinationPath "target\Roundtable-5e-Tracker-Windows.zip" -Force
+      - name: Publish the dev-build pre-release
+        if: github.event_name == 'push' || github.ref == 'refs/heads/dev'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${GITHUB_SHA::7}"
+          gh release delete dev-build --yes --cleanup-tag || true
+          gh release create dev-build target/Roundtable-5e-Tracker-Windows.zip \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Latest dev build ($short)" \
+            --notes "Windows build of dev at $short, made by GitHub Actions. Unzip and run Roundtable 5e Tracker.exe. Replaced on every push to dev."

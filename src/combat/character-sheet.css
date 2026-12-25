@@ -1,24 +1,21 @@
-#sheet-find { flex: none; margin-left: auto; color: var(--muted); }
-#encounter-status:not(:empty) + #sheet-find { margin-left: 0; }
 #sheet-find kbd { margin-left: 5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; }
-#sheet-find + .layout-trigger { margin-left: 0; }
 .gold-button:not(:disabled) { color: #211a10; background: var(--gold); border-color: var(--gold); font-weight: 650; }
 .gold-button:hover:not(:disabled) { background: #f8d894; }
 .sheet-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
-.sheet-heading h2 { font: bold 25px/1.2 Georgia, serif; color: var(--gold); }
+.sheet-heading h2 { font: bold 25px/1.2 var(--serif); color: var(--gold); }
 .character-reference { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .character-reference-side { display: grid; gap: 12px; }
 .reference-card {
   padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: var(--round);
-  background: linear-gradient(165deg, #182433, var(--well) 65%);
+  background: var(--surface);
 }
-.reference-card h3 { color: var(--gold); font: bold 19px/1.2 Georgia, serif; margin-bottom: 8px; }
+.reference-card h3 { color: var(--gold); font: bold 19px/1.2 var(--serif); margin-bottom: 8px; }
 .glance-skills, .glance-saves { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px 8px; }
 .glance-skills { grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr)); }
 .glance-saves { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
 :is(.glance-skills, .glance-saves, .glance-passives) button {
   width: 100%; display: flex; align-items: baseline; gap: 5px; padding: 3px 7px; text-align: left;
-  border-color: #2e4054; background: #141e2b;
+  border-color: var(--line); background: var(--panel);
 }
 :is(.glance-skills, .glance-saves) button > span:first-child { flex: 1; min-width: 0; }
 :is(.glance-skills, .glance-saves, .glance-passives) strong {
@@ -36,6 +33,17 @@
 .background-reference summary { font-weight: 650; cursor: pointer; }
 .background-reference p { white-space: pre-wrap; }
 .character-reference-links { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-block: 10px; }
+.character-abilities { margin-top: 12px; }
+.ability-score-heading, .ability-score-rolls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.ability-score-heading { justify-content: space-between; margin-bottom: 8px; }
+.ability-score-heading h3 { margin: 0; }
+.ability-score-rolls strong { color: var(--gold); }
+.ability-score-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); gap: 5px; list-style: none; margin: 0; padding: 0; }
+.ability-score-list button { display: grid; gap: 1px; width: 100%; padding: 4px; }
+.ability-score-list b { color: var(--gold); font-size: 18px; font-variant-numeric: tabular-nums; }
+.ability-score-list small { color: var(--muted); margin-left: 7px; }
+.journal-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.journal-columns > div { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--round); background: var(--well); }
 #skills-dock .reference-card { border: none; background: transparent; padding: 0; }
 #toggle-skills-dock[aria-pressed="true"], .feature-tabs [aria-pressed="true"] { border-color: #9a7a48; background: #392f26; color: var(--gold); }
 #encounter-resources .moxie-pool { border-color: #8b6a40; background: #292326; }
@@ -58,7 +66,7 @@
 .feature-row h3 button { font-size: 15px; font-weight: 700; }
 .feature-chips { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
 .feature-chip { font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
-.feature-timing { color: #cfdef1; background: #1b2939; }
+.feature-timing { color: #e5dbcd; background: var(--raised); }
 .feature-cost { color: var(--gold); border-color: #806440; background: #3c2d21; }
 .feature-recovery { color: var(--teal); border-color: #416b61; background: #192f30; }
 .feature-summary { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -71,9 +79,20 @@
 .reference-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; margin-top: 8px; }
 .reference-links > button { font-size: 13px; }
 .reference-note { white-space: pre-wrap; overflow-wrap: anywhere; }
-.reference-links .reference-note { flex-basis: 100%; padding: 5px 7px; border-left: 2px solid #547086; background: var(--well); }
+.reference-links .reference-note { flex-basis: 100%; padding: 5px 7px; border-left: 2px solid #706c65; background: var(--well); }
 .reference-meta { color: var(--gold); margin-block: 7px; }
 #inventory-content summary { cursor: pointer; }
+.inventory-currency {
+  min-width: 0; margin: 0 0 12px; padding: 10px 12px 12px; border: 1px solid var(--line);
+  border-radius: var(--round); background: var(--well);
+}
+.inventory-currency legend { padding-inline: 4px; color: var(--gold); font-weight: 650; }
+.currency-balances, .currency-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.currency-balances label { display: grid; gap: 4px; font-weight: 650; }
+.currency-balances input { width: 12ch; }
+.currency-save { margin-top: 10px; }
+#currency-save-status { color: var(--muted); font-size: 12px; }
+#currency-save-status:empty { display: none; }
 
 #sheet-reference, #feature-group-editor { width: min(94vw, 760px); }
 #sheet-reference-query { width: 100%; }
@@ -95,11 +114,123 @@
 #group-included li span { flex: 1; min-width: 0; }
 #group-included button { padding: 1px 5px; }
 #group-available button { width: 100%; text-align: left; margin-bottom: 3px; }
+.journal-entries { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+#journal-entries { display: grid; gap: 7px; margin-top: 8px; }
+.journal-entry { display: flex; align-items: start; flex-wrap: wrap; gap: 4px 8px; border: 1px solid var(--line); border-radius: var(--round); padding: 8px; }
+.journal-entry h3 { margin-right: auto; }
+.journal-entry time { color: var(--muted); }
+.journal-entry p { flex-basis: 100%; white-space: pre-wrap; }
 @media (max-width: 1200px) { #sheet-find kbd { display: none; } }
 @media (max-width: 760px) {
-  .character-reference, .group-editor-columns { grid-template-columns: minmax(0, 1fr); }
+  .character-reference, .group-editor-columns, .journal-columns { grid-template-columns: minmax(0, 1fr); }
   .feature-row { grid-template-columns: minmax(0, 1fr); }
   .feature-controls { justify-items: start; }
   .feature-availability { text-align: left; }
   .command-bar { flex-wrap: wrap; }
 }
+
+/* Visual refresh (2026-11): reference pages share the dashboard's card look. */
+.sheet-heading h2, .reference-card h3 { font-family: var(--serif); letter-spacing: .2px; }
+.reference-card { border-radius: 3px; background: var(--surface); }
+:is(.glance-skills, .glance-saves, .glance-passives) button { transition: border-color .12s, background-color .12s; }
+:is(.glance-skills, .glance-saves, .glance-passives) button:hover:not(:disabled) { border-color: #8d6f45; background: #2a2620; }
+.ability-score-list button { padding: 8px 4px; border-radius: 3px; background: var(--surface); }
+.ability-score-list button:hover:not(:disabled) { border-color: #8d6f45; }
+.ability-score-list b { font-family: var(--serif); font-size: 22px; }
+.feature-list > * { border-left: 3px solid #8d6f45 !important; transition: border-color .12s; }
+.feature-list > *:hover { border-color: #b48d55 !important; }
+.journal-columns > div { border-radius: 3px; background: var(--surface); }
+@media (prefers-reduced-motion: reduce) { .feature-list > *, .ability-score-list button { transition: none; } }
+
+/* R117: Character page trackers, abilities with saves, and clearer skill marks. */
+.character-trackers { display: grid; gap: 8px; }
+.character-trackers:empty { display: none; }
+.tracker-card { display: grid; grid-template-columns: auto 1fr; align-items: center; align-content: start; gap: 4px 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 3px;
+  background: var(--surface); }
+.tracker-card h3 { margin: 0; color: var(--muted); font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: .055em; }
+.tracker-card > :not(h3) { grid-column: 2; }
+.tracker-card > h3 { grid-row: 1; min-width: 7.5em; }
+.tracker-card > .tracker-note { grid-column: 1 / -1; }
+.tracker-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.35; text-wrap: pretty; }
+.tracker-toggle { display: inline-flex; align-items: center; gap: 8px; justify-self: start; padding: 5px 12px 5px 8px; border-radius: 3px; font-weight: 650; }
+.tracker-star { font-size: 20px; line-height: 1; color: var(--muted); transition: color .15s, transform .15s; }
+.tracker-toggle[aria-pressed="true"] { border-color: var(--gold); background: #3a2f1c; color: var(--gold); }
+.tracker-toggle[aria-pressed="true"] .tracker-star { color: var(--gold); transform: scale(1.12); }
+.tracker-stepper { display: inline-flex; align-items: center; gap: 4px; }
+.tracker-stepper button { width: 30px; height: 30px; padding: 0; font-size: 17px; line-height: 1; }
+.tracker-stepper strong { min-width: 2ch; text-align: center; font: 700 22px/1 var(--serif); font-variant-numeric: tabular-nums; }
+.tracker-exhaustion:not([data-level="0"]) { border-color: #6e4e51; }
+.tracker-exhaustion:not([data-level="0"]) .tracker-stepper strong { color: #fac9c7; }
+.tracker-resistances { margin-top: 8px; }
+.tracker-resist-list { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+.tracker-resist-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(8em, 1fr)); gap: 4px 10px; }
+.tracker-card > .tracker-resist-types { grid-column: 1 / -1; }
+.tracker-resist-types label { margin: 0; font-size: 13px; }
+.tracker-dice { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.tracker-die { display: inline-flex; align-items: center; gap: 6px; }
+.tracker-die-size { color: var(--gold); font-weight: 700; }
+.tracker-die small { color: var(--muted); }
+.tracker-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.tracker-chips[hidden] { display: none; }
+.tracker-chip { padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+button.tracker-chip { min-height: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
+.tracker-chip.is-inspired { color: var(--gold); border-color: #8d6f45; background: #2e261a; }
+.tracker-chip.is-exhausted { color: #fac9c7; border-color: #6e4e51; background: #2c1f21; }
+.tracker-rest { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--well); }
+.tracker-rest p { margin: 0; }
+.tracker-rest-title { font-weight: 650; }
+.tracker-rest-dice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.tracker-rest-dice input { width: 4em; }
+.tracker-rest-dice small, .tracker-rest-result { color: var(--muted); font-size: 13px; }
+
+.character-abilities { margin: 0 0 12px; }
+.ability-score-list li { display: grid; gap: 4px; }
+.ability-score-list .ability-save { display: flex; align-items: baseline; justify-content: center; gap: 5px; padding: 3px 6px; border-radius: 3px;
+  background: var(--panel); font-size: 13px; }
+.ability-score-list .ability-save > span:first-child { color: var(--muted); }
+.ability-score-list .ability-save strong { color: var(--gold); font-variant-numeric: tabular-nums; }
+.ability-score-list .ability-save.is-trained { border-color: #48766c; }
+.ability-score-list .ability-save.is-trained > span:first-child { color: var(--teal); }
+
+.glance-skills button.is-trained { border-color: #48766c; background: #182a2c; }
+.glance-skills button.is-trained > span:first-child { font-weight: 650; }
+.glance-skills button.is-expert { border-color: var(--teal); }
+.glance-skills .glance-training { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .tracker-star { transition: none; } }
+
+/* Between fights the top bar keeps only name, HP and AC, so the page below gets the room. */
+body[data-fight="off"]:not([data-session-page="combat"]) .overview > .saves-card,
+body[data-fight="off"]:not([data-session-page="combat"]):not(.is-concentrating) .overview > #concentration { display: none; }
+body.is-concentrating[data-fight="off"]:not([data-session-page="combat"]) .overview { grid-template-areas: "identity vitals focus undo" "resources resources resources resources"; }
+@media (min-width: 1080px) {
+  body[data-fight="off"]:not([data-session-page="combat"]) .overview {
+    grid-template-columns: minmax(150px, 260px) minmax(335px, 400px) minmax(0, 1fr) minmax(max-content, auto);
+    grid-template-areas: "identity vitals resources undo";
+    align-items: center;
+    padding-block: 6px;
+  }
+  body[data-fight="off"]:not([data-session-page="combat"]):not(.is-concentrating) .overview > .resource-strip { border-top: 0; padding-top: 0; }
+  body[data-fight="off"]:not([data-session-page="combat"]) .overview #encounter-resources { flex-wrap: wrap; overflow-x: hidden; }
+  body[data-fight="off"]:not([data-session-page="combat"]) .overview #encounter-resources li { flex: 0 1 auto; }
+  body[data-fight="off"]:not([data-session-page="combat"]) .overview .identity-portrait { width: 40px; height: 40px; }
+  body[data-fight="off"]:not([data-session-page="combat"]) .overview .identity h1 { font-size: 20px; }
+  body[data-fight="off"]:not([data-session-page="combat"]) .overview .stat-card { padding-block: 3px; }
+  body[data-fight="off"]:not([data-session-page="combat"]) .overview .health-actions { margin-top: 2px; }
+}
+
+/* R117: a roll's breakdown beside the skill or save that was clicked. */
+.roll-popover { position: fixed; z-index: 40; display: grid; gap: 6px; width: min(300px, calc(100vw - 16px)); padding: 10px 12px;
+  border: 1px solid #8d6f45; border-radius: 3px; background: var(--surface); box-shadow: 0 10px 28px rgb(0 0 0 / .45); }
+.roll-popover[hidden] { display: none; }
+.roll-popover-title { display: flex; justify-content: space-between; gap: 10px; margin: 0; font-weight: 650; }
+.roll-popover-title strong { color: var(--gold); font-size: 18px; font-variant-numeric: tabular-nums; }
+.roll-popover dl { display: grid; gap: 2px; margin: 0; }
+.roll-popover dl > div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.roll-popover dt { color: var(--muted); }
+.roll-popover dd { margin: 0; font-variant-numeric: tabular-nums; }
+.roll-popover p { margin: 0; font-size: 13px; }
+.roll-popover > button { justify-self: start; }
+
+/* R118: the HP Undo takes its own line under the amount box and HP buttons. */
+.hp-quick { flex-wrap: wrap; }
+.hp-quick > .hp-undo { flex: 1 0 100%; margin-top: 0; text-align: center; }
