@@ -1,0 +1,182 @@
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const post = (path, body) => fetch(path, { method: 'POST', body: body instanceof ArrayBuffer ? body : JSON.stringify(body ?? {}) }).then(r => r.json());
+
+const HP = 40;
+let fight = JSON.parse(localStorage.getItem('voice-fight') || 'null') || { party: ['Eggwig', 'Kharax'], enemies: ['Goblin 1', 'Goblin 2', 'Goblin 3', 'Bugbear'] };
+let rows = [], now = 0, turns = [], log = [], view = null, listening = false, drawn = '', touched = 0;
+
+// ---- The fight ----
+function start() {
+  const { party, enemies } = fight;
+  rows = [];
+  for (let i = 0; i < Math.max(party.length, enemies.length); i++) {
+    if (party[i]) rows.push({ name: party[i], hero: true });
+    if (enemies[i]) rows.push({ name: enemies[i], hp: HP });
+  }
+  now = 0; log = []; turns = [];
+  begin();
+  $('party').value = party.join(', ');
+  $('enemies').value = enemies.join(', ');
+  post('/fight', { names: [...party, ...enemies] });
+  draw();
+}
+// Words belong to a turn by when they were said, so pressing Next turn early loses nothing.
+function begin() { turns.push({ who: rows[now], from: view ? view.clock : 0, to: Infinity, choices: [], seen: new Map() }); }
+function next() {
+  turns.at(-1).to = view ? view.clock : 0;
+  do now = (now + 1) % rows.length; while (!rows[now].hero && rows[now].hp <= 0);
+  begin(); draw();
+}
+
+// ---- From words to guesses ----
+function said(turn) {
+  let text = '', last = null;
+  for (const [from, to, word] of view?.words || []) {
+    if (from < turn.from || from >= turn.to) continue;
+    // A pause ends a phrase, unless it falls inside "sixteen ... damage".
+    if (last !== null) text += from - last > 1 && !/[.,?!]$/.test(text) && !/^damage/i.test(word) ? '; ' : ' ';
+    text += word; last = to;
+  }
+  return { text, last };
+}
+const sum = hit => hit.parts.reduce((n, p) => n + p.amount, 0);
+const words = hit => hit.parts.map(p => p.amount + (p.type ? ' ' + p.type : '')).join(' and ');
+
+function guesses() {
+  const out = [];
+  turns.slice(-3).forEach(turn => {
+    if (!turn.who.hero) return;
+    const { text, last } = said(turn);
+    const settled = view && last !== null && view.heard - last > 1.1;
+    const enemies = rows.filter(r => !r.hero);
+    const hits = tableTalk.read(text, enemies, fight.party, settled);
+    // Pair what the DM already answered with the hits still heard; a changed amount is a correction.
+    const open = [...hits], answered = [];
+    for (const choice of turn.choices) {
+      const same = open.findIndex(h => sum(h) === choice.amount);
+      if (same >= 0) open.splice(same, 1); else answered.push(choice);
+    }
+    for (const hit of open) {
+      const order = hits.indexOf(hit);
+      const was = answered.find(c => c.order === order && c.dealt);
+      const key = order + ':' + words(hit);
+      if (!turn.seen.has(key)) turn.seen.set(key, last === null ? 0 : Math.max(0, view.arrived - view.clockAt - last));
+      out.push({ turn, hit, order, was, key, delay: turn.seen.get(key) });
+    }
+  });
+  return out;
+}
+function deal(guess, enemy) {
+  const amount = sum(guess.hit);
+  if (guess.was) {
+    guess.was.entry.enemy.hp += guess.was.amount;
+    log = log.filter(e => e !== guess.was.entry);
+    guess.turn.choices = guess.turn.choices.filter(c => c !== guess.was);
+  }
+  enemy.hp -= amount;
+  const entry = { by: guess.turn.who.name, text: `${words(guess.hit)} to ${enemy.name}`, enemy, amount, delay: guess.delay };
+  log.unshift(entry);
+  guess.turn.choices.push({ order: guess.order, amount, dealt: true, entry });
+  draw();
+}
+function dismiss(guess) { guess.turn.choices.push({ order: guess.order, amount: sum(guess.hit), dealt: false }); draw(); }
+
+// ---- Drawing ----
+function draw() {
+  $('turns').replaceChildren(...rows.map((r, i) => el('li', { className: (i === now ? 'now ' : '') + (!r.hero && r.hp <= 0 ? 'down' : '') },
+    el('b', { textContent: r.name }), el('span', { className: 'hp', textContent: r.hero ? 'player' : `${Math.max(0, r.hp)} / ${HP} HP` }))));
+  $('log').replaceChildren(...log.map(e => el('li', {}, el('span', { textContent: `${e.by}: ${e.text}` }),
+    el('span', { className: 'empty', textContent: `${e.delay.toFixed(1)} s` }),
+    el('button', { textContent: 'Undo', onclick: () => { e.enemy.hp += e.amount; log = log.filter(x => x !== e); draw(); } }))));
+  if (!log.length) $('log').append(el('li', { className: 'empty', textContent: 'Nothing yet.' }));
+  hear(true);
+}
+function hear(force) {
+  const turn = turns.at(-1), { text } = said(turn);
+  $('heard').replaceChildren(text || el('span', { className: 'empty', textContent: listening ? 'Listening…' : 'Press Start listening, then talk the way you do at the table.' }));
+  const list = guesses();
+  const shape = JSON.stringify(list.map(g => [g.key, g.turn.who.name, g.hit.targets.map(t => t.name), !!g.was]));
+  if (!force && shape === drawn) return;
+  drawn = shape; touched = performance.now();
+  // A guess that changed under the pointer waits a moment before it can be pressed.
+  const press = act => () => { if (performance.now() - touched > 250) act(); };
+  $('guesses').replaceChildren(...list.map(g => {
+    const alive = rows.filter(r => !r.hero && r.hp > 0), one = g.hit.targets.length === 1 ? g.hit.targets[0] : null;
+    const choices = one ? [] : (g.hit.targets.length ? g.hit.targets.filter(t => t.hp > 0) : alive);
+    const say = one ? `${g.was ? 'Make that ' : ''}${words(g.hit)} to ${one.name}?` : `${words(g.hit)} to which enemy?`;
+    const row = el('div', { className: 'row' });
+    if (one) row.append(el('button', { className: 'main', textContent: g.was ? 'Change it' : 'Deal it', onclick: press(() => deal(g, one)) }));
+    for (const c of choices) row.append(el('button', { textContent: c.name, onclick: press(() => deal(g, c)) }));
+    row.append(el('button', { textContent: 'No', onclick: press(() => dismiss(g)) }));
+    return el('div', { className: 'guess' }, el('p', { textContent: say }), row,
+      el('p', { className: 'delay', textContent: `${g.turn.who.name}'s turn. Shown ${g.delay.toFixed(1)} seconds after it was said.` }));
+  }));
+  if (!list.length) $('guesses').append(el('p', { className: 'empty', textContent: turn.who.hero ? `It's ${turn.who.name}'s turn. Say who you attack, then the roll and the damage.` : `It's ${turn.who.name}'s turn. Damage to players is ignored, so press Next turn when you're ready.` }));
+}
+
+// ---- Microphone ----
+let queue = [], sending = false, base = 0, stop = null;
+function send() {
+  if (sending || !queue.length) return;
+  sending = true;
+  const chunk = queue.splice(0), size = chunk.reduce((n, c) => n + c.length, 0), all = new Int16Array(size);
+  let at = 0;
+  for (const c of chunk) { all.set(c, at); at += c.length; }
+  const since = Math.max(0, (turns.at(-3)?.from ?? 0));
+  post('/audio?since=' + since, all.buffer).then(v => {
+    if (v.error) return;
+    // clockAt turns a moment in the recording into this page's own clock, for the delay.
+    view = { ...v, arrived: performance.now() / 1000, clockAt: base };
+    if (v.status === 'loading') notice('Learning the names. This takes a few seconds.');
+    else if (v.status !== 'ready') notice(v.status);
+    else notice('Listening. Nothing you say leaves this computer.');
+    hear(false);
+  }).catch(() => notice('The black window was closed. Start the test again.')).finally(() => { sending = false; if (queue.length) send(); });
+}
+async function listen() {
+  if (stop) { stop(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
+  catch (e) { notice(e.name === 'NotFoundError' ? 'No microphone was found. Plug one in and press Start listening.' : 'The browser may not use the microphone. Allow it next to the address bar, then press Start listening.'); return; }
+  const audio = new AudioContext({ sampleRate: 16000 });
+  await audio.audioWorklet.addModule('microphone.js');
+  const node = new AudioWorkletNode(audio, 'microphone');
+  let total = view ? view.clock * 16000 : 0;
+  node.port.onmessage = ({ data }) => {
+    let peak = 0;
+    for (const part of data) {
+      const out = new Int16Array(part.length);
+      for (let i = 0; i < part.length; i++) { const x = Math.max(-1, Math.min(1, part[i])); out[i] = x * 32767; peak = Math.max(peak, Math.abs(x)); }
+      queue.push(out); total += out.length;
+    }
+    base = performance.now() / 1000 - total / 16000;
+    $('level').firstElementChild.style.width = Math.min(100, peak * 140) + '%';
+    send();
+  };
+  audio.createMediaStreamSource(stream).connect(node);
+  listening = true; $('listen').textContent = 'Stop listening'; $('save').disabled = false; hear(true);
+  stop = () => { stream.getTracks().forEach(t => t.stop()); audio.close(); stop = null; listening = false; $('listen').textContent = 'Start listening'; $('level').firstElementChild.style.width = 0; notice('Stopped.'); hear(true); };
+}
+
+const notice = text => { if ($('notice').textContent !== text) $('notice').textContent = text; };
+async function prepare() {
+  const { setup } = await post('/state').catch(() => ({ setup: { step: 'gone' } }));
+  if (setup.step === 'ready') { $('listen').disabled = false; notice('Ready. Press Start listening and allow the microphone.'); return; }
+  const mb = n => Math.round(n / 1e6);
+  if (setup.step === 'downloading') $('notice').replaceChildren(`Downloading the free speech recognizer, this first time only: ${mb(setup.done)} of ${mb(setup.total)} MB`, el('progress', { max: setup.total, value: setup.done }));
+  else if (setup.step === 'unpacking') notice('Unpacking the speech recognizer. This can take a minute or two.');
+  else if (setup.step === 'failed') { notice('The speech recognizer could not be fetched: ' + setup.error); return; }
+  else if (setup.step === 'gone') notice('The black window was closed. Start the test again.');
+  setTimeout(prepare, 500);
+}
+
+const list = text => [...new Set(text.split(',').map(s => s.trim()).filter(Boolean))];
+$('next').onclick = next;
+$('reset').onclick = start;
+$('listen').onclick = listen;
+$('use').onclick = () => { const party = list($('party').value), enemies = list($('enemies').value); if (!party.length || !enemies.length) return; fight = { party, enemies }; localStorage.setItem('voice-fight', JSON.stringify(fight)); start(); };
+$('save').onclick = async () => { const r = await post('/save', { fight, turns: turns.map(t => ({ who: t.who.name, from: t.from, to: t.to === Infinity ? null : t.to })), dealt: log.map(e => ({ by: e.by, text: e.text, delay: e.delay })) }).catch(() => ({})); notice(r.saved ? 'Saved as ' + r.saved : 'Not saved.'); };
+post('/restart').catch(() => {});
+start();
+prepare();
