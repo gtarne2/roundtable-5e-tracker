@@ -823,3 +823,21 @@ fn the_combat_view_says_when_a_map_is_linked() {
     service.saw_map(room);
     assert!(linked(&service));
 }
+
+#[test]
+fn players_get_the_owlbear_room_to_open() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    room_with_wolves(&mut service, room);
+    let map = |service: &RoomService| {
+        service.poll(PLAYER, room, 0).unwrap().combat.unwrap()["map_room"].clone()
+    };
+    assert_eq!(map(&service), json!(null));
+    // Only an ID is passed on: the sheet puts it in a link.
+    for bad in ["", "../evil", "a?b", "a b", &"x".repeat(65)] {
+        service.set_map_room(room, bad);
+        assert_eq!(map(&service), json!(null), "{bad}");
+    }
+    service.set_map_room(room, "vmy8_kvFGl-XV");
+    assert_eq!(map(&service), json!("vmy8_kvFGl-XV"));
+}
