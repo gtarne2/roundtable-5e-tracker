@@ -5,6 +5,7 @@
   <div id="party-encounter" class="party-encounter" hidden>
     <p class="party-encounter-title"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg><strong>Party encounter</strong><span id="party-encounter-who"></span></p>
     <p id="party-encounter-note" role="status"></p>
+    <dl id="up-next-notes" class="up-next-notes" hidden></dl>
     <form id="party-join-form" class="party-join" hidden>
       <label>Your initiative <input name="score" type="number" min="-2147483648" max="2147483647" required></label>
       <button type="button" id="party-join-roll" title="Roll a d20 plus your initiative modifier">Roll</button>
@@ -127,7 +128,7 @@
           <form class="focus-form" id="encounter-resource-form">
             <label>Resource name <input name="name" maxlength="80" required></label>
             <label>Maximum uses <input name="capacity" type="number" min="1" max="4294967295" required></label>
-            <label>Recovers on <select name="recovery"><option value="">Manual reset</option><option value="short">Short or long rest</option><option value="long">Long rest</option><option value="dawn">Dawn</option></select></label>
+            <label>Recovers on <select name="recovery"><option value="">Manual reset</option><option value="short">Short or long rest</option><option value="long">Long rest</option><option value="one">One on a short rest, all on a long rest</option><option value="dawn">Dawn</option></select></label>
             <button id="save-resource">Add resource</button>
             <button type="button" id="remove-resource" class="danger-outline" hidden>Remove resource</button>
           </form>

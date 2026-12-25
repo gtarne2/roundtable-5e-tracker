@@ -38,6 +38,9 @@ pub(super) struct Room {
     pub encounter: Option<SharedRound>,
     #[serde(default)]
     pub fight: super::initiative::Fight,
+    /// R230: the house rules the DM chose. `None` until a dashboard has sent some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rules: Option<TableRules>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -127,6 +130,7 @@ impl Room {
             announcements: vec![],
             encounter: None,
             fight: super::initiative::Fight::new(),
+            rules: None,
             ended_grants: Default::default(),
         };
         let change = room.admit(Principal::LocalHost, name)?;
@@ -175,6 +179,9 @@ impl Room {
 
     pub fn combat(&self, id: Uuid, dm: bool) -> serde_json::Value {
         let mut combat = self.fight.view(id, dm);
+        if let Some(rules) = &self.rules {
+            combat["rules"] = serde_json::json!(rules);
+        }
         if dm {
             combat["damage"] = serde_json::json!(&self.damage);
             combat["damage_rolls"] = serde_json::json!(&self.damage_rolls);
@@ -335,8 +342,8 @@ impl Room {
                     self.fight
                         .log_damage_offer(*recipient, amount.get(), source, offer_id);
                     if source == "DM" {
-                        let from = self.fight.typed_damage_from(*recipient);
-                        self.credit(&mut change, from, None);
+                        let credit = self.fight.typed_damage_from(*recipient);
+                        self.credit(&mut change, credit);
                     }
                 }
                 // R173: the DM can take either back.
@@ -472,7 +479,7 @@ impl Room {
                         member,
                         amount,
                         source,
-                        from,
+                        credit,
                     } in offers
                     {
                         let source: String = source.chars().take(120).collect();
@@ -485,7 +492,7 @@ impl Room {
                         if let Ok(mut sent) =
                             self.send(sender, member, action_id, &source, Effect::Damage(amount))
                         {
-                            self.credit(&mut sent, from, None);
+                            self.credit(&mut sent, credit);
                             change.deliveries.extend(sent.deliveries);
                             if let (Some(hp), Receipt::Offer { offer_id, .. }) =
                                 (&mut kept, sent.receipt)
@@ -538,6 +545,8 @@ impl Room {
                 } else {
                     Default::default()
                 };
+                self.fight.roll_each_round =
+                    (self.rules.as_ref()).is_some_and(|rules| rules.is("initiative", "round"));
                 change.deliveries.extend(self.fight.edit(
                     id,
                     &self.members[&id].name,
@@ -567,6 +576,14 @@ impl Room {
                 current.resolution = Resolution::Answered;
                 change.window_changed(dm, id);
                 self.fight.revised();
+            }
+            SetRules { rules }
+                if principal == Principal::LocalHost && self.mode == HostMode::Dm =>
+            {
+                if !rules.valid() {
+                    return Err(Rejection::InvalidInput);
+                }
+                self.rules = Some(rules.clone());
             }
             SetRound {
                 encounter_id,
@@ -787,8 +804,8 @@ impl Room {
                 let Receipt::Offer { offer_id, .. } = change.receipt else {
                     unreachable!()
                 };
-                let hit = self.fight.strike_words(action_id, strike_id);
-                self.credit(&mut change, None, hit);
+                let credit = self.fight.strike_credit(action_id, strike_id, amount);
+                self.credit(&mut change, credit);
                 self.fight
                     .log_strike_damage(action_id, strike_id, amount, offer_id);
                 if let Some(member) = recipient {
@@ -856,12 +873,15 @@ impl Room {
     }
 
     /// Say on a fresh offer who the damage came from (R169).
-    fn credit(&mut self, change: &mut Change, from: Option<String>, hit: Option<String>) {
+    fn credit(&mut self, change: &mut Change, credit: Credit) {
         if let Receipt::Offer { offer_id, .. } = change.receipt
             && let Some(offer) = self.offers.get_mut(&offer_id)
         {
-            offer.from = from;
-            offer.hit = hit;
+            offer.from = credit.from;
+            offer.hit = credit.hit;
+            offer.by = credit.by;
+            offer.melee = credit.melee;
+            offer.types = credit.types;
             // The events were written before these words were known.
             change.deliveries.retain(
                 |(_, event)| !matches!(event, Event::OfferChanged { offer } if offer.offer_id == offer_id),
@@ -880,11 +900,14 @@ impl Room {
     ) -> Result<Change, Rejection> {
         if !valid_label(source)
             || matches!(effect, Effect::Buff(buff) if !buff.valid())
-            || (matches!(effect, Effect::Rest(_) | Effect::Inspiration)
-                && !self
-                    .members
-                    .get(&sender)
-                    .is_some_and(|m| m.principal == Principal::LocalHost))
+            || matches!(effect, Effect::Time(seconds) if seconds.get() > MAX_TIME)
+            || (matches!(
+                effect,
+                Effect::Rest(_) | Effect::Inspiration | Effect::Time(_)
+            ) && !self
+                .members
+                .get(&sender)
+                .is_some_and(|m| m.principal == Principal::LocalHost))
             || recipient == sender
             || (self.mode == HostMode::Dm
                 && self
@@ -923,6 +946,9 @@ impl Room {
             status,
             from: None,
             hit: None,
+            by: None,
+            melee: None,
+            types: vec![],
         };
         let mut change = Change::new(Receipt::Offer { offer_id, status });
         change.addressed(&offer);

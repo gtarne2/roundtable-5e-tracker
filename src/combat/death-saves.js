@@ -32,11 +32,12 @@ const deathSaves = (() => {
     if (health?.current !== 0) return false;
     const marks = saves(state);
     if (marks.stable || marks.dead) return false;
+    delete marks.close;
     if (result === 20) {
       state.progress.hp = {...health, current: 1, temporary: health.temporary || 0};
       delete state.progress.deathSaves;
       previewEncounter.log(state, "healing", `Death save · natural 20 · ${owner} is back up with 1 HP`);
-      status.textContent = "Natural 20: back up with 1 HP.";
+      status.textContent = "Natural 20: back up with 1 HP." + characterTrackers.revived(state);
       return "a natural 20 death save";
     }
     let outcome;
@@ -70,6 +71,7 @@ const deathSaves = (() => {
     const marks = saves(state);
     if (marks.dead) return "";
     delete marks.stable;
+    delete marks.close;
     if (max > 0 && through >= max) {
       Object.assign(marks, {failures: 3, dead: true});
       previewEncounter.log(state, "damage", "Instant death · damage at 0 HP reached the HP maximum");
@@ -77,8 +79,21 @@ const deathSaves = (() => {
     }
     marks.failures += 1;
     const end = settle(marks);
+    // R181: you're Unconscious, so a hit from within 5 feet is a critical hit: two failures.
+    // The sheet can't see where the attacker stood, so one button asks.
+    if (marks.dead) delete marks.close; else marks.close = true;
     previewEncounter.log(state, "save", "Death save failure from damage at 0 HP" + end);
-    return " Death save failure from damage at 0 HP" + end + ". A critical hit counts as two: press Failure again.";
+    return " Death save failure from damage at 0 HP" + end + "." + (marks.dead ? "" : " An attack from within 5 ft, or a critical hit, makes it two.");
+  }
+  function close(state) {
+    const marks = saves(state);
+    if (!dying(state) || !marks.close || marks.dead) return false;
+    delete marks.close;
+    marks.failures += 1;
+    const end = settle(marks);
+    previewEncounter.log(state, "save", "Second death save failure: hit from within 5 ft" + end);
+    status.textContent = "Two failures from that hit" + end + ".";
+    return "the second failure";
   }
 
   function stabilize(state) {
@@ -86,6 +101,7 @@ const deathSaves = (() => {
     const marks = saves(state);
     if (marks.stable || marks.dead) return false;
     marks.stable = true;
+    delete marks.close;
     previewEncounter.log(state, "save", owner + " is stable at 0 HP");
     status.textContent = "Stable at 0 HP.";
     return "stabilizing";
@@ -111,6 +127,7 @@ const deathSaves = (() => {
       box.querySelector("[data-death-marks=failure]").setAttribute("aria-label", marks.failures + " of 3 failures");
       const open = !marks.dead && !marks.stable;
       box.querySelector(".death-save-actions").hidden = !open;
+      box.querySelector("[data-death-save=close]").hidden = !open || !state.progress?.deathSaves?.close;
       box.querySelector("[data-death-save=stable]").hidden = !open;
       box.querySelector("[data-death-save-form]").hidden = !open || assist;
       box.querySelector("[data-death-save=roll]").hidden = !open || !assist;
@@ -130,6 +147,7 @@ const deathSaves = (() => {
       const roll = 1 + crypto.getRandomValues(new Uint32Array(1))[0] % 20;
       act((state) => record(state, roll));
     } else if (kind === "stable") act(stabilize);
+    else if (kind === "close") act(close);
     else act((state) => record(state, kind));
   });
   document.addEventListener("submit", (event) => {

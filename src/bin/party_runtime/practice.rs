@@ -128,7 +128,7 @@ impl Health {
                 self.inspiration = inspiration;
             }
             Effect::Inspiration => self.inspiration = true,
-            Effect::Grant(_) | Effect::Buff(_) => {}
+            Effect::Grant(_) | Effect::Buff(_) | Effect::Time(_) => {}
         }
     }
 }
@@ -251,6 +251,7 @@ impl Practice {
             let look = TokenLook {
                 class: player.hero.class.clone(),
                 portrait: None,
+                aura: None,
             };
             player.ask(lan::Request::Token { look }).await?;
         }
@@ -507,6 +508,12 @@ impl Player {
                 dead: failures >= 3,
             }),
             inspiration: health.inspiration,
+            passive_perception: hero
+                .details
+                .skills
+                .get("Perception")
+                .map(|bonus| 10 + bonus),
+            saves: hero.details.saves.clone(),
             ..Vitals::default()
         };
         self.ask(lan::Request::Publish {

@@ -306,6 +306,19 @@ fn timed_enemy_conditions_count_down_by_turn() {
         json!({"kind":"advance","amount":1,"rounds":true}),
     );
     assert_eq!(remaining(&service), vec![0, 0]);
+    // R223: time between fights counts too, in game time only.
+    let slowed = json!({"kind":"add_timer","id":wolves[0],"timer":{"id":Uuid::new_v4(),"name":"Slowed","remaining":101,"ends":"end"}});
+    edit(&mut service, room, HOST, slowed);
+    edit(&mut service, room, HOST, json!({"kind":"end"}));
+    let idle = json!({"kind":"advance","amount":1,"rounds":true});
+    assert!(try_edit(&mut service, room, HOST, idle).is_err());
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"advance","amount":600,"rounds":false}),
+    );
+    assert_eq!(remaining(&service), vec![0, 0, 1]);
     // Ended timers stay until the DM clears them.
     edit(
         &mut service,
@@ -313,7 +326,7 @@ fn timed_enemy_conditions_count_down_by_turn() {
         HOST,
         json!({"kind":"remove_timer","id":wolves[0],"timer":poisoned}),
     );
-    assert_eq!(remaining(&service), vec![0]);
+    assert_eq!(remaining(&service), vec![0, 1]);
     assert!(
         try_edit(
             &mut service,
@@ -840,4 +853,218 @@ fn players_get_the_owlbear_room_to_open() {
     }
     service.set_map_room(room, "vmy8_kvFGl-XV");
     assert_eq!(map(&service), json!("vmy8_kvFGl-XV"));
+}
+
+/// R230: the DM's house rules reach every sheet, last through a restart, and are the DM's alone.
+#[test]
+fn table_rules_belong_to_the_room() {
+    let database = Database(std::env::temp_dir().join(format!("rules-{}.db", Uuid::new_v4())));
+    let mut service = RoomService::open(&database.0).unwrap();
+    let room = Uuid::new_v4();
+    room_with_wolves(&mut service, room);
+    let revision = board(&service, room)["revision"].clone();
+    assert!(board(&service, room)["rules"].is_null());
+    let set = |service: &mut RoomService, who, rules: Value| {
+        let rules = serde_json::from_value(rules).unwrap();
+        service.execute(who, &command(room, SetRules { rules }))
+    };
+    set(&mut service, HOST, json!({"crits":"full"})).unwrap();
+    let seen = |service: &RoomService, who| {
+        service.poll(who, room, 0).unwrap().combat.unwrap()["rules"].clone()
+    };
+    assert_eq!(seen(&service, PLAYER), json!({"crits":"full"}));
+    assert_eq!(seen(&service, HOST), json!({"crits":"full"}));
+    // An edit already on its way still fits.
+    assert_eq!(board(&service, room)["revision"], revision);
+    assert!(set(&mut service, PLAYER, json!({})).is_err());
+    assert!(set(&mut service, HOST, json!({"crits":"<b>"})).is_err());
+
+    drop(service);
+    let mut service = RoomService::open(&database.0).unwrap();
+    service.execute(HOST, &command(room, Resume)).unwrap();
+    assert_eq!(seen(&service, HOST), json!({"crits":"full"}));
+}
+
+/// R220: the wolves act one by one, not together.
+fn take_turns_apart(service: &mut RoomService, room: Uuid, wolf: &Value) {
+    let split = json!({"kind":"together","id":wolf,"together":false});
+    edit(service, room, HOST, split);
+}
+
+/// R176: an effect that ends on a creature's turn still ends once that creature is down or gone.
+#[test]
+fn timers_outlive_the_creature_whose_turns_they_count() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    let (wolves, wren) = room_with_wolves(&mut service, room);
+    take_turns_apart(&mut service, room, &wolves[0]);
+    let add = |id: &Value, name: &str, remaining: u32, ends: &str, anchor: &Value| json!({"kind":"add_timer","id":id,"timer":{"id":Uuid::new_v4(),"name":name,"remaining":remaining,"ends":ends,"anchor":anchor}});
+    edit(
+        &mut service,
+        room,
+        HOST,
+        add(&wolves[1], "Frightened", 2, "end", &wolves[0]),
+    );
+    edit(
+        &mut service,
+        room,
+        HOST,
+        add(&wolves[1], "Poisoned", 1, "start", &wolves[0]),
+    );
+    let left = |service: &RoomService| -> Vec<u64> {
+        timers(service, room, &wolves[1])
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["remaining"].as_u64().unwrap())
+            .collect()
+    };
+    let row = board(&service, room)["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == wolves[0])
+        .unwrap()
+        .clone();
+    let mut enemy = row["enemy"].clone();
+    enemy["hp"] = json!(0);
+    enemy.as_object_mut().unwrap().remove("template");
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"enemy","id":wolves[0],"score":row["score"],"enemy":enemy}),
+    );
+    edit(&mut service, room, HOST, json!({"kind":"start"}));
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    assert_eq!(board(&service, room)["current"], wren);
+    assert_eq!(left(&service), vec![2, 1], "the fallen wolf's turn is next");
+    // Wren to Wolf 2 skips the fallen Wolf 1, whose turn starts and ends on the way.
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    assert_eq!(board(&service, room)["current"], wolves[1]);
+    assert_eq!(left(&service), vec![1, 0]);
+    // Removed: what counted its turns counts the turn after its place instead.
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"remove","id":wolves[0]}),
+    );
+    assert_eq!(left(&service), vec![1, 0]);
+    for _ in 0..2 {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+        assert_eq!(left(&service), vec![1, 0]);
+    }
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    assert_eq!(left(&service), vec![0, 0]);
+}
+
+// R216: a player's Sap or Slow marks an enemy without asking the DM, and goes by itself.
+#[test]
+fn a_players_weapon_mastery_marks_an_enemy_until_their_next_turn() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    let (wolves, _) = room_with_wolves(&mut service, room);
+    take_turns_apart(&mut service, room, &wolves[0]);
+    let mark =
+        |target: &Value, mark: &str| json!({"kind":"mark_enemy","target":target,"mark":mark});
+    let names = |service: &RoomService| -> Vec<String> {
+        let timers = timers(service, room, &wolves[0]);
+        let list = timers.as_array().unwrap().iter();
+        list.map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    edit(&mut service, room, HOST, json!({"kind":"start"}));
+    // A creature the players can't see yet takes no mark.
+    let hidden = try_edit(&mut service, room, PLAYER, mark(&wolves[0], "sap"));
+    assert!(hidden.is_err());
+    let seen = json!({"name":"Wolf","alias":"Wolf 1","hp":11,"max_hp":11,"ac":13,"conditions":"","notes":"","revealed":true});
+    let shown = json!({"kind":"enemy","id":wolves[0],"score":10,"enemy":seen});
+    edit(&mut service, room, HOST, shown);
+    for (who, what) in [
+        (HOST, mark(&wolves[0], "sap")),
+        (PLAYER, mark(&json!(Uuid::new_v4()), "sap")),
+    ] {
+        assert!(try_edit(&mut service, room, who, what).is_err());
+    }
+    for what in ["sap", "slow", "slow"] {
+        edit(&mut service, room, PLAYER, mark(&wolves[0], what));
+    }
+    assert_eq!(names(&service), ["Sapped", "Slowed 10 ft"]);
+    // Four turns to come round to the player again.
+    let mut turns = 0;
+    while !names(&service).is_empty() {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+        turns += 1;
+        assert!(turns <= 4);
+    }
+    assert_eq!(turns, 4);
+}
+
+/// R239: with the table rolling initiative every round, the last turn of a round waits for new
+/// numbers, and the next round starts at the top of the new order.
+#[test]
+fn initiative_can_be_rolled_again_every_round() {
+    let database = Database(std::env::temp_dir().join(format!("rolls-{}.db", Uuid::new_v4())));
+    let mut service = RoomService::open(&database.0).unwrap();
+    let room = Uuid::new_v4();
+    let (wolves, _) = room_with_wolves(&mut service, room);
+    take_turns_apart(&mut service, room, &wolves[0]);
+    let own = service.poll(PLAYER, room, 0).unwrap().combat.unwrap();
+    let mut rows = own["rows"].as_array().unwrap().iter();
+    let mine = rows.find(|r| r["key"] == "owner").unwrap()["id"].clone();
+    let rules = serde_json::from_value(json!({"initiative":"round"})).unwrap();
+    service
+        .execute(HOST, &command(room, SetRules { rules }))
+        .unwrap();
+    if board(&service, room)["running"] != json!(true) {
+        edit(&mut service, room, HOST, json!({"kind":"start"}));
+    }
+    let count = board(&service, room)["rows"].as_array().unwrap().len();
+    for _ in 1..count {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+        assert!(board(&service, room)["rolling"].is_null());
+    }
+    let last = board(&service, room)["current"].clone();
+    // Rolls only belong between rounds.
+    let early = json!({"kind":"reroll","scores":{}});
+    assert!(try_edit(&mut service, room, HOST, early).is_err());
+
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    let now = board(&service, room);
+    assert_eq!(now["round"], 1);
+    assert_eq!(now["current"], last);
+    assert_eq!(now["rolling"].as_array().unwrap().len(), count);
+    // A player hears only about their own row.
+    let seen = service.poll(PLAYER, room, 0).unwrap().combat.unwrap();
+    assert_eq!(seen["rolling"], json!([mine]));
+
+    // The player sends theirs from the sheet, and the DM sends the first wolf's.
+    let submit = json!({"kind":"submit","score":3,"companions":[]});
+    edit(&mut service, room, PLAYER, submit);
+    let seen = service.poll(PLAYER, room, 0).unwrap().combat.unwrap();
+    assert_eq!(seen["rolling"], json!([]));
+    let first = wolves[0].as_str().unwrap();
+    let rolls = json!({"kind":"reroll","scores":{first:25}});
+    assert!(try_edit(&mut service, room, PLAYER, rolls.clone()).is_err());
+    edit(&mut service, room, HOST, rolls);
+    let now = board(&service, room);
+    assert_eq!(now["next"], wolves[0]);
+    assert_eq!(now["rolling"].as_array().unwrap().len(), count - 2);
+
+    // Whoever is left keeps their number.
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    let now = board(&service, room);
+    assert_eq!(now["round"], 2);
+    assert_eq!(now["current"], wolves[0]);
+    assert!(now["rolling"].is_null());
+
+    // Moving the turn by hand calls the rolls off.
+    for _ in 0..count {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+    }
+    assert!(!board(&service, room)["rolling"].is_null());
+    let back = json!({"kind":"correct","id":mine});
+    edit(&mut service, room, HOST, back);
+    assert!(board(&service, room)["rolling"].is_null());
 }

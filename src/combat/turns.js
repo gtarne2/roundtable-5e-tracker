@@ -157,9 +157,13 @@ const encounterTracker = (() => {
   // R135: what the map shows on a token, for players without Owlbear open: Down or Bloodied, then
   // the row's conditions. The room sends only what this player may see.
   let openRule = null;
+  // R220: monsters that act together, such as "Goblin × 4".
+  const turnName = (row) => row.group?.name || row.name;
+  // R222: enemies that are no longer fighting the party.
+  const STANCES = {fled: "Fled", surrendered: "Surrendered", ally: "On your side"};
   function rowState(row) {
     const enemy = !Array.isArray(row.shared);
-    const state = row.down ? (enemy ? "Down" : row.dead ? "Dead" : row.stable ? "Stable" : "Dying") : row.bloodied ? "Bloodied" : "";
+    const state = row.stance && !row.down ? STANCES[row.stance] : row.down ? (enemy ? "Down" : row.dead ? "Dead" : row.stable ? "Stable" : "Dying") : row.bloodied ? "Bloodied" : "";
     if (!state) return null;
     const mark = html("span", state);
     mark.className = "row-state";
@@ -210,7 +214,7 @@ const encounterTracker = (() => {
     const rows = watching ? sharedBoard.rows.map((row) => ({...row, rank: 3})) : turns(state);
     const undoLabel = previewEncounter.undoLabel();
     const pinnedResources = layoutPreferences.pinnedResources();
-    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, partyInitiative.players()], byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
+    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, sharedBoard.rolling, partyInitiative.players()], byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
     paintKeyHp(progress);
     paintHpUndo();
     if (signature === lastRender) return;
@@ -224,6 +228,8 @@ const encounterTracker = (() => {
       : rows.find((row) => row.key === progress.current) || rows[0];
     const mine = (row) => row?.key === "owner" || Boolean(row?.key?.startsWith("companion:"));
     const round = watching ? sharedBoard.round : progress.round;
+    // R239: between rounds, while the table rolls initiative again, it is nobody's turn.
+    const rolling = party && running && sharedBoard?.rolling || null;
     // R102: the row after the current one, from the room (it skips defeated enemies).
     const next = party && running && sharedBoard?.next !== sharedBoard?.current ? rows.find((row) => row.id === sharedBoard?.next) || null : null;
     const upNext = Boolean(sharedClock && next && mine(next));
@@ -232,11 +238,12 @@ const encounterTracker = (() => {
     const current = byId("current-turn");
     current.hidden = !active || (party && active.key === "owner");
     current.textContent = current.hidden ? "" : !party && rows.length === 1 ? "Solo turn"
-      : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + active.name;
-    current.classList.toggle("is-mine", party && mine(active));
+      : rolling ? `Rolling initiative for round ${round + 1}`
+      : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + turnName(active);
+    current.classList.toggle("is-mine", party && !rolling && mine(active));
     // In a shared fight the turn list shows this; the text stays for screen readers.
     current.classList.toggle("visually-hidden", party);
-    document.body.toggleAttribute("data-my-turn", Boolean(party && running && mine(active)));
+    document.body.toggleAttribute("data-my-turn", Boolean(party && running && !rolling && mine(active)));
     byId("encounter-owner").hidden = byId("combatant-panel").hidden = party;
     byId("end-encounter").hidden = !running || party;
     byId("next-turn").hidden = !running || party;
@@ -244,28 +251,31 @@ const encounterTracker = (() => {
     // Party rooms: only the owner of the current row ends it; the DM runs everything else.
     const endTurn = byId("end-my-turn");
     // The clock and order arrive separately. Wait for the same turn before sending the order's revision.
-    endTurn.hidden = !(sharedClock && mine(active) && active.id && sharedBoard?.running && sharedBoard.joined
+    endTurn.hidden = !(sharedClock && !rolling && mine(active) && active.id && sharedBoard?.running && sharedBoard.joined
       && sharedBoard.current === active.id && sharedBoard.round === round);
     endTurn.dataset.row = endTurn.hidden ? "" : active.id;
     endTurn.textContent = active?.key === "owner" ? "End Turn" : "End " + (active?.name || "") + "'s turn";
     const banner = byId("party-encounter");
     banner.hidden = !party;
+    banner.dataset.upNext = upNext ? next.key : "";
     if (party) {
       const others = [...new Set([...partyInitiative.players(),
         ...rows.filter((row) => Array.isArray(row.shared) && row.key !== "owner").map((row) => row.name)])];
       byId("party-encounter-who").textContent = others.length ? " with " + others.join(", ") : "";
       const joined = sharedClock || sharedBoard?.joined;
       const join = byId("party-join-form");
-      join.hidden = Boolean(joined);
+      join.hidden = Boolean(joined && !rolling?.length);
+      join.querySelector("button:not([type])").textContent = joined ? "Send" : "Join encounter";
       // The last fight's roll is no use for the next one.
-      if (joined) join.elements.score.value = "";
+      if (join.hidden) join.elements.score.value = "";
       const note = byId("party-encounter-note");
       if (!note.dataset.error) note.textContent = !joined ? "Roll initiative to join. The DM can also add you."
         : !running ? "You're in. The DM starts the encounter."
+        : rolling ? (rolling.length ? `Roll initiative for round ${round + 1}.` : `Round ${round + 1} starts once everyone has rolled.`)
         : mine(active) && active.key === "owner" && (progress.hp || initialHp())?.current === 0
           && !progress.deathSaves?.stable && !progress.deathSaves?.dead
           ? "Make a death save on your HP card before ending your turn."
-        : upNext ? (next.key === "owner" ? "You're up next." : next.name + " is up next.")
+        : upNext ? (next.key === "owner" ? "You're up next." : turnName(next) + " is up next.")
         : "";
       note.hidden = !note.textContent;
     }
@@ -330,14 +340,15 @@ const encounterTracker = (() => {
         hp.className = "initiative-hp";
         item.append(hp);
       }
-      if (row.key === active?.key) item.setAttribute("aria-current", "true");
-      else if (next && row.id === next.id) item.dataset.next = "true";
+      const sharesTurn = (other) => Boolean(party && row.with && row.with === other?.id);
+      if (!rolling && (row.key === active?.key || sharesTurn(active))) item.setAttribute("aria-current", "true");
+      else if (next && (row.id === next.id || sharesTurn(next))) item.dataset.next = "true";
       const mark = party && rowState(row);
       if (mark) name.append(mark);
       const status = party && rowStatus(row);
       if (status) item.append(status);
-      if (row.down) item.dataset.down = "true";
-      if (party) item.dataset.side = mine(row) ? "you" : row.member_id || Array.isArray(row.shared) ? "ally" : "other";
+      if (row.down || row.stance === "fled" || row.stance === "surrendered") item.dataset.down = "true";
+      if (party) item.dataset.side = mine(row) ? "you" : row.member_id || Array.isArray(row.shared) || row.stance === "ally" ? "ally" : "other";
       if (item.dataset.side === "ally") score.title = "In your party";
       const compact = item.cloneNode(true);
       if (row.rank === 2) {
@@ -473,11 +484,13 @@ const encounterTracker = (() => {
       return "starting a new encounter";
     });
   });
-  function enterTurn(state, from, to, wrap) {
+  // `passed`: fallen creatures whose turns were skipped (R176); what ends on them still ends.
+  function enterTurn(state, from, to, wrap, passed = []) {
     const progress = state.progress;
     delete progress.spellTurnReminder;
     progress.turnSequence = (progress.turnSequence || 0) + 1;
     if (from) effectControls.boundary(state, "end", from);
+    for (const key of passed) for (const edge of ["start", "end"]) effectControls.boundary(state, edge, key);
     progress.current = to;
     if (wrap) {
       progress.round += 1;
@@ -682,7 +695,7 @@ const encounterTracker = (() => {
     let healed = 0;
     const healing = update((progress, state) => {
       const current = (progress.hp || initialHp())?.current;
-      if (!healOwner(progress, "direct", amount)) return false;
+      if (!healOwner(progress, "direct", amount, state)) return false;
       const restored = progress.hp.current - current;
       healed = restored;
       previewEncounter.log(state, "healing", `Restored ${restored} HP · ${baseline.dataset.owner}`);
@@ -736,14 +749,16 @@ const encounterTracker = (() => {
       dropped: progress.hp.current === 0, current: progress.hp.current, absorbed, temporary: progress.hp.temporary};
   }
 
-  function healOwner(progress, kind, amount) {
+  // Healing passes its state, so that being brought back from 0 HP can cost what the table says.
+  // Returns true, or what to tell the player about that cost.
+  function healOwner(progress, kind, amount, state) {
     const hp = progress.hp || initialHp();
     if (!hp) return;
     const current = kind === "long" ? hp.max ?? hp.current : Math.min(hp.max ?? 0xffffffff, hp.current + amount);
     const temporary = kind === "long" ? 0 : hp.temporary || 0;
     if (current === hp.current && temporary === (hp.temporary || 0)) return false;
     progress.hp = {...hp, current, temporary};
-    return true;
+    return state && hp.current === 0 && current > 0 && characterTrackers.revived(state) || true;
   }
   function temporaryHp(hp, amount) {
     return Math.max(hp.temporary || 0, amount);
@@ -776,6 +791,18 @@ const encounterTracker = (() => {
     else delete progress.used[key];
     if (remaining !== used) previewEncounter.log(state, "resource", `Recovered ${used - remaining} · ${pool.name}`);
     return true;
+  }
+  // Pools that refill at dawn, by their item's own formula. Returns what came back.
+  function recoverAtDawn(state) {
+    const progress = state.progress ||= blank();
+    return resourceList(progress, true).filter((pool) => pool.recovery === "dawn").flatMap((pool) => {
+      const spent = Math.min(progress.used[pool.key] || 0, pool.capacity);
+      if (!spent) return [];
+      const restored = Math.min(spent, pool.dawnDie ? Math.floor(Math.random() * pool.dawnDie) + 1 + pool.dawnBonus : spent);
+      if (spent > restored) progress.used[pool.key] = spent - restored;
+      else delete progress.used[pool.key];
+      return [`${pool.name} recovered ${restored}`];
+    });
   }
   // HP card quick box: type a number, then choose Damage, Heal, Set HP or Temp HP.
   // With the box empty, the buttons open their full forms as before.
@@ -813,11 +840,12 @@ const encounterTracker = (() => {
       let healed = 0;
       const healing = update((progress, state) => {
         const current = (progress.hp || initialHp())?.current;
-        if (!healOwner(progress, "direct", amount)) { status.textContent = "HP is already full."; return false; }
+        const cost = healOwner(progress, "direct", amount, state);
+        if (!cost) { status.textContent = "HP is already full."; return false; }
         const restored = progress.hp.current - current;
         healed = restored;
         previewEncounter.log(state, "healing", `Restored ${restored} HP · ${baseline.dataset.owner}`);
-        status.textContent = `Healed ${restored} HP.`;
+        status.textContent = `Healed ${restored} HP.${cost === true ? "" : cost}`;
         return `healing ${restored} HP`;
       });
       Promise.resolve(healing).then(() => partyInitiative.templates.logHp(true, healed));
@@ -851,19 +879,21 @@ const encounterTracker = (() => {
     return update((progress, state) => {
       const sequence = combatTools.recordWeapon(state, opportunity ? "reaction" : tools?.dataset.turnCost);
       if (!sequence) return false;
+      const ended = turnNotes.acted(state);
+      buffReminders.keepRage(state, "attack");
       const roll = attackModifiers.forOption(card, state).adjustment;
       const source = card.dataset.sheetEntry || `option:${card.dataset.pin}`;
       const damageType = combatTools.damageTypeIn(tools?.dataset.baseDamage);
       progress.lastAttack = {name, roll, source, turn: progress.turnSequence || 0,
-        round: progress.active === false ? null : progress.round, sequence: ++progress.sequence, ...(damageType ? {damageType} : {}), ...(opportunity ? {opportunity} : {})};
+        round: progress.active === false ? null : progress.round, sequence: ++progress.sequence, ...(damageType ? {damageType} : {}), ...(opportunity ? {opportunity} : {}), ...weaponMastery.swing(state, tools)};
       combatTools.noteStrike(progress.lastAttack.sequence, origin);
-      byId("encounter-status").textContent = "Recorded attack with " + name + ".";
+      byId("encounter-status").textContent = "Recorded attack with " + name + "." + ended;
       const label = [(opportunity ? "Opportunity attack with " : "Attack with ") + name, targetName && "Target " + targetName, typeof sequence === "string" ? sequence : "", roll].filter(Boolean).join(" · ");
       previewEncounter.log(state, "attack", label, source);
       return "attacking with " + name;
     });
   }
-  return {enterTurn,damageOwner, healOwner, temporaryHp, grantOwnerTemporaryHp, hpAdjustment, spendResource, restoreResource, recordAttack, hp: (state, baseline) => state.progress?.hp || initialHp(baseline),
+  return {enterTurn,damageOwner, healOwner, temporaryHp, grantOwnerTemporaryHp, hpAdjustment, spendResource, restoreResource, recoverAtDawn, recordAttack, hp: (state, baseline) => state.progress?.hp || initialHp(baseline),
     update, ownerName: baseline.dataset.owner, turns, resources: (state, includeRemoved) => resourceList(get(state), includeRemoved)};
 })();
 

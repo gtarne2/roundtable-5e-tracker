@@ -170,8 +170,13 @@ pub struct BuffMechanics {
     /// R104: a rules condition the spell puts on each target, such as `invisible`.
     #[serde(default)]
     pub condition: Option<String>,
+    /// R215: something the target's sheet does later, such as Haste's lost turn.
+    #[serde(default)]
+    pub mark: Option<String>,
 }
 
+/// Marks an overlay may name; they must match `MarkKind` on the wire.
+const BUFF_MARKS: [&str; 4] = ["haste", "heroism", "aid", "death_ward"];
 /// Conditions a buff spell may put on its targets; they must match `BuffCondition` on the wire.
 const BUFF_CONDITIONS: [&str; 1] = ["invisible"];
 
@@ -198,6 +203,9 @@ impl BuffMechanics {
         if let Some(condition) = &self.condition {
             parts.push(format!("condition={condition}"));
         }
+        if let Some(mark) = &self.mark {
+            parts.push(format!("mark={mark}"));
+        }
         parts.join(",")
     }
 
@@ -217,6 +225,10 @@ impl BuffMechanics {
                 .condition
                 .as_deref()
                 .is_none_or(|condition| BUFF_CONDITIONS.contains(&condition))
+            && self
+                .mark
+                .as_deref()
+                .is_none_or(|mark| BUFF_MARKS.contains(&mark))
     }
 
     /// Targets for each slot level 1 to 9, given the spell's own level.

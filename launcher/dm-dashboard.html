@@ -46,82 +46,99 @@
 <dialog id="dm-settings" aria-labelledby="dm-settings-title">
   <form method="dialog" class="dm-library-body">
     <h2 id="dm-settings-title">Settings</h2>
-    <p class="dm-muted">Saved in this browser.</p>
-    <fieldset class="dm-settings-group">
-      <legend>Profile</legend>
-      <div class="profile-pick" role="radiogroup" aria-label="Settings profile">
-        <label><input type="radio" name="dm-profile" value="default" data-dm-profile><strong>Default</strong><span>Rulebook rules. You roll the attacks, and the app rolls monsters' saves against area spells.</span></label>
-        <label><input type="radio" name="dm-profile" value="table" data-dm-profile><strong>Our table</strong><span>Default with our house rule for crits: full dice, plus a roll of the same dice.</span></label>
-        <label><input type="radio" name="dm-profile" value="manual" data-dm-profile><strong>Manual</strong><span>Everyone rolls everything by hand. The app keeps track.</span></label>
-        <label><input type="radio" name="dm-profile" value="automatic" data-dm-profile><strong>Automatic</strong><span>The app rolls for monsters and rolls everyone's initiative. You still confirm each result.</span></label>
-        <label hidden><input type="radio" name="dm-profile" value="custom" data-dm-profile><strong>Custom</strong><span>Your own mix of the switches below.</span></label>
-      </div>
-      <p class="dm-waiting-hint">Sets the switches under Assists, Players and Monsters. Change any of them and your mix is kept as Custom. Screen, map and colour choices stay as they are. Players pick their own profile in their sheet's Settings.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Screen</legend>
-      <label><input type="checkbox" id="dm-show-ac" checked> Show AC in overview</label>
-      <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
-      <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
-      <label><input type="checkbox" data-dm-setting="turnReminders"> Remind me when a turn starts or ends</label>
-      <p class="dm-waiting-hint">Regeneration, saves to repeat, conditions that ran out and stat block rules about a turn, each with a button to apply it. They sit under Next Turn.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Assists</legend>
-      <label><input type="checkbox" data-dm-setting="autoSaves"> Roll monsters' saves against area spells</label>
-      <p class="dm-waiting-hint">When off, each area spell has a Roll saves button, or you can choose outcomes from the table's rolls.</p>
-      <label><input type="checkbox" data-dm-setting="assistDefault"> Roll monster attacks for me</label>
-      <p class="dm-waiting-hint">Adds dice buttons to the attack window: one rolls the d20 with the printed bonus and picks Hit or Miss when the target's AC is known, one rolls the damage. The same switch, <strong>Roll for me</strong>, is at the top of that window.</p>
-      <label><input type="checkbox" data-dm-setting="critFullDice"> Crits deal full dice plus a roll</label>
-      <p class="dm-waiting-hint">For a 2d6 + 4 attack, a crit is 12 + 2d6 + 4. When off, crits follow the rulebook: roll the dice twice (4d6 + 4). The bonus is added once either way.</p>
-      <label><input type="checkbox" data-dm-setting="quickHit"> Show Quick hit for enemy attacks</label>
-      <p class="dm-waiting-hint">For tables that use printed damage: pick the player, then one click sends the printed average to their sheet. Leave off if you roll attacks and ask for AC; the Use button stays the main button.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Players</legend>
-      <label><input type="checkbox" data-dm-setting="autoSeat"> Add connected players to each encounter automatically</label>
-      <p class="dm-waiting-hint">Connected players are part of every fight unless you remove them. A player you remove stays out of that encounter.</p>
-      <label><input type="checkbox" data-dm-setting="autoRoll"> Roll players' initiative for them</label>
-      <p class="dm-waiting-hint">When on, each player is seated with a d20 plus their initiative bonus, and can replace it with their own roll. When off, players roll and send it from their sheet, and Start asks before going ahead without them.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Owlbear tokens and players' turn lists</legend>
-      <label><input type="checkbox" data-dm-setting="tokenBloodied"> Show Bloodied on enemies at half HP or less (Owlbear ring and players' turn lists)</label>
-      <label><input type="checkbox" data-dm-setting="tokenHpBars"> HP bars under player tokens (players who share vitals)</label>
-      <p class="dm-waiting-hint">Off by default, so HP stays secret. Neither shows numbers. Owlbear follows these while it is linked; players' sheets need no link.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Moments on the map and table screen</legend>
-      <label><input type="checkbox" data-dm-setting="tokenKills"> Kill moments: a felled enemy's token flashes and the turn bar says who felled it</label>
-      <label><input type="checkbox" data-dm-setting="tokenVictory"> Victory on the turn bar when the last enemy falls</label>
-      <label><input type="checkbox" data-dm-setting="tokenDying"> Heartbeat on a dying player's token until they are stable, healed or dead</label>
-      <p class="dm-waiting-hint">On by default. Each lasts a few seconds and never waits for a click; hidden enemies never get one. They show on every screen with the Owlbear extension, and on the table screen.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Monsters</legend>
-      <label><input type="checkbox" data-dm-setting="rollHp"> Roll monster HP from hit dice</label>
-      <p class="dm-waiting-hint">Each monster you add gets its own HP, such as 2d8 + 2 for a wolf. When off, monsters use the printed average. Monsters without hit dice always use it.</p>
-      <label><input type="checkbox" data-dm-setting="rollMonsterInit"> Roll initiative when I pick a monster</label>
-      <p class="dm-waiting-hint">The monster library fills in a d20 plus the monster's bonus, and you can still change it. When off, use the Roll button beside the initiative box.</p>
-      <label><input type="checkbox" data-dm-setting="rollMonsterConcentration"> Roll concentration saves for monsters</label>
-      <p class="dm-waiting-hint">When a concentrating monster takes damage, the reminder also shows its rolled save. You clear the condition if it breaks. When off, the reminder gives the DC and you roll.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Colours</legend>
-      <div class="palette-pick" role="radiogroup" aria-label="Colour palette">
-        <label><input type="radio" name="palette" value="midnight" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#110f0d"></span><span style="background:#25221d"></span><span style="background:#55504a"></span><span style="background:#cdc4b7"></span></span>Ink</label>
-        <label><input type="radio" name="palette" value="forest" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#08140e"></span><span style="background:#152a20"></span><span style="background:#3a6652"></span><span style="background:#b3d1c1"></span></span>Forest</label>
-        <label><input type="radio" name="palette" value="arcane" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#0f0c17"></span><span style="background:#1f1930"></span><span style="background:#4c416b"></span><span style="background:#c6bfdb"></span></span>Arcane</label>
-        <label><input type="radio" name="palette" value="stone" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#101011"></span><span style="background:#212124"></span><span style="background:#4d4d54"></span><span style="background:#c6c6cc"></span></span>Stone</label>
-        <label><input type="radio" name="palette" value="contrast" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#000000"></span><span style="background:#151517"></span><span style="background:#8f8f98"></span><span style="background:#ffffff"></span></span>High contrast</label>
-        <label><input type="radio" name="palette" value="light" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#f4f1ed"></span><span style="background:#ffffff"></span><span style="background:#aab4c0"></span><span style="background:#364250"></span></span>Daylight</label>
-      </div>
-      <p class="dm-waiting-hint">Changes the app's backgrounds, borders and text. Gold always marks whose turn it is, and red, green and amber keep their meanings. High contrast suits a projector or a bright room. Shared by the DM dashboard and character sheets in this browser.</p>
-    </fieldset>
-    <fieldset class="dm-settings-group">
-      <legend>Layout</legend>
-      <label><input type="checkbox" data-dm-setting="openMore"> Keep "More options" sections open</label>
-    </fieldset>
+    <div class="settings-tabs" role="tablist" aria-label="Settings pages">
+      <button type="button" role="tab" id="dm-settings-tab-rules" data-settings-page="rules" aria-controls="dm-settings-rules">Table rules</button>
+      <button type="button" role="tab" id="dm-settings-tab-rolls" data-settings-page="rolls" aria-controls="dm-settings-rolls">Who rolls</button>
+      <button type="button" role="tab" id="dm-settings-tab-reminders" data-settings-page="reminders" aria-controls="dm-settings-reminders">Reminders</button>
+      <button type="button" role="tab" id="dm-settings-tab-screen" data-settings-page="screen" aria-controls="dm-settings-screen">This screen</button>
+    </div>
+    <section id="dm-settings-rules" class="settings-page" role="tabpanel" aria-labelledby="dm-settings-tab-rules">
+      <p class="dm-waiting-hint">Every sheet in your room follows these. Players can read them in their own Settings.</p>
+      <div data-table-rules></div>
+    </section>
+    <section id="dm-settings-rolls" class="settings-page" role="tabpanel" aria-labelledby="dm-settings-tab-rolls">
+      <fieldset class="dm-settings-group">
+        <legend>Profile</legend>
+        <div class="profile-pick" role="radiogroup" aria-label="Who rolls">
+          <label><input type="radio" name="dm-profile" value="default" data-dm-profile><strong>Default</strong><span>You roll the attacks, and the app rolls monsters' saves against area spells.</span></label>
+          <label><input type="radio" name="dm-profile" value="manual" data-dm-profile><strong>Manual</strong><span>Everyone rolls everything by hand. The app keeps track.</span></label>
+          <label><input type="radio" name="dm-profile" value="automatic" data-dm-profile><strong>Automatic</strong><span>The app rolls for monsters and rolls everyone's initiative. You still confirm each result.</span></label>
+          <label hidden><input type="radio" name="dm-profile" value="custom" data-dm-profile><strong>Custom</strong><span>Your own mix of the switches below.</span></label>
+        </div>
+        <p class="dm-waiting-hint">Sets every switch on this page. Change any of them and your mix is kept as Custom. Players pick who rolls on their own sheet.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
+        <legend>Monsters</legend>
+        <label><input type="checkbox" data-dm-setting="assistDefault"> Roll monster attacks for me</label>
+        <p class="dm-waiting-hint">Adds dice buttons to the attack window: one rolls the d20 with the printed bonus and picks Hit or Miss when the target's AC is known, one rolls the damage. The same switch, <strong>Roll for me</strong>, is at the top of that window.</p>
+        <label><input type="checkbox" data-dm-setting="quickHit"> Show Quick hit for enemy attacks</label>
+        <p class="dm-waiting-hint">For tables that use printed damage: pick the player, then one click sends the printed average to their sheet. Leave off if you roll attacks and ask for AC; the Use button stays the main button.</p>
+        <label><input type="checkbox" data-dm-setting="autoSaves"> Roll monsters' saves against area spells</label>
+        <p class="dm-waiting-hint">When off, each area spell has a Roll saves button, or you can choose outcomes from the table's rolls.</p>
+        <label><input type="checkbox" data-dm-setting="rollHp"> Roll monster HP from hit dice</label>
+        <p class="dm-waiting-hint">Each monster you add gets its own HP, such as 2d8 + 2 for a wolf. When off, monsters use the printed average. Monsters without hit dice always use it.</p>
+        <label><input type="checkbox" data-dm-setting="rollMonsterInit"> Roll initiative when I pick a monster</label>
+        <p class="dm-waiting-hint">The monster library fills in a d20 plus the monster's bonus, and you can still change it. When off, use the Roll button beside the initiative box.</p>
+        <label><input type="checkbox" data-dm-setting="rollMonsterConcentration"> Roll concentration saves for monsters</label>
+        <p class="dm-waiting-hint">When a concentrating monster takes damage, the reminder also shows its rolled save. You clear the condition if it breaks. When off, the reminder gives the DC and you roll.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
+        <legend>Players</legend>
+        <label><input type="checkbox" data-dm-setting="autoSeat"> Add connected players to each encounter automatically</label>
+        <p class="dm-waiting-hint">Connected players are part of every fight unless you remove them. A player you remove stays out of that encounter.</p>
+        <label><input type="checkbox" data-dm-setting="autoRoll"> Roll players' initiative for them</label>
+        <p class="dm-waiting-hint">When on, each player is seated with a d20 plus their initiative bonus, and can replace it with their own roll. When off, players roll and send it from their sheet, and Start asks before going ahead without them.</p>
+      </fieldset>
+    </section>
+    <section id="dm-settings-reminders" class="settings-page" role="tabpanel" aria-labelledby="dm-settings-tab-reminders">
+      <p class="dm-waiting-hint">Most sit under Next Turn, each with a button to apply it. Untick the ones you don't need.</p>
+      <div class="reminder-list" data-reminders></div>
+    </section>
+    <section id="dm-settings-screen" class="settings-page" role="tabpanel" aria-labelledby="dm-settings-tab-screen">
+      <fieldset class="dm-settings-group">
+        <legend>Dashboard</legend>
+        <label><input type="checkbox" id="dm-show-ac" checked> Show AC, passive Perception and saves in overview</label>
+        <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
+        <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
+        <label><input type="checkbox" data-dm-setting="openMore"> Keep "More options" sections open</label>
+        <label><input type="checkbox" data-dm-setting="recapPopup"> Open the recap when a fight ends</label>
+        <p class="dm-waiting-hint">When off, Show recap waits below the turn order.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
+        <legend>Text size</legend>
+        <div class="size-pick" role="radiogroup" aria-label="Text size">
+          <label><input type="radio" name="text-size" value="normal" data-text-size checked> Normal</label>
+          <label><input type="radio" name="text-size" value="large" data-text-size> Large</label>
+          <label><input type="radio" name="text-size" value="larger" data-text-size> Larger</label>
+        </div>
+        <p class="dm-waiting-hint">Everything on the page grows with the words. Shared by the DM dashboard and character sheets in this browser. The 3D scenes keep their own size.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
+        <legend>Colours</legend>
+        <div class="palette-pick" role="radiogroup" aria-label="Colour palette">
+          <label><input type="radio" name="palette" value="midnight" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#110f0d"></span><span style="background:#25221d"></span><span style="background:#55504a"></span><span style="background:#cdc4b7"></span></span>Ink</label>
+          <label><input type="radio" name="palette" value="forest" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#08140e"></span><span style="background:#152a20"></span><span style="background:#3a6652"></span><span style="background:#b3d1c1"></span></span>Forest</label>
+          <label><input type="radio" name="palette" value="arcane" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#0f0c17"></span><span style="background:#1f1930"></span><span style="background:#4c416b"></span><span style="background:#c6bfdb"></span></span>Arcane</label>
+          <label><input type="radio" name="palette" value="stone" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#101011"></span><span style="background:#212124"></span><span style="background:#4d4d54"></span><span style="background:#c6c6cc"></span></span>Stone</label>
+          <label><input type="radio" name="palette" value="contrast" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#000000"></span><span style="background:#151517"></span><span style="background:#8f8f98"></span><span style="background:#ffffff"></span></span>High contrast</label>
+          <label><input type="radio" name="palette" value="light" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#f4f1ed"></span><span style="background:#ffffff"></span><span style="background:#aab4c0"></span><span style="background:#364250"></span></span>Daylight</label>
+        </div>
+        <p class="dm-waiting-hint">Changes the app's backgrounds, borders and text. Gold always marks whose turn it is, and red, green and amber keep their meanings. High contrast suits a projector or a bright room. Shared by the DM dashboard and character sheets in this browser.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
+        <legend>Owlbear tokens and players' turn lists</legend>
+        <label><input type="checkbox" data-dm-setting="tokenBloodied"> Show Bloodied on enemies at half HP or less (Owlbear ring and players' turn lists)</label>
+        <label><input type="checkbox" data-dm-setting="tokenHpBars"> HP bars under player tokens (players who share vitals)</label>
+        <p class="dm-waiting-hint">Off by default, so HP stays secret. Neither shows numbers. Owlbear follows these while it is linked; players' sheets need no link.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
+        <legend>Moments on the map and table screen</legend>
+        <label><input type="checkbox" data-dm-setting="tokenKills"> Kill moments: a felled enemy's token flashes and the turn bar says who felled it</label>
+        <label><input type="checkbox" data-dm-setting="tokenVictory"> Victory on the turn bar when the last enemy falls</label>
+        <label><input type="checkbox" data-dm-setting="tokenDying"> Heartbeat on a dying player's token until they are stable, healed or dead</label>
+        <p class="dm-waiting-hint">On by default. Each lasts a few seconds and never waits for a click; hidden enemies never get one. They show on every screen with the Owlbear extension, and on the table screen.</p>
+      </fieldset>
+    </section>
     <div class="dm-controls dm-dialog-actions"><button class="dm-primary">Close</button></div>
   </form>
 </dialog>
@@ -170,7 +187,7 @@
     <div id="dm-empty" class="dm-empty" role="status">Waiting for players to join.</div>
     <p class="dm-hint" id="dm-join-hint">Use <strong>Copy invite</strong> above and send it to your players. They join from the app with <strong>Join a party</strong>. For a player with a paper sheet, use <strong>Room → Phones and tablets</strong>.</p>
     <div id="dm-party-list" class="dm-party-list"></div>
-    <div id="dm-rest" class="dm-rest" hidden><span class="dm-rest-title">Party rest</span><button type="button" data-party-rest="short" title="Each player's sheet opens its short rest. They spend Hit Dice there."><span class="ri" data-icon="short-rest" aria-hidden="true"></span>Short rest</button><button type="button" data-party-rest="long" title="Each player's sheet opens its long rest."><span class="ri" data-icon="long-rest" aria-hidden="true"></span>Long rest</button><p id="dm-rest-status" class="dm-rest-status" role="status"></p></div>
+    <div id="dm-rest" class="dm-rest" hidden><span class="dm-rest-title">Party rest</span><button type="button" data-party-rest="short" title="Each player's sheet opens its short rest. They spend Hit Dice there."><span class="ri" data-icon="short-rest" aria-hidden="true"></span>Short rest</button><button type="button" data-party-rest="long" title="Each player's sheet opens its long rest."><span class="ri" data-icon="long-rest" aria-hidden="true"></span>Long rest</button><div id="dm-time" class="dm-time"><span class="dm-rest-title">Time passes</span><button type="button" data-pass-time="600">10 min</button><button type="button" data-pass-time="3600">1 hour</button><button type="button" data-pass-time="28800">8 hours</button></div><p id="dm-rest-status" class="dm-rest-status" role="status"></p></div>
     <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
       <div class="dm-owlbear-head"><h3 id="dm-owlbear-heading">Owlbear Rodeo</h3><span id="dm-owlbear-state" class="dm-owlbear-state" role="status"></span></div>
       <p class="dm-owlbear-code"><span>Pairing code</span> <strong id="dm-owlbear-code"></strong></p>
@@ -209,6 +226,11 @@
         <p id="dm-start-check-text"></p>
         <div class="dm-controls"><button type="button" id="dm-start-anyway" class="dm-secondary">Roll for them and start</button><button type="button" id="dm-start-wait">Wait</button></div>
       </div>
+      <form id="dm-reroll" class="dm-start-check dm-reroll" hidden>
+        <p id="dm-reroll-text"></p>
+        <ul id="dm-reroll-list"></ul>
+        <div class="dm-controls"><button type="button" id="dm-reroll-monsters" class="dm-secondary">Roll for the monsters</button></div>
+      </form>
       <ul id="dm-reminders" class="dm-concentration" aria-label="Turn reminders" aria-live="polite" hidden></ul>
       <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>
@@ -245,6 +267,7 @@
         <div class="dm-toolbar" role="group" aria-label="More enemy options">
           <button data-edit="duplicate"><svg class="icon" aria-hidden="true"><use href="#gi-files"/></svg><span>Duplicate</span></button>
           <button data-edit="group"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg><span>Group initiative by name</span></button>
+          <button data-edit="together" hidden title="Monsters of one kind on the same initiative share a turn, so one press of Next Turn covers them all"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg><span class="dm-label">Give each its own turn</span></button>
           <button data-edit="add_lair" title="A turn on initiative 20 (after ties) for the selected enemy's lair, or a blank one to note what the lair does"><svg class="icon" aria-hidden="true"><use href="#gi-dragon-head"/></svg><span class="dm-label">Add lair turn</span></button>
           <button data-edit="remove" class="dm-danger-quiet"><svg class="icon" aria-hidden="true"><use href="#gi-skull-crossed-bones"/></svg><span class="dm-label">Remove enemy</span></button>
         </div>
@@ -253,7 +276,7 @@
           <button data-edit="move_up">Move up in tie</button><button data-edit="correct">Correct current turn</button>
         </div>
       </details>
-      <div class="dm-status-row"><p id="dm-initiative-status" class="dm-status" role="status"></p><button type="button" id="dm-hp-undo" class="dm-hp-undo" hidden></button></div>
+      <div class="dm-status-row"><p id="dm-initiative-status" class="dm-status" role="status"></p><button type="button" id="dm-turn-undo" class="dm-hp-undo" hidden>Undo Next Turn</button><button type="button" id="dm-hp-undo" class="dm-hp-undo" hidden></button></div>
       <section id="dm-calls" class="dm-areas dm-calls" aria-labelledby="dm-calls-title" hidden>
         <h3 id="dm-calls-title">Reaction calls</h3>
         <div id="dm-call-list"></div>
@@ -410,6 +433,7 @@
         <label>Quantity <input name="count" type="number" min="1" max="100" value="1" required></label>
         <label>Initiative <input name="score" type="number" min="-2147483648" max="2147483647" value="0" required></label>
         <button type="button" id="monster-roll-init" title="Roll a d20 plus this monster's initiative bonus">Roll</button>
+        <small id="monster-joins" class="dm-muted" role="status" hidden></small>
         <label>Players see <input name="alias" type="text" maxlength="120" placeholder="Same as name" title="The name players see once revealed. Several are numbered: Bandit 1, Bandit 2."></label>
         <label id="monster-lair-label" class="dm-check" hidden title="Adds a lair turn on initiative 20 (after ties). Untick when the fight is away from its lair."><input type="checkbox" name="lair" checked> In its lair</label>
         <label>Add to <select name="target" id="monster-target"><option value="">This encounter</option><option value="__new">New prepared fight…</option></select></label>
@@ -527,6 +551,7 @@
   <label id="dm-guest-hp">HP <input type="number" name="hp" min="0" max="999999"></label>
   <label>Max HP <input type="number" name="max_hp" min="1" max="999999" placeholder="Blank if they track it"></label>
   <label>AC <input type="number" name="ac" min="0" max="99" placeholder="Optional"></label>
+  <label>Passive Perception <input type="number" name="passive_perception" min="0" max="99" placeholder="Optional"></label>
   <div class="dm-dialog-actions"><button class="dm-primary" id="dm-guest-submit"><span>Add player</span></button><button type="button" id="dm-guest-cancel">Cancel</button><button type="button" id="dm-guest-out" class="dm-danger" hidden></button></div>
   <p role="status"></p>
 </form></dialog>

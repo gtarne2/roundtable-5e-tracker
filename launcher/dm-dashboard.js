@@ -38,26 +38,30 @@ window.partyAvatar = (() => {
 
 // DM settings: assists and layout choices, kept in this browser. Other scripts read them with
 // dmSettings.get(name) and listen for "dm-settings-change".
-// R138: a profile sets the switches about rules and rolling together. Screen, map, colour and
-// layout choices are outside it. The current profile is whichever one the switches match, and any
+// R138: a profile sets the switches about who rolls together. The table's rules (R230) and the
+// reminders (R231) are listed in src/combat/table-rules.js. The current profile is whichever one the switches match, and any
 // other mix is Custom, so nothing can claim a profile it no longer follows.
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, turnReminders: true, autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true};
-  const BASE = {autoSaves: true, assistDefault: false, critFullDice: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
+  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true, recapPopup: true,
+    ...tableRules.reminders("dm", "data-dm-setting")};
+  const BASE = {autoSaves: true, assistDefault: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
   const PROFILES = {
     default: BASE,
-    table: {...BASE, critFullDice: true},
     manual: {...BASE, autoSaves: false},
     automatic: {...BASE, assistDefault: true, autoRoll: true, rollHp: true, rollMonsterInit: true, rollMonsterConcentration: true},
   };
   const values = {...DEFAULTS};
   try {
     const stored = JSON.parse(localStorage.getItem(KEY));
-    // Settings saved before profiles had full-dice crits on; those tables keep them.
-    if (stored) Object.assign(values, stored.profiles ? {} : {critFullDice: true}, stored);
+    // Before R231 one switch covered most reminders.
+    if (stored?.turnReminders === false) for (const name of ["remindRegen", "remindSaves", "remindFree", "remindEnded", "remindTurnRules", "remindRecharge", "remindLegendary", "remindHits", "remindOver", "remindDowned"]) values[name] = false;
+    delete stored?.turnReminders;
+    if (stored) Object.assign(values, stored);
   } catch {}
   values.profiles = true;
+  // tableRules has taken over the crit rule that used to be kept here.
+  delete values.critFullDice;
   const dialog = document.getElementById("dm-settings");
   const inputs = [...dialog.querySelectorAll("[data-dm-setting]")];
   const more = () => document.querySelectorAll("details.dm-more");
@@ -118,6 +122,7 @@ const dmSettings = (() => {
     });
   }
   window.addEventListener("storage", (event) => { if (event.key === PALETTE_KEY) applyPalette(event.newValue); });
+  tableRules.pages(dialog, "rules");
   document.getElementById("dm-settings-open").onclick = () => dialog.showModal();
   // R156: a practice fight's own choices. They last as long as the page and are never saved.
   const lent = {};
@@ -133,6 +138,27 @@ const dmSettings = (() => {
       else if (name in DEFAULTS && Boolean(values[name]) !== on) change(name, on, false);
     }
   };
+})();
+
+// R230: the room holds the table's rules, so every sheet can follow them. The dashboard sends what
+// the DM chose whenever the room has something else. A browser that has never chosen takes over
+// the rules a resumed room already has.
+;(() => {
+  const url = document.body.dataset.partyUrl;
+  if (!url) return;
+  let busy = false;
+  document.addEventListener("dm-room", async ({detail: state}) => {
+    if (busy || state.ended || !state.combat) return;
+    const held = state.combat.rules;
+    if (held && !tableRules.chosen()) { tableRules.adopt(held); return; }
+    if (tableRules.same(held, tableRules.own())) return;
+    busy = true;
+    try {
+      const answer = await fetch(url + "/rules", {method: "POST", cache: "no-store", referrerPolicy: "no-referrer", body: JSON.stringify(tableRules.own())});
+      if (!answer.ok) console.warn("Table rules: " + await answer.text());
+    } catch {} // The next look at the room tries again.
+    busy = false;
+  });
 })();
 
 // R110: a click outside any pop-up does what its Close or Cancel button does (Escape already
@@ -227,6 +253,25 @@ const renderDmParty = (() => {
   }
   const shown = value => value ?? "—";
   const hp = vitals => !vitals ? "—" : shown(vitals.current_hp) + " / " + shown(vitals.max_hp);
+  // R221: what the DM would otherwise have to ask for, and so give away an ambush.
+  function stat(mark, label, value, title, className = "") {
+    const box = node("span", null, "dm-stat " + className);
+    box.title = title;
+    box.append(icon(mark), node("span", label, "dm-stat-label"), node("strong", String(shown(value))));
+    return box;
+  }
+  const passiveStat = value => stat("eyeball", "Perception", value, "Passive Perception", "dm-passive");
+  function saveStrip(saves) {
+    const strip = node("dl", null, "dm-saves");
+    strip.setAttribute("aria-label", "Saving throws");
+    for (const ability of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
+      const value = saves[ability], cell = node("div");
+      cell.title = ability + " save";
+      cell.append(node("dt", ability.slice(0, 3)), node("dd", value == null ? "—" : (value < 0 ? "−" : "+") + Math.abs(value)));
+      strip.append(cell);
+    }
+    return strip;
+  }
   const presence = member => member.online ? "Online" : "Offline";
   function clearInspector() {
     inspector = null;
@@ -298,11 +343,11 @@ const renderDmParty = (() => {
         hpRow.append(value, hpMeter(enemy.hp, enemy.max_hp));
         card.append(hpRow);
       }
-      if (enemy.ac != null && ac.checked) {
-        const stats = node("div", null, "dm-member-stats"), shield = node("span", null, "dm-stat dm-ac");
-        shield.title = "Armor Class";
-        shield.append(icon("checked-shield"), node("span", "AC", "dm-stat-label"), node("strong", String(enemy.ac)));
-        stats.append(shield);
+      const passive = enemy.guest.passive_perception;
+      if (ac.checked && (enemy.ac != null || passive != null)) {
+        const stats = node("div", null, "dm-member-stats");
+        if (enemy.ac != null) stats.append(stat("checked-shield", "AC", enemy.ac, "Armor Class", "dm-ac"));
+        if (passive != null) stats.append(passiveStat(passive));
         card.append(stats);
       }
       return card;
@@ -341,16 +386,8 @@ const renderDmParty = (() => {
         hpRow.append(hpValue, hpMeter(vitals.current_hp, vitals.max_hp));
         const stats = node("div", null, "dm-member-stats");
         if (ac.checked) {
-          const shield = node("span", null, "dm-stat dm-ac");
-          shield.title = "Armor Class";
-          shield.append(icon("checked-shield"), node("span", "AC", "dm-stat-label"), node("strong", shown(vitals.effective_ac)));
-          stats.append(shield);
-        }
-        if (vitals.initiative != null) {
-          const init = node("span", null, "dm-stat");
-          init.title = "Initiative bonus";
-          init.append(icon("dice-twenty-faces-twenty"), node("span", "Init", "dm-stat-label"), node("strong", String(vitals.initiative)));
-          stats.append(init);
+          stats.append(stat("checked-shield", "AC", vitals.effective_ac, "Armor Class", "dm-ac"));
+          if (vitals.passive_perception != null) stats.append(passiveStat(vitals.passive_perception));
         }
         const tags = node("div", null, "dm-tags");
         const dying = dmDeathSaves(vitals);
@@ -363,6 +400,7 @@ const renderDmParty = (() => {
         }
         if (vitals.inspiration) tags.append(node("span", "★ Inspiration", "dm-tag dm-inspired"));
         card.append(hpRow, stats);
+        if (ac.checked && Object.keys(vitals.saves || {}).length) card.append(saveStrip(vitals.saves));
         stats.append(foot);
         if (tags.childElementCount) card.append(tags);
       }
@@ -424,6 +462,7 @@ function dmDeathSaves(vitals) {
   if (!saves) return null;
   if (saves.dead) return "Dead";
   if (saves.stable) return "Stable at 0 HP";
+  if (tableRules.is("deathSaves", "secret")) return "Dying";
   return "Dying · " + saves.successes + " success" + (saves.successes === 1 ? "" : "es") + ", "
     + saves.failures + " failure" + (saves.failures === 1 ? "" : "s");
 }

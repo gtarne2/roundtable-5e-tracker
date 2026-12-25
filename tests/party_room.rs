@@ -314,6 +314,7 @@ fn buff_offers_validate_and_end_with_their_source() {
     let (room, _, recipient) = roster(&mut service, HostMode::Party);
     let grant_id = Uuid::new_v4();
     let buff = StatBuff {
+        escape_dc: None,
         grant_id,
         speed: 10,
         ac: 0,
@@ -324,12 +325,24 @@ fn buff_offers_validate_and_end_with_their_source() {
         save_die: 0,
         seconds: std::num::NonZeroU32::new(3600),
         condition: None,
+        mark: None,
     };
     let parsed: Effect = serde_json::from_value(json!({
         "kind": "buff", "amount": {"grant_id": grant_id, "speed": 10, "seconds": 3600}
     }))
     .unwrap();
     assert_eq!(parsed, Effect::Buff(buff));
+    // R205: a Bardic Inspiration die travels as a mark, and only with a real die.
+    let bardic = |value: serde_json::Value| {
+        let offer: Effect =
+            serde_json::from_value(json!({"kind": "buff", "amount": {"grant_id": grant_id,
+            "mark": {"kind": "bardic_inspiration", "value": value}}}))
+            .unwrap();
+        matches!(offer, Effect::Buff(buff) if buff.valid())
+    };
+    assert!(bardic(json!(8)));
+    assert!(!bardic(json!(7)));
+    assert!(!bardic(json!(null)));
     // R104: Invisibility sends only the condition.
     let invisible: Effect = serde_json::from_value(json!({
         "kind": "buff", "amount": {"grant_id": grant_id, "condition": "invisible"}
@@ -1045,6 +1058,33 @@ fn only_the_host_awards_inspiration() {
         serde_json::from_value::<Effect>(json!({"kind": "inspiration"})).unwrap(),
         Effect::Inspiration
     );
+}
+
+#[test]
+fn only_the_host_passes_time_and_at_most_a_day() {
+    let db = Database::new();
+    let mut service = db.open();
+    let (room, first, second) = roster(&mut service, HostMode::Dm);
+    let time = |recipient, seconds| Send {
+        action_id: Uuid::new_v4(),
+        recipient,
+        source: "Time".into(),
+        effect: serde_json::from_value(json!({"kind": "time", "amount": seconds})).unwrap(),
+    };
+    for (who, request) in [(FIRST, time(second, 600)), (HOST, time(first, 86_401))] {
+        rejected(
+            service.execute(who, &command(room, request)),
+            Rejection::InvalidInput,
+        );
+    }
+    let sent = run(&mut service, room, HOST, time(first, 28_800));
+    assert!(matches!(
+        sent,
+        Receipt::Offer {
+            status: Status::Pending,
+            ..
+        }
+    ));
 }
 
 #[test]

@@ -61,23 +61,45 @@ const effectControls = (() => {
     return total;
   }
   /** The stat changes as a party buff offer carries them. */
-  // R104: conditions a buff spell can put on its target (BuffCondition on the wire), and the
-  // name the target's effect takes, so the sheet shows the condition and shares it.
-  const BUFF_CONDITIONS = {invisible: "Invisible"};
+  // R104, R189: conditions a buff spell or the DM can put on a target (BuffCondition on the
+  // wire), and the name the target's effect takes, so the sheet shows the condition and shares it.
+  const BUFF_CONDITIONS = Object.fromEntries(["Invisible", "Blinded", "Charmed", "Deafened", "Frightened", "Grappled", "Incapacitated",
+    "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious"].map(name => [name.toLowerCase(), name]));
   function buffCondition(value) {
     const key = String(value || "").trim().toLowerCase();
     return Object.hasOwn(BUFF_CONDITIONS, key) ? key : null;
   }
-  function conditionNote(condition, mods) {
-    const text = {invisible: "Can't be seen without magic or a special sense. Ends early if the target attacks or casts a spell (Invisibility)."}[condition] || "";
+  // Greater Invisibility lasts through attacks and spells.
+  const lasting = (name) => /\b(greater|improved)\b/i.test(name || "");
+  function conditionNote(condition, mods, spell) {
+    const text = {invisible: "Can't be seen without magic or a special sense." + (lasting(spell) ? "" : " Ends early if the target attacks or casts a spell (Invisibility).")}[condition] || "";
     return [text, describeMods(mods)].filter(Boolean).join(" · ");
   }
+  // R205: a named effect the target's sheet has to remember (BuffMark on the wire): a die to add
+  // once, or something that will happen later.
+  const MARKS = {
+    bardic_inspiration: {name: "Bardic Inspiration", valid: (value) => [6, 8, 10, 12].includes(value),
+      describe: (value) => "+1d" + value + " to one attack, check or save"},
+    death_ward: {name: "Death Ward", valid: (value) => value == null, describe: () => "Drop to 1 HP instead of 0, once"},
+    haste: {name: "Haste", valid: (value) => value == null, describe: () => "Double speed, advantage on Dexterity saves, and one more action each turn: one attack, Dash, Disengage, Hide or use an object"},
+    heroism: {name: "Heroism", valid: (value) => Number.isInteger(value) && value > 0 && value <= 1000, describe: (value) => value + " temporary HP at the start of each of your turns, and you can't be frightened"},
+    aid: {name: "Aid", valid: (value) => Number.isInteger(value) && value > 0 && value <= 1000, describe: (value) => "+" + value + " HP and maximum HP"},
+    invisibility: {name: "Invisibility", valid: (value) => value == null, describe: () => "Ends if you attack or cast a spell"},
+  };
+  function cleanMark(mark) {
+    const known = mark && Object.hasOwn(MARKS, mark.kind) && MARKS[mark.kind];
+    return known && known.valid(mark.value) ? {kind: mark.kind, ...(mark.value == null ? {} : {value: mark.value})} : null;
+  }
+  const describeMark = (mark) => cleanMark(mark) ? MARKS[mark.kind].describe(mark.value) : "";
+  /** The active effect on the owner that carries this mark. */
+  const marked = (state, kind) => entries(state).find((effect) => active(effect) && effect.target === "owner" && effect.mark?.kind === kind) || null;
   function wireBuff(effect) {
     const mods = cleanMods(effect.mods);
     const condition = buffCondition(effect.condition);
-    if (!mods && !condition) return null;
+    const mark = cleanMark(effect.mark);
+    if (!mods && !condition && !mark) return null;
     return {speed: mods?.speed || 0, ac: mods?.ac || 0, attack: mods?.attack || 0, attack_die: mods?.attackDie || 0,
-      damage: mods?.damage || 0, save: mods?.save || 0, save_die: mods?.saveDie || 0, ...(condition ? {condition} : {})};
+      damage: mods?.damage || 0, save: mods?.save || 0, save_die: mods?.saveDie || 0, ...(condition ? {condition} : {}), ...(mark ? {mark} : {})};
   }
   function fromWire(amount) {
     return cleanMods({speed: amount.speed, ac: amount.ac, attack: amount.attack, attackDie: amount.attack_die,
@@ -210,23 +232,27 @@ const effectControls = (() => {
       if (current.some((effect) => effect.target === target)) continue;
       progress.effects.push({id: ++progress.sequence, name: condition ? BUFF_CONDITIONS[condition] : focus.name, notes: focus.trackedSpell.notes, target,
         kind: "manual", category: condition ? "condition" : "effect", linkedFocus: focus.id, spellKind: focus.trackedSpell.kind,
-        source: focus.trackedSpell.source, ...(condition ? {condition} : {}),
+        source: focus.trackedSpell.source, ...(condition ? {condition} : {}), ...(condition === "invisible" && !lasting(focus.name) ? {mark: {kind: "invisibility"}} : cleanMark(focus.trackedSpell.mark) ? {mark: cleanMark(focus.trackedSpell.mark)} : {}),
         ...(cleanMods(focus.trackedSpell.mods) ? {mods: cleanMods(focus.trackedSpell.mods)} : {})});
     }
     return true;
   }
 
   /** Puts a timed buff spell such as Longstrider on each chosen target (R79). */
-  function applyBuff(state, {name, mods, seconds, targets, source}) {
+  function applyBuff(state, {name, mods, mark, seconds, targets, source}) {
     const names = spellParticipants(state);
     mods = cleanMods(mods);
-    if (!mods || targets.some((target) => !names.has(target))) return false;
+    mark = cleanMark(mark);
+    if (!mods && !mark || targets.some((target) => !names.has(target))) return false;
     const progress = state.progress ||= previewEncounter.emptyProgress();
     progress.effects ||= [];
     for (const target of new Set(targets)) {
       const timedBuff = Number.isInteger(seconds) && seconds > 0;
-      progress.effects.push({id: ++progress.sequence, name, notes: describeMods(mods), target, category: "effect",
-        kind: timedBuff ? "seconds" : "manual", remaining: timedBuff ? seconds : null, mods, source});
+      // Casting it again replaces it.
+      const before = mark && progress.effects.find((effect) => active(effect) && effect.target === target && effect.mark?.kind === mark.kind);
+      if (before) before.ended = true;
+      progress.effects.push({id: ++progress.sequence, name, notes: [describeMods(mods), describeMark(mark)].filter(Boolean).join(" · "), target, category: "effect",
+        kind: timedBuff ? "seconds" : "manual", remaining: timedBuff ? seconds : null, ...(mods ? {mods} : {}), ...(mark ? {mark} : {}), source});
     }
     return true;
   }
@@ -241,6 +267,12 @@ const effectControls = (() => {
     if (!state.focus.active?.trackedSpell && state.progress) delete state.progress.spellTurnReminder;
   }
   previewEncounter.reconcile(endConcentrationEffects);
+
+  // R177: the condition that leaves the owner unable to act, or "".
+  const INCAPACITATING = /^(incapacitated|paralyzed|petrified|stunned|unconscious)\b/i;
+  function incapacitated(state) {
+    return entries(state).find((effect) => effect.target === "owner" && active(effect) && INCAPACITATING.test(effect.name))?.name || "";
+  }
 
   function recordShield(state, name, source) {
     const progress = state.progress ||= previewEncounter.emptyProgress();
@@ -262,6 +294,8 @@ const effectControls = (() => {
 
   function boundary(state, phase, current) {
     const reminders = [];
+    // R212, R215: Rage is judged as the turn ends, and Heroism gives its HP as the turn starts.
+    if (current === "owner") buffReminders[phase === "end" ? "turnEnds" : "turnStarts"](state);
     for (const effect of entries(state)) {
       if (active(effect) && effect.kind === phase && initiativeEntry(state, effect.anchor || effect.target) === current) {
         effect.remaining -= 1;
@@ -280,6 +314,32 @@ const effectControls = (() => {
     tickRoundEffects(state, rounds);
     for (const card of state.companions?.cards || []) companionControls.advance(card, "rounds", rounds, state);
     return advanceTime(state, rounds * 6, {initiative});
+  }
+
+  /** R209: true in a fight while this is the effect's last round. A turn-long effect such as
+      Shield counts only on the turn that ends it, or it would always be true. */
+  function lastRound(effect, state) {
+    if (state.progress?.active === false || !state.progress?.current) return false;
+    const focus = state.focus?.active;
+    if (effect.linkedFocus != null) return focus?.id === effect.linkedFocus && focus.remaining > 0 && focus.remaining <= 6;
+    if (effect.ended || !(effect.remaining > 0)) return false;
+    return effect.kind === "rounds" ? effect.remaining === 1 : effect.kind === "seconds" ? effect.remaining <= 6
+      : effect.kind === "end" && effect.remaining === 1 && initiativeEntry(state, effect.anchor || effect.target) === state.progress.current;
+  }
+
+  // R223: time outside a fight, from a rest or the DM's buttons. Turns go by too, so what lasts
+  // "until your next turn" runs out. Returns the names of what ended.
+  function passTime(state, seconds) {
+    const running = () => [...entries(state).filter(active).map(effect => effect.name), state.focus.active?.name].filter(Boolean);
+    const before = running();
+    for (const effect of entries(state)) {
+      if (active(effect) && (effect.kind === "start" || effect.kind === "end")) {
+        effect.remaining = Math.max(0, effect.remaining - seconds / 6);
+      }
+    }
+    advanceRounds(state, seconds / 6);
+    const after = running();
+    return [...new Set(before)].filter(name => !after.includes(name));
   }
 
   function tickRoundEffects(state, rounds) {
@@ -382,7 +442,9 @@ const effectControls = (() => {
       tags.append(chip(kindLabel[effect.kind] || "Effect", effect.kind));
       result.append(withConditionRule(node("h3", effect.name), effect.name), tags);
       if (showTarget) result.append(node("p", names.get(effect.target) || "Unavailable participant"));
-      result.append(node("strong", remaining(effect)));
+      const time = node("strong", remaining(effect));
+      time.classList.toggle("is-last-round", active(effect) && lastRound(effect, state));
+      result.append(time);
       const changes = describeMods(effectMods(effect));
       if (changes && !String(effect.notes || "").startsWith(changes)) {
         const line = node("p", changes);
@@ -430,8 +492,15 @@ const effectControls = (() => {
   }
 
   function indicators(effects, limit) {
-    const children = effects.slice(0, limit).map((effect) =>
-      withConditionRule(chip(effect.name, effect.category === "condition" ? "condition" : effect.kind, effect.name), effect.name));
+    const state = previewEncounter.current();
+    const children = effects.slice(0, limit).map((effect) => {
+      const mark = chip(effect.name, effect.category === "condition" ? "condition" : effect.kind, effect.name);
+      if (lastRound(effect, state)) {
+        mark.classList.add("is-last-round");
+        mark.append(" · last round");
+      }
+      return withConditionRule(mark, effect.name);
+    });
     if (effects.length > limit) {
       const more = chip("+" + (effects.length - limit), "manual");
       more.title = effects.slice(limit).map((effect) => effect.name).join(", ");
@@ -445,7 +514,7 @@ const effectControls = (() => {
     byId("game-time-elapsed").textContent = `Elapsed game time · ${displayTime(state.progress?.elapsedSeconds || 0) || "0 sec"}`;
     const effects = entries(state);
     const display = view(state);
-    const signature = JSON.stringify([effects, [...display.names], [...display.order], state.progress?.round, state.progress?.active, Boolean(state.focus.active)]);
+    const signature = JSON.stringify([effects, [...display.names], [...display.order], state.progress?.round, state.progress?.active, state.progress?.current, state.focus.active?.id, state.focus.active?.remaining]);
     if (signature === lastRender) return;
     lastRender = signature;
     const expired = effects.filter((effect) => activeBefore.has(effect.id) && !effect.ended && !active(effect));
@@ -461,8 +530,9 @@ const effectControls = (() => {
     if (!live.childElementCount && !state.focus.active) live.append(node("p", "No active effects."));
     byId("effects").classList.toggle("effects-empty", !activeBefore.size && !state.focus.active);
     byId("ended-effects").hidden = past.childElementCount === 0;
+    // The bard's die has its own button by the name.
     const ownerEffects = byId("owner-effects");
-    ownerEffects.replaceChildren(...indicators(display.activeFor("owner"), 4));
+    ownerEffects.replaceChildren(...indicators(display.activeFor("owner").filter((effect) => effect.mark?.kind !== "bardic_inspiration"), 4));
     ownerEffects.hidden = !ownerEffects.childElementCount;
   }
 
@@ -631,7 +701,7 @@ const effectControls = (() => {
   document.addEventListener("preview-encounter-change", render);
   document.addEventListener("preview-encounter-undo", () => { feedback.textContent = ""; });
   render();
-  return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
+  return { boundary, advanceRounds, advanceTime, passTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
     view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, recordDodge, applyBuff, cleanMods, describeMods, modsFor,
-    chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
+    incapacitated, endConcentrationEffects, chip, lastRound, wireBuff, fromWire, cleanMark, describeMark, marked, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

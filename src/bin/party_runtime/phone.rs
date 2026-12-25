@@ -410,6 +410,7 @@ async fn api(
             look: TokenLook {
                 class,
                 portrait: None,
+                aura: None,
             },
         },
     };

@@ -85,6 +85,8 @@ async function main() {
     const invisible = page.locator("#effect-list article").filter({hasText: "Invisible"});
     await invisible.waitFor();
     assert.match(await invisible.textContent(), /Can't be seen/);
+    // R211: it is marked as the kind that ends when its target acts.
+    assert.equal(await page.evaluate(() => effectControls.marked(previewEncounter.current(), "invisibility")?.name), "Invisible");
     if (process.env.AURORA_SHOTS) await page.screenshot({path: path.join(process.env.AURORA_SHOTS, "r78-custom-effect.png")});
     assert.deepEqual(errors, []);
     console.log("Longstrider speed, custom effect AC, attack and save changes passed.");

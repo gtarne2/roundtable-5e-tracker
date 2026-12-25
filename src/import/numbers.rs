@@ -216,7 +216,8 @@ pub(super) fn feature(name: &str, build: &Build<'_>) -> FeatureNumbers {
                 (_, false) => 1,
                 (_, true) => steps(2, &[11]),
             };
-            // A 2024 short rest brings back one use, so only the long rest refills the pool.
+            // A 2024 short rest brings back one use, so only the long rest refills the pool. The sheet
+            // reads the one use from the feature's own text (R182).
             result.uses = Some((count, if modern { LONG } else { SHORT }));
             if !modern {
                 result.stats.push(("channel divinity:count", count as i32));

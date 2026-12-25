@@ -69,6 +69,11 @@ const goblin = (id, extra = {}) => ({ id, kind: "enemy", name: "Goblin " + id, r
   assert(fresh.victory === false, "linking to a finished fight is no victory");
   fresh.update(feed("w", true, []));
   assert(fresh.victory === false, "no enemies, no victory");
+  // R222: a surrender can end the fight; a friend on 0 HP is neither a kill nor a win.
+  const parley = new mod.KillWatch();
+  parley.update(feed("p", true, [goblin("1"), goblin("2", { stance: "ally" })]));
+  assert(parley.update(feed("p", true, [goblin("1"), goblin("2", { stance: "ally", down: true })])).length === 0 && parley.victory === false, "a fallen friend is no kill");
+  assert(parley.update(feed("p", true, [goblin("1", { stance: "surrendered" }), goblin("2", { stance: "ally" })])).length === 0 && parley.victory === true, "the last enemy surrenders: victory without a kill");
   let won = mod.banner({ victory: true, kills: [{ name: "Goblin 3", line: "Felled by Mira's Fireball" }] });
   assert(same(won, { victory: true, names: "Victory!", line: "Goblin 3 felled by Mira's Fireball", ms: mod.VICTORY_MS }), "victory credit: " + JSON.stringify(won));
   assert(mod.banner({ victory: true, kills: [{ name: "Wolf", line: "Felled!" }] }).line === "Wolf felled", "victory without a credit");

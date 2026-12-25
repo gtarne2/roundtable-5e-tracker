@@ -101,6 +101,7 @@ async function main() {
     await join.getByLabel("Character name").fill(name);
     await join.getByLabel("Max HP").fill(String(max));
     await join.getByLabel("AC (optional)").fill(String(ac));
+    await join.getByLabel("Passive Perception (optional)").fill("13");
     return tab;
   };
   const shot = (tab, name) => shots && tab.screenshot({path: path.join(shots, name + ".png")});
@@ -117,6 +118,7 @@ async function main() {
   const vitals = async name => (await dm.state()).members.find(m => m.name === name)?.inspection?.vitals;
   await until("the DM sees Mira's HP", async () => (await vitals("Mira"))?.current_hp === 31);
   assert.equal((await vitals("Mira")).effective_ac, 16);
+  assert.equal((await vitals("Mira")).passive_perception, 13);
 
   // A fight with one hidden creature.
   const enemy = (name, score, hp, max, extra = {}) => dm.edit({kind: "enemy", id: null, score, enemy: {name, alias: name, revealed: true, hp, max_hp: max, ac: 13, conditions: "", notes: "", ...extra}});
@@ -183,6 +185,16 @@ async function main() {
   await card.waitFor({state: "hidden"});
   const row = async name => (await dm.state()).combat.rows.find(r => r.name === name).id;
   const room_id = (await dm.state()).room_id;
+  // R189: a condition the DM puts on her needs no tap, and leaves again when the DM clears it.
+  const grant_id = randomUUID(), toMira = (await dm.state()).members.find(m => m.name === "Mira").member_id;
+  const offer = command => dm.api("offer", {room_id, command_id: randomUUID(), command});
+  await offer({kind: "send", action_id: randomUUID(), recipient: toMira, source: "Grappled", effect: {kind: "buff", amount: {grant_id, condition: "grappled", escape_dc: 14}}});
+  await mira.getByText("You are Grappled. Escape DC 14").waitFor();
+  await mira.locator("#me-status").filter({hasText: "Grappled (escape DC 14)"}).waitFor();
+  await until("the DM sees Grappled", async () => (await vitals("Mira")).conditions.includes("Grappled"));
+  await offer({kind: "end_grant", grant_id});
+  await mira.getByText("You are no longer Grappled.").waitFor();
+  await until("Grappled is gone, Poisoned stays", async () => (await vitals("Mira")).conditions.join() === "Poisoned");
   await dm.api("row_hp", {room_id, row: await row("Mira"), healing: false, amount: 24});
   await mira.getByText("Goblin boss: 24 damage.").waitFor();
   await mira.getByText("Constitution save, DC 12.").waitFor();
@@ -232,6 +244,31 @@ async function main() {
   await bram.getByRole("button", {name: "Failed 1/3"}).waitFor();
   await shot(bram, "9-tablet-down");
   await until("death saves reach the DM", async () => (await vitals("Bram")).death_saves?.failures === 1);
+
+  // The DM's house rules (R233, R234, R239): a secret count, exhaustion, and rolling every round.
+  await dm.api("rules", {deathSaves: "secret", revival: "exhaustion", initiative: "round"});
+  await until("the count is secret", async () => (await vitals("Bram")).death_saves.failures === 0);
+  await bram.getByRole("button", {name: "Failed 1/3"}).waitFor();
+  await bram.getByRole("button", {name: "I'm healed"}).click();
+  await bram.locator("#hp-sheet").getByLabel("Amount").fill("6");
+  await bram.locator("#hp-sheet").getByRole("button", {name: /^heal/i}).click();
+  await bram.getByText("Back from 0 HP costs a level of exhaustion.").waitFor();
+  await until("Bram is tired", async () => (await vitals("Bram")).conditions.includes("Exhaustion"));
+  while (!(await dm.state()).combat.rolling) await dm.edit({kind: "next"});
+  const round = (await dm.state()).combat.round;
+  await bram.getByText("Rolling initiative").waitFor();
+  await bram.getByLabel("Your initiative for round " + (round + 1)).fill("31");
+  await shot(bram, "9b-roll-again");
+  await bram.getByRole("button", {name: "Send", exact: true}).click();
+  await until("Bram's roll", async () => (await dm.state()).combat.rows[0].score === 31);
+  await bram.locator("#roll").waitFor({state: "hidden"});
+  await dm.edit({kind: "next"});
+  await bram.getByText("Your turn", {exact: true}).waitFor();
+  await dm.api("rules", {});
+  await bram.getByRole("button", {name: "I'm hit"}).click();
+  await bram.locator("#hp-sheet").getByLabel("Amount").fill("6");
+  await bram.getByRole("button", {name: "Take damage"}).click();
+  await until("Bram is down again", async () => (await vitals("Bram")).current_hp === 0);
 
   // The page reloads, and later the DM's computer restarts: nobody types anything again.
   await mira.reload();

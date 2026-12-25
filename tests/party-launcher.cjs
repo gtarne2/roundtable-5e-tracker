@@ -20,7 +20,7 @@ const harness=path.join(pkg,"PartyHarness.exe");
 const dmAssets=["html","js","css"].map(ext=>"/resource:"+path.join(root,"launcher","dm-dashboard."+ext)+",dm-dashboard."+ext);
 dmAssets.push("/resource:"+path.join(scratch,"combat-scenes.html")+",combat-scenes.html");
 for (const file of ["dm-initiative.js","dm-monsters.js","dm-monster-assist.js","dm-monster-actions.js","dm-reminders.js","dm-table.js","dm-practice.js","dm-rules.js"]) dmAssets.push("/resource:"+path.join(root,"launcher",file)+","+file);
-for (const file of ["rules-search.js","rules-search.css","fonts.css","theme.css"]) dmAssets.push("/resource:"+path.join(root,"src","combat",file)+","+file);
+for (const file of ["table-rules.js","rules-search.js","rules-search.css","fonts.css","theme.css"]) dmAssets.push("/resource:"+path.join(root,"src","combat",file)+","+file);
 execFileSync(csc,["/nologo","/main:PartyHarness","/out:"+harness,"/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll","/reference:System.Web.Extensions.dll","/resource:"+path.join(root,"src","combat","party.js")+",party.js","/resource:"+path.join(root,"src","combat","rule-words.js")+",rule-words.js",...dmAssets,...["tests/PartyHarness.cs","launcher/TrackerLauncher.cs","launcher/RefreshBridge.cs","launcher/PartySession.cs","launcher/CharacterForm.cs"].map(f=>path.join(root,f))],{cwd:root});
 const processes=new Map(), profiles=[];
 async function launch(profile,mode,invite="") {
@@ -312,6 +312,11 @@ async function reviewSavedFights() {
   await button("Add to encounter",custom).click();
   await page.locator("#dm-difficulty-line").waitFor();
   assert.match(await page.locator("#dm-difficulty-line").innerText(), /Unrated/);
+  // Two guards would share a turn (R220). Split, each has its own to resume.
+  await page.locator("#dm-turns li").first().click();
+  await page.locator("#dm-more-enemy > summary").click();
+  await button("Give each its own turn").click();
+  await button("Act together again").waitFor();
   await button("Start encounter").click();
   await button("Next Turn").click();
   await page.locator("#dm-turns li").nth(1).and(page.locator("[aria-current=true]")).waitFor();

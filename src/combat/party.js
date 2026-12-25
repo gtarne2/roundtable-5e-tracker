@@ -187,10 +187,11 @@ function initiativeWriter(request) {
       const grant = offer.effect.kind === "grant" && offer.effect.amount;
       const buff = offer.effect.kind === "buff" && offer.effect.amount;
       const inspiration = offer.effect.kind === "inspiration";
+      const time = offer.effect.kind === "time";
       if (choice === "apply" && grant && !attackModifiers.eligibleTargets(grant.category).has(target)) {
         throw new Error("Choose an eligible attack on your sheet.");
       }
-      if (choice === "apply" && !grant && !buff && !inspiration && !encounterTracker.hp(previewEncounter.current())) {
+      if (choice === "apply" && !grant && !buff && !inspiration && !time && !encounterTracker.hp(previewEncounter.current())) {
         throw new Error("Set your HP on the combat sheet before accepting this offer.");
       }
       await writeOffer(room, {kind: "claim", offer_id});
@@ -199,6 +200,12 @@ function initiativeWriter(request) {
         if (choice === "handled") return false;
         const progress = draft.progress ||= previewEncounter.emptyProgress();
         const {kind, amount} = offer.effect;
+        if (time) {
+          const ended = effectControls.passTime(draft, amount);
+          timePassed = timeText(amount) + (ended.length ? " Ended: " + ended.join(", ") + "." : "");
+          previewEncounter.log(draft, "action", timePassed);
+          return "letting time pass";
+        }
         if (inspiration) {
           // R117: the DM's award. Already having it still counts as received.
           const sender = (view?.members || []).find(member => member.member_id === offer.sender);
@@ -210,14 +217,19 @@ function initiativeWriter(request) {
           const mods = effectControls.fromWire(buff);
           // R104: Invisibility arrives as a condition, so this sheet shows and shares it.
           const condition = effectControls.buffCondition(buff.condition);
-          if (!mods && !condition) return false;
+          const mark = effectControls.cleanMark(buff.mark);
+          if (!mods && !condition && !mark) return false;
+          // A creature holds one Bardic Inspiration die at a time.
+          const before = mark && effectControls.marked(draft, mark.kind);
+          if (before) before.ended = true;
           const sender = (view?.members || []).find(member => member.member_id === offer.sender);
           const seconds = Number.isInteger(buff.seconds) && buff.seconds > 0 ? buff.seconds : null;
           progress.effects ||= [];
           progress.effects.push({id: ++progress.sequence, name: condition ? effectControls.conditionName(condition) : offer.source, target: "owner",
             category: condition ? "condition" : "effect", kind: seconds ? "seconds" : "manual", remaining: seconds,
-            ...(mods ? {mods} : {}), ...(condition ? {condition} : {}), partyOffer: offer_id,
-            notes: (condition ? effectControls.conditionNote(condition, mods) + " · " + offer.source : effectControls.describeMods(mods))
+            ...(mods ? {mods} : {}), ...(condition ? {condition} : {}), ...(mark ? {mark} : {}), partyOffer: offer_id,
+            notes: (condition && offer.sender === view?.dm_id ? ["From the DM", fromDm(buff)].filter(Boolean).join(" · ")
+              : condition ? effectControls.conditionNote(condition, mods, mark ? "" : "greater") + " · " + offer.source : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · "))
               + (sender ? " · From " + sender.name : "")});
           previewEncounter.log(draft, "action", "Received " + offer.source + (sender ? " from " + sender.name : ""));
           return "applying " + offer.source;
@@ -228,9 +240,9 @@ function initiativeWriter(request) {
           return "applying " + offer.source;
         }
         if (kind === "damage") {
-          return concentrationControls.applyDamage(draft, amount).changed && "recording party damage";
+          return concentrationControls.applyDamage(draft, amount, hitReminders.fromOffer(offer)).changed && "recording party damage";
         }
-        const changed = kind === "healing" ? encounterTracker.healOwner(progress, "direct", amount)
+        const changed = kind === "healing" ? encounterTracker.healOwner(progress, "direct", amount, draft)
           : kind === "temporary_hp" && encounterTracker.grantOwnerTemporaryHp(progress, amount);
         if (!changed) return false;
         const label = kind === "healing" ? "Party healing" : "Party temporary HP";
@@ -241,7 +253,7 @@ function initiativeWriter(request) {
       const entry = previewEncounter.undoEntry();
       if (entry && entry.id !== before) {
         appliedBy.set(offer_id, {entry: entry.id, hp: entry.hp});
-        try { localStorage.setItem(APPLIED_BY, JSON.stringify([...appliedBy].slice(-50).map(([offer, by]) => [offer, by.entry, by.hp]))); } catch {}
+        saveAppliedBy();
       }
       return true;
     }, true);
@@ -266,7 +278,17 @@ function initiativeWriter(request) {
   // that exact Undo, or give the HP back when more has happened since.
   const APPLIED_BY = "aurora-party-applied-by";
   const appliedBy = new Map();
+  function saveAppliedBy() {
+    try { localStorage.setItem(APPLIED_BY, JSON.stringify([...appliedBy].slice(-50).map(([offer, by]) => [offer, by.entry, by.hp]))); } catch {}
+  }
   try { for (const [offer, entry, hp] of JSON.parse(localStorage.getItem(APPLIED_BY) || "[]")) appliedBy.set(offer, {entry, hp}); } catch {}
+  // R201: a halved hit moved less HP than it first did, so a take-back returns only that much.
+  document.addEventListener("preview-encounter-change", () => {
+    const hit = previewEncounter.current().progress?.hit, by = appliedBy.get(hit?.offer);
+    if (!by || !by.hp?.from || JSON.stringify([by.hp.from.current, by.hp.to.current]) === JSON.stringify([hit.before.current, hit.after.current])) return;
+    by.hp = {from: {...by.hp.from, ...hit.before}, to: {...by.hp.to, ...hit.after}};
+    saveAppliedBy();
+  });
   const TAKEN_BACK = "aurora-party-taken-back";
   let takenBack = [];
   // Another tab of this sheet may have added to it.
@@ -324,19 +346,25 @@ function initiativeWriter(request) {
     notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : ""),
       null, partyInitiative.untilMyTurnEnds());
   }
+  // R189: what a condition from the DM asks of the player.
+  const fromDm = buff => buff.escape_dc ? "Escape DC " + buff.escape_dc + ": use your action for an Athletics or Acrobatics check" : "";
   function notice(text, undoState = null, expired = null) {
     // The Undo is bound to the history entry that was latest when the notice appeared (R118).
     notices.push({id: crypto.randomUUID(), text, expired, undoState, undoId: undoState ? previewEncounter.undoEntry()?.id : null});
     if (notices.length > 4) notices.shift();
     railKey = null;
   }
+  // R223: the DM's "1 hour" between fights, and what it ended on this sheet.
+  let timePassed = "";
+  const timeText = seconds => effectControls.displayTime(seconds) + " passed.";
   function offerLine(offer, members, state) {
     const incoming = offer.recipient === state.self_id;
     const other = members.find(member => member.member_id === (incoming ? offer.sender : offer.recipient));
     const who = !other ? "" : other.member_id === state.dm_id ? "the DM" : partyActions.memberLabel(other);
     const what = {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind];
     // R169: the attacker, when the room knows it: "The Giggling goblin's Scimitar hits you for 5".
-    if (incoming && offer.hit) return offer.hit + " for " + offer.effect.amount;
+    const kind = incoming && offer.effect.kind === "damage" && offer.hit ? hitReminders.typeWords(offer.types) : "";
+    if (incoming && offer.hit) return offer.hit + " for " + offer.effect.amount + (kind ? " " + kind : "");
     const giver = incoming && offer.from || who;
     // "DM" and "DM damage" only repeat what "from the DM" says.
     const source = who === "the DM" && /^DM( damage)?$/.test(offer.source) ? "" : offer.source + " · ";
@@ -347,14 +375,18 @@ function initiativeWriter(request) {
     const state = previewEncounter.current();
     const hp = encounterTracker.hp(state);
     if (!hp) return "Set your HP on the sheet first";
-    const amount = offer.effect.amount;
     const temporary = hp.temporary || 0;
+    // R200: what gets through the character's own resistances.
+    const met = offer.effect.kind === "damage" && hitReminders.reduce(state, offer.effect.amount, offer.types);
+    const amount = met ? met.taken : offer.effect.amount;
     if (offer.effect.kind === "damage") {
       const absorbed = Math.min(temporary, amount);
-      const current = Math.max(0, hp.current - (amount - absorbed));
-      const parts = ["HP " + hp.current + " → " + current + (absorbed ? " (" + absorbed + " from temp HP)" : "")];
+      // R218: past a 2014 beast's last HP, the character is back and takes the rest.
+      const own = beastShape.kept(state), over = own ? amount - absorbed - hp.current : -1;
+      const current = over >= 0 ? Math.max(0, own.current - over) : Math.max(0, hp.current - (amount - absorbed));
+      const parts = [...(amount === offer.effect.amount ? [] : ["you take " + amount + " (" + met.why.join(", ") + ")"]), (over >= 0 ? "ends your beast shape · " : "") + "HP " + (over >= 0 ? own.current : hp.current) + " → " + current + (absorbed ? " (" + absorbed + " from temp HP)" : "")];
       if (current === 0 && hp.current > 0) parts.push("drops you to 0");
-      if (state.focus?.active) parts.push(current === 0 ? "ends your concentration" : "Concentration save DC " + Math.max(10, Math.floor(amount / 2)));
+      if (state.focus?.active && amount) parts.push(current === 0 ? "ends your concentration" : "Concentration save DC " + Math.min(state.focus.rules === "2024" ? 30 : 0xffffffff, Math.max(10, Math.floor(amount / 2))));
       return parts.join(" · ");
     }
     if (offer.effect.kind === "healing") {
@@ -449,6 +481,7 @@ function initiativeWriter(request) {
       outcome.textContent = offer.effect.amount === "long"
         ? "Opens your long rest: HP, spells and resources come back."
         : "Opens your short rest: spend Hit Dice and recover short-rest resources.";
+      if (!tableRules.is("rests", "rulebook")) outcome.textContent += " It takes " + tableRules.rest(offer.effect.amount === "long" ? "long" : "short")[1] + ".";
       card.append(heading, outcome);
       restButtons(offer, state, (label, work, primary) => {
         const button = document.createElement("button");
@@ -525,7 +558,7 @@ function initiativeWriter(request) {
       if (recipients.some(member => member.member_id === previous)) field.value = previous;
     }
     const addressed = (state.offers || []).filter(offer => offer.effect.kind === "damage"
-      || hasSheet && ["healing", "temporary_hp", "grant", "buff", "rest", "inspiration"].includes(offer.effect.kind));
+      || hasSheet && ["healing", "temporary_hp", "grant", "buff", "rest", "inspiration", "time"].includes(offer.effect.kind));
     if (!hasSheet) offers.parentElement.hidden = !addressed.length;
     const open = offer => ["pending", "claimed"].includes(offer.status) || offer.reversal_requested;
     const earlier = addressed.filter(offer => !open(offer)).reverse();
@@ -552,7 +585,7 @@ function initiativeWriter(request) {
         const grant = offer.effect.kind === "grant" && offer.effect.amount;
         const buff = offer.effect.kind === "buff" && offer.effect.amount;
         const rest = offer.effect.kind === "rest" && offer.effect.amount;
-        const what = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
+        const what = offer.effect.kind === "time" ? timeText(offer.effect.amount) : offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || effectControls.describeMark(buff.mark) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
         heading.textContent = incoming && (offer.hit || offer.from) ? `${offerLine(offer, members, state)} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`
           : `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
         row.append(heading);
@@ -613,7 +646,7 @@ function initiativeWriter(request) {
         && previewEncounter.received(offer.offer_id));
       // A buff from another player applies itself: there is nothing to choose (R79).
       const buff = !saved && !state.ended && addressed.find(offer => offer.recipient === state.self_id
-        && ["buff", "inspiration"].includes(offer.effect.kind) && offer.status === "pending");
+        && ["buff", "inspiration", "time"].includes(offer.effect.kind) && offer.status === "pending");
       // R105: damage from a save the player answered on this sheet applies itself too.
       const automatic = !saved && !buff && !state.ended
         && encounterTracker.hp(previewEncounter.current())
@@ -632,8 +665,13 @@ function initiativeWriter(request) {
         setBusy(true);
         decide(state.room_id, buff, "apply")
           .then(() => {
-            if (buff.effect.kind !== "inspiration") return;
-            const text = "The DM gave you " + characterTrackers.inspirationName(previewEncounter.current()) + ".";
+            if (buff.effect.kind === "buff") {
+              const name = buff.sender === state.dm_id && effectControls.conditionName(buff.effect.amount.condition);
+              if (name) notice("You are " + name + "." + (buff.effect.amount.escape_dc ? " " + fromDm(buff.effect.amount) + "." : ""), null, partyInitiative.untilMyTurnEnds());
+              return;
+            }
+            if (!["inspiration", "time"].includes(buff.effect.kind)) return;
+            const text = buff.effect.kind === "time" ? timePassed : "The DM gave you " + characterTrackers.inspirationName(previewEncounter.current()) + ".";
             notice(text, null, partyInitiative.untilMyTurnEnds());
             document.getElementById("encounter-status").textContent = text;
           })
@@ -692,6 +730,8 @@ function initiativeWriter(request) {
           return true;
         }, {undo: false, rebase: remove});
         if (result !== "durable") throw new Error("Could not save the ended grant. Retrying.");
+        const cleared = offer.sender === state.dm_id && offer.effect.kind === "buff" && effectControls.conditionName(offer.effect.amount.condition);
+        if (cleared) { notice("You are no longer " + cleared + "."); renderRail(state, state.offers || [], state.members || []); }
       }, true);
     }
     const entries = Object.entries(previewEncounter.delivery().outbox || {})
@@ -757,6 +797,8 @@ function initiativeWriter(request) {
     try {
       const state = await request("state");
       view = state;
+      // R230: the DM's table rules. While reconnecting there is no room to read, so the last ones stay.
+      if (hasSheet && state.combat) tableRules.follow(state.combat.rules);
       if (hasSheet) share(state);
       if (hasSheet) tokenLook(state);
       else {
@@ -857,7 +899,13 @@ function setupTokenLook(request) {
       const look = await window.portraitToken.look();
       const signature = JSON.stringify([session, look]);
       if (signature !== sent) {
-        await request("token", look);
+        // R204: a paladin's aura, which a DM on an older version would refuse along with the look.
+        const aura = saveNotes.ownAura();
+        try { await request("token", aura ? {...look, aura} : look); }
+        catch (error) {
+          if (!aura) throw error;
+          await request("token", look);
+        }
         sent = signature;
       }
     } catch {
@@ -886,7 +934,7 @@ function fightRecap(log, round = 1) {
     if (!party.has(key)) party.set(key, {name: named.name, dealt: 0, taken: 0, healed: 0, temp: 0, regained: 0, best: null, downs: [], spells: [], reactions: []});
     return party.get(key);
   };
-  const defeated = [], lairs = [];
+  const defeated = [], lairs = [], fled = [], surrendered = [], turned = [];
   let unattributed = 0, enemyDamage = 0, otherToParty = 0;
   // R94: damage the party took, by the enemy whose turn it was (or the named attacker).
   const enemies = new Map();
@@ -917,6 +965,7 @@ function fightRecap(log, round = 1) {
     } else if (entry.kind === "spell") person(entry.by).spells.push(entry.spell);
     else if (entry.kind === "reaction") person(entry.by).reactions.push(entry.note);
     else if (entry.kind === "lair") lairs.push(entry.action);
+    else if (entry.kind === "stance") ({fled, surrendered, ally: turned})[entry.stance]?.push(entry.who.name);
   }
   const count = list => {
     const tally = new Map();
@@ -924,8 +973,11 @@ function fightRecap(log, round = 1) {
     return [...tally].map(([name, n]) => n > 1 ? name + " ×" + n : name).join(", ");
   };
   const lines = [];
-  lines.push(rounds + (rounds === 1 ? " round" : " rounds") + " · " + defeated.length + (defeated.length === 1 ? " enemy" : " enemies") + " defeated" + (enemyDamage ? " · " + enemyDamage + " damage to enemies" : ""));
+  lines.push(rounds + (rounds === 1 ? " round" : " rounds") + " · " + defeated.length + (defeated.length === 1 ? " enemy" : " enemies") + " defeated" + (fled.length ? " · " + fled.length + " fled" : "") + (surrendered.length ? " · " + surrendered.length + " surrendered" : "") + (enemyDamage ? " · " + enemyDamage + " damage to enemies" : ""));
   if (defeated.length) lines.push("Defeated: " + count(defeated));
+  // R222: enemies that left the fight without falling.
+  const others = [["Fled", fled], ["Surrendered", surrendered], ["Changed sides", turned]].filter(([, names]) => names.length).map(([label, names]) => [label, count(names)]);
+  for (const [label, names] of others) lines.push(label + ": " + names);
   const people = [...party.values()].sort((a, b) => b.dealt - a.dealt || a.name.localeCompare(b.name));
   for (const who of people) {
     const parts = [];
@@ -944,7 +996,7 @@ function fightRecap(log, round = 1) {
   if (enemies.size) lines.push("Enemy damage to the party: " + [...enemies].sort((a, b) => b[1] - a[1]).map(([name, n]) => name + " " + n).join(" · "));
   if (otherToParty) lines.push("Other damage to the party: " + otherToParty);
   if (lairs.length) lines.push("Lair actions: " + count(lairs));
-  return {rounds, defeated, people, enemyDamage, enemies: [...enemies].sort((a, b) => b[1] - a[1]), lines, text: lines.join("\n")};
+  return {rounds, defeated, others, people, enemyDamage, enemies: [...enemies].sort((a, b) => b[1] - a[1]), lines, text: lines.join("\n")};
 }
 
 // End-of-fight pop-up (R101): the recap as award tiles and a party table with the top value in
@@ -1168,6 +1220,7 @@ const recapPopup = (() => {
     const tally = new Map();
     for (const name of recap.defeated) tally.set(name, (tally.get(name) || 0) + 1);
     if (tally.size) extra("Defeated", [...tally].map(([name, n]) => n > 1 ? name + " ×" + n : name).join(", "));
+    for (const [label, names] of recap.others || []) extra(label, names);
     if (recap.enemies?.length > 1) extra("Enemy damage to the party", recap.enemies.map(([name, n]) => name + " " + n).join(" · "));
     const bar = element("div", null, "recap-actions");
     for (const action of actions) {

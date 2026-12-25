@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic features and spells for tests/hit-reminders.cjs and
+     tests/save-reminders.cjs. The wording is written for this test
+     and keeps only the phrases the sheet reads. -->
+<elements>
+  <element type="Race" id="ID_TEST_RACE_KIN" name="Test Kin"><description><p>A test people.</p></description><rules><stat name="innate speed" value="35" /><stat name="speed:swim" value="20" /></rules></element>
+  <element type="Class" id="ID_TEST_CLASS_WARDEN" name="Test Warden"><description><p>A test class.</p></description></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_RAGE" name="Rage"><description><p>You can enter a rage as a bonus action. While raging, you gain the following benefits: You have advantage on Strength checks and Strength saving throws. You have resistance to bludgeoning, piercing, and slashing damage. Your rage lasts for 1 minute.</p></description><sheet action="Bonus Action" usage="2/Long Rest"><description>You can enter a rage as a bonus action. While raging, you gain the following benefits: You have advantage on Strength checks and Strength saving throws. You have resistance to bludgeoning, piercing, and slashing damage. Your rage lasts for 1 minute.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_UNCANNY" name="Uncanny Dodge"><description><p>When an attacker that you can see hits you with an attack, you can use your reaction to halve the attack's damage against you.</p></description><sheet action="Reaction"><description>When an attacker that you can see hits you with an attack, you can use your reaction to halve the attack's damage against you.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_STONE" name="Stone's Endurance"><description><p>When you take damage, you can use your reaction to roll a d12. Add your Constitution modifier to the number rolled, and reduce the damage by that total.</p></description><sheet action="Reaction" usage="1/Short Rest"><description>When you take damage, you can use your reaction to roll a d12. Add your Constitution modifier to the number rolled, and reduce the damage by that total.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_ENDURANCE" name="Relentless Endurance"><description><p>When you are reduced to 0 hit points but not killed outright, you can drop to 1 hit point instead. You can't use this feature again until you finish a long rest.</p></description><sheet usage="1/Long Rest"><description>When you are reduced to 0 hit points but not killed outright, you can drop to 1 hit point instead. You can't use this feature again until you finish a long rest.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_RELENTLESS" name="Relentless Rage"><description><p>If you drop to 0 hit points while you're raging and don't die outright, you can make a DC 10 Constitution saving throw. If you succeed, you drop to 1 hit point instead.</p></description><sheet><description>If you drop to 0 hit points while you're raging and don't die outright, you can make a DC 10 Constitution saving throw. If you succeed, you drop to 1 hit point instead.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_EMBER" name="Ember Blood"><description><p>You have resistance to fire damage. While in dim light, you have resistance to radiant damage.</p></description><sheet><description>You have resistance to fire damage. While in dim light, you have resistance to radiant damage.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_STURDY" name="Sturdy Folk"><description><p>You have advantage on saving throws against poison, and you have resistance against poison damage.</p></description><sheet><description>You have advantage on saving throws against poison, and you have resistance against poison damage.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_DANGER" name="Danger Sense"><description><p>You have advantage on Dexterity saving throws against effects that you can see, such as traps and spells. To gain this benefit, you can't be blinded, deafened, or incapacitated.</p></description><sheet><description>You have advantage on Dexterity saving throws against effects that you can see, such as traps and spells. To gain this benefit, you can't be blinded, deafened, or incapacitated.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_CASTER" name="War Caster"><description><p>You have advantage on Constitution saving throws that you make to maintain your concentration on a spell when you take damage.</p></description><sheet><description>You have advantage on Constitution saving throws that you make to maintain your concentration on a spell when you take damage.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_EVASION" name="Evasion"><description><p>When you are subjected to an effect that allows you to make a Dexterity saving throw to take only half damage, you instead take no damage if you succeed on the saving throw, and only half damage if you fail.</p></description><sheet><description>When you are subjected to an effect that allows you to make a Dexterity saving throw to take only half damage, you instead take no damage if you succeed on the saving throw, and only half damage if you fail.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_BARDIC" name="Bardic Inspiration (d8)"><description><p>To inspire others, you use a bonus action to choose one creature other than yourself. That creature gains one Bardic Inspiration die.</p></description><sheet action="Bonus Action" usage="3/Long Rest"><description>To inspire others, you use a bonus action to choose one creature other than yourself. That creature gains one Bardic Inspiration die.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_AURA" name="Aura of Protection"><description><p>Whenever you or a friendly creature within 10 feet of you must make a saving throw, the creature gains a bonus to the saving throw.</p></description><sheet><description>Whenever you or a friendly creature within 10 feet of you must make a saving throw, the creature gains a bonus to the saving throw.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_INDOM" name="Indomitable"><description><p>You can reroll a saving throw that you fail.</p></description><sheet usage="1/Long Rest"><description>You can reroll a saving throw that you fail.</description></sheet></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_SHAPE" name="Wild Shape"><description><p>You can use your action to magically assume the shape of a beast that you have seen before.</p></description><sheet action="Action" usage="2/Short Rest"><description>You can use your action to magically assume the shape of a beast that you have seen before.</description></sheet></element>
+  <element type="Spell" id="ID_TEST_SPELL_POLYMORPH" name="Polymorph">
+    <description><p>This spell transforms a creature that you can see within range into a beast.</p></description>
+    <setters><set name="level">4</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Transmutation</set><set name="duration">Concentration, up to 1 hour</set><set name="isConcentration">true</set></setters>
+  </element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_MASTERY" name="Weapon Mastery"><description><p>You can use the mastery properties of the weapons you train with.</p></description></element>
+  <element type="Spell" id="ID_TEST_SPELL_ABSORB" name="Absorb Elements">
+    <description><p>The spell captures some of the incoming energy. You have resistance to the triggering damage type until the start of your next turn.</p></description>
+    <setters><set name="level">1</set><set name="time">1 reaction, which you take when you take acid, cold, fire, lightning, or thunder damage</set><set name="range">Self</set><set name="school">Abjuration</set><set name="duration">1 round</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_REBUKE" name="Hellish Rebuke">
+    <description><p>The creature that damaged you must make a Dexterity saving throw. It takes 2d10 fire damage on a failed save, or half as much damage on a successful one.</p></description>
+    <setters><set name="level">1</set><set name="time">1 reaction, which you take in response to being damaged by a creature within 60 feet of you that you can see</set><set name="range">60 feet</set><set name="school">Abjuration</set><set name="duration">Instantaneous</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_AGATHYS" name="Armor of Agathys">
+    <description><p>You gain 5 temporary hit points for the duration. If a creature hits you with a melee attack while you have these hit points, the creature takes 5 cold damage.</p></description>
+    <setters><set name="level">1</set><set name="time">1 action</set><set name="range">Self</set><set name="school">Abjuration</set><set name="duration">1 hour</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_FOCUS" name="Held Thought">
+    <description><p>You hold a thought.</p></description>
+    <setters><set name="level">1</set><set name="time">1 action</set><set name="range">Self</set><set name="school">Abjuration</set><set name="duration">Concentration, up to 1 minute</set><set name="isConcentration">true</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_QUICK" name="Quick Word">
+    <description><p>You say a short word.</p></description>
+    <setters><set name="level">1</set><set name="time">1 bonus action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Instantaneous</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_SPARK" name="Spark Flick">
+    <description><p>You flick a spark.</p></description>
+    <setters><set name="level">0</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Instantaneous</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_HEX" name="Hex" source="Player's Handbook">
+    <description><p>You curse a creature.</p></description>
+    <setters><set name="level">1</set><set name="time">1 bonus action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Concentration, up to 1 hour</set><set name="isConcentration">true</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_HEROISM" name="Heroism" source="Player's Handbook">
+    <description><p>A creature is brave.</p></description>
+    <setters><set name="level">1</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Concentration, up to 1 minute</set><set name="isConcentration">true</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_AID" name="Aid" source="Player's Handbook">
+    <description><p>Your allies are tougher.</p></description>
+    <setters><set name="level">2</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">8 hours</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_HASTE" name="Haste" source="Player's Handbook">
+    <description><p>A creature is quick. Level 2 here so the fixture can cast it.</p></description>
+    <setters><set name="level">2</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Concentration, up to 1 minute</set><set name="isConcentration">true</set></setters>
+  </element>
+</elements>

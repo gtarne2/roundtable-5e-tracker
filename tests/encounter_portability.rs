@@ -184,7 +184,7 @@ fn encounter_export_omits_identities_and_imports_into_a_fresh_room_with_explicit
     edit(&mut service, source, HOST, json!({"kind":"monster_action","id":bitten,"action":{"kind":"record","action":{
         "id":Uuid::new_v4(),"rule":"pack:actions.bite","note":"",
         "strikes":[{"id":Uuid::new_v4(),"rule":"pack:actions.bite","target":first_seat,"target_note":"","total":16,"outcome":"hit"}]}}})).unwrap();
-    edit(&mut service, source, HOST, json!({"kind":"next"})).unwrap();
+    // The wolves act together (R220), so one Next passes them both.
     edit(&mut service, source, HOST, json!({"kind":"next"})).unwrap();
     let view = board(&service, source);
     let defender = row(&view, "Steel Defender")["id"].clone();

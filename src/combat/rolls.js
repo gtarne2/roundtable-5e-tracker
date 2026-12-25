@@ -117,10 +117,10 @@ const rollReference = (() => {
     popover.hidden = false;
     anchor = control;
     const box = control.getBoundingClientRect();
-    const width = popover.offsetWidth, height = popover.offsetHeight;
+    const {width, height} = popover.getBoundingClientRect();
     const below = box.bottom + 6 + height <= innerHeight;
-    popover.style.left = Math.max(8, Math.min(innerWidth - width - 8, box.left)) + "px";
-    popover.style.top = Math.max(8, below ? box.bottom + 6 : box.top - height - 6) + "px";
+    popover.style.left = Math.max(8, Math.min(innerWidth - width - 8, box.left)) / textSize.factor + "px";
+    popover.style.top = Math.max(8, below ? box.bottom + 6 : box.top - height - 6) / textSize.factor + "px";
     return true;
   }
   document.addEventListener("click", (event) => {

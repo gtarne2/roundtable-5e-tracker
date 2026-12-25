@@ -292,3 +292,25 @@ input[type=file]::file-selector-button { margin-right: 8px; padding: 3px 10px; f
 .strike-hit [hidden], .strike-hit[hidden] { display: none; }
 .option-row > .strike-hit { grid-column: 1 / -1; grid-row: 3; justify-content: flex-end; padding: 0 8px 8px 10px; }
 #attack-riders + .strike-hit { margin: 6px 0; }
+
+/* R230: the pages of the Settings window, and the table's rules on the first one. */
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 4px 0 12px; border-bottom: 1px solid var(--line); }
+.settings-tabs [role=tab] { min-height: 0; padding: 6px 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px; background: none; color: var(--muted); }
+.settings-tabs [role=tab]:hover { color: var(--text); background: none; }
+.settings-tabs [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--text); }
+/* Pages differ in height. The tabs stay where they are. */
+:is(#dm-settings, #sheet-settings) { margin-top: 5vh; max-height: 90vh; }
+.settings-page[hidden] { display: none; }
+.rule-list { margin-top: 12px; }
+.rule-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 4px 12px; margin: 0; padding: 10px 0 2px; border-top: 1px solid var(--line); }
+.rule-list > p { margin: 0 0 10px; }
+.rule-list > .rule-line + .rule-line { margin-top: 10px; }
+.rule-line select { width: 100%; }
+.rule-value { color: var(--muted); }
+.rule-tag { margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line-hover); border-radius: 3px; font-size: 11px; font-style: normal; white-space: nowrap; color: var(--muted); }
+/* R238: text size. A 3D scene fills the window and has its own size. */
+.size-pick { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 6px; }
+.size-pick label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+:root:has(#combat-scene[open]) { zoom: 1 !important; }
+.reminder-list label { display: block; margin: 10px 0 0; }
+.reminder-list .settings-hint { margin: 2px 0 0 22px; }

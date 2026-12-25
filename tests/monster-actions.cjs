@@ -123,6 +123,11 @@ module.exports = async function monsterActions({launch,pageFor,open,api,pkg}) {
   const withBeetles = await wait(board,b=>b.rows.filter(r=>r.enemy?.template && r.enemy.template.pack.id!=="my-enemies").length===2,"Add two templates");
   const [first, second] = withBeetles.rows.filter(r=>r.enemy?.template && r.enemy.template.pack.id!=="my-enemies").map(r=>r.id);
   await page.locator("#dm-monster-library").waitFor({state:"hidden"});
+  // Two of a kind would share a turn (R220). Split, the second has a turn of its own to test.
+  await order.selectOption(first);
+  await page.locator("#dm-more-enemy").evaluate(more => { more.open = true; });
+  await button("Give each its own turn").click();
+  await button("Act together again").waitFor();
   await clickAndWait("Next Turn");
   assert.equal((await board()).current,first);
   await panel.getByText("Orchard beetle 1 · Current turn",{exact:true}).waitFor();

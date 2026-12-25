@@ -29,7 +29,7 @@ function uuid() {
 
 // The character lives on this phone. `received` holds what each of the DM's offers changed, so
 // a retried delivery never lands twice and a take-back reverses exactly what it did.
-const EMPTY = {credential: null, joined: false, name: "", hp: 0, max: 0, temp: 0, ac: null, init: null, class: "",
+const EMPTY = {credential: null, joined: false, name: "", hp: 0, max: 0, temp: 0, ac: null, init: null, passive: null, class: "",
   concentration: "", inspiration: false, conditions: [], saves: null, received: {}, takenBack: [], change: 0, last: {},
   copy: null, code: "", spent: ""};
 let me = load();
@@ -46,7 +46,7 @@ function save() {
 // character travels there (R159). Only a home-screen page reads it: a link sent to a friend
 // brings them the code and nothing else.
 const homeScreen = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-const CARRIED = ["credential", "joined", "code", "name", "hp", "max", "temp", "ac", "init", "class", "concentration", "inspiration", "conditions", "saves"];
+const CARRIED = ["credential", "joined", "code", "name", "hp", "max", "temp", "ac", "init", "passive", "class", "concentration", "inspiration", "conditions", "saves"];
 let link = readLink();
 function readLink() {
   const [, code = "", packed] = location.hash.match(/^#([0-9A-Za-z]{6})(?:~([\w-]+))?$/) || [];
@@ -115,7 +115,7 @@ async function takeSeat() {
   const left = answer.left_off;
   if (left) update(who => {
     Object.assign(who, {hp: left.current_hp ?? who.hp, max: left.max_hp ?? who.max, temp: left.temporary_hp ?? 0, ac: left.effective_ac ?? null,
-      init: left.initiative_bonus ?? null, conditions: left.conditions || [], concentration: left.concentration || "",
+      init: left.initiative_bonus ?? null, passive: left.passive_perception ?? null, conditions: left.conditions || [], concentration: left.concentration || "",
       inspiration: Boolean(left.inspiration), saves: left.death_saves || null});
     who.change += 1;
     return true;
@@ -185,10 +185,12 @@ async function publish() {
   const session = view?.publication_session;
   if (!session || !me.joined || publishing || elsewhere) return;
   const row = mine();
+  // R233: with secret death saves the count stays on this phone until it is settled.
+  const secret = view.combat?.rules?.deathSaves === "secret" ? {successes: 0, failures: 0} : {};
   const vitals = {current_hp: me.hp, max_hp: me.max || null, temporary_hp: me.temp, effective_ac: me.ac,
     initiative: row?.score ?? null, initiative_bonus: me.init, conditions: me.conditions, concentration: me.concentration || null,
-    ...(me.inspiration ? {inspiration: true} : {}),
-    ...(me.hp === 0 ? {death_saves: {successes: 0, failures: 0, stable: false, dead: false, ...me.saves}} : {})};
+    ...(me.inspiration ? {inspiration: true} : {}), ...(me.passive != null ? {passive_perception: me.passive} : {}),
+    ...(me.hp === 0 ? {death_saves: {successes: 0, failures: 0, stable: false, dead: false, ...me.saves, ...secret}} : {})};
   const signature = JSON.stringify([session, vitals, me.class]);
   if (signature === sent) return;
   publishing = true;
@@ -214,18 +216,23 @@ function hurt(who, amount) {
     saves.stable = false;
     saves.failures = who.max && through >= who.max ? 3 : Math.min(3, saves.failures + 1);
     saves.dead = saves.failures === 3;
-    return saves.dead ? " You die." : " That fails a death save. A critical hit fails two.";
+    return saves.dead ? " You die." : " That fails a death save.";
   }
   who.saves = {successes: 0, failures: 0};
   who.concentration = "";
   if (who.max && through - before >= who.max) { Object.assign(who.saves, {failures: 3, dead: true}); return " That kills you outright."; }
   return " You're down.";
 }
-function mend(who, amount) {
+function mend(who, amount, {resting = false} = {}) {
+  const down = who.hp === 0;
   who.hp = who.max ? Math.min(who.max, who.hp + amount) : who.hp + amount;
   if (who.hp > 0) who.saves = null;
+  // R234: the house rule that being healed from 0 HP costs a level.
+  if (!down || !who.hp || resting || view?.combat?.rules?.revival !== "exhaustion") return "";
+  if (!who.conditions.includes("Exhaustion")) who.conditions = [...who.conditions, "Exhaustion"];
+  return " Back from 0 HP costs a level of exhaustion. Note it on your sheet.";
 }
-const marks = who => ({hp: who.hp, temp: who.temp, saves: structuredClone(who.saves), concentration: who.concentration});
+const marks = who => ({hp: who.hp, temp: who.temp, saves: structuredClone(who.saves), concentration: who.concentration, conditions: who.conditions});
 // One change to HP with a line that can undo it until the next change.
 function change(text, apply) {
   let before, extra = "", check = null;
@@ -240,7 +247,13 @@ function change(text, apply) {
   });
   if (!kept) return notice("This phone couldn't save that change.", {tone: "error"});
   const number = me.change;
-  notice(text + "." + extra, {undo: () => {
+  // R181: a hit on someone already down is a critical one from within 5 feet.
+  const close = before.hp === 0 && me.hp === 0 && me.saves && !me.saves.dead && me.saves.failures > (before.saves?.failures || 0) && {
+    label: "Within 5 ft: 2 failures", run: () => {
+      if (me.change !== number) return notice("Something changed since. Mark the failure by hand.", {tone: "error"});
+      update(who => { who.saves.failures = Math.min(3, who.saves.failures + 1); who.saves.dead = who.saves.failures === 3; return true; });
+    }};
+  notice(text + "." + extra, {also: close || null, undo: () => {
     if (me.change !== number) return notice("Something changed since. Fix your HP by hand.", {tone: "error"});
     const asked = concentrationChecks.findIndex(item => item.change === number);
     if (asked >= 0) concentrationChecks.splice(asked, 1);
@@ -256,9 +269,14 @@ function change(text, apply) {
   return {check, number};
 }
 const concentrationChecks = [];
+// The phone doesn't know which rules the character uses; they only differ above DC 30 (R179).
+const concentrationDc = amount => {
+  const dc = Math.max(10, Math.floor(amount / 2));
+  return dc > 30 ? "30 (2024 rules) or " + dc + " (2014)" : dc;
+};
 function takeDamage(amount, from, hit) {
   const result = change(hit ? hit + " for " + amount : from ? from + ": " + amount + " damage" : "Took " + amount + " damage", who => hurt(who, amount));
-  if (result?.check) { concentrationChecks.push({id: uuid(), change: result.number, spell: result.check, dc: Math.max(10, Math.floor(amount / 2))}); render(); }
+  if (result?.check) { concentrationChecks.push({id: uuid(), change: result.number, spell: result.check, dc: concentrationDc(amount)}); render(); }
 }
 // The fight log hears about HP a player changes for themselves. It is only a record.
 const logHp = (healing, amount) => {
@@ -267,7 +285,12 @@ const logHp = (healing, amount) => {
 
 // Offers. Damage and healing apply by themselves with Undo; the rest wait for a tap.
 let settling = false;
-const AUTO = ["damage", "healing", "temporary_hp", "inspiration"];
+const AUTO = ["damage", "healing", "temporary_hp", "inspiration", "time"];
+// R189: a condition from the DM needs no answer either.
+const sentCondition = offer => offer.effect.kind === "buff" && offer.sender === view.dm_id && offer.effect.amount.condition ? title(offer.effect.amount.condition) : "";
+const automatic = offer => AUTO.includes(offer.effect.kind) || Boolean(sentCondition(offer));
+// The escape DC that came with a condition, while the DM still holds it there.
+const escapeDc = name => (view?.offers || []).find(o => o.recipient === view.self_id && o.status === "accepted" && sentCondition(o) === name)?.effect.amount.escape_dc;
 const member = id => view?.members?.find(m => m.member_id === id);
 const from = offer => {
   // R169: the attacker, when the room knows it.
@@ -300,14 +323,24 @@ function applyOffer(offer) {
   if (kind === "damage") takeDamage(amount, from(offer), offer.hit);
   else if (kind === "healing") change(from(offer) + ": healed " + amount, who => mend(who, amount));
   else if (kind === "temporary_hp") change(from(offer) + ": " + amount + " temporary HP", who => { who.temp = Math.max(who.temp, amount); });
-  else if (kind === "inspiration") { update(who => who.inspiration = true); notice("The DM gives you Heroic Inspiration."); }
+  else if (sentCondition(offer)) {
+    const name = sentCondition(offer), dc = amount.escape_dc;
+    update(who => {
+      who.conditions = [...new Set([...who.conditions, name])];
+      if (/^(Incapacitated|Paralyzed|Petrified|Stunned|Unconscious)$/.test(name)) who.concentration = "";
+      return true;
+    });
+    notice("You are " + name + "." + (dc ? " Escape DC " + dc + ": use your action for an Athletics or Acrobatics check." : ""));
+  } else if (kind === "inspiration") { update(who => who.inspiration = true); notice("The DM gives you Heroic Inspiration."); }
+  else if (kind === "time") notice((amount % 3600 ? amount / 60 + " minutes" : amount === 3600 ? "1 hour" : amount / 3600 + " hours")
+    + (amount > 60 && amount !== 3600 ? " pass." : " passes.") + (me.concentration ? " Are you still concentrating on " + me.concentration + "?" : ""));
 }
 async function settle() {
   if (settling) return;
   settling = true;
   settleReturns();
   try {
-    for (const offer of incoming()) if (AUTO.includes(offer.effect.kind)) await accept(offer, () => applyOffer(offer));
+    for (const offer of incoming()) if (automatic(offer)) await accept(offer, () => applyOffer(offer));
   } catch {} // The offer stays open, and the next poll tries again.
   finally { settling = false; }
 }
@@ -331,6 +364,17 @@ function giveBack(who, offer) {
   who.takenBack = [...who.takenBack, offer.offer_id].slice(-100);
 }
 function settleReturns() {
+  for (const offer of view?.offers || []) {
+    const name = offer.recipient === view.self_id && offer.status === "ended" && sentCondition(offer);
+    if (!name || !me.received[offer.offer_id] || me.takenBack.includes(offer.offer_id)) continue;
+    const had = me.conditions.includes(name);
+    update(who => {
+      who.conditions = who.conditions.filter(other => other !== name);
+      who.takenBack = [...who.takenBack, offer.offer_id].slice(-100);
+      return true;
+    });
+    if (had) notice("You are no longer " + name + ".");
+  }
   for (const offer of returned(me)) {
     if (offer.sender !== view.dm_id || !["damage", "healing"].includes(offer.effect.kind)) continue;
     let text = "";
@@ -343,7 +387,7 @@ function settleReturns() {
     });
     if (text) {
       // An Undo from before would put the old number back.
-      for (const old of notices) old.undo = null;
+      for (const old of notices) old.undo = old.also = null;
       notice(text);
     }
   }
@@ -351,10 +395,10 @@ function settleReturns() {
 
 // Short lines above your HP. They leave by themselves.
 let notices = [];
-function notice(text, {undo = null, tone = ""} = {}) {
+function notice(text, {undo = null, also = null, tone = ""} = {}) {
   // Only the latest change can be undone.
   if (undo) for (const old of notices) old.undo = null;
-  const item = {text, undo, tone};
+  const item = {text, undo, also, tone};
   notices = [...notices, item].slice(-2);
   setTimeout(() => { notices = notices.filter(other => other !== item); renderNotices(); }, undo ? 20000 : 7000);
   renderNotices();
@@ -364,6 +408,12 @@ function renderNotices() {
     const line = make("div", null, "notice");
     line.dataset.tone = item.tone;
     line.append(make("span", item.text));
+    if (item.also) {
+      const button = make("button", item.also.label);
+      button.type = "button";
+      button.onclick = () => { const {run} = item.also; item.also = null; run(); renderNotices(); };
+      line.append(button);
+    }
     if (item.undo) {
       const button = make("button", "Undo");
       button.type = "button";
@@ -378,9 +428,9 @@ const failed = error => notice(/rejected|refused/.test(error.message) ? "The DM'
 // Reading the room's rows.
 const rows = () => view?.combat?.rows || [];
 const mine = () => rows().find(row => row.key === "owner");
-const side = row => row.lair_turn ? "lair" : row.member_id || row.guest ? "party" : row.score == null ? "hidden" : "enemy";
+const side = row => row.lair_turn ? "lair" : row.member_id || row.guest || row.stance === "ally" ? "party" : row.score == null ? "hidden" : "enemy";
 const enemies = () => rows().filter(row => side(row) === "enemy");
-const myTurn = () => view?.combat?.running && rows().find(row => row.id === view.combat.current && (row.key === "owner" || row.key.startsWith("companion:")));
+const myTurn = () => view?.combat?.running && !view.combat.rolling && rows().find(row => row.id === view.combat.current && (row.key === "owner" || row.key.startsWith("companion:")));
 
 const ICON_HINT = homeScreen ? "" : /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
   ? "For a Roundtable 5e icon on your Home Screen, tap Share (on some iPhones it is under ⋯), then Add to Home Screen."
@@ -403,10 +453,10 @@ function render() {
   $("turn").toggleAttribute("data-mine", Boolean(turn));
   $("turn-round").textContent = running ? "Round " + combat.round : "";
   $("turn-name").textContent = !view ? "Connecting…" : !running ? (over ? "The fight is over" : rows().length ? "Getting ready" : "No fight yet")
-    : turn ? (turn.key === "owner" ? "Your turn" : turn.name + "'s turn") : side(current || {}) === "hidden" ? "The DM's turn" : (current?.name || "Someone") + "'s turn";
+    : combat.rolling ? "Rolling initiative" : turn ? (turn.key === "owner" ? "Your turn" : turn.name + "'s turn") : side(current || {}) === "hidden" ? "The DM's turn" : (current?.group ? current.group.name : (current?.name || "Someone") + "'s turn");
   const next = rows().find(row => row.id === combat?.next);
   $("turn-next").textContent = !running ? (rows().length && !over ? "The DM hasn't started the fight." : "")
-    : !turn && next?.key === "owner" ? "You're next." : next ? "Next: " + (next.key === "owner" ? "you" : side(next) === "hidden" ? "the DM" : next.name) : "";
+    : !turn && next?.key === "owner" ? "You're next." : next ? "Next: " + (next.key === "owner" ? "you" : side(next) === "hidden" ? "the DM" : next.group?.name || next.name) : "";
   $("connection").hidden = online || !view;
   $("connection").textContent = "Can't reach the DM's computer. Trying again…";
   // Phones that can vibrate say it's your turn. Browsers refuse before the first tap.
@@ -420,7 +470,7 @@ function render() {
   $("me-hp").querySelector("b").textContent = me.hp;
   $("me-max").textContent = me.max ? " / " + me.max : "";
   $("me-temp").textContent = me.temp ? "+" + me.temp + " temp" : "";
-  const status = [me.ac != null && "AC " + me.ac, me.inspiration && "Inspired", me.concentration && "Concentrating on " + me.concentration, ...me.conditions].filter(Boolean).join(" · ");
+  const status = [me.ac != null && "AC " + me.ac, me.inspiration && "Inspired", me.concentration && "Concentrating on " + me.concentration, ...me.conditions.map(name => name + (escapeDc(name) ? " (escape DC " + escapeDc(name) + ")" : ""))].filter(Boolean).join(" · ");
   // Left alone while it says the same, so an open rules card stays open.
   if ($("me-status").textContent !== status) $("me-status").textContent = status;
   $("death").hidden = me.hp > 0;
@@ -437,7 +487,11 @@ function render() {
 
 function renderOrder(combat, running) {
   const seat = mine();
-  $("roll").hidden = !combat || Boolean(seat);
+  // R239: some tables roll again before every round.
+  const again = Boolean(seat && combat.rolling?.includes(seat.id));
+  $("roll").hidden = !combat || Boolean(seat) && !again;
+  $("roll").querySelector("label").textContent = again ? "Your initiative for round " + (combat.round + 1) : "Your initiative";
+  $("roll").querySelector("button").textContent = again ? "Send" : "Join the fight";
   $("order-hint").textContent = !view ? "" : !rows().length ? "The turn order shows up here when the DM sets up a fight."
     : seat && enemies().length ? "Tap an enemy to send damage, or a friend to heal them." : "";
   // Damage of mine the DM hasn't applied yet.
@@ -450,10 +504,10 @@ function renderOrder(combat, running) {
   $("order").replaceChildren(...rows().map(row => {
     const kind = side(row), item = make("li");
     item.dataset.side = kind;
-    if (running && row.id === combat.current) { item.dataset.current = ""; item.setAttribute("aria-current", "true"); }
+    if (running && !combat.rolling && (row.id === combat.current || row.with === combat.current)) { item.dataset.current = ""; item.setAttribute("aria-current", "true"); }
     if (row.key === "owner") item.dataset.me = "";
     const own = row.key === "owner";
-    if (own ? me.hp === 0 : row.down) item.dataset.down = "";
+    if (own ? me.hp === 0 : row.down || row.stance === "fled" || row.stance === "surrendered") item.dataset.down = "";
     if (own ? me.saves?.dead : row.dead) item.dataset.dead = "";
     const action = row.key === "owner" ? null : kind === "enemy" && seat ? ["Damage", () => openHit(row.id)]
       : kind === "party" && row.member_id && Array.isArray(row.shared) ? ["Heal", () => openAlly(row)] : null;
@@ -461,7 +515,7 @@ function renderOrder(combat, running) {
     if (action) { body.type = "button"; body.onclick = action[1]; }
     body.append(make("span", row.score ?? "", "score"), make("span", row.key === "owner" ? me.name + " (you)" : row.name, "name"), make("span", action?.[0] || "", "do"));
     const status = own ? {down: me.hp === 0, dead: me.saves?.dead, stable: me.saves?.stable, conditions: me.conditions} : row;
-    const state = [status.dead ? "Dead" : status.stable ? "Stable" : status.down ? "Down" : row.bloodied && "Bloodied", ...(status.conditions || []),
+    const state = [{fled: "Fled", surrendered: "Surrendered", ally: "On your side"}[row.stance], status.dead ? "Dead" : status.stable ? "Stable" : status.down ? "Down" : row.bloodied && "Bloodied", ...(status.conditions || []),
       row.lair_action, waiting.has(row.id) && waiting.get(row.id) + " damage waiting for the DM"].filter(Boolean).join(" · ");
     if (state) body.append(make("span", state, "state"));
     item.append(body);
@@ -511,7 +565,7 @@ function describeBuff(buff) {
   return parts.join(", ");
 }
 function renderPrompts(combat) {
-  const offers = incoming().filter(offer => !AUTO.includes(offer.effect.kind));
+  const offers = incoming().filter(offer => !automatic(offer));
   const reversals = returned(me);
   const calls = (combat?.calls || []).filter(call => !call.answer);
   const saves = (combat?.save_calls || []).filter(call => !call.answer);
@@ -561,7 +615,7 @@ function renderPrompts(combat) {
       Object.assign(back, {type: "number", inputMode: "numeric", min: 0, max: 9999});
       label.append("HP back from Hit Dice", back);
       cards.push(prompt(id, "The DM calls a short rest", "Spend Hit Dice on paper and enter the total.",
-        [["Take the rest", () => { const n = Math.max(0, Math.floor(back.valueAsNumber) || 0); return accept(offer, () => n && change("Regained " + n + " HP", who => mend(who, n))); }, true], ["Skip it", decline[1]]], [label]));
+        [["Take the rest", () => { const n = Math.max(0, Math.floor(back.valueAsNumber) || 0); return accept(offer, () => n && change("Regained " + n + " HP", who => mend(who, n, {resting: true}))); }, true], ["Skip it", decline[1]]], [label]));
     } else {
       const text = kind === "buff" ? describeBuff(amount) : kind === "grant" ? signed(amount.attack) + " to hit and " + signed(amount.damage) + " damage on one " + amount.category + " attack" : "";
       cards.push(prompt(id, from(offer), text ? title(text) + ". Note it on your sheet." : "", [["Got it", () => accept(offer), true], decline]));
@@ -688,7 +742,7 @@ fill(meForm.elements.class, CLASSES, "Not set");
 $("me-open").onclick = () => {
   const fields = meForm.elements;
   $("me-title").textContent = me.name;
-  for (const name of ["hp", "max", "temp", "ac", "init", "class", "concentration"]) fields[name].dataset.shown = fields[name].value = me[name] ?? "";
+  for (const name of ["hp", "max", "temp", "ac", "init", "passive", "class", "concentration"]) fields[name].dataset.shown = fields[name].value = me[name] ?? "";
   fields.inspiration.checked = me.inspiration;
   const chips = make("div", null, "chips");
   for (const name of CONDITIONS) chips.append(chip("checkbox", "condition", name, name, me.conditions.includes(name)));
@@ -708,6 +762,7 @@ meForm.onsubmit = event => {
     if (edited("temp")) who.temp = Math.max(0, number("temp", 0));
     who.ac = number("ac", null);
     who.init = number("init", null);
+    who.passive = number("passive", null);
     who.class = fields.class.value;
     who.concentration = fields.concentration.value.trim();
     who.inspiration = fields.inspiration.checked;
@@ -789,6 +844,7 @@ function showJoin() {
   fields.name.value = me.name;
   fields.max.value = me.max || "";
   fields.ac.value = me.ac ?? "";
+  fields.passive.value = me.passive ?? "";
   render();
 }
 window.addEventListener("hashchange", () => { link = readLink(); if (!me.joined) showJoin(); });
@@ -807,7 +863,7 @@ joinForm.onsubmit = async event => {
     await deliver({kind: "join", code, name, copy: myCopy()});
     // A returning character keeps the HP it left with.
     const returning = me.name === name && me.max;
-    Object.assign(me, {joined: true, code, spent: "", name, max, ac: whole(fields.ac, 0), hp: returning ? Math.min(me.hp, max) : max},
+    Object.assign(me, {joined: true, code, spent: "", name, max, ac: whole(fields.ac, 0), passive: whole(fields.passive, 0), hp: returning ? Math.min(me.hp, max) : max},
       returning ? {} : {temp: 0, conditions: [], concentration: "", inspiration: false, saves: null, last: {}});
     if (!save()) notice("This phone isn't saving. Turn off private browsing to keep your HP.", {tone: "error"});
     ended = elsewhere = false; seated = true; cursor = 0; sent = null;

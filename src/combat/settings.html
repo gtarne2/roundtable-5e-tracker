@@ -1,76 +1,108 @@
 <dialog id="sheet-settings" aria-labelledby="sheet-settings-title">
   <div class="dialog-heading"><h2 id="sheet-settings-title">Settings</h2><form method="dialog"><button>Close</button></form></div>
   <p class="settings-note">Saved in this browser for every character. <button type="button" class="quiet-button" data-dialog="sheet-shortcuts" aria-keyshortcuts="Shift+?">Keyboard shortcuts <kbd>?</kbd></button></p>
-  <fieldset class="settings-group">
-    <legend>Profile</legend>
-    <div class="profile-pick" role="radiogroup" aria-label="Settings profile">
-      <label><input type="radio" name="sheet-profile" value="default" data-sheet-profile><strong>Default</strong><span>You roll your own dice. Damage and healing from the party apply by themselves, with Undo.</span></label>
-      <label><input type="radio" name="sheet-profile" value="manual" data-sheet-profile><strong>Manual</strong><span>You roll everything, and accept each change to your HP yourself.</span></label>
-      <label><input type="radio" name="sheet-profile" value="automatic" data-sheet-profile><strong>Automatic</strong><span>The app rolls spell damage, and adds Roll buttons for concentration and death saves.</span></label>
-      <label hidden><input type="radio" name="sheet-profile" value="custom" data-sheet-profile><strong>Custom</strong><span>Your own mix of the switches below.</span></label>
-    </div>
-    <p class="settings-hint">Sets the switches under Assists and Party offers. Change any of them and your mix is kept as Custom. Turn tracking, colour and map choices stay as they are.</p>
-  </fieldset>
-  <fieldset class="settings-group">
-    <legend>Turn tracking</legend>
-    <label><input type="checkbox" data-sheet-setting="trackActions"> Track my action, bonus action and reaction in the DM's initiative</label>
-    <label><input type="checkbox" data-sheet-setting="trackActionsSolo"> Also track them in solo encounters on this sheet</label>
-    <p class="settings-hint">Spent actions show in the Combat options heading. Click a spent one to mark it ready again when the table rules otherwise. Companions with their own turn have Turn actions on their card.</p>
-    <label><input type="checkbox" data-sheet-setting="sendHits"> Offer a damage box after I attack</label>
-    <p class="settings-hint">In the DM's encounter, type the damage and choose who you hit, and it goes to the DM to apply. When off, say your damage out loud and the DM types it.</p>
-    <label><input type="checkbox" data-sheet-setting="turnChime"> Play a soft chime when I'm up next and when my turn starts</label>
-  </fieldset>
-  <fieldset class="settings-group">
-    <legend>Assists</legend>
-    <label><input type="checkbox" data-sheet-setting="autoRollArea"> Roll area spell damage for me</label>
-    <p class="settings-hint">When off, type the damage you rolled at the table, or use the Roll button on the spell's card.</p>
-    <label><input type="checkbox" data-sheet-setting="concentrationReminder"> Pop up a concentration check when I take damage</label>
-    <p class="settings-hint">Shows the save DC. You roll and record the result. When off, the check waits in the Concentration box.</p>
-    <label><input type="checkbox" data-sheet-setting="rollConcentration"> Roll concentration saves for me</label>
-    <p class="settings-hint">The concentration check gets a Roll save button: d20 plus your Constitution save, recorded against the DC. When off, roll at the table and record the result.</p>
-    <label><input type="checkbox" data-sheet-setting="rollDeathSaves"> Roll death saves for me</label>
-    <p class="settings-hint">At 0 HP the HP card shows a Roll button. When off, type the d20 you rolled, or click Success or Failure.</p>
-  </fieldset>
-  <fieldset class="settings-group">
-    <legend>Colours</legend>
-    <div class="palette-pick" role="radiogroup" aria-label="Colour palette">
-      <label><input type="radio" name="palette" value="midnight" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#110f0d"></span><span style="background:#25221d"></span><span style="background:#55504a"></span><span style="background:#cdc4b7"></span></span>Ink</label>
-      <label><input type="radio" name="palette" value="forest" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#08140e"></span><span style="background:#152a20"></span><span style="background:#3a6652"></span><span style="background:#b3d1c1"></span></span>Forest</label>
-      <label><input type="radio" name="palette" value="arcane" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#0f0c17"></span><span style="background:#1f1930"></span><span style="background:#4c416b"></span><span style="background:#c6bfdb"></span></span>Arcane</label>
-      <label><input type="radio" name="palette" value="stone" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#101011"></span><span style="background:#212124"></span><span style="background:#4d4d54"></span><span style="background:#c6c6cc"></span></span>Stone</label>
-      <label><input type="radio" name="palette" value="contrast" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#000000"></span><span style="background:#151517"></span><span style="background:#8f8f98"></span><span style="background:#ffffff"></span></span>High contrast</label>
-      <label><input type="radio" name="palette" value="light" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#f4f1ed"></span><span style="background:#ffffff"></span><span style="background:#aab4c0"></span><span style="background:#364250"></span></span>Daylight</label>
-    </div>
-    <p class="settings-hint">Changes the app's backgrounds, borders and text. Gold always marks whose turn it is, and red, green and amber keep their meanings. High contrast suits a projector or a bright room. Shared by the DM dashboard and character sheets in this browser.</p>
-  </fieldset>
-  <fieldset class="settings-group">
-    <legend>Map</legend>
-    <label class="settings-choice">Spell area outline on the Owlbear map
-      <span class="outline-pick"><span class="outline-swatch" aria-hidden="true"></span><select data-sheet-choice="templateOutline">
-        <option value="">Automatic</option>
-        <option value="#e53935">Red</option>
-        <option value="#ec407a">Pink</option>
-        <option value="#ab47bc">Purple</option>
-        <option value="#5c6bc0">Indigo</option>
-        <option value="#42a5f5">Blue</option>
-        <option value="#26c6da">Teal</option>
-        <option value="#66bb6a">Green</option>
-        <option value="#eceff1">White</option>
-      </select></span></label>
-    <p class="settings-hint">The outline that marks your templates as yours. Yellow and orange are left out so it never looks like the gold current-turn ring. The fill keeps each spell's own colour.</p>
-  </fieldset>
-  <fieldset class="settings-group">
-    <legend>Party offers</legend>
-    <label><input type="checkbox" data-sheet-setting="autoAcceptOffers"> Accept damage and healing from the party automatically</label>
-    <p class="settings-hint">Damage from the DM, and healing or temporary HP from other players, apply as soon as they arrive, with Undo on the encounter rail. Attack grants still ask.</p>
-  </fieldset>
+  <div class="settings-tabs" role="tablist" aria-label="Settings pages">
+    <button type="button" role="tab" id="sheet-settings-tab-rules" data-settings-page="rules" aria-controls="sheet-settings-rules">Table rules</button>
+    <button type="button" role="tab" id="sheet-settings-tab-rolls" data-settings-page="rolls" aria-controls="sheet-settings-rolls">Who rolls</button>
+    <button type="button" role="tab" id="sheet-settings-tab-reminders" data-settings-page="reminders" aria-controls="sheet-settings-reminders">Reminders</button>
+    <button type="button" role="tab" id="sheet-settings-tab-screen" data-settings-page="screen" aria-controls="sheet-settings-screen">This screen</button>
+  </div>
+  <section id="sheet-settings-rules" class="settings-page" role="tabpanel" aria-labelledby="sheet-settings-tab-rules">
+    <div data-table-rules></div>
+    <fieldset class="settings-group">
+      <legend>This character</legend>
+      <label class="settings-choice">Rules edition for this character <select id="concentration-rules"><option value="">Automatic</option><option value="2014">2014</option><option value="2024">2024</option></select></label>
+      <p class="settings-hint">Automatic follows the book the character's class comes from. It decides Hit Dice after a long rest, exhaustion, Inspiration and the highest concentration DC.</p>
+    </fieldset>
+  </section>
+  <section id="sheet-settings-rolls" class="settings-page" role="tabpanel" aria-labelledby="sheet-settings-tab-rolls">
+    <fieldset class="settings-group">
+      <legend>Profile</legend>
+      <div class="profile-pick" role="radiogroup" aria-label="Who rolls">
+        <label><input type="radio" name="sheet-profile" value="default" data-sheet-profile><strong>Default</strong><span>You roll your own dice. Damage and healing from the party apply by themselves, with Undo.</span></label>
+        <label><input type="radio" name="sheet-profile" value="manual" data-sheet-profile><strong>Manual</strong><span>You roll everything, and accept each change to your HP yourself.</span></label>
+        <label><input type="radio" name="sheet-profile" value="automatic" data-sheet-profile><strong>Automatic</strong><span>The app rolls spell damage, and adds Roll buttons for concentration and death saves.</span></label>
+        <label hidden><input type="radio" name="sheet-profile" value="custom" data-sheet-profile><strong>Custom</strong><span>Your own mix of the switches below.</span></label>
+      </div>
+      <p class="settings-hint">Sets every switch on this page except the damage box. Change any of them and your mix is kept as Custom.</p>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Dice</legend>
+      <label><input type="checkbox" data-sheet-setting="autoRollArea"> Roll area spell damage for me</label>
+      <p class="settings-hint">When off, type the damage you rolled at the table, or use the Roll button on the spell's card.</p>
+      <label><input type="checkbox" data-sheet-setting="rollConcentration"> Roll concentration saves for me</label>
+      <p class="settings-hint">The concentration check gets a Roll save button: d20 plus your Constitution save, recorded against the DC. When off, roll at the table and record the result.</p>
+      <label><input type="checkbox" data-sheet-setting="rollDeathSaves"> Roll death saves for me</label>
+      <p class="settings-hint">At 0 HP the HP card shows a Roll button. When off, type the d20 you rolled, or click Success or Failure.</p>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Damage and healing</legend>
+      <label><input type="checkbox" data-sheet-setting="autoAcceptOffers"> Accept damage and healing from the party automatically</label>
+      <p class="settings-hint">Damage from the DM, and healing or temporary HP from other players, apply as soon as they arrive, with Undo on the encounter rail. Attack grants still ask.</p>
+      <label><input type="checkbox" data-sheet-setting="sendHits"> Offer a damage box after I attack</label>
+      <p class="settings-hint">In the DM's encounter, type the damage and choose who you hit, and it goes to the DM to apply. When off, say your damage out loud and the DM types it.</p>
+    </fieldset>
+  </section>
+  <section id="sheet-settings-reminders" class="settings-page" role="tabpanel" aria-labelledby="sheet-settings-tab-reminders">
+    <div class="reminder-list" data-reminders></div>
+  </section>
+  <section id="sheet-settings-screen" class="settings-page" role="tabpanel" aria-labelledby="sheet-settings-tab-screen">
+    <fieldset class="settings-group">
+      <legend>Text size</legend>
+      <div class="size-pick" role="radiogroup" aria-label="Text size">
+        <label><input type="radio" name="text-size" value="normal" data-text-size checked> Normal</label>
+        <label><input type="radio" name="text-size" value="large" data-text-size> Large</label>
+        <label><input type="radio" name="text-size" value="larger" data-text-size> Larger</label>
+      </div>
+      <p class="settings-hint">Everything on the page grows with the words. Shared by the DM dashboard and character sheets in this browser. The 3D scenes keep their own size.</p>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Colours</legend>
+      <div class="palette-pick" role="radiogroup" aria-label="Colour palette">
+        <label><input type="radio" name="palette" value="midnight" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#110f0d"></span><span style="background:#25221d"></span><span style="background:#55504a"></span><span style="background:#cdc4b7"></span></span>Ink</label>
+        <label><input type="radio" name="palette" value="forest" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#08140e"></span><span style="background:#152a20"></span><span style="background:#3a6652"></span><span style="background:#b3d1c1"></span></span>Forest</label>
+        <label><input type="radio" name="palette" value="arcane" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#0f0c17"></span><span style="background:#1f1930"></span><span style="background:#4c416b"></span><span style="background:#c6bfdb"></span></span>Arcane</label>
+        <label><input type="radio" name="palette" value="stone" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#101011"></span><span style="background:#212124"></span><span style="background:#4d4d54"></span><span style="background:#c6c6cc"></span></span>Stone</label>
+        <label><input type="radio" name="palette" value="contrast" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#000000"></span><span style="background:#151517"></span><span style="background:#8f8f98"></span><span style="background:#ffffff"></span></span>High contrast</label>
+        <label><input type="radio" name="palette" value="light" data-palette-choice><span class="palette-swatches" aria-hidden="true"><span style="background:#f4f1ed"></span><span style="background:#ffffff"></span><span style="background:#aab4c0"></span><span style="background:#364250"></span></span>Daylight</label>
+      </div>
+      <p class="settings-hint">Changes the app's backgrounds, borders and text. Gold always marks whose turn it is, and red, green and amber keep their meanings. High contrast suits a projector or a bright room. Shared by the DM dashboard and character sheets in this browser.</p>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Map</legend>
+      <label class="settings-choice">Spell area outline on the Owlbear map
+        <span class="outline-pick"><span class="outline-swatch" aria-hidden="true"></span><select data-sheet-choice="templateOutline">
+          <option value="">Automatic</option>
+          <option value="#e53935">Red</option>
+          <option value="#ec407a">Pink</option>
+          <option value="#ab47bc">Purple</option>
+          <option value="#5c6bc0">Indigo</option>
+          <option value="#42a5f5">Blue</option>
+          <option value="#26c6da">Teal</option>
+          <option value="#66bb6a">Green</option>
+          <option value="#eceff1">White</option>
+        </select></span></label>
+      <p class="settings-hint">The outline that marks your templates as yours. Yellow and orange are left out so it never looks like the gold current-turn ring. The fill keeps each spell's own colour.</p>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>After a fight</legend>
+      <label><input type="checkbox" data-sheet-setting="recapPopup"> Open the recap when a fight ends</label>
+      <p class="settings-hint">When off, Show recap waits beside the turn order.</p>
+    </fieldset>
+    <fieldset class="settings-group">
+      <legend>Turn tracking</legend>
+      <label><input type="checkbox" data-sheet-setting="trackActions"> Track my action, bonus action and reaction in the DM's initiative</label>
+      <label><input type="checkbox" data-sheet-setting="trackActionsSolo"> Also track them in solo encounters on this sheet</label>
+      <p class="settings-hint">Spent actions show in the Combat options heading. Click a spent one to mark it ready again when the table rules otherwise. Companions with their own turn have Turn actions on their card.</p>
+    </fieldset>
+    <fieldset class="settings-group settings-about">
+      <legend>About</legend>
+      <p class="settings-note">Roundtable: 5e Tracker is an unofficial fan tool. It is not affiliated with, endorsed or sponsored by Wizards of the Coast, or by the makers of Aurora or Owlbear Rodeo.</p>
+      <p class="settings-note">Icons by Lorc and Delapouite from <a href="https://game-icons.net" target="_blank" rel="noreferrer">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>. Other licenses are listed in THIRD-PARTY-NOTICES.txt beside the app.</p>
+      <p class="settings-note">The rules in Find include material from the System Reference Document 5.1 and the System Reference Document 5.2.1 by Wizards of the Coast LLC, licensed under <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noreferrer">CC BY 4.0</a>; the text was restructured for search. Details in SRD-RULES-NOTICES.txt.</p>
+    </fieldset>
+  </section>
   <p id="sheet-settings-status" class="focus-feedback" role="status"></p>
-  <fieldset class="settings-group settings-about">
-    <legend>About</legend>
-    <p class="settings-note">Roundtable: 5e Tracker is an unofficial fan tool. It is not affiliated with, endorsed or sponsored by Wizards of the Coast, or by the makers of Aurora or Owlbear Rodeo.</p>
-    <p class="settings-note">Icons by Lorc and Delapouite from <a href="https://game-icons.net" target="_blank" rel="noreferrer">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>. Other licenses are listed in THIRD-PARTY-NOTICES.txt beside the app.</p>
-    <p class="settings-note">The rules in Find include material from the System Reference Document 5.1 and the System Reference Document 5.2.1 by Wizards of the Coast LLC, licensed under <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noreferrer">CC BY 4.0</a>; the text was restructured for search. Details in SRD-RULES-NOTICES.txt.</p>
-  </fieldset>
 </dialog>
 <dialog id="sheet-shortcuts" class="shortcuts-dialog" aria-labelledby="sheet-shortcuts-title">
   <div class="dialog-heading"><h2 id="sheet-shortcuts-title">Keyboard shortcuts</h2><form method="dialog"><button>Close</button></form></div>

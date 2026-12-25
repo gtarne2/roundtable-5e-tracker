@@ -69,6 +69,8 @@ const concentrationControls = (() => {
     byId("effect-concentration-name").textContent = active?.name || "";
     byId("effect-concentration-duration").textContent = duration.textContent;
     duration.hidden = !active;
+    // R209: amber for its last round, before it ends and not after.
+    for (const node of [duration, byId("effect-concentration-duration")]) node.classList.toggle("is-last-round", effectControls.lastRound({kind: "seconds", remaining: active?.remaining ?? 0}, state));
     actions.hidden = !active;
     if (!active) actions.open = false;
     manageTargets.hidden = !active?.trackedSpell;
@@ -78,7 +80,7 @@ const concentrationControls = (() => {
     const additional = focus.pending.length - 1;
     prompt.textContent = current ? `Constitution save DC ${current.dc} · ${current.damage} damage`
       + (additional > 0 ? ` · ${additional} more pending` : "") : "";
-    rules.value = focus.rules;
+    rules.value = focus.edition || "";
     last.hidden = !focus.last;
     last.textContent = focus.last
       ? `Last save: ${focus.last.result === "success" ? "succeeded" : "failed"} against DC ${focus.last.dc}.`
@@ -159,6 +161,7 @@ const concentrationControls = (() => {
         status.textContent = "That casting resource is unavailable.";
         return false;
       }
+      turnNotes.acted(state);
       const result = proposal.focus ? start(state, proposal.focus) : "casting " + proposal.name;
       const roll = result ? spellRoll(proposal, method, pool) : "";
       if (result && proposal.hit) {
@@ -171,15 +174,18 @@ const concentrationControls = (() => {
         const kind = {cantrip: "cantrip", ritual: "ritual", free: "free use", slot: "spell slot"}[method];
         const source = "option:" + proposal.key;
         const active = state.focus.active;
-        if (proposal.focus && (["bless", "moonbeam"].includes(proposal.effect) || proposal.buff)) {
+        const mark = proposal.buff?.mark?.kind === "aid"
+          ? {kind: "aid", value: 5 * Math.max(1, (slotLevel(proposal, method, pool) || proposal.level || 2) - 1)} : proposal.buff?.mark;
+        if (proposal.focus && (["bless", "moonbeam"].includes(proposal.effect) || proposal.buff || proposal.quarry)) {
           const limit = targetLimit(proposal, method, pool);
           const mods = proposal.buff?.mods || (proposal.effect === "bless" ? {attackDie: 4, saveDie: 4} : null);
           const notes = proposal.effect === "bless" ? "+1d4 to attack rolls and saving throws."
             : proposal.effect === "moonbeam" ? ["At start of turn: Constitution save", proposal.dc ? "DC " + proposal.dc : "", roll || proposal.damage].filter(Boolean).join(" · ")
-            : proposal.buff?.condition ? effectControls.conditionNote(proposal.buff.condition, mods)
-            : effectControls.describeMods(mods);
-          active.trackedSpell = {kind: proposal.effect || "buff", limit, notes, source, ...(mods ? {mods} : {}),
-            ...(proposal.buff?.condition ? {condition: proposal.buff.condition} : {})};
+            : proposal.buff?.condition ? effectControls.conditionNote(proposal.buff.condition, mods, proposal.name)
+            : proposal.quarry ? "Extra 1d6 damage on each of " + encounterTracker.ownerName + "'s hits."
+            : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · ");
+          active.trackedSpell = {kind: proposal.quarry ? "quarry" : proposal.effect || "buff", limit, notes, source, ...(mods ? {mods} : {}),
+            ...(proposal.buff?.condition ? {condition: proposal.buff.condition} : {}), ...(mark ? {mark} : {})};
           if (!effectControls.setSpellTargets(state, active, proposal.targets || [])) {
             status.textContent = "The target list changed. Open the spell again.";
             return false;
@@ -187,7 +193,7 @@ const concentrationControls = (() => {
         }
         // R79: a timed buff such as Longstrider goes on each chosen target with its stat changes.
         if (!proposal.focus && proposal.buff && proposal.targets?.length && !effectControls.applyBuff(state,
-            {name: proposal.name, mods: proposal.buff.mods, seconds: proposal.buff.seconds, targets: proposal.targets, source})) {
+            {name: proposal.name, mods: proposal.buff.mods, mark, seconds: proposal.buff.seconds, targets: proposal.targets, source})) {
           status.textContent = "The target list changed. Open the spell again.";
           return false;
         }
@@ -197,6 +203,7 @@ const concentrationControls = (() => {
           return false;
         }
         if (proposal.healing && proposal.recipients.includes("owner")) selfHeal = Math.max(0, (encounterTracker.hp(state)?.current ?? hpBefore) - hpBefore) || 0;
+        hitReminders.cast(state, proposal, slotLevel(proposal, method, pool) || proposal.level);
         if (proposal.effect === "shield") effectControls.recordShield(state, proposal.name, source);
         if (proposal.summon && proposal.summonCreate) {
           const card = summonCard(proposal.summon, slotLevel(proposal, method, pool) || proposal.summon.level, proposal.summonForm);
@@ -204,6 +211,7 @@ const concentrationControls = (() => {
         }
         const situational = proposal.advantageSelected ? "Advantage · " + proposal.advantage : "";
         previewEncounter.log(state, "cast", ["Cast " + proposal.name, proposal.attackTarget && "Target " + proposal.attackTarget, kind, roll, situational].filter(Boolean).join(" · "), source);
+        turnNotes.cast(state, {name: String(proposal.name), timing: proposal.timing, level: proposal.level, slot: method === "slot"});
         castName = String(proposal.name).slice(0, 80);
         combatTools.noteSpellAttack(state, proposal);
         temporary = /^Temporary HP: (.+)$/.exec(roll)?.[1] || "";
@@ -354,7 +362,7 @@ const concentrationControls = (() => {
   }
   function targetLimit(proposal, method, pool) {
     return proposal.effect === "moonbeam" ? Number.MAX_SAFE_INTEGER
-      : proposal.targetCounts[slotLevel(proposal, method, pool) - 1] || (proposal.buff ? 1 : 0);
+      : proposal.targetCounts[slotLevel(proposal, method, pool) - 1] || (proposal.buff || proposal.quarry ? 1 : 0);
   }
   // Summon spells (R83): the overlay's creature numbers, worked out for the slot.
   function readSummon(text) {
@@ -418,7 +426,10 @@ const concentrationControls = (() => {
     const mods = effectControls.cleanMods(values);
     // R104: a condition the spell puts on its targets, such as Invisibility's invisible.
     const condition = effectControls.buffCondition(text.split(",").find((part) => part.startsWith("condition="))?.slice(10));
-    return mods || condition ? {mods, seconds: values.seconds > 0 ? values.seconds : null, ...(condition ? {condition} : {})} : null;
+    // R215: Haste, Heroism, Aid and Death Ward. Aid's amount follows the slot, so it is set on casting.
+    const kind = text.split(",").find((part) => part.startsWith("mark="))?.slice(5);
+    const mark = kind === "aid" ? {kind, value: 5} : effectControls.cleanMark({kind, value: values.value});
+    return mods || condition || mark ? {mods, seconds: values.seconds > 0 ? values.seconds : null, ...(condition ? {condition} : {}), ...(mark ? {mark} : {})} : null;
   }
   // You and allies come first, or enemies when the spell harms its targets.
   function targetFields(host, state, selected = [], harms = false) {
@@ -463,11 +474,11 @@ const concentrationControls = (() => {
     const auto = sheetSettings.get("autoRollArea") && !unreadUpcast(directCast, kind, method);
     castForm.elements.saveDamage.placeholder = auto ? "Rolled on confirm" : String(rolled || "").match(/\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i)?.[0] || "";
     castForm.elements.saveExtra.placeholder = auto ? "Rolled on confirm" : extraPart(rolled, directCast)?.dice || "";
-    const changes = directCast.buff ? effectControls.describeMods(directCast.buff.mods) + " · " : "";
+    const changes = directCast.buff?.mods ? effectControls.describeMods(directCast.buff.mods) + " · " : "";
     byId("cast-target-feedback").textContent = directCast.effect === "moonbeam"
       ? "Select creatures currently in the beam. Update the list as they move."
       : count ? changes + "Choose up to " + count + " target" + (count === 1 ? "." : "s.")
-      : directCast.buff ? changes + "Choose one target." : "";
+      : directCast.buff ? changes + "Choose one target." : directCast.quarry ? "Choose its target, and the sheet says when it can move." : "";
   }
   castForm.elements.slot.onchange = renderCost;
   castForm.elements.freePool.onchange = renderCost;
@@ -528,7 +539,7 @@ const concentrationControls = (() => {
     return map;
   }
 
-  const tracking = () => Boolean(directCast?.focus && ["bless", "moonbeam"].includes(directCast.effect) || directCast?.buff);
+  const tracking = () => Boolean(directCast?.focus && ["bless", "moonbeam"].includes(directCast.effect) || directCast?.buff || directCast?.quarry);
   // Save spells with damage can go to the DM with targets picked here, map or not.
   let saveReady = false, oneList = false, saveKeys = new Map();
   function openSave(proposal) {
@@ -589,6 +600,8 @@ const concentrationControls = (() => {
       manyHits: /attack(?: roll)? for each|separate attack|one creature or several/i.test(row.querySelector(".description")?.textContent || ""),
       look: tools.dataset.spellLook, buff: readBuff(tools.dataset.spellBuff), summon: readSummon(tools.dataset.spellSummon)};
     const aim = window.roundtableScenes?.aimFor(control);
+    // R213: Hex and Hunter's Mark follow one creature, chosen here if the player likes.
+    proposal.quarry = Boolean(focus && buffReminders.quarry(proposal.name));
     if (aim && tools.dataset.baseAttack) proposal.attackTarget = aim.name;
     proposal.healing = tools.hasAttribute("data-healing-cast");
     const mapReady = partyInitiative.templates.available() && Boolean(tools.dataset.spellArea);
@@ -621,7 +634,7 @@ const concentrationControls = (() => {
     }));
     byId("cast-target-field").hidden = !tracking();
     // A buff defaults to the caster; the player ticks anyone else it lands on.
-    if (tracking()) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : [], proposal.effect === "moonbeam");
+    if (tracking()) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : [], proposal.effect === "moonbeam" || proposal.quarry);
     else byId("cast-targets").replaceChildren();
     const field = byId("cast-slot-field");
     field.hidden = level === 0;
@@ -788,52 +801,82 @@ const concentrationControls = (() => {
     });
   });
 
-  function applyDamage(state, amount, ruleset = state.focus.rules) {
+  // source says what is known about the damage (hitReminders.fromOffer): its types and who dealt it.
+  function applyDamage(state, dealt, source = {}) {
+    const arrived = hitReminders.arrive(state, dealt, source);
+    const amount = arrived.taken;
+    const halved = amount !== dealt;
     const focus = state.focus;
+    // R217: a 2014 beast at 0 HP gives way to the character, who takes only what is left.
+    const burst = beastShape.burst(state, amount);
+    const through = burst ? burst.left : amount;
+    const hit = burst ? {...arrived, raw: through, taken: through, why: []} : arrived;
     const before = encounterTracker.hp(state);
-    const hp = encounterTracker.damageOwner(state, amount);
-    const previousRules = focus.rules;
-    focus.rules = ruleset;
-    const downed = before?.current === 0 && amount - (hp.absorbed || 0) > 0;
-    if (hp.changed || focus.active || downed) previewEncounter.log(state, "damage", `Took ${amount} damage${hp.current == null ? "" : ` · ${hp.current} HP left`}`);
+    if (amount > 0) buffReminders.keepRage(state, "hurt");
+    const hp = encounterTracker.damageOwner(state, through);
+    const downed = before?.current === 0 && through - (hp.absorbed || 0) > 0;
+    if (hp.changed || focus.active || downed || halved || burst) previewEncounter.log(state, "damage", `Took ${amount} damage${halved ? ` of ${dealt} (${hit.why.join(", ")})` : ""}${hp.current == null ? "" : ` · ${hp.current} HP left`}`);
     // R89: damage at or to 0 HP feeds the death saves (a failure, or instant death).
-    const dying = deathSaves.damaged(state, before, amount - (hp.absorbed || 0));
-    const feedback = (hp.current == null ? "HP unavailable."
+    const dying = deathSaves.damaged(state, before, through - (hp.absorbed || 0));
+    const feedback = (burst ? `Back from ${burst.name}: ${through} damage carries over to you · ${hp.current} HP left.` : hp.current == null ? "HP unavailable."
       : hp.absorbed ? `${hp.absorbed} absorbed by temporary HP · ${hp.temporary} temp and ${hp.current} HP left.`
-      : hp.changed ? `${amount} damage recorded · ${hp.current} HP left.` : downed ? `${amount} damage at 0 HP.` : "HP is already 0.") + dying;
+      : hp.changed ? `${amount} damage recorded · ${hp.current} HP left.` : downed ? `${amount} damage at 0 HP.` : "HP is already 0.") + (halved ? ` ${hit.why.join(", ")}: ${amount} of ${dealt}.` : "") + dying;
     if (hp.dropped && focus.active) {
+      // R202: while something on the sheet can still keep them up, concentration waits for it.
+      if (hitReminders.land(state, hit, before)) return {changed: true, feedback};
       clear(focus);
       return {changed: true, feedback: feedback + " Concentration ended."};
     }
     if (downed) return {changed: true, feedback};
-    if (focus.active) {
+    if (focus.active && amount > 0) {
       const dc = Math.max(10, Math.floor(amount / 2));
       focus.sequence += 1;
       focus.pending.push({
         id: focus.sequence, damage: amount, dc: focus.rules === "2024" ? Math.min(dc, 30) : dc,
       });
+      hitReminders.land(state, hit, before, focus.sequence);
       return {changed: true, feedback};
     }
-    return {changed: hp.changed || previousRules !== ruleset, feedback};
+    hitReminders.land(state, hit, before);
+    return {changed: hp.changed || halved || Boolean(burst), feedback};
   }
 
+  rules.options[0].textContent = "Automatic (" + previewEncounter.ownRules + ")";
+  rules.addEventListener("change", () => {
+    // Read now: a redraw while this waits its turn would put the old choice back.
+    const edition = rules.value;
+    previewEncounter.transact((state) => {
+      const focus = state.focus;
+      focus.edition = edition;
+      focus.rules = edition || previewEncounter.ownRules;
+      return "choosing the " + focus.rules + " rules";
+    });
+  });
+  // R177: whatever leaves you Incapacitated ends your concentration. Undo brings both back.
+  previewEncounter.reconcile((state) => {
+    const cause = state.focus.active && effectControls.incapacitated(state);
+    if (!cause) return;
+    previewEncounter.log(state, "effect", cause + " ended concentration on " + state.focus.active.name);
+    const text = cause + " ended your concentration on " + state.focus.active.name + ".";
+    // After the change is saved, which clears the line.
+    setTimeout(() => { status.textContent = text; });
+    clear(state.focus);
+    effectControls.endConcentrationEffects(state);
+  });
   damage.addEventListener("submit", (event) => {
     event.preventDefault();
     const amount = Number(new FormData(damage).get("damage"));
     if (!Number.isInteger(amount) || amount < 1 || amount > 0xffffffff) return;
-    const ruleset = rules.value;
     damage.elements.namedItem("damage").value = "";
     previewEncounter.transact((state) => {
-      const result = applyDamage(state, amount, ruleset);
+      const result = applyDamage(state, amount);
       status.textContent = result.feedback;
       return result.changed;
     }, {label: "recording damage"});
     partyInitiative.templates.logHp(false, amount);
-    rules.value = previewEncounter.current().focus.rules;
     byId("damage-dialog").close();
   });
   byId("damage-dialog").addEventListener("close", () => {
-    rules.value = previewEncounter.current().focus.rules;
     damage.elements.namedItem("damage").value = "";
     incoming.value = "";
     renderReactions();
@@ -856,6 +899,7 @@ const concentrationControls = (() => {
       + (more > 0 ? ` ${more} more check${more === 1 ? "" : "s"} after this one.` : "");
     const bonus = document.querySelector('.ability-tile [data-stat="con"]')?.textContent;
     byId("concentration-reminder-bonus").textContent = bonus && bonus !== "—" ? `Your Constitution save: ${bonus}` : "";
+    saveNotes.show(byId("concentration-reminder-helps"), state, {ability: "con", concentration: true});
     if (!reminded.has(current.id) && !reminder.open && sheetSettings.get("concentrationReminder")) {
       reminded.add(current.id);
       reminder.show();
@@ -867,12 +911,6 @@ const concentrationControls = (() => {
     if (button) recordSave(Number(reminder.dataset.promptId), button.dataset.saveResult);
     if (event.target.closest("[data-save-roll]")) rollSave(Number(reminder.dataset.promptId));
   });
-  // R95: with the assist on, Roll save rolls d20 + the Constitution save and records it.
-  function conSave() {
-    const text = document.querySelector('.ability-tile [data-stat="con"]')?.textContent || "";
-    const value = Number(text.replace(/[^\d+-]/g, ""));
-    return /\d/.test(text) && Number.isInteger(value) ? value : 0;
-  }
   function showRoll() {
     const on = sheetSettings.get("rollConcentration");
     for (const button of document.querySelectorAll("[data-save-roll]")) button.hidden = !on;
@@ -883,9 +921,10 @@ const concentrationControls = (() => {
   function rollSave(id) {
     const current = previewEncounter.current().focus.pending[0];
     if (!current || current.id !== id) return;
-    const die = Math.floor(Math.random() * 20) + 1, bonus = conSave(), total = die + bonus;
+    // R95: with the assist on, Roll save rolls d20 + the Constitution save and records it.
+    const {total, text} = statEffects.rollSave(previewEncounter.current(), "con", saveNotes.swing(previewEncounter.current(), {ability: "con", concentration: true}));
     recordSave(id, total >= current.dc ? "success" : "failure");
-    status.textContent = `Constitution save ${total} (d20 ${die}${bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : ""}) against DC ${current.dc}: ` + (total >= current.dc ? "concentration kept." : "concentration lost.");
+    status.textContent = `Constitution save ${total} (${text}) against DC ${current.dc}: ` + (total >= current.dc ? "concentration kept." : "concentration lost.");
   }
   document.addEventListener("preview-encounter-change", () => remind(previewEncounter.current()));
 

@@ -30,6 +30,18 @@ function setupPartySharing(panel, request) {
     const value = Number(String(text || "").replace("−", "-").replace(/[^\d+-]/g, ""));
     return text && Number.isInteger(value) ? value : null;
   }
+  // R221: the sheet's own total, or null when the character has none.
+  function passivePerception() {
+    return integer(document.querySelector('[data-open-roll$="|Passive Perception"] strong')?.textContent);
+  }
+  function numbers(selector, name, value) {
+    return Object.fromEntries([...document.querySelectorAll(selector)].flatMap(row => {
+      const total = integer(value(row));
+      return total === null ? [] : [[name(row), total]];
+    }));
+  }
+  const saves = state => numbers("#roll-saves [data-roll-save]", row => row.dataset.rollName,
+    row => statEffects.shared(state, row.dataset.rollSave));
   function publication(mode, state) {
     if (mode === "party_name_only") return {sharing: mode};
     const hp = encounterTracker.hp(state, layoutPreferences.sharedStat("hp"));
@@ -49,21 +61,18 @@ function setupPartySharing(panel, request) {
     };
     // R117: Heroic Inspiration, so the DM sees who has it. Left out when the player has none.
     if (characterTrackers.inspired(state)) vitals.inspiration = true;
+    vitals.saves = saves(state);
+    const passive = passivePerception();
+    if (passive !== null) vitals.passive_perception = passive;
     const dying = deathSaves.current(state);
-    if (dying) vitals.death_saves = dying;
+    // R233: with secret death saves the count stays on this sheet until it is settled.
+    if (dying) vitals.death_saves = tableRules.is("deathSaves", "secret") ? {...dying, successes: 0, failures: 0} : dying;
     if (mode === "vitals") return {sharing: mode, vitals};
 
-    function numbers(selector, name, value) {
-      return Object.fromEntries([...document.querySelectorAll(selector)].flatMap(row => {
-        const total = integer(value(row));
-        return total === null ? [] : [[name(row), total]];
-      }));
-    }
     const details = {
       ability_scores: numbers(".ability-score-list button:not(.ability-save)", row => row.firstElementChild?.textContent,
         row => row.querySelector("b")?.textContent),
-      saves: numbers("#roll-saves [data-roll-save]", row => row.dataset.rollName,
-        row => statEffects.shared(state, row.dataset.rollSave)),
+      saves: vitals.saves,
       skills: numbers("#roll-skills [data-roll-name]", row => row.dataset.rollName,
         row => row.querySelector("summary > strong")?.textContent),
       attacks: [], spells: [], features: [], inventory: [],
@@ -170,6 +179,7 @@ function setupPartySharing(panel, request) {
     }
   };
   document.addEventListener("preview-encounter-change", schedule);
+  document.addEventListener("table-rules-change", schedule);
   document.addEventListener("preview-stat-overrides", schedule);
   window.addEventListener("storage", event => {
     if (room && event.key === room.key) select.value = readChoice(room.key);

@@ -118,8 +118,8 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   assert.equal(await result(first),"crit");
   assert.equal(await third.getByText(/a crit/).count(),0);
   // These settings were saved before profiles, so full-dice crits stay on. The rulebook's doubled dice are checked first.
-  assert.equal(await dashboard.evaluate(()=>dmSettings.get("critFullDice")),true);
-  await dashboard.evaluate(()=>dmSettings.set("critFullDice",false));
+  assert.equal(await dashboard.evaluate(()=>tableRules.get("crits")),"full");
+  await dashboard.evaluate(()=>tableRules.set("crits","rulebook"));
   // A typed total that a natural 20 would give is pointed out, never applied. The dice stay the
   // same between Crit and Hit: 1d6 + 2 becomes 2d6 + 2, with the bonus added once.
   await third.getByLabel("Attack roll").fill("24");
@@ -132,7 +132,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   await third.locator('[data-result="hit"]').click();
   assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"4");
   // The table's own crit rule: full dice plus the roll, bonus once. 1d6 + 2 becomes 6 + 1d6 + 2.
-  await dashboard.evaluate(()=>dmSettings.set("critFullDice",true));
+  await dashboard.evaluate(()=>tableRules.set("crits","full"));
   await third.locator('[data-result="crit"]').click();
   // Once the dice are rolled, the line no longer says to roll them.
   assert.equal(await third.getByText(/for full dice is already added/).count(),0);
@@ -143,7 +143,7 @@ module.exports = async function monsterAssist({launch,pageFor,api}) {
   assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"10");
   await third.locator('[data-result="hit"]').click();
   assert.equal(await third.getByLabel("Damage",{exact:true}).inputValue(),"4");
-  await dashboard.evaluate(()=>dmSettings.set("critFullDice",false));
+  await dashboard.evaluate(()=>tableRules.set("crits","rulebook"));
   await third.getByLabel("Damage",{exact:true}).fill("");
   await third.getByLabel("Attack roll").fill("20");
   assert.equal(await third.getByText(/could be a natural 20/).count(),0);

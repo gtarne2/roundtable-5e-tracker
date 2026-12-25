@@ -1,9 +1,9 @@
-function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
+function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests, castFocus) {
   const panel = el("dm-monster-actions");
   const picker = el("dm-action-rule");
   // R134: one switch, kept as a DM setting and shown at the top of the attack window.
   const rolling = () => dmSettings.get("assistDefault");
-  const fullDiceCrits = () => dmSettings.get("critFullDice");
+  const fullDiceCrits = () => tableRules.is("crits", "full");
   const rollSwitch = el("dm-roll-for-me"), rollInput = rollSwitch.querySelector("input");
   const dialog = el("dm-action-dialog");
   const form = el("dm-action-form");
@@ -147,7 +147,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
       !policy.recharge || counter.last_roll == null ? "" : "Last recharge roll " + counter.last_roll,
       policy.cost === "legendary" && !state.legendary_max ? "Set a legendary budget in Correct action economy" : ""
     ].filter(Boolean).join(" · ") : "";
-    const current = room?.combat.running && row?.id === room.combat.current;
+    const current = acts(row);
     let available = false;
     if (power && !counter.spent && counter.remaining !== 0 && !down(power)) {
       available = policy.cost === "manual"
@@ -179,6 +179,8 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     }
   }
 
+  // R220: monsters of one kind can share a turn.
+  const acts = row => Boolean(row && room?.combat.running && (row.id === room.combat.current || row.with === room.combat.current));
   const spentOut = power => power.counter.spent || power.counter.remaining === 0;
   // At 0 HP only reactions and hand-tracked abilities, such as a death burst, are left.
   const down = power => row.enemy?.hp === 0 && ["action", "bonus", "legendary"].includes(power.policy.cost);
@@ -191,7 +193,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     if (policy.cost === "legendary") return !state.legendary_max ? "" : "Not enough legendary uses left.";
     if (policy.cost === "reaction") return "Reaction already used.";
     if (!room.combat.running) return "Start the encounter first.";
-    if (row.id !== room.combat.current) return "Not " + row.name + "'s turn.";
+    if (!acts(row)) return "Not " + row.name + "'s turn.";
     return labels[policy.cost] + " already used this turn.";
   }
   // The damaging save spells this Spellcasting block lists, each opening Damage several filled in.
@@ -205,14 +207,25 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     const cost = power && source === power ? power.policy.cost : "action";
     const spells = source ? monsterAssist.savePresets(row.enemy?.template)
       .filter(preset => source.text.toLowerCase().includes(preset.label.replace(/ \(level \d+\)$/, "").toLowerCase())) : [];
-    box.hidden = !spells.length;
+    // R192: spells the block lists that need concentration, so a hit asks for the save.
+    const edition = /2024/.test(row?.enemy?.template?.pack?.edition) ? "2024" : "2014";
+    const held = !source || typeof rulesSearch === "undefined" ? [] : [...new Set(source.text.split(/[:,;.]|\(|\)|\band\b/).map(name => name.replace(/[*_]/g, "").trim()).filter(name => name.length > 2 && name.length < 40)
+      .map(name => rulesSearch.find("spell", name, edition)).filter(entry => entry?.spell?.concentration).map(entry => entry.name))];
+    box.hidden = !spells.length && !held.length;
     const off = busy || row?.enemy?.hp === 0 && cost !== "reaction";
-    const key = JSON.stringify([row?.id, spells.map(spell => spell.label), off]);
+    const key = JSON.stringify([row?.id, spells.map(spell => spell.label), held, off]);
     if (key === spellKey) return;
     spellKey = key;
     const actor = row?.id;
-    box.replaceChildren(make("span", "Damage several:"), ...spells.map(spell =>
+    box.replaceChildren(...(spells.length ? [make("span", "Damage several:")] : []), ...spells.map(spell =>
       Object.assign(controlButton(spell.label, () => areaDamage(actor, spell.label, cost)), {disabled:off})));
+    if (held.length) {
+      const list = make("details");
+      list.className = "dm-focus-picks";
+      list.append(make("summary", "Cast and concentrate"), ...held.map(name => Object.assign(controlButton(name, () => castFocus(actor, name, cost)),
+        {disabled:off, title:"Marks it concentrating on " + name + " and spends its " + (labels[cost] || "action").toLowerCase() + " if it is its turn"})));
+      box.append(list);
+    }
   }
   el("dm-recharged").onclick = () => {
     const power = rule();
@@ -458,8 +471,8 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     panel.hidden = !actions;
     if (newEncounter && dialog.open) dialog.close();
     if (!actions) return;
-    el("dm-current-actions").hidden = !current?.enemy || row.id === current.id;
-    el("dm-actions-actor").textContent = row.name + (row.id === current?.id ? " · Current turn" : "");
+    el("dm-current-actions").hidden = !current?.enemy || acts(row);
+    el("dm-actions-actor").textContent = row.name + (acts(row) ? " · Current turn" : "");
     // Each pill is a quick table override: click to mark it spent or ready again.
     const pills = ["action", "bonus", "reaction"].map(key => {
       const pill = Object.assign(make("button", labels[key] + " " + (actions[key] ? "ready" : "spent")),
@@ -788,7 +801,18 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
 
   // The boxes one strike needs, and the dice when Roll for me is on. `sends` adds the damage box,
   // `shared` is the one damage roll every target of a save uses.
-  function strikeFields(group, asks, {target, prior = {}, kept = {}, extra, sends, shared, changed = () => {}}) {
+  // R191: advantage and disadvantage as the board shows them, for an attack on `targetId`.
+  function edgeOn(actor, targetId, text) {
+    const target = room?.combat.rows.find(r => r.id === targetId || r.damage_recipient === targetId && targetId);
+    if (!target) return {edge:0, line:""};
+    const on = who => who.enemy ? [...turnReminders.conditions(who.enemy.conditions), ...(who.enemy.timers || []).filter(t => t.remaining).map(t => t.name)]
+      : room.members?.find(m => m.member_id === who.damage_recipient)?.inspection?.vitals?.conditions || [];
+    const vitals = target.enemy || room.members?.find(m => m.member_id === target.damage_recipient)?.inspection?.vitals || {};
+    const now = target.enemy ? vitals.hp : vitals.current_hp, {hp, max_hp} = actor.enemy;
+    return monsterAssist.attackEdge({conditions:on(actor), target:on(target), stats:actor.enemy.template?.monster.stats, text, name:actor.name, at:target.name,
+      bloodied:Number.isInteger(hp) && Number.isInteger(max_hp) && hp * 2 <= max_hp, hurt:Number.isInteger(now) && Number.isInteger(vitals.max_hp) && now < vitals.max_hp});
+  }
+  function strikeFields(group, asks, {target, prior = {}, kept = {}, extra, sends, shared, edge = () => ({edge:0, line:""}), changed = () => {}}) {
     const {kind, bonus, save} = asks;
     const terms = monsterAssist.damageTerms(asks.damage);
     const attacks = kind === "attack" || kind === "open";
@@ -803,11 +827,14 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
     let byHand = outcome.input.value !== "table";
     // A natural 20 that was marked rather than rolled here follows the Crit choice.
     let roll = kept.roll ?? (before === "crit" && !prior.attack_roll.digital ? null : prior.attack_roll) ?? null;
+    let pair = "";
     const crit = () => outcome.input.value === "crit";
     const adjustment = field(extra, "Bonus or penalty to the d20", number(0, -1000, 1000));
     const rollButton = controlButton("Roll d20" + (Number.isInteger(bonus) ? " " + signed(bonus) : ""), () => {
       if (roll?.digital || !adjustment.reportValidity()) return;
-      const die = monsterAssist.die(20);
+      const lean = edge().edge, dice = [monsterAssist.die(20), ...(lean ? [monsterAssist.die(20)] : [])];
+      const die = lean < 0 ? Math.min(...dice) : Math.max(...dice);
+      pair = lean ? dice.join(" and ") + (lean < 0 ? ", disadvantage" : ", advantage") : "";
       const sum = Number.isInteger(bonus) ? die + bonus + (read(adjustment) || 0) : null;
       const digitalTotal = sum != null && sum >= -2147483648 && sum <= 2147483647 ? sum : null;
       roll = {natural:die, digital:true, digital_total:digitalTotal};
@@ -872,7 +899,8 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
       const maybe = attacks && !roll?.digital && Number.isInteger(bonus) && read(total) === 20 + bonus && ["table","hit"].includes(result);
       outcome.hint(maybe ? "crit" : "");
       advice.textContent = !attacks ? "" : [
-        !roll?.digital ? "" : "Rolled " + natural + (roll.digital_total == null ? ". Add the attack bonus." : " for " + roll.digital_total + against + "."),
+        edge().line,
+        !roll?.digital ? "" : "Rolled " + natural + (pair ? " (" + pair + ")" : "") + (roll.digital_total == null ? ". Add the attack bonus." : " for " + roll.digital_total + against + "."),
         maybe ? read(total) + " could be a natural 20 (20 " + signed(bonus) + "). If it was, press Crit." : "",
         result === "crit" ? (natural === 20 ? "Natural 20: a crit. " : "") + (diceRolled ? "" : critAdvice(asks.damage)) : natural === 1 ? "Natural 1: a miss." : "",
         dice && armor == null && result === "table" && (roll || total.value !== "") ? "Their AC isn't shared, so pick Hit or Miss." : ""
@@ -1096,7 +1124,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
           target.closest("label").hidden = asks.kind === "none";
           const extra = moreOptions();
           const targetNote = field(extra, "Private target detail", text(120));
-          const strike = strikeFields(group, asks, {target:() => target.value, kept, extra, changed:relabelSubmit,
+          const strike = strikeFields(group, asks, {target:() => target.value, kept, extra, changed:relabelSubmit, edge:() => edgeOn(actor, target.value, rule.text),
             shared:pooled ? () => sharedDamage?.value ? read(sharedDamage) : null : null,
             sends:() => players.some(p => p.id === target.value) ? "player" : target.value ? "other" : "nobody"});
           group.append(extra);
@@ -1226,5 +1254,12 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
       return readAction;
     });
   }
+  // R186: a turn reminder picks one of the selected creature's abilities and opens it.
+  render.pick = id => {
+    if (![...picker.options].some(option => option.value === id)) return;
+    picker.value = id;
+    picker.dispatchEvent(new Event("change"));
+    if (!el("dm-preview-action").disabled) el("dm-preview-action").click();
+  };
   return render;
 }

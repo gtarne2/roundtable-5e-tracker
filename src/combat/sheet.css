@@ -116,6 +116,8 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .option-roll-adjustment { color: var(--teal); font-size: 12px; align-self: center; }
 .option-row .option-roll-adjustment { display: none; }
 .option-roll-extra { color: var(--teal); font-weight: 650; }
+.option-roll-extra.is-spendable { color: var(--gold); }
+.option-roll-extra.is-worse { color: #f0a3a0; }
 .stat-grid [data-stat="speed"] { font-size: 14px; line-height: 1.4; text-wrap: balance; }
 .overview > .saves-card { grid-area: abilities; }
 .saves-card { display: grid; grid-template-areas: "tiles" "rolls"; align-content: start; gap: 4px; border: 0; background: transparent; padding: 0; }
@@ -1114,7 +1116,7 @@ li[data-down] .initiative-name { color: var(--faint); }
   .workspace-title .economy-chips { order: 3; flex-basis: 100%; }
 }
 .combat-workspace.is-my-turn { border-color: var(--gold) !important; box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(239, 197, 118, .22); }
-#sheet-settings { max-width: 520px; }
+#sheet-settings { width: min(94vw, 640px); }
 .settings-group { border: 1px solid var(--line); border-radius: 3px; padding: 8px 12px; margin: 10px 0; }
 .settings-group legend { padding: 0 4px; font-weight: 600; }
 .settings-group label { display: block; margin: 4px 0; }
@@ -1149,7 +1151,25 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-calls { display: grid; gap: 6px; margin: 0 0 8px; }
 .party-calls[hidden], .party-recap[hidden] { display: none; }
 .party-call { border-left-color: var(--accent, #d8b45a); }
+.still-open { color: var(--gold); font-size: 12.5px; }
+.still-open[hidden] { display: none; }
+/* On a narrower screen it takes the free end of the tab row, so the options never move under the pointer. */
+@media (max-width: 1599px) {
+  .workspace-heading { position: relative; }
+  .still-open { position: absolute; top: calc(100% + 8px); right: 14px; pointer-events: none; }
+}
+.up-next-notes { display: grid; grid-template-columns: max-content 1fr; gap: 2px 8px; margin: 4px 0 0; font-size: 12.5px; }
+.up-next-notes[hidden] { display: none; }
+.up-next-notes dt { color: var(--muted); }
+.up-next-notes dd { margin: 0; overflow-wrap: anywhere; }
+.is-last-round, .status-chip.is-last-round { color: var(--amber) !important; border-color: var(--amber); }
+.stat-lowered { color: #f0a3a0 !important; }
 .party-call small { flex: 1 1 100%; opacity: .8; }
+.save-notes { display: grid; gap: 2px; margin: 0; font-size: 12px; }
+.party-call small.save-notes { opacity: 1; }
+.save-notes[hidden] { display: none; }
+.save-notes b { margin-right: 4px; color: var(--teal); }
+.save-notes [data-notes="hurts"] b { color: #f0a3a0; }
 /* Playtest 6: the reaction pick, React and Pass sit on one line, the same height. */
 .party-call { align-items: center; }
 .party-call > label { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; margin: 0; }
@@ -1171,6 +1191,40 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-offer-notice > span { flex: 1; min-width: 0; }
 .party-offer-notice button { padding: 1px 8px; min-height: 0; }
 .party-card[data-earlier] { opacity: .7; }
+/* R200: what a player can still do about the hit they just took. */
+.hit-reminders { display: grid; gap: 4px; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); }
+.hit-reminders[hidden] { display: none; }
+.hit-reminder-note { margin: 0; font-size: .85em; }
+.hit-reminder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.hit-reminder-actions button { padding: 3px 9px; min-height: 0; font-size: .9em; }
+.hit-reminder-form, .hit-reminder-form label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; font-size: .9em; }
+.hit-reminder-form input { width: 5.5em; padding: 3px 6px; min-height: 0; }
+.hit-reminder-actions .hit-reminder-close { margin-left: auto; }
+/* R217: the beast's own attacks sit above the character's, which step back while it lasts. */
+#shape-panel { margin-bottom: 14px; padding: 8px 10px; border: 1px solid var(--teal); border-radius: 3px; background: var(--surface); }
+#shape-panel[hidden] { display: none; }
+.shape-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.shape-heading h3 { margin: 0; }
+.shape-heading small, #shape-panel dl { color: var(--muted); }
+.shape-heading button { margin-left: auto; }
+.shape-attack { display: grid; grid-template-columns: minmax(8em, 1.4fr) minmax(5em, .7fr) minmax(10em, 1.6fr) auto; align-items: center; gap: 4px 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+#shape-panel dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; font-size: .85em; }
+#shape-panel dt { font-weight: 650; }
+#shape-panel dd { margin: 0; }
+body[data-shaped] #action-groups .option-row:has([data-attack-kind]) { opacity: .5; }
+#shape-own-hp { display: block; color: var(--teal); }
+#shape-own-hp[hidden] { display: none; }
+.ability-tile.in-shape strong { color: var(--teal); }
+#shape-list { display: grid; gap: 4px; max-height: 45vh; overflow: auto; }
+#shape-list button { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; text-align: left; }
+#shape-list span { color: var(--muted); }
+#shape-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+#shape-other input[type=number] { width: 5em; }
+#shape-other label { margin-right: 10px; }
+/* R212, R213: in the actions block, one line above the options. */
+#buff-reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px; }
+#buff-reminders[hidden] { display: none; }
+#buff-reminders .hit-reminder-actions { flex: 1; }
 .party-offers-more { justify-self: start; }
 .party-offer-accept { font-weight: 700; }
 
@@ -1188,7 +1242,8 @@ li[data-down] .initiative-name { color: var(--faint); }
 .death-dot[data-kind=success].is-marked { background: var(--green); border-color: var(--green); }
 .death-dot[data-kind=failure].is-marked { background: var(--red); border-color: var(--red); }
 .death-save-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 5px; }
-.death-save-actions[hidden], .death-save-form[hidden], .death-save-roll[hidden] { display: none; }
+.death-save-close { width: 100%; margin-top: 5px; }
+.death-save-close[hidden], .death-save-actions[hidden], .death-save-form[hidden], .death-save-roll[hidden] { display: none; }
 .death-save-form { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .death-save-roll { grid-column: 1 / -1; }
 .death-save-form input { min-width: 0; padding: 2px 6px; text-align: center; font-weight: 700; }
@@ -1435,6 +1490,8 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .quick-temp-hp label { color: var(--muted); }
 :root[data-palette="light"] .option-roll-adjustment { color: var(--teal); }
 :root[data-palette="light"] .option-roll-extra { color: var(--teal); }
+:root[data-palette="light"] .option-roll-extra.is-spendable { color: var(--gold); }
+:root[data-palette="light"] .option-roll-extra.is-worse { color: #9b4f4e; }
 :root[data-palette="light"] .saves-card { border-color: currentcolor; background-color: transparent; }
 :root[data-palette="light"] .ability-tile span { color: var(--muted); }
 :root[data-palette="light"] .ability-details div { background-color: var(--well); border-color: var(--line); }
@@ -1747,11 +1804,24 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .stat-boosted { color: var(--teal) !important; }
 :root[data-palette="light"] .stat-boost-note { color: var(--teal); }
 :root[data-palette="light"] .party-call { border-left-color: var(--accent, #826406); }
+:root[data-palette="light"] .still-open { color: var(--gold); }
+:root[data-palette="light"] .up-next-notes dt { color: var(--muted); }
+:root[data-palette="light"] .is-last-round, :root[data-palette="light"] .status-chip.is-last-round { color: var(--amber) !important; border-color: var(--amber); }
+:root[data-palette="light"] .stat-lowered { color: #9b4f4e !important; }
+:root[data-palette="light"] .save-notes b { color: var(--teal); }
+:root[data-palette="light"] .save-notes [data-notes="hurts"] b { color: #9b4f4e; }
 :root[data-palette="light"] .party-call > button:not([type=button]) { color: #f4f0ea; background-color: var(--gold); border-color: var(--gold); }
 :root[data-palette="light"] .party-call > button:not([type=button]):hover:not(:disabled) { background-color: #856308; }
 :root[data-palette="light"] .party-recap { border-color: var(--line); }
 :root[data-palette="light"] .party-offer-card { background-color: var(--surface); box-shadow: 0 0 0 1px #86620e55; }
 :root[data-palette="light"] .party-offer-notice { color: var(--muted, #474239); }
+:root[data-palette="light"] .hit-reminders { border-color: var(--line); background-color: var(--surface); }
+:root[data-palette="light"] #shape-panel { border-color: var(--teal); background-color: var(--surface); }
+:root[data-palette="light"] .shape-heading small, :root[data-palette="light"] #shape-panel dl { color: var(--muted); }
+:root[data-palette="light"] .shape-attack { border-top-color: var(--line); }
+:root[data-palette="light"] #shape-own-hp { color: var(--teal); }
+:root[data-palette="light"] .ability-tile.in-shape strong { color: var(--teal); }
+:root[data-palette="light"] #shape-list span { color: var(--muted); }
 :root[data-palette="light"] .death-saves { border-color: #daafae; background-color: #f2ecef; }
 :root[data-palette="light"] .death-saves[data-state=stable] { border-color: #55976f; background-color: #e4ece8; }
 :root[data-palette="light"] .death-saves[data-state=dead] { border-color: #aeaeae; background-color: var(--panel); }
@@ -2019,4 +2089,11 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .strike-hit > p { color: var(--muted); }
 :root[data-palette="light"] .strike-hit button { border-color: #b98a8f; color: #3f1b1c; }
 :root[data-palette="light"] .strike-hit button:hover:not(:disabled) { border-color: #975158; }
+:root[data-palette="light"] .settings-tabs { border-bottom-color: var(--line); }
+:root[data-palette="light"] .settings-tabs [role=tab] { border-color: currentcolor; border-bottom-color: transparent; background: none; color: var(--muted); }
+:root[data-palette="light"] .settings-tabs [role=tab]:hover { color: var(--text); background: none; }
+:root[data-palette="light"] .settings-tabs [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--text); }
+:root[data-palette="light"] .rule-line { border-top-color: var(--line); }
+:root[data-palette="light"] .rule-value { color: var(--muted); }
+:root[data-palette="light"] .rule-tag { border-color: var(--line-hover); color: var(--muted); }
 /* light-palette:end */

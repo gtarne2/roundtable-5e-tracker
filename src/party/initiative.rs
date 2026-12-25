@@ -6,7 +6,7 @@ use super::table::{
     CallAnswer, HpChange, HpSent, HpStep, LogEntry, LogEvent, MAX_CALL_RECIPIENTS, MAX_CALLS,
     MAX_HP_CHANGES, MAX_LOG, Named, NewCall, ReactionCall, short_text,
 };
-use super::wire::{Event, Rejection};
+use super::wire::{Credit, DamageShare, Event, Rejection};
 use crate::monsters::Snapshot;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -34,6 +34,24 @@ pub struct Enemy {
     /// always shown, and shares this struct for its optional HP, its AC and its conditions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guest: Option<Guest>,
+    /// R222: how this enemy left the fight without falling, or that it changed sides. Set by
+    /// its own edit, so Edit::Enemy keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stance: Option<Stance>,
+    /// R220: the DM split its group, so it takes a turn of its own. Kept by Edit::Enemy too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
+}
+
+/// R222: an enemy that no longer fights the party. None is an ordinary enemy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stance {
+    /// Out of the fight, and takes no turns.
+    Fled,
+    Surrendered,
+    /// Fights beside the party: it keeps its turns and counts as a friend.
+    Ally,
 }
 
 /// What the tracker knows about a player without the app beyond a combatant's own fields.
@@ -43,6 +61,9 @@ pub struct Guest {
     /// Picks their map token, such as "Wizard".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
+    /// R221: their passive Perception, for the DM's eyes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passive_perception: Option<i32>,
 }
 
 /// A guest who is not in the current order. They keep their row ID, so their map token and
@@ -68,6 +89,15 @@ impl Enemy {
         } else {
             &self.alias
         }
+    }
+
+    /// Fled or surrendered: no more turns, and nothing left to beat.
+    fn gone(&self) -> bool {
+        matches!(self.stance, Some(Stance::Fled | Stance::Surrendered))
+    }
+
+    fn friend(&self) -> bool {
+        self.guest.is_some() || self.stance == Some(Stance::Ally)
     }
 
     fn marked(&self, word: &str) -> bool {
@@ -278,6 +308,28 @@ pub struct ConditionTimer {
     /// Row whose turn counts. None counts the enemy's own turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Uuid>,
+    /// R216: goes by itself when it runs out, instead of waiting for the DM to clear it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fades: bool,
+}
+
+/// R216: what a player's weapon mastery leaves on an enemy until that player's next turn starts.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EnemyMark {
+    /// Disadvantage on its next attack roll.
+    Sap,
+    /// Its speed is 10 feet lower.
+    Slow,
+}
+
+impl EnemyMark {
+    fn label(self) -> &'static str {
+        match self {
+            EnemyMark::Sap => "Sapped",
+            EnemyMark::Slow => "Slowed 10 ft",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -620,6 +672,11 @@ pub enum Edit {
     SendSpell {
         request: SpellRequest,
     },
+    /// R216: a player's Sap or Slow lands on an enemy they can see. The DM is not asked.
+    MarkEnemy {
+        target: Uuid,
+        mark: EnemyMark,
+    },
     /// The DM applies an area: enemies lose HP, players get damage offers.
     ApplyArea {
         id: Uuid,
@@ -642,6 +699,11 @@ pub enum Edit {
     /// never reverses a later one.
     UndoHp {
         id: Uuid,
+    },
+    /// R193: the DM takes back the latest Next Turn. `to` is the row it went to, so a button
+    /// for one turn never reverses a later one.
+    UndoTurn {
+        to: Uuid,
     },
     /// The DM drops an area from the queue without applying it.
     DismissArea {
@@ -688,6 +750,10 @@ pub enum Edit {
     EndTurn {
         id: Uuid,
     },
+    /// R239: the DM sends new rolls while the table rolls initiative for the next round.
+    Reroll {
+        scores: BTreeMap<Uuid, i32>,
+    },
     /// The DM places a connected player in the order with a score they rolled
     /// at the table. The player can still resubmit their own score.
     Seat {
@@ -710,6 +776,8 @@ pub enum Edit {
         max_hp: Option<u32>,
         #[serde(default)]
         ac: Option<i32>,
+        #[serde(default)]
+        passive_perception: Option<i32>,
     },
     /// Put a guest in the order, or change the initiative of one who is.
     SeatGuest {
@@ -803,6 +871,17 @@ pub enum Edit {
     Group {
         id: Uuid,
     },
+    /// R220: enemies of this one's kind on its initiative take one turn together, or one each.
+    Together {
+        id: Uuid,
+        together: bool,
+    },
+    /// R222: enemies flee, surrender or change sides. None makes them ordinary enemies again.
+    Stance {
+        ids: Vec<Uuid>,
+        #[serde(default)]
+        stance: Option<Stance>,
+    },
     MoveUp {
         id: Uuid,
     },
@@ -865,8 +944,8 @@ pub(super) struct AreaOffer {
     pub amount: u32,
     /// The spell, its damage type and the player's save, such as "Fireball (area, fire, saved)".
     pub source: String,
-    /// Who it came from, when the player may know (R169).
-    pub from: Option<String>,
+    /// Who it came from, when the player may know (R169), and its damage types (R200).
+    pub credit: Credit,
 }
 
 /// What `Fight::map_hp` asks the room to do.
@@ -1003,6 +1082,8 @@ fn monster_rows(
                     template: Some(Box::new(template.clone())),
                     timers: vec![],
                     guest: None,
+                    stance: None,
+                    apart: false,
                 }),
                 actions: Actions::for_snapshot(Some(template)),
             }
@@ -1010,35 +1091,176 @@ fn monster_rows(
         .collect())
 }
 
-/// An enemy at 0 HP. Its turn is skipped (R102) unless it may regenerate (R151). Players, guests
+/// An enemy at 0 HP, or one that fled or surrendered (R222). Its turn is skipped (R102) unless it may regenerate (R151). Players, guests
 /// (R155) and companions at 0 HP keep their turns, for death saves, until the DM marks a guest Dead.
 fn defeated(rows: &[Row], row: &Row) -> bool {
     match &row.actor {
         Participant::Enemy(e) => {
-            e.hp == Some(0)
-                && if e.guest.is_some() {
-                    e.marked(GUEST_DEAD)
-                } else {
-                    !e.may_regenerate()
-                }
+            e.gone()
+                || e.hp == Some(0)
+                    && if e.guest.is_some() {
+                        e.marked(GUEST_DEAD)
+                    } else {
+                        !e.may_regenerate()
+                    }
         }
         // R111: a lair acts only while its creature is up.
         Participant::Lair(lair) => lair
             .owner
             .and_then(|owner| rows.iter().find(|r| r.id == owner))
-            .is_some_and(|owner| matches!(&owner.actor, Participant::Enemy(e) if e.hp == Some(0))),
+            .is_some_and(|owner| matches!(&owner.actor, Participant::Enemy(e) if e.hp == Some(0) || e.gone())),
         _ => false,
     }
 }
 
-/// The row whose turn follows row `i`, skipping defeated enemies, and whether the order
-/// wrapped to a new round on the way. When everyone else is defeated it is the next row.
+/// Two enemies of one kind: the same monster, or the same name without its number.
+fn same_kind(a: &Enemy, b: &Enemy) -> bool {
+    match (&a.template, &b.template) {
+        (Some(a), Some(b)) => a.same_template(b),
+        // Numbered copies (Bandit 1, Bandit 2) group together.
+        (None, None) => name_stem(&a.name).0 == name_stem(&b.name).0,
+        _ => false,
+    }
+}
+
+/// R220: the rows that share row `i`'s turn. Neighbouring enemies of one kind on one side with
+/// one initiative act together, unless the DM split them; anyone else acts alone.
+fn turn_rows(rows: &[Row], i: usize) -> std::ops::Range<usize> {
+    let together = |a: &Row, b: &Row| match (a.foe(), b.foe()) {
+        (Some(x), Some(y)) => {
+            a.score == b.score
+                && !x.apart
+                && !y.apart
+                && x.friend() == y.friend()
+                && same_kind(x, y)
+        }
+        _ => false,
+    };
+    let (mut start, mut end) = (i, i + 1);
+    while start > 0 && together(&rows[start - 1], &rows[i]) {
+        start -= 1;
+    }
+    while end < rows.len() && together(&rows[end], &rows[i]) {
+        end += 1;
+    }
+    start..end
+}
+
+/// R235: rows added at `from` or later go beside others of their kind with the same number, so
+/// they share a turn (R220) even when somebody else tied with the group.
+fn join_kin(rows: &mut Vec<Row>, from: usize) {
+    for i in from..rows.len() {
+        let kin = |row: &Row| {
+            let (new, old) = (rows[i].foe()?, row.foe()?);
+            let joins = row.score == rows[i].score
+                && !old.apart
+                && old.friend() == new.friend()
+                && same_kind(old, new);
+            joins.then_some(())
+        };
+        if let Some(at) = rows[..i].iter().rposition(|row| kin(row).is_some()) {
+            let row = rows.remove(i);
+            rows.insert(at + 1, row);
+        }
+    }
+}
+
+/// Every row whose turn it is while `current` has it.
+fn acting(rows: &[Row], current: Option<Uuid>) -> BTreeSet<Uuid> {
+    rows.iter()
+        .position(|r| Some(r.id) == current)
+        .map(|i| rows[turn_rows(rows, i)].iter().map(|r| r.id).collect())
+        .unwrap_or_default()
+}
+
+/// The row whose turn follows row `i` and everyone who shares it, skipping defeated enemies,
+/// and whether the order wrapped to a new round on the way. When everyone else is defeated it
+/// is the next row. A group's turn stands on one row, which players can see when any can be.
 fn next_turn(rows: &[Row], i: usize) -> (usize, bool) {
     let n = rows.len();
+    let last = turn_rows(rows, i).end - 1;
     let step = (1..=n)
-        .find(|k| !defeated(rows, &rows[(i + k) % n]))
+        .find(|k| !defeated(rows, &rows[(last + k) % n]))
         .unwrap_or(1);
-    ((i + step) % n, i + step >= n)
+    (turn_lead(rows, (last + step) % n), last + step >= n)
+}
+
+/// The row the turn stands on when it reaches row `to`: one players can see, if its group has any.
+fn turn_lead(rows: &[Row], to: usize) -> usize {
+    turn_rows(rows, to)
+        .find(|&k| !defeated(rows, &rows[k]) && rows[k].foe().is_some_and(|e| e.revealed))
+        .unwrap_or(to)
+}
+
+/// R239: the row that opens a round after new rolls, and the fallen creatures passed since the
+/// last turn of the round before.
+fn first_turn(rows: &[Row], ended: Option<RoundEnd>) -> (usize, Vec<Uuid>) {
+    let (to, _) = next_turn(rows, rows.len() - 1);
+    let taking = turn_rows(rows, to);
+    let mut passed = ended.map(|end| end.past).unwrap_or_default();
+    passed.extend(rows[..taking.start].iter().map(|r| r.id));
+    (to, passed)
+}
+
+/// The name a group's members share: "Goblin" for Goblin 1 and Goblin 2.
+fn shared_stem(names: &[&str]) -> Option<String> {
+    let stem = name_stem(names.first()?).0;
+    names
+        .iter()
+        .all(|name| name_stem(name).0 == stem)
+        .then(|| stem.to_string())
+}
+
+/// R220: tell a screen which rows act together. The row that holds the turn, or will, gets
+/// `group: {name, count}`; the others get `with`, that row's ID. Fallen members are left out.
+/// `all` is for the DM. Anyone else never learns which hidden enemies belong with the ones
+/// they can see: an entirely hidden group is marked only for a `map` or a table screen, without
+/// a name.
+fn mark_groups(rows: &[Row], current: Option<Uuid>, views: &mut [Value], all: bool, map: bool) {
+    let mut at = 0;
+    while at < rows.len() {
+        let run = turn_rows(rows, at);
+        at = run.end;
+        let holds = |k: usize| Some(rows[k].id) == current;
+        let mut members: Vec<usize> = run
+            .filter(|&k| holds(k) || !defeated(rows, &rows[k]))
+            .collect();
+        let shown = |k: usize| rows[k].foe().is_some_and(|e| e.revealed);
+        let any_shown = members.iter().any(|&k| shown(k));
+        let hidden = !all && !any_shown;
+        if hidden && !map {
+            continue;
+        }
+        if !all && any_shown {
+            members.retain(|&k| shown(k) || holds(k));
+        }
+        let Some(lead) = members
+            .iter()
+            .copied()
+            .find(|&k| holds(k))
+            .or_else(|| members.iter().copied().find(|&k| shown(k)))
+            .or_else(|| members.first().copied())
+            .filter(|_| members.len() > 1)
+        else {
+            continue;
+        };
+        let names: Vec<&str> = members
+            .iter()
+            .filter(|&&k| !defeated(rows, &rows[k]) && (all || hidden || shown(k)))
+            .filter_map(|&k| rows[k].foe().map(Enemy::shown))
+            .collect();
+        for &k in members.iter().filter(|&&k| k != lead) {
+            views[k]["with"] = json!(rows[lead].id);
+        }
+        let count = names.len();
+        if !hidden && count > 1 && (all || shown(lead)) {
+            let name = match shared_stem(&names) {
+                Some(stem) => format!("{stem} × {count}"),
+                None => format!("{} and {} more", names[0], count - 1),
+            };
+            views[lead]["group"] = json!({"name": name, "count": count});
+        }
+    }
 }
 
 fn valid_enemy(enemy: &Enemy) -> bool {
@@ -1303,6 +1525,9 @@ impl Row {
                     }
                     return row;
                 }
+                if let Some(stance) = enemy.stance.filter(|_| dm || enemy.revealed) {
+                    row["stance"] = json!(stance);
+                }
                 if dm {
                     row["enemy"] = json!(enemy);
                     row["actions"] = self.actions.view(enemy.template.as_deref());
@@ -1374,6 +1599,72 @@ impl Position {
             round: 1,
             current: None,
             spots: BTreeMap::new(),
+        }
+    }
+
+    /// The row that acts once `gone` has left `order`, whether that starts a new round, and the
+    /// defeated rows skipped on the way. None when nobody is left.
+    fn turn_after(&self, order: &[Uuid], gone: Uuid) -> Option<(Uuid, bool, Vec<Uuid>)> {
+        let at = order.iter().position(|id| *id == gone)?;
+        let left: Vec<(&Row, bool)> = (at + 1..at + order.len())
+            .filter_map(|i| {
+                let id = order[i % order.len()];
+                Some((self.rows.iter().find(|r| r.id == id)?, i >= order.len()))
+            })
+            .collect();
+        let to = left
+            .iter()
+            .position(|(row, _)| !defeated(&self.rows, row))
+            .unwrap_or(0);
+        let (row, wrapped) = left.get(to)?;
+        let at = self.rows.iter().position(|r| r.id == row.id)?;
+        Some((
+            self.rows[turn_lead(&self.rows, at)].id,
+            *wrapped,
+            left[..to].iter().map(|(row, _)| row.id).collect(),
+        ))
+    }
+
+    /// Timers that counted the turns of a row no longer here count the start of the turn after
+    /// its place in the order, which comes when that row's turn would have ended.
+    fn move_anchors(
+        &mut self,
+        order: &[Uuid],
+        current: Option<Uuid>,
+        mates: &BTreeMap<Uuid, BTreeSet<Uuid>>,
+    ) {
+        let present: BTreeSet<Uuid> = self.rows.iter().map(|r| r.id).collect();
+        let next = |gone: Uuid| {
+            let at = order.iter().position(|id| *id == gone)?;
+            (1..order.len())
+                .map(|k| order[(at + k) % order.len()])
+                .find(|id| present.contains(id))
+        };
+        for row in &mut self.rows {
+            let own = row.id;
+            let Participant::Enemy(enemy) = &mut row.actor else {
+                continue;
+            };
+            for timer in &mut enemy.timers {
+                let Some(gone) = timer.anchor.filter(|a| !present.contains(a)) else {
+                    continue;
+                };
+                // R220: the rest of its group still takes the same turn.
+                let mate = mates
+                    .get(&gone)
+                    .and_then(|mates| mates.iter().find(|id| present.contains(id)));
+                if let Some(mate) = mate {
+                    timer.anchor = Some(*mate).filter(|id| *id != own);
+                    continue;
+                }
+                let Some(next) = next(gone) else { continue };
+                // The start of the turn that is under way has been counted already.
+                if current == Some(gone) && timer.ends == TurnEdge::Start && timer.remaining > 0 {
+                    timer.remaining = timer.remaining.saturating_add(1);
+                }
+                timer.anchor = Some(next).filter(|id| *id != own);
+                timer.ends = TurnEdge::Start;
+            }
         }
     }
 
@@ -1561,6 +1852,42 @@ pub struct Fight {
     /// order, with a fresh fight log, instead of resuming where the last one stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ended: bool,
+    /// R239: the round is over and the table is rolling initiative for the next one. Holds the
+    /// rows that haven't rolled yet. The last creature keeps the turn until the next round starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rolling: Option<BTreeSet<Uuid>>,
+    /// How the round that waits in `rolling` ended, before the new rolls change the order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    round_end: Option<RoundEnd>,
+    /// The table rule behind `rolling`. The room sets it before each edit.
+    #[serde(skip)]
+    pub(super) roll_each_round: bool,
+    /// R193: what the latest Next Turn changed, while the DM can still take it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn_undo: Option<TurnUndo>,
+}
+
+/// R239: the last turn of a round, whose end counts once the next round starts.
+#[derive(Clone, Serialize, Deserialize)]
+struct RoundEnd {
+    /// Everyone who shared the last turn (R220).
+    acted: BTreeSet<Uuid>,
+    /// Fallen creatures after it in the order, whose turns still count for timers (R176).
+    past: Vec<Uuid>,
+}
+
+/// The board as it was before a turn ended. HP, conditions and anything recorded since stay.
+#[derive(Clone, Serialize, Deserialize)]
+struct TurnUndo {
+    from: Uuid,
+    to: Uuid,
+    round: u32,
+    actions: BTreeMap<Uuid, Actions>,
+    /// Turns left on each enemy's timed conditions, by timer ID.
+    timers: BTreeMap<Uuid, u32>,
+    /// Spell areas that went with the turn.
+    #[serde(default)]
+    templates: Vec<PlacedTemplate>,
 }
 
 impl Default for Fight {
@@ -1578,6 +1905,10 @@ impl Default for Fight {
             hp_changes: Vec::new(),
             bench: Vec::new(),
             ended: false,
+            rolling: None,
+            round_end: None,
+            roll_each_round: false,
+            turn_undo: None,
         }
     }
 }
@@ -1603,6 +1934,13 @@ pub struct Clock {
     pub wrap: bool,
     pub seconds: u32,
     pub rounds: u32,
+    /// Defeated creatures whose turns were skipped on the way (R176), so an effect that ends on
+    /// one of those turns still ends. Only creatures the player may know about.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passed: Vec<String>,
+    /// R193: the DM took back Next Turn. The sheet reverses what that turn changed there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undo: bool,
 }
 
 /// "Bandit 2" is ("Bandit", Some(2)); a name without a trailing number is itself.
@@ -1689,13 +2027,15 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
             alias: None,
             enemy: false,
             member: None,
+            group: None,
         },
         Participant::Enemy(enemy) => Named {
             id,
             name: enemy.shown().into(),
             alias: enemy.revealed.then(|| enemy.alias.clone()),
-            enemy: true,
+            enemy: !(enemy.friend() && enemy.revealed),
             member: None,
+            group: None,
         },
         Participant::Player { member, name, .. } | Participant::Companion { member, name, .. } => {
             Named {
@@ -1704,6 +2044,7 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
                 alias: None,
                 enemy: false,
                 member: Some(*member),
+                group: None,
             }
         }
         Participant::Lair(lair) => Named {
@@ -1712,6 +2053,7 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
             alias: Some("Lair".into()),
             enemy: true,
             member: None,
+            group: None,
         },
     })
 }
@@ -1725,6 +2067,14 @@ fn spoken(rows: &[Row], id: Uuid) -> Option<String> {
         Participant::Enemy(enemy) if enemy.revealed => with_article(&enemy.alias),
         Participant::Enemy(_) => "a hidden creature".into(),
         Participant::Player { name, .. } | Participant::Companion { name, .. } => name.clone(),
+    })
+}
+
+/// An enemy every player can see, so its row may be named to them.
+fn shown_foe(rows: &[Row], id: Uuid) -> bool {
+    rows.iter().any(|row| {
+        row.id == id
+            && matches!(&row.actor, Participant::Enemy(enemy) if enemy.guest.is_none() && enemy.revealed)
     })
 }
 
@@ -1760,7 +2110,20 @@ fn turn_source(rows: &[Row], current: Option<Uuid>, target: Uuid, healing: bool)
     if current == target && !healing {
         return None;
     }
-    let by = named(rows, current)?;
+    let mut by = named(rows, current)?;
+    let group = acting(rows, Some(current));
+    if group.contains(&target) && !healing {
+        return None;
+    }
+    // R220: nobody said which goblin of six it was, so the log says "Goblin".
+    let mates: Vec<&Enemy> = rows
+        .iter()
+        .filter(|r| group.contains(&r.id) && (r.id == current || !defeated(rows, r)))
+        .filter_map(Row::foe)
+        .collect();
+    if mates.len() > 1 {
+        by.group = shared_stem(&mates.iter().map(|e| e.shown()).collect::<Vec<_>>());
+    }
     if healing && named(rows, target).is_some_and(|to| to.enemy != by.enemy) {
         return None;
     }
@@ -1891,13 +2254,25 @@ impl Fight {
         let i = rows
             .iter()
             .position(|r| self.running && Some(r.id) == self.position.current)?;
+        let i = if self.rolling.is_some() {
+            rows.len() - 1
+        } else {
+            i
+        };
         Some(rows[next_turn(rows, i).0].id)
+    }
+
+    /// `mark_groups` for this fight.
+    fn grouped(&self, mut views: Vec<Value>, all: bool, map: bool) -> Vec<Value> {
+        let current = self.position.current.filter(|_| self.running);
+        mark_groups(&self.position.rows, current, &mut views, all, map);
+        views
     }
 
     pub fn view(&self, viewer: Uuid, dm: bool) -> Value {
         let mut view = json!({"id":self.id,"revision":self.revision,"running":self.running,"round":self.position.round,
             "current":self.position.current,"next":self.upcoming(),"joined":self.members().contains(&viewer),
-            "rows":self.position.rows.iter().map(|r| {
+            "rows":self.grouped(self.position.rows.iter().map(|r| {
                 let mut view = r.view(viewer, dm);
                 if let Participant::Lair(lair) = &r.actor {
                     // R111: what it does this round, for every screen; a lair whose creature
@@ -1913,10 +2288,22 @@ impl Fight {
                     }
                 }
                 view
-            }).collect::<Vec<_>>()});
+            }).collect(), dm, false)});
+        if let Some(due) = &self.rolling {
+            // Players hear only about their own rows, so a hidden enemy stays hidden.
+            view["rolling"] = json!(
+                self.position
+                    .rows
+                    .iter()
+                    .filter(|r| due.contains(&r.id) && (dm || r.member() == Some(viewer)))
+                    .map(|r| r.id)
+                    .collect::<Vec<_>>()
+            );
+        }
         if dm {
             // R155: guests waiting outside the order.
             view["guests"] = json!(&self.bench);
+            view["turn_undo"] = json!(self.undoable_turn().map(|undo| undo.from));
             view["hp_undo"] = json!(self.hp_changes.last().map(HpChange::view));
             // R95: what each saved fight holds, for its summary and difficulty.
             view["save_details"] = json!(
@@ -2078,6 +2465,9 @@ impl Fight {
             view["log"] = json!(
                 self.log
                     .iter()
+                    // R222: a hidden enemy's escape stays the DM's to tell.
+                    .filter(|entry| dm || !matches!(&entry.event,
+                        LogEvent::Stance { who, .. } if who.alias.is_none() && revealed(who.id).is_none()))
                     .map(|entry| entry.view(dm, &revealed))
                     .collect::<Vec<_>>()
             );
@@ -2119,7 +2509,9 @@ impl Fight {
                 .find(|r| r.id == b.id)
                 .map(|r| &r.actor)
             {
-                Some(Participant::Enemy(enemy)) if enemy.revealed => Some(enemy.alias.clone()),
+                Some(Participant::Enemy(enemy)) if enemy.revealed => {
+                    Some(b.group.clone().unwrap_or_else(|| enemy.alias.clone()))
+                }
                 _ => None,
             }
         });
@@ -2144,6 +2536,9 @@ impl Fight {
                     }
                     if enemy.hp == Some(0) {
                         status.insert("down".into(), json!(true));
+                    }
+                    if let Some(stance) = enemy.stance {
+                        status.insert("stance".into(), json!(stance));
                     }
                     if bloodied && enemy.bloodied() {
                         status.insert("bloodied".into(), json!(true));
@@ -2177,8 +2572,8 @@ impl Fight {
                     let mut view = json!({
                         "id": row.id, "kind": "enemy", "revealed": enemy.revealed,
                         "name": if enemy.revealed { enemy.alias.as_str() } else { "DM turn" },
-                        // Turns at 0 HP are skipped, so the screen needs this even when hidden.
-                        "down": enemy.hp == Some(0),
+                        // Skipped turns: the screen needs this even when hidden.
+                        "down": enemy.hp == Some(0) || enemy.gone() && !enemy.revealed,
                     });
                     for (key, value) in statuses.get(&row.id).into_iter().flatten() {
                         view[key] = value.clone();
@@ -2211,8 +2606,9 @@ impl Fight {
                 }
             })
             .collect();
+        let rows = self.grouped(rows, false, true);
         json!({"fight": self.id, "running": self.running, "round": self.position.round,
-            "current": self.position.current, "rows": rows})
+            "current": self.position.current, "rolling": self.rolling.is_some(), "rows": rows})
     }
 
     /// Map-facing projection for the DM's virtual tabletop link (Owlbear Rodeo): row IDs,
@@ -2258,6 +2654,9 @@ impl Fight {
                         // Markers on the token, for conditions applied during the fight.
                         "conditions": enemy.marker_conditions(),
                     });
+                    if let Some(stance) = enemy.stance {
+                        view["stance"] = json!(stance);
+                    }
                     // The map can't damage an enemy without tracked HP.
                     if enemy.hp.is_none() {
                         view["no_hp"] = json!(true);
@@ -2521,6 +2920,40 @@ impl Fight {
             })
             .collect()
     }
+    /// The latest Next Turn, while nothing else has moved the turn.
+    fn undoable_turn(&self) -> Option<&TurnUndo> {
+        self.turn_undo.as_ref().filter(|undo| {
+            self.running
+                && self.position.current == Some(undo.to)
+                && self.position.rows.iter().any(|r| r.id == undo.from)
+        })
+    }
+
+    fn turn_snapshot(&self) -> Option<TurnUndo> {
+        let from = self.position.current.filter(|_| self.running)?;
+        let rows = &self.position.rows;
+        Some(TurnUndo {
+            from,
+            to: from,
+            round: self.position.round,
+            actions: rows
+                .iter()
+                .filter(|r| r.foe().is_some())
+                .map(|r| (r.id, r.actions.clone().without_history()))
+                .collect(),
+            timers: rows
+                .iter()
+                .filter_map(|r| match &r.actor {
+                    Participant::Enemy(enemy) => Some(&enemy.timers),
+                    _ => None,
+                })
+                .flatten()
+                .map(|t| (t.id, t.remaining))
+                .collect(),
+            templates: vec![],
+        })
+    }
+
     fn current(&self) -> Option<&Row> {
         self.position
             .rows
@@ -2732,6 +3165,35 @@ impl Fight {
             .as_ref()
             .filter(|by| !area.dm || by.enemy)
             .and_then(|by| spoken(&self.position.rows, by.id));
+        let caster_known = cast_by.is_some_and(|by| shown_foe(&self.position.rows, by));
+        // R200: each type's part of what the player takes. The DM may have typed another total,
+        // so two types only split when the total is what the roll or its half adds up to.
+        let parts: Vec<(u32, String)> = [
+            area.damage_type
+                .clone()
+                .map(|kind| (area.request.amount, kind)),
+            area.extra
+                .clone()
+                .map(|extra| (extra.amount, extra.damage_type)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let shares = |total: u32| -> Vec<DamageShare> {
+            let split = |cut: u32| parts.iter().map(|part| part.0 / cut).sum::<u32>() == total;
+            let cut = [1, 2].into_iter().find(|cut| split(*cut));
+            parts
+                .iter()
+                .map(|(amount, kind)| DamageShare {
+                    damage_type: kind.clone(),
+                    amount: if parts.len() == 1 {
+                        Some(total)
+                    } else {
+                        cut.map(|cut| amount / cut)
+                    },
+                })
+                .collect()
+        };
         let what = Some(area.spell.clone());
         let round = self.position.round;
         let mut change = HpChange::new(Uuid::new_v4(), what.clone());
@@ -2749,7 +3211,7 @@ impl Fight {
                     if let Some(before) = enemy.hp {
                         enemy.hurt(result.amount);
                         lost = before.min(result.amount);
-                        downed = lost > 0 && enemy.hp == Some(0) && enemy.guest.is_none();
+                        downed = lost > 0 && enemy.hp == Some(0) && !enemy.friend();
                     } else if enemy.guest.is_some() {
                         // They keep their own HP; the log still knows.
                         lost = result.amount;
@@ -2757,11 +3219,17 @@ impl Fight {
                     change.steps.extend(hp_step(result.row, &was, enemy, lost));
                 }
                 Participant::Player { member, .. } if result.amount > 0 => {
+                    let from = from.clone().filter(|_| cast_by != Some(result.row));
                     offers.push(AreaOffer {
                         member: *member,
                         amount: result.amount,
                         source: source(result.save.as_deref()),
-                        from: from.clone().filter(|_| cast_by != Some(result.row)),
+                        credit: Credit {
+                            by: cast_by.filter(|_| from.is_some() && caster_known),
+                            from,
+                            types: shares(result.amount),
+                            ..Credit::default()
+                        },
                     });
                     lost = result.amount;
                 }
@@ -2895,9 +3363,58 @@ impl Fight {
         })
     }
 
+    /// Everything a recorded strike's damage says on the player's sheet: the words, who to
+    /// answer, and the damage types its stat block prints (R200).
+    pub(super) fn strike_credit(&self, action: Uuid, strike: Uuid, amount: u32) -> Credit {
+        let rows = &self.position.rows;
+        let Some((row, struck)) = rows
+            .iter()
+            .find_map(|row| Some((row, row.actions.strike(action, strike)?.0)))
+        else {
+            return Credit::default();
+        };
+        let (types, melee) = row.actions.strike_damage(
+            row.foe().and_then(|enemy| enemy.template.as_deref()),
+            struck,
+        );
+        let only = types.len() == 1;
+        Credit {
+            hit: self.strike_words(action, strike),
+            by: Some(row.id).filter(|by| shown_foe(rows, *by)),
+            melee,
+            types: types
+                .into_iter()
+                .map(|damage_type| DamageShare {
+                    damage_type,
+                    amount: only.then_some(amount),
+                })
+                .collect(),
+            ..Credit::default()
+        }
+    }
+
     /// Who damage the DM typed for a player came from (R169): the enemy or lair whose turn it
     /// is, as in the fight log. Nobody on a player's turn, or while the enemy is hidden.
-    pub(super) fn typed_damage_from(&self, recipient: Uuid) -> Option<String> {
+    pub(super) fn typed_damage_from(&self, recipient: Uuid) -> Credit {
+        let Some(by) = self.typed_damage_source(recipient) else {
+            return Credit::default();
+        };
+        // R220: one of a group, and nobody said which, so there is no one row to answer.
+        if let Some(stem) = by.group {
+            let vowel = stem.starts_with(|c: char| "aeiou".contains(c.to_ascii_lowercase()));
+            return Credit {
+                from: Some(format!("{} {stem}", if vowel { "an" } else { "a" })),
+                ..Credit::default()
+            };
+        }
+        Credit {
+            from: spoken(&self.position.rows, by.id),
+            by: Some(by.id).filter(|by| shown_foe(&self.position.rows, *by)),
+            ..Credit::default()
+        }
+    }
+
+    fn typed_damage_source(&self, recipient: Uuid) -> Option<Named> {
         let rows = &self.position.rows;
         let to = player_row(rows, recipient).filter(|_| self.running)?;
         let by = turn_source(rows, self.position.current, to, false)?;
@@ -2907,7 +3424,7 @@ impl Fight {
             Participant::Lair(lair) => self.lair_public(lair),
             _ => false,
         };
-        known.then(|| spoken(rows, by.id))?
+        Some(by).filter(|_| known)
     }
 
     /// Log healing a member offered another member, while the fight runs (R94). A player's
@@ -3158,6 +3675,7 @@ impl Fight {
                     | Edit::ConfirmTemplate { .. }
                     | Edit::SendArea { .. }
                     | Edit::SendSpell { .. }
+                    | Edit::MarkEnemy { .. }
                     | Edit::AnswerCall { .. }
                     | Edit::Cast { .. }
                     | Edit::LogHp { .. }
@@ -3170,6 +3688,24 @@ impl Fight {
         let old_separate = self.separate(actor);
         let was_running = self.running;
         let previous = self.current().cloned();
+        let order: Vec<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
+        // R220: who shares a turn with whom, before the edit.
+        let shared: BTreeMap<Uuid, BTreeSet<Uuid>> = (order.iter())
+            .map(|id| (*id, acting(&self.position.rows, Some(*id))))
+            .filter(|(_, group)| group.len() > 1)
+            .collect();
+        // Rows whose turns were skipped between the old and the new current row.
+        let mut passed: Vec<Uuid> = vec![];
+        // R193: how the board stood, in case this ends a turn the DM wants back.
+        let stepping = matches!(cmd.edit, Edit::Next | Edit::EndTurn { .. });
+        let mut before_turn = stepping.then(|| self.turn_snapshot()).flatten();
+        let mut undoing = false;
+        // R220: everyone whose turn this was.
+        let had_turn = match &self.round_end {
+            // Its round is over and new rolls have changed the order since (R239).
+            Some(end) => end.acted.clone(),
+            None => acting(&self.position.rows, self.position.current),
+        };
         let mut phase = Phase::Position;
         let mut wrap = false;
         let mut seconds = 0;
@@ -3255,6 +3791,9 @@ impl Fight {
                     }
                 }
                 rows.retain(|r| r.member() != Some(actor) || retained.contains(&r.id));
+                if let Some(due) = &mut self.rolling {
+                    due.retain(|id| !retained.contains(id));
+                }
             }
             Edit::Leave => {
                 rows.retain(|r| r.member() != Some(actor));
@@ -3391,6 +3930,37 @@ impl Fight {
                     dm: false,
                     nonmagical: false,
                     settled: Vec::new(),
+                });
+            }
+            Edit::MarkEnemy { target, mark } => {
+                let anchor = rows
+                    .iter()
+                    .find(|r| r.player() == Some(actor))
+                    .map(|r| r.id)
+                    .filter(|_| self.running)
+                    .ok_or(Rejection::InvalidInput)?;
+                let enemy = rows
+                    .iter_mut()
+                    .find(|r| r.id == *target && r.guest().is_none())
+                    .and_then(|r| match &mut r.actor {
+                        Participant::Enemy(enemy) if enemy.revealed => Some(enemy),
+                        _ => None,
+                    })
+                    .ok_or(Rejection::InvalidInput)?;
+                // It doesn't add up: a second hit only starts the time again.
+                enemy
+                    .timers
+                    .retain(|t| !(t.fades && t.anchor == Some(anchor) && t.name == mark.label()));
+                if enemy.timers.len() >= MAX_TIMERS {
+                    return Err(Rejection::InvalidInput);
+                }
+                enemy.timers.push(ConditionTimer {
+                    id: Uuid::new_v4(),
+                    name: mark.label().into(),
+                    remaining: 1,
+                    ends: TurnEdge::Start,
+                    anchor: Some(anchor),
+                    fades: true,
                 });
             }
             Edit::QueueDamage { request } => {
@@ -3683,11 +4253,9 @@ impl Fight {
                         matches!(&r.actor, Participant::Enemy(e) if matches!((e.hp, enemy.hp), (Some(b), Some(a)) if a > b))
                     });
                     let by = match source {
-                        Some(s) => named(rows, *s),
-                        None if self.running => {
-                            turn_source(rows, self.position.current, *id, healing)
-                        }
-                        None => None,
+                        Some(s) if Some(*s) != self.position.current => named(rows, *s),
+                        _ if self.running => turn_source(rows, self.position.current, *id, healing),
+                        _ => None,
                     };
                     let old_hp = rows
                         .iter()
@@ -3707,6 +4275,8 @@ impl Fight {
                     let mut updated = enemy.clone();
                     updated.template = previous.template.clone();
                     updated.timers = previous.timers.clone();
+                    updated.stance = previous.stance;
+                    updated.apart = previous.apart;
                     // An HP or condition change never turns a guest into an enemy, or back.
                     updated.guest = previous.guest.clone();
                     if updated.guest.is_some() {
@@ -3716,7 +4286,7 @@ impl Fight {
                             updated.risen();
                         }
                     }
-                    let guest = updated.guest.is_some();
+                    let friend = updated.friend();
                     row.actor = Participant::Enemy(updated);
                     if let (Some(before), Some(after)) = (old_hp, enemy.hp)
                         && after < before
@@ -3734,7 +4304,7 @@ impl Fight {
                                 what: None,
                             },
                         );
-                        if after == 0 && !guest {
+                        if after == 0 && !friend {
                             push_change(
                                 &mut self.log,
                                 round,
@@ -3767,11 +4337,14 @@ impl Fight {
                             template: None,
                             timers: vec![],
                             guest: None,
+                            stance: None,
+                            apart: false,
                             ..enemy.clone()
                         }),
                         actions: Actions::default(),
                     });
                     number_duplicates(rows, added);
+                    join_kin(rows, added);
                 }
             }
             Edit::Guest {
@@ -3782,7 +4355,11 @@ impl Fight {
                 hp,
                 max_hp,
                 ac,
+                passive_perception,
             } => {
+                if passive_perception.is_some_and(|p| !(0..=99).contains(&p)) {
+                    return Err(Rejection::InvalidInput);
+                }
                 let name = name.trim().to_string();
                 let same = |id: Uuid, enemy: &Enemy, own: Option<Uuid>| {
                     Some(id) != own && enemy.name.to_lowercase() == name.to_lowercase()
@@ -3825,7 +4402,10 @@ impl Fight {
                             .as_ref()
                             .map(|c| c.trim().to_string())
                             .filter(|c| !c.is_empty()),
+                        passive_perception: *passive_perception,
                     }),
+                    stance: None,
+                    apart: false,
                 };
                 if let Some(Benched { enemy: old, .. }) = &known {
                     enemy.conditions = old.conditions.clone();
@@ -3903,6 +4483,7 @@ impl Fight {
                 let owner = new.first().map(|r| r.id);
                 rows.extend(new);
                 number_duplicates(rows, added);
+                join_kin(rows, added);
                 if *lair {
                     rows.push(lair_row(Lair::from_template(template, owner)));
                 }
@@ -3997,6 +4578,9 @@ impl Fight {
                     .ok_or(Rejection::InvalidInput)?;
                 row.id = Uuid::new_v4();
                 row.actions.duplicate();
+                if let Participant::Enemy(enemy) = &mut row.actor {
+                    enemy.stance = None;
+                }
                 rows.push(row);
                 let added = rows.len() - 1;
                 number_duplicates(rows, added);
@@ -4021,7 +4605,7 @@ impl Fight {
                     enemy.template.as_deref(),
                     action,
                     self.position.round,
-                    self.running && self.position.current == Some(*id),
+                    self.running && had_turn.contains(id),
                     &targets,
                 )?;
             }
@@ -4067,15 +4651,57 @@ impl Fight {
                 let e = row.foe().ok_or(Rejection::InvalidInput)?;
                 let (enemy, score) = (e.clone(), row.score);
                 for r in rows {
-                    if let Some(other) = r.foe() {
-                        let matches = match (&enemy.template, &other.template) {
-                            (Some(a), Some(b)) => a.same_template(b),
-                            // Numbered copies (Bandit 1, Bandit 2) group together.
-                            (None, None) => name_stem(&enemy.name).0 == name_stem(&other.name).0,
-                            _ => false,
-                        };
-                        if matches {
-                            r.score = score;
+                    if r.foe().is_some_and(|other| same_kind(&enemy, other)) {
+                        r.score = score;
+                    }
+                }
+            }
+            Edit::Together { id, together } => {
+                let enemy = rows
+                    .iter()
+                    .find(|r| r.id == *id)
+                    .and_then(|r| Some((r.foe()?.clone(), r.score)))
+                    .ok_or(Rejection::InvalidInput)?;
+                for row in rows.iter_mut().filter(|r| r.score == enemy.1) {
+                    if row.foe().is_some_and(|e| same_kind(e, &enemy.0))
+                        && let Participant::Enemy(e) = &mut row.actor
+                    {
+                        e.apart = !together;
+                    }
+                }
+            }
+            Edit::Stance { ids, stance } => {
+                if ids.is_empty() || ids.len() > MAX_IMPORT_ROWS {
+                    return Err(Rejection::InvalidInput);
+                }
+                for id in ids {
+                    let row = rows
+                        .iter_mut()
+                        .find(|r| r.id == *id && r.foe().is_some())
+                        .ok_or(Rejection::InvalidInput)?;
+                    if let Participant::Enemy(e) = &mut row.actor {
+                        e.stance = *stance;
+                        // A friend is no secret.
+                        if *stance == Some(Stance::Ally) && label(&e.alias) {
+                            e.revealed = true;
+                        }
+                    }
+                }
+                if self.running {
+                    // The recap reads how each one ended, so only the last word stays.
+                    self.log.retain(|entry| {
+                        !matches!(&entry.event, LogEvent::Stance { who, .. } if ids.contains(&who.id))
+                    });
+                    if let Some(stance) = stance {
+                        for who in ids.iter().filter_map(|id| named(rows, *id)) {
+                            // Whichever side it is on now, it came as an enemy.
+                            let who = Named { enemy: true, ..who };
+                            let stance = *stance;
+                            push_log(
+                                &mut self.log,
+                                self.position.round,
+                                LogEvent::Stance { who, stance },
+                            );
                         }
                     }
                 }
@@ -4091,7 +4717,8 @@ impl Fight {
                 rows.swap(i - 1, i);
             }
             Edit::Correct { id } if self.running && rows.iter().any(|r| r.id == *id) => {
-                self.position.current = Some(*id)
+                self.position.current = Some(*id);
+                self.turn_undo = None;
             }
             Edit::Start if !self.running && !rows.is_empty() => {
                 self.running = true;
@@ -4127,8 +4754,21 @@ impl Fight {
                     });
                 }
             }
+            Edit::Reroll { scores } if self.rolling.is_some() => {
+                for row in rows.iter_mut() {
+                    if let Some(score) = scores.get(&row.id) {
+                        row.score = *score;
+                    }
+                }
+                if let Some(due) = &mut self.rolling {
+                    due.retain(|id| !scores.contains_key(id));
+                }
+            }
             Edit::Next | Edit::EndTurn { .. } if self.running && !rows.is_empty() => {
                 if let Edit::EndTurn { id } = &cmd.edit {
+                    if self.rolling.is_some() {
+                        return Err(Rejection::InvalidTransition);
+                    }
                     let own = rows
                         .iter()
                         .find(|r| Some(r.id) == self.position.current)
@@ -4141,24 +4781,93 @@ impl Fight {
                     .iter()
                     .position(|r| Some(r.id) == self.position.current)
                     .ok_or(Rejection::InvalidTransition)?;
-                let (to, wrapped) = next_turn(rows, i);
+                let (mut to, wrapped) = next_turn(rows, i);
+                // Neither group's own fallen are skipped: they count with their group (R220).
+                let taking = acting(rows, Some(rows[to].id));
+                passed.extend(
+                    (1..rows.len())
+                        .map(|k| (i + k) % rows.len())
+                        .take_while(|k| *k != to)
+                        .map(|k| rows[k].id)
+                        .filter(|id| !had_turn.contains(id) && !taking.contains(id)),
+                );
                 wrap = wrapped;
-                if wrap {
-                    self.position.round = self
-                        .position
-                        .round
-                        .checked_add(1)
-                        .ok_or(Rejection::InvalidInput)?;
+                if self.rolling.take().is_some() {
+                    // The new rolls are in: the round starts at the top of the new order. Anyone
+                    // who didn't roll keeps their last number.
+                    (to, passed) = first_turn(rows, self.round_end.take());
+                    wrap = true;
+                    // The order has changed, so there is no old round to go back into.
+                    before_turn = None;
+                } else if wrap && self.roll_each_round {
+                    let due = rows.iter().filter(|r| !is_lair(r) && !defeated(rows, r));
+                    self.rolling = Some(due.map(|r| r.id).collect());
+                    self.round_end = Some(RoundEnd {
+                        acted: had_turn.clone(),
+                        past: rows[turn_rows(rows, i).end..]
+                            .iter()
+                            .map(|r| r.id)
+                            .collect(),
+                    });
+                    passed.clear();
+                    before_turn = None;
+                    self.turn_undo = None;
+                    wrap = false;
                 }
-                self.position.current = Some(rows[to].id);
-                phase = Phase::Step;
+                if self.rolling.is_none() {
+                    if wrap {
+                        self.position.round = self
+                            .position
+                            .round
+                            .checked_add(1)
+                            .ok_or(Rejection::InvalidInput)?;
+                    }
+                    self.position.current = Some(rows[to].id);
+                    phase = Phase::Step;
+                }
+            }
+            Edit::UndoTurn { to } => {
+                let undo = self
+                    .undoable_turn()
+                    .filter(|undo| undo.to == *to)
+                    .cloned()
+                    .ok_or(Rejection::InvalidTransition)?;
+                self.position.round = undo.round;
+                self.position.current = Some(undo.from);
+                for row in &mut self.position.rows {
+                    if let Some(actions) = undo.actions.get(&row.id) {
+                        row.actions.rewind(actions);
+                    }
+                    if let Participant::Enemy(enemy) = &mut row.actor {
+                        for timer in &mut enemy.timers {
+                            if let Some(left) = undo.timers.get(&timer.id) {
+                                timer.remaining = *left;
+                            }
+                        }
+                    }
+                }
+                for placed in undo.templates {
+                    if !self
+                        .templates
+                        .iter()
+                        .any(|t| t.template.id == placed.template.id)
+                    {
+                        self.templates.push(placed);
+                    }
+                }
+                self.turn_undo = None;
+                undoing = true;
             }
             Edit::Advance {
                 amount,
                 rounds: as_rounds,
-            } if self.running && *amount > 0 => {
+            } if *amount > 0 && (self.running || !*as_rounds) => {
                 phase = Phase::Time;
-                if *as_rounds {
+                if !self.running {
+                    // R223: between fights only the DM's own rows count it here. Players'
+                    // sheets get it as an offer, so one who is away still does later.
+                    rounds = *amount / 6;
+                } else if *as_rounds {
                     rounds = *amount;
                     seconds = rounds.checked_mul(6).ok_or(Rejection::InvalidInput)?;
                 } else {
@@ -4335,6 +5044,59 @@ impl Fight {
         self.position.rows.sort_by(turn_order);
         let present: BTreeSet<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
         self.position.spots.retain(|id, _| present.contains(id));
+        // R176: a creature that left the order. What counted its turns counts the turn after it.
+        if matches!(
+            cmd.edit,
+            Edit::Remove { .. } | Edit::Leave | Edit::Submit { .. }
+        ) {
+            self.position.move_anchors(
+                &order,
+                previous.as_ref().filter(|_| was_running).map(|r| r.id),
+                &shared,
+            );
+            // It had the turn. Others who share it carry on with it (R220); otherwise the order
+            // goes on from its place, not from the top.
+            if let Some(gone) = previous
+                .as_ref()
+                .filter(|r| was_running && !present.contains(&r.id))
+            {
+                let rows = &self.position.rows;
+                let mates = || {
+                    rows.iter()
+                        .filter(|r| had_turn.contains(&r.id) && !defeated(rows, r))
+                };
+                let mate = mates()
+                    .find(|r| r.foe().is_some_and(|e| e.revealed))
+                    .or_else(|| mates().next())
+                    .map(|r| r.id);
+                let next = if mate.is_some() {
+                    None
+                } else if self.rolling.take().is_some() && !rows.is_empty() {
+                    // Its round was over and waiting for new rolls: start the next one.
+                    let (to, passed) = first_turn(rows, self.round_end.take());
+                    Some((rows[to].id, true, passed))
+                } else {
+                    self.position.turn_after(&order, gone.id)
+                };
+                if mate.is_some() {
+                    self.position.current = mate;
+                } else if let Some((to, over, skipped)) = next {
+                    wrap = over;
+                    if wrap {
+                        self.position.round = self
+                            .position
+                            .round
+                            .checked_add(1)
+                            .ok_or(Rejection::InvalidInput)?;
+                    }
+                    self.position.current = Some(to);
+                    passed = skipped;
+                    let taking = acting(&self.position.rows, Some(to));
+                    passed.retain(|id| !had_turn.contains(id) && !taking.contains(id));
+                    phase = Phase::Step;
+                }
+            }
+        }
         if self.current().is_none() {
             self.position.current = if self.running {
                 self.position.rows.first().map(|r| r.id)
@@ -4345,30 +5107,33 @@ impl Fight {
         if self.position.rows.is_empty() {
             self.running = false;
         }
+        // Ending the fight, or moving the turn by hand, calls the new rolls off.
+        if !self.running || matches!(cmd.edit, Edit::Correct { .. } | Edit::Load { .. }) {
+            self.rolling = None;
+            self.round_end = None;
+        }
+        if let Some(due) = &mut self.rolling {
+            due.retain(|id| present.contains(id));
+        }
+        let has_turn = acting(&self.position.rows, self.position.current);
         for row in &mut self.position.rows {
             if let Participant::Enemy(enemy) = &row.actor {
                 let template = enemy.template.as_deref();
-                if phase == Phase::Step && previous.as_ref().is_some_and(|old| old.id == row.id) {
+                if phase == Phase::Step && had_turn.contains(&row.id) {
                     row.actions.boundary(template, Reset::End);
                 }
                 if wrap || rounds > 0 {
                     row.actions.boundary(template, Reset::Round);
                 }
-                if matches!(phase, Phase::Enter | Phase::Step)
-                    && self.position.current == Some(row.id)
-                {
+                if matches!(phase, Phase::Enter | Phase::Step) && has_turn.contains(&row.id) {
                     row.actions.boundary(template, Reset::Start);
                 }
             }
         }
         // Timed enemy conditions count the turn boundaries of their anchor row (the enemy itself
         // unless the DM picked another), and every round of advanced time.
-        let ended = (phase == Phase::Step)
-            .then(|| previous.as_ref().map(|r| r.id))
-            .flatten();
-        let started = matches!(phase, Phase::Enter | Phase::Step)
-            .then_some(self.position.current)
-            .flatten();
+        let ended = phase == Phase::Step;
+        let started = matches!(phase, Phase::Enter | Phase::Step);
         let ids: BTreeSet<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
         for row in &mut self.position.rows {
             let own = row.id;
@@ -4376,15 +5141,17 @@ impl Fight {
                 for timer in &mut enemy.timers {
                     let anchor = timer.anchor.filter(|a| ids.contains(a)).unwrap_or(own);
                     let edge = match timer.ends {
-                        TurnEdge::Start => started,
-                        TurnEdge::End => ended,
+                        TurnEdge::Start => started && has_turn.contains(&anchor),
+                        TurnEdge::End => ended && had_turn.contains(&anchor),
                     };
                     let mut spent = rounds;
-                    if edge == Some(anchor) {
+                    // R176: a fallen creature's place in the order still counts for the others.
+                    if edge || anchor != own && passed.contains(&anchor) {
                         spent = spent.saturating_add(1);
                     }
                     timer.remaining = timer.remaining.saturating_sub(spent);
                 }
+                enemy.timers.retain(|t| t.remaining > 0 || !t.fades);
             }
         }
         // Templates follow their caster: they go when the caster's row goes, when the
@@ -4417,11 +5184,22 @@ impl Fight {
         if phase == Phase::Step || !self.running {
             self.calls.clear();
         }
-        self.templates.retain(|t| {
-            casters.contains(&t.member)
-                && !stopped
-                && !(t.template.lasts == Lasting::Turn && ended_turn == Some(t.member))
-        });
+        let gone_with_turn =
+            |t: &PlacedTemplate| t.template.lasts == Lasting::Turn && ended_turn == Some(t.member);
+        if let (Some(mut undo), Some(to)) = (before_turn, self.position.current) {
+            undo.to = to;
+            undo.templates = self
+                .templates
+                .iter()
+                .filter(|t| gone_with_turn(t))
+                .cloned()
+                .collect();
+            self.turn_undo = Some(undo);
+        } else if phase != Phase::Position || stopped {
+            self.turn_undo = None;
+        }
+        self.templates
+            .retain(|t| casters.contains(&t.member) && !stopped && !gone_with_turn(t));
         // A cast only feeds the fight log, which nobody sees until the fight ends. Leaving the
         // revision alone keeps the DM's next click from colliding with every player's casts.
         if !matches!(cmd.edit, Edit::Cast { .. } | Edit::LogHp { .. }) {
@@ -4444,6 +5222,11 @@ impl Fight {
             };
             let to = self.current().map(|r| r.key(member));
             let from = previous.as_ref().map(|r| r.key(member));
+            let skipped = (passed.iter())
+                .filter_map(|id| self.position.rows.iter().find(|r| r.id == *id))
+                .filter(|r| r.foe().is_some_and(|enemy| enemy.revealed))
+                .map(|r| r.key(member))
+                .collect();
             let separate = self.separate(member);
             if old
                 && new
@@ -4466,6 +5249,8 @@ impl Fight {
                         seconds,
                         rounds,
                         separate,
+                        passed: skipped,
+                        undo: undoing,
                     },
                 },
             ));

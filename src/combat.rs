@@ -13,6 +13,7 @@ mod feature_rules;
 mod hit_riders;
 mod html;
 mod infusion;
+mod mastery;
 mod moxie;
 mod spell_options;
 mod spell_scaling;
@@ -20,6 +21,7 @@ mod spell_scaling;
 pub use hit_riders::{HitRider, HitSpell, RiderCost};
 pub(crate) use html::RULES_DB;
 pub use html::{render_html, render_html_with_profile};
+pub use mastery::Mastery;
 pub use spell_options::{
     AreaShape, SpellArea, SpellSave, area as spell_area, damage_type as spell_damage_type,
     spell_save,
@@ -104,6 +106,8 @@ pub struct CombatOption {
     pub initially_attuned: bool,
     pub hit_maneuver: bool,
     pub hit_spell: Option<HitSpell>,
+    /// R216: the 2024 weapon mastery property this character may use with it.
+    pub mastery: Option<Mastery>,
     pub resource_binding: Option<feature_rules::ResourceBinding>,
     pub feature_level_available: bool,
     pub concentration: Option<ConcentrationSpell>,
@@ -151,9 +155,14 @@ pub struct CombatSheet {
     pub reference_features: Vec<CombatOption>,
     pub infusion_attacks: std::collections::BTreeMap<String, infusion::InfusionAttack>,
     pub arcane_firearm: bool,
+    /// A feature that brings back spell slots on a short rest, such as Arcane Recovery, and the
+    /// combined slot levels it covers (R224).
+    pub slot_recovery: Option<(&'static str, u32)>,
     pub attacks_per_action: u32,
     pub sneak_attack: Option<String>,
     pub hit_riders: Vec<HitRider>,
+    /// "2014" or "2024", from the book the character's class comes from; None when it isn't known.
+    pub edition: Option<&'static str>,
     definitions: Vec<ImportDefinition>,
 }
 
@@ -232,10 +241,12 @@ impl CombatSheet {
             infusions: character.infusions.clone(),
             reference_features: Vec::new(),
             infusion_attacks: infusion::attack_bonuses(character),
+            slot_recovery: feature_rules::slot_recovery(character),
             arcane_firearm: false,
             attacks_per_action: feature_rules::attacks_per_action(character),
             sneak_attack: feature_rules::sneak_attack(character),
             hit_riders: hit_riders::hit_riders(character),
+            edition: edition(character),
             definitions: import_definitions(character),
             groups: ActionGroup::ALL.map(|action| CombatGroup {
                 action,
@@ -487,6 +498,10 @@ impl CombatSheet {
                 option.resource_binding = Some(binding);
             }
         }
+        mastery::assign(
+            character,
+            sheet.groups.iter_mut().flat_map(|group| &mut group.options),
+        );
         sheet.resources.extend(charges.into_values().flatten());
         sheet
     }
@@ -739,6 +754,12 @@ impl CombatSheet {
         let summons = casts
             && (option.spell_options.summon.is_some() || spell_options::uses_stat_block(&lower));
         let casting_modifier = spell_scaling::casting_modifier(character, spellcasting);
+        // Heroism's temporary hit points are the caster's modifier, which only this side knows.
+        if let (Some(buff), Some(modifier)) = (&mut option.spell_options.buff, casting_modifier)
+            && buff.contains("mark=heroism")
+        {
+            buff.push_str(&format!(",value={modifier}"));
+        }
         let preview = (kind == OptionKind::Spell && !summons)
             .then(|| {
                 spell_scaling::preview(&text, option.spell_level, character.level, casting_modifier)
@@ -878,7 +899,12 @@ impl CombatSheet {
             None => option
                 .moxie
                 .and_then(|usage| usage.timing)
-                .or_else(|| activation_in(&lower)),
+                .or_else(|| activation_in(&lower))
+                .or_else(|| {
+                    (kind == OptionKind::Item)
+                        .then(|| potion_timing(character, name, definition))
+                        .flatten()
+                }),
         };
         if definition.is_none() && linked_spell.is_none() {
             option.detail("Aurora content", Some("Definition unavailable"));
@@ -1081,7 +1107,9 @@ fn resources(
                             text.to_ascii_lowercase().contains("short or long rest")
                         })
                 });
-            let recovery = if improved_inspiration
+            let recovery = if regains_one(&plain_text(&option.description)) {
+                "one"
+            } else if improved_inspiration
                 || period.contains("short rest")
                 || period.contains("short or long rest")
             {
@@ -1158,6 +1186,7 @@ impl CombatOption {
             initially_attuned: false,
             hit_maneuver: false,
             hit_spell: None,
+            mastery: None,
             resource_binding: None,
             feature_level_available: true,
             concentration: None,
@@ -1287,6 +1316,73 @@ fn feature_reaction_trigger(text: &str) -> Option<String> {
         .iter()
         .find_map(|phrase| lower.find(phrase))?;
         Some(sentence[..end].to_owned())
+    })
+}
+
+/// The rules edition a book's name or code belongs to.
+fn book_edition(source: &str) -> &'static str {
+    let code = crate::mechanics::overlay()
+        .book_code(source)
+        .unwrap_or(source);
+    let modern = source.contains("2024")
+        || source.contains("5.2")
+        || ["XPHB", "XDMG", "EFA"].contains(&code)
+        || source.contains("Forge of the Artificer");
+    if modern { "2024" } else { "2014" }
+}
+
+fn edition(character: &ImportedCharacter) -> Option<&'static str> {
+    character
+        .class_levels
+        .iter()
+        .max_by_key(|(_, level)| **level)
+        .and_then(|(id, _)| lookup(character, id))
+        .or_else(|| {
+            character
+                .definitions
+                .values()
+                .flatten()
+                .find(|entry| entry.kind.as_deref() == Some("Class"))
+        })
+        .and_then(|class| class.source.as_deref())
+        .filter(|source| !source.trim().is_empty())
+        .map(book_edition)
+}
+
+/// Drinking a potion, or giving one to someone, takes an action in the 2014 rules and a bonus
+/// action in the 2024 rules. The potion's own text rarely says so.
+fn potion_timing(
+    character: &ImportedCharacter,
+    name: &str,
+    definition: Option<&ContentDefinition>,
+) -> Option<ActionGroup> {
+    let potion = name
+        .split(|ch: char| !ch.is_alphabetic())
+        .any(|word| word.eq_ignore_ascii_case("potion"));
+    potion.then(|| {
+        let edition = definition
+            .and_then(|definition| definition.source.as_deref())
+            .filter(|source| !source.trim().is_empty())
+            .map(book_edition)
+            .or_else(|| edition(character));
+        match edition {
+            Some("2024") => ActionGroup::BonusAction,
+            _ => ActionGroup::Action,
+        }
+    })
+}
+
+/// 2024 Rage, Channel Divinity, Wild Shape and Second Wind: "You regain one expended use when
+/// you finish a Short Rest, and you regain all expended uses when you finish a Long Rest."
+fn regains_one(text: &str) -> bool {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.to_ascii_lowercase();
+    text.match_indices("regain one ").any(|(at, _)| {
+        let sentence = text[at..].split('.').next().unwrap_or_default();
+        sentence.contains("expended use")
+            && sentence
+                .split_once("short rest")
+                .is_some_and(|(before, after)| before.len() < 80 && after.contains("long rest"))
     })
 }
 

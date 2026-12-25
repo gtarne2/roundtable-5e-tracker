@@ -19,13 +19,15 @@ function conditionRules() {
   poisoned: "Disadvantage on attack rolls and ability checks.",
   prone: "Can only crawl unless it spends half its speed to stand. Its attacks have disadvantage. Attacks against it have advantage within 5 ft and disadvantage from farther away.",
   restrained: "Speed 0. Its attacks have disadvantage; attacks against it have advantage. Disadvantage on Dexterity saves.",
-  stunned: "Incapacitated; can't move. Fails Strength and Dexterity saves. Attacks against it have advantage. 2014: can speak only falteringly.",
+  stunned: "Incapacitated. Fails Strength and Dexterity saves. Attacks against it have advantage. 2014: also can't move and can speak only falteringly.",
   unconscious: "Incapacitated, can't move or speak, unaware; drops what it holds and falls prone. Fails Strength and Dexterity saves. Attacks against it have advantage, and hits from within 5 ft are critical hits.",
+  sapped: "Disadvantage on its next attack roll, until the start of the attacker's next turn (Sap weapon mastery). Clear it once it has attacked.",
+  slowed: "Speed 10 feet lower until the start of the attacker's next turn (Slow weapon mastery). It doesn't add up.",
   concentrating: "Taking damage calls for a Constitution save, DC 10 or half the damage (whichever is higher; 2024 caps it at 30). Incapacitation or casting another concentration spell ends it.",
   };
 }
 function conditionRule(name) {
-  const key = String(name || "").trim().toLowerCase().replace(/\s*\(.*\)$/, "").replace(/\s+\d+$/, "");
+  const key = String(name || "").trim().toLowerCase().replace(/\s*\(.*\)$/, "").replace(/\s+\d+( ft)?$/, "");
   return conditionRules()[key === "hex" ? "hexed" : key] || "";
 }
 // Gives a condition chip its rule as a hover tooltip. Leaves other chips alone.
@@ -90,12 +92,17 @@ const ruleWords = (() => {
   let terms, pattern, card, popover, area = TEXT, anchor = null, timer;
 
   function build() {
-    const conditions = Object.keys(conditionRules()).filter(name => name !== "hexed" && name !== "concentrating")
+    const conditions = Object.keys(conditionRules()).filter(name => !["hexed", "concentrating", "sapped", "slowed"].includes(name))
       .map(name => [name, name[0].toUpperCase() + name.slice(1), conditionRules()[name]]);
     terms = [...TERMS, ...conditions, ["concentrat(?:ion|ing)", "Concentration", conditionRules().concentrating]];
     // One capturing group per term, so the group that matched names the term.
     pattern = new RegExp("\\b(?:" + terms.map(term => "(" + term[0] + ")").join("|") + ")\\b", "gi");
   }
+  // R236: at a table with its own rest lengths, the two rests say those.
+  const ruleOf = term => {
+    const kind = {"Short rest": "short", "Long rest": "long"}[term[1]];
+    return kind && typeof tableRules !== "undefined" ? term[2].replace(/At least [^.]+/, "At least " + tableRules.rest(kind)[1]) : term[2];
+  };
   function lookup(match) {
     const term = terms[match.slice(1).findIndex(group => group !== undefined)];
     return term && !(term[3] && !/^[A-Z]/.test(match[0])) ? term : null;
@@ -105,7 +112,7 @@ const ruleWords = (() => {
     if (!pattern) build();
     return [...text.matchAll(pattern)].flatMap(match => {
       const term = lookup(match);
-      return term ? [{index: match.index, word: match[0], name: term[1], rule: term[2]}] : [];
+      return term ? [{index: match.index, word: match[0], name: term[1], rule: ruleOf(term)}] : [];
     });
   }
   function markNode(textNode) {
@@ -146,7 +153,7 @@ const ruleWords = (() => {
     if (!term || !word.isConnected) return;
     anchor = word;
     card.replaceChildren(Object.assign(document.createElement("strong"), {textContent: term[1]}),
-      Object.assign(document.createElement("p"), {textContent: term[2]}));
+      Object.assign(document.createElement("p"), {textContent: ruleOf(term)}));
     // A dialog makes everything outside it untouchable, so where the card is tapped away it moves in.
     const home = !popover || own() ? word.closest("dialog") || document.body : document.body;
     if (card.parentNode !== home) home.append(card);
@@ -157,10 +164,12 @@ const ruleWords = (() => {
       card.showPopover();
     }
     const at = word.getClientRects()[0], size = card.getBoundingClientRect();
+    // Rectangles are in window pixels; lengths are in the page's own, which text size scales (R238).
+    const zoom = Number(document.documentElement.style.zoom) || 1;
     if (!at) return hide();
     const below = at.bottom + 6 + size.height <= innerHeight || at.top < size.height + 6;
-    card.style.left = Math.max(8, Math.min(at.left, innerWidth - size.width - 8)) + "px";
-    card.style.top = (below ? at.bottom + 6 : at.top - size.height - 6) + "px";
+    card.style.left = Math.max(8, Math.min(at.left, innerWidth - size.width - 8)) / zoom + "px";
+    card.style.top = (below ? at.bottom + 6 : at.top - size.height - 6) / zoom + "px";
   }
 
   function start() {

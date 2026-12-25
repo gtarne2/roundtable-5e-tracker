@@ -513,6 +513,13 @@ fn an_enemy_only_roster_resumes_the_same_turn_even_after_restart() {
     for who in [PLAYER, ALLY] {
         edit(&mut t.service, t.room, who, json!({"kind":"leave"}));
     }
+    let first = t.wolves[0].clone();
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"together","id":first,"together":false}),
+    );
     for _ in 0..3 {
         edit(&mut t.service, t.room, HOST, json!({"kind":"next"}));
     }
@@ -1511,12 +1518,27 @@ fn damage_tells_the_player_who_hit_them() {
     let wolf = t.wolves[0].clone();
     until(&mut t, &wolf);
     assert!(typed(&mut t).get("from").is_none());
-    assert_eq!(bite(&mut t, &wolf)["hit"], "A hidden creature hits you");
+    let unseen = bite(&mut t, &wolf);
+    assert_eq!(unseen["hit"], "A hidden creature hits you");
+    // R203: nor the row to answer.
+    assert!(unseen.get("by").is_none());
 
     until(&mut t, &hounds[0]);
-    assert_eq!(typed(&mut t)["from"], "Grey hound 1");
+    // Two hounds share the turn (R220), and the DM didn't say which one it was, so the sheet has
+    // no row to answer either. Only a number was typed, so it is told no type (R200).
+    let offer = typed(&mut t);
+    assert_eq!(offer["from"], "a Grey hound");
+    assert_eq!((offer.get("by"), offer.get("types")), (None, None));
     let offer = bite(&mut t, &hounds[0]);
     assert_eq!(offer["hit"], "Grey hound 1's Bite hits you");
+    assert_eq!(
+        (&offer["by"], &offer["melee"], &offer["types"]),
+        (
+            &hounds[0],
+            &json!(true),
+            &json!([{"damage_type":"piercing","amount":7}])
+        )
+    );
     // The event a sheet hears carries the same words as the poll.
     let events = t.service.poll(ALLY, t.room, 0).unwrap().events;
     let events = serde_json::to_value(events).unwrap().to_string();
@@ -1540,6 +1562,34 @@ fn damage_tells_the_player_who_hit_them() {
         );
         let offer = wren_offers(&t).pop().unwrap();
         assert_eq!((&offer["source"], &offer["from"]), (&json!("Howl"), &from));
+        assert!(offer.get("types").is_none());
+    }
+
+    // R200: two types split when the total is the roll or half of it, and not when the DM
+    // settles on another number.
+    for (amount, fire, cold) in [
+        (12, json!(8), json!(4)),
+        (6, json!(4), json!(2)),
+        (5, Value::Null, Value::Null),
+    ] {
+        let area = Uuid::new_v4();
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"queue_damage","request":{"id":area,"label":"Breath","amount":8,
+                "damage_type":"fire","extra":{"amount":4,"damage_type":"cold"},
+                "targets":[wren],"by":hounds[0]}}),
+        );
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"apply_area","id":area,"results":[{"row":wren,"amount":amount}]}),
+        );
+        let types = &wren_offers(&t).pop().unwrap()["types"];
+        assert_eq!((&types[0]["amount"], &types[1]["amount"]), (&fire, &cold));
+        assert_eq!(types[1]["damage_type"], "cold");
     }
 
     // A description takes an article.

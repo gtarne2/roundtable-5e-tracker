@@ -309,6 +309,9 @@ module.exports = async function monsterLibrary({launch,pageFor,open,api}) {
   await wait(async () => !(await (await api(guest,"state")).text()).includes("Copper shadow"),"Guest no longer sees the alias");
   const laterProjection = await (await api(guest,"state")).text();
   for (const text of ["Mosaic Beta","Facet Nip","While the bell rings","mosaic-wolf-2024"]) assert.ok(!laterProjection.includes(text));
+  // R220: tied wolves share a turn until the DM splits them.
+  await button("Give each its own turn").click();
+  await wait(async () => (await board()).rows.filter(r=>r.enemy?.apart).length === 3,"Tied wolves split");
   await button("Start encounter").click();
   await wait(async () => (await board()).running,"Encounter started");
   await button("Next Turn").click();

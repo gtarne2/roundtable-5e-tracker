@@ -19,7 +19,7 @@ function sceneCanEndTurn(view) {
 
 function sceneWon(view) {
   const foes = view.rows.filter(row => row.kind === "Enemy");
-  return view.phase === "fight" && foes.length > 0 && foes.every(row => row.hp === 0);
+  return view.phase === "fight" && foes.length > 0 && foes.every(row => row.hp === 0 || row.out);
 }
 
 function sceneCanRequest(view, action, id, amount, detail) {

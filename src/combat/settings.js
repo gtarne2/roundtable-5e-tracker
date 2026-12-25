@@ -4,14 +4,16 @@
 // (launcher/dm-dashboard.js): the current one is whichever the switches match, otherwise Custom.
 const sheetSettings = (() => {
   const KEY = "aurora-sheet-settings-v1";
-  const DEFAULTS = {trackActions: true, trackActionsSolo: false, autoRollArea: false, concentrationReminder: true, autoAcceptOffers: true, rollDeathSaves: false, rollConcentration: false, turnChime: false, sendHits: false};
+  // R231: the reminders and their defaults are listed in table-rules.js.
+  const DEFAULTS = {trackActions: true, trackActionsSolo: false, autoRollArea: false, autoAcceptOffers: true, rollDeathSaves: false, rollConcentration: false, sendHits: false, recapPopup: true,
+    ...tableRules.reminders("sheet", "data-sheet-setting")};
   let values = {...DEFAULTS};
   try { Object.assign(values, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
   // UX rework A: damage from the DM and healing from the party apply by themselves (Undo stays
   // on the rail). Settings saved before this change kept the old "off" as a value, not as a
   // choice, so they start on once; turning it off again after that is kept.
   if (!values.offersOnByDefault) { values.autoAcceptOffers = true; values.offersOnByDefault = true; }
-  const BASE = {autoRollArea: false, concentrationReminder: true, rollConcentration: false, rollDeathSaves: false, autoAcceptOffers: true};
+  const BASE = {autoRollArea: false, rollConcentration: false, rollDeathSaves: false, autoAcceptOffers: true};
   const PROFILES = {
     default: BASE,
     manual: {...BASE, autoAcceptOffers: false},
@@ -102,6 +104,7 @@ const sheetSettings = (() => {
   }
   window.addEventListener("storage", (event) => { if (event.key === PALETTE_KEY) applyPalette(event.newValue); });
   render();
+  tableRules.pages(document.getElementById("sheet-settings"), "screen");
   return {
     get: (name) => Boolean(values[name] ?? DEFAULTS[name]),
     choice: (name) => (typeof values[name] === "string" ? values[name] : ""),

@@ -96,6 +96,7 @@ button.danger { color: var(--red); background: transparent; }
 #death-title { grid-column: 1 / -1; color: var(--red); font-weight: 700; }
 #death button { padding: 8px 6px; }
 #notices:empty { display: none; }
+#notices button { flex: none; }
 .notice { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 6px 0; }
 .notice[data-tone=error] { color: var(--red); }
 .notice button { min-height: 44px; }

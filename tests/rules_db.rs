@@ -115,9 +115,30 @@ fn save_spell_mechanics_match_the_old_built_in_table() {
         ("Blight", "8d8", 1, "necrotic", "constitution", "half"),
         ("Cone of Cold", "8d8", 1, "cold", "constitution", "half"),
         ("Cloudkill", "5d8", 1, "poison", "constitution", "half"),
-        ("Insect Plague", "4d10", 1, "piercing", "constitution", "half"),
-        ("Circle of Death", "8d6", 2, "necrotic", "constitution", "half"),
-        ("Chain Lightning", "10d8", 0, "lightning", "dexterity", "half"),
+        (
+            "Insect Plague",
+            "4d10",
+            1,
+            "piercing",
+            "constitution",
+            "half",
+        ),
+        (
+            "Circle of Death",
+            "8d6",
+            2,
+            "necrotic",
+            "constitution",
+            "half",
+        ),
+        (
+            "Chain Lightning",
+            "10d8",
+            0,
+            "lightning",
+            "dexterity",
+            "half",
+        ),
         ("Sunbeam", "6d8", 0, "radiant", "constitution", "half"),
         ("Sacred Flame", "1d8", 0, "radiant", "dexterity", "none"),
     ];
@@ -157,7 +178,10 @@ fn every_player_sheet_embeds_the_rules_for_find() {
     let body = &html[start..];
     let body = &body[body.find('>').unwrap() + 1..body.find("</script>").unwrap()];
     let parsed: Value = serde_json::from_str(body).unwrap();
-    assert_eq!(parsed["entries"].as_array().unwrap().len(), entries(&db()).len());
+    assert_eq!(
+        parsed["entries"].as_array().unwrap().len(),
+        entries(&db()).len()
+    );
     assert!(html.contains("const rulesSearch"));
     assert!(html.contains("CC BY 4.0"));
 }

@@ -228,6 +228,7 @@ fn table_view_shows_only_what_players_may_see() {
     let look = TokenLook {
         class: "Artificer".into(),
         portrait: Some(portrait.into()),
+        aura: Some(4),
     };
     service.set_token_look(PLAYER, room, look).unwrap();
     let player = |service: &RoomService| {
@@ -257,6 +258,10 @@ fn table_view_shows_only_what_players_may_see() {
     let (own_look, own_tag, _) = member(&service.poll(PLAYER, room, 0).unwrap());
     assert_eq!(own_look.class, "Artificer");
     assert!(own_look.portrait.is_none());
+    // R204: the aura goes to everyone, beside the look that older sheets check strictly.
+    assert!(own_look.aura.is_none());
+    let auras = |view: RoomView| view.members.iter().find_map(|m| m.aura);
+    assert_eq!(auras(service.poll(PLAYER, room, 0).unwrap()), Some(4));
     assert!(dm_tag.is_some() && own_tag == dm_tag);
     let pictures = service.portraits(PLAYER, room).unwrap();
     assert_eq!(pictures.get(&id).map(String::as_str), Some(portrait));
@@ -306,16 +311,24 @@ fn table_view_shows_only_what_players_may_see() {
     assert!(player(&service).get("hp_fraction").is_none());
     for bad in [
         TokenLook {
+            class: "Paladin".into(),
+            portrait: None,
+            aura: Some(0),
+        },
+        TokenLook {
             class: "x".repeat(41),
             portrait: None,
+            aura: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("https://example.test/me.png".into()),
+            aura: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("data:image/svg+xml;base64,PHN2Zz4=".into()),
+            aura: None,
         },
         TokenLook {
             class: String::new(),
@@ -323,10 +336,12 @@ fn table_view_shows_only_what_players_may_see() {
                 "data:image/png;base64,{}",
                 "A".repeat(TokenLook::MAX_PORTRAIT)
             )),
+            aura: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("data:image/png;base64,AA\"><script>".into()),
+            aura: None,
         },
     ] {
         assert!(matches!(

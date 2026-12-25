@@ -258,6 +258,7 @@ const combatTools = (() => {
     const damageType = proposal.damageType || damageTypeIn(proposal.damage);
     progress.lastSpellAttack = {name: proposal.name, turn: turn(state), sequence: ++progress.sequence,
       ...(damageType ? {damageType} : {}), ...(proposal.manyHits ? {many: true} : {})};
+    weaponMastery.swing(state);
     noteStrike(progress.lastSpellAttack.sequence, proposal.origin);
   }
 
@@ -431,6 +432,7 @@ const combatTools = (() => {
       add(rider.name, use.reason || use.summary || "",
         Boolean(use.reason || attack.maneuver || actionEconomy.reason(state, "owner", rider.timing)), () => recordManeuver(rider));
     }
+    if (active) weaponMastery.addTo(state, attack, add);
     if (active) addHitRiders(state, attack, add);
     riders = nodes;
     // One attack, one identity: a scene letter for these riders keeps it while they are spent.
@@ -476,17 +478,7 @@ const combatTools = (() => {
     dawn.close();
     encounterTracker.update((progress, state) => {
       if (seconds && !progress.partyClock) effectControls.advanceTime(state, seconds);
-      const changes = [];
-      for (const pool of encounterTracker.resources(state, true).filter((entry) => entry.recovery === "dawn")) {
-        const spent = Math.min(progress.used[pool.key] || 0, pool.capacity);
-        if (!spent) continue;
-        const rolled = pool.dawnDie ? Math.floor(Math.random() * pool.dawnDie) + 1 + pool.dawnBonus : spent;
-        const restored = Math.min(spent, rolled);
-        if (spent > restored) progress.used[pool.key] = spent - restored;
-        else delete progress.used[pool.key];
-        changes.push(pool.name + " recovered " + restored);
-      }
-      const label = ["Dawn", ...changes].join(" · ");
+      const label = ["Dawn", ...encounterTracker.recoverAtDawn(state)].join(" · ");
       previewEncounter.log(state, "resource", label);
       byId("encounter-status").textContent = label;
       return "recording dawn";
@@ -531,5 +523,5 @@ const combatTools = (() => {
     filtersChanged();
   };
   document.addEventListener("preview-encounter-change", renderAttack);
-  return {recordWeapon, damageTypeIn, noteSpellAttack, renderHit, reachOf, noteHitSpell, attacksLeft, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
+  return {recordHit, recordWeapon, damageTypeIn, noteSpellAttack, renderHit, reachOf, noteHitSpell, attacksLeft, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
 })();

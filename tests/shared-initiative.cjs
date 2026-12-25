@@ -118,6 +118,9 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   await select.selectOption(monster.id);
   await dmButton("Group initiative by name").click();
   await eventually(board,s=>s.rows.filter(r=>r.enemy).every(r=>r.score===10),"Group initiative");
+  // This rehearsal follows each enemy's turn by itself. tests/group-turns.cjs has shared turns (R220).
+  await edit({kind:"together",id:(await board()).rows.find(r=>r.enemy).id,together:false});
+  await dashboard.locator("[data-edit=together]").filter({hasText:"Act together again"}).waitFor({state:"attached"});
   assert.deepEqual((await board()).rows.filter(r=>r.enemy).map(r=>r.enemy.hp),[81,81,4]);
   // R133: the card and the turn list change HP, and the amount box empties after every change.
   {
@@ -146,6 +149,7 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   // R122: the packaged private scene and the Classic player must agree on visibility.
   if (process.argv.includes("--scenes")) {
     await dashboard.locator("#dm-settings-open").click();
+    await dashboard.locator("#dm-settings-tab-screen").click();
     await dashboard.locator("#scene-settings select").selectOption("wishing-pool");
     await dashboard.locator("#scene-settings button").click();
     const pool = dashboard.frameLocator("#combat-scene iframe");

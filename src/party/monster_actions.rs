@@ -1,7 +1,7 @@
 use super::wire::Rejection;
 use crate::monsters::{Action, Recharge, Snapshot, StrikeSwaps, Uses};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -184,6 +184,11 @@ pub enum ActionEdit {
     Record {
         action: ActionInput,
     },
+    /// R185: how many uses of Legendary Resistance are gone. A number, so a click that is sent
+    /// twice spends one.
+    Resist {
+        used: u32,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -279,6 +284,50 @@ struct Recorded {
     recipients: Option<BTreeMap<Uuid, Uuid>>,
 }
 
+const DAMAGE_TYPES: [&str; 13] = [
+    "acid",
+    "bludgeoning",
+    "cold",
+    "fire",
+    "force",
+    "lightning",
+    "necrotic",
+    "piercing",
+    "poison",
+    "psychic",
+    "radiant",
+    "slashing",
+    "thunder",
+];
+
+/// The damage types in the first sentence that deals damage: "Hit: 5 (1d6 + 2) piercing damage
+/// plus 3 (1d6) fire damage." An attack's hit comes before its other effects.
+fn written_types(text: &str) -> Vec<String> {
+    let text = text.to_ascii_lowercase();
+    let hit = text
+        .split_once("hit:")
+        .map_or(text.as_str(), |(_, hit)| hit);
+    let mut types: Vec<String> = vec![];
+    for sentence in hit.split(". ") {
+        let words: Vec<&str> = sentence
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .filter(|word| !word.is_empty())
+            .collect();
+        for pair in words.windows(2) {
+            if pair[1] == "damage"
+                && DAMAGE_TYPES.contains(&pair[0])
+                && !types.iter().any(|t| t == pair[0])
+            {
+                types.push(pair[0].into());
+            }
+        }
+        if !types.is_empty() {
+            break;
+        }
+    }
+    types
+}
+
 struct Rule<'a> {
     id: String,
     name: &'a str,
@@ -302,7 +351,27 @@ pub(super) struct Actions {
     legendary_max: u32,
     legendary_left: u32,
     legendary_reset: Reset,
+    /// Uses of Legendary Resistance spent today.
+    #[serde(skip_serializing_if = "is_zero")]
+    resisted: u32,
     history: Vec<Recorded>,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// "Legendary Resistance (3/Day)" or "(3/Day, or 4/Day in Lair)": the first number.
+fn legendary_resistance(snapshot: Option<&Snapshot>) -> Option<u32> {
+    let name = &snapshot?
+        .monster
+        .stats
+        .traits
+        .iter()
+        .find(|entry| entry.name.starts_with("Legendary Resistance"))?
+        .name;
+    let count = name.split_once('(')?.1.split_once('/')?.0;
+    count.trim().parse().ok().filter(|uses| *uses > 0)
 }
 
 impl Default for Actions {
@@ -317,6 +386,7 @@ impl Default for Actions {
             legendary_max: 0,
             legendary_left: 0,
             legendary_reset: Reset::Start,
+            resisted: 0,
             history: vec![],
         }
     }
@@ -392,6 +462,43 @@ impl Actions {
         let name = rules.iter().find(|rule| rule.id == strike.rule)?.name;
         let name = name.split(" (").next().unwrap_or(name).trim();
         (!name.is_empty() && !name.starts_with("Multiattack")).then(|| name.to_string())
+    }
+    /// The damage types a strike's attack prints, and whether it is a melee attack (R200).
+    /// Nothing for the DM's own powers, which are only words.
+    pub(super) fn strike_damage(
+        &self,
+        snapshot: Option<&Snapshot>,
+        strike: &Strike,
+    ) -> (Vec<String>, Option<bool>) {
+        let rules = self.rules(snapshot, &self.manual);
+        let Some(printed) = rules
+            .iter()
+            .find(|rule| rule.id == strike.rule)
+            .and_then(|rule| rule.mechanics)
+        else {
+            return (vec![], None);
+        };
+        let mut types: Vec<String> = vec![];
+        for damage in &printed.damage {
+            let kind = damage.damage_type.trim().to_ascii_lowercase();
+            if !kind.is_empty() && !types.contains(&kind) {
+                types.push(kind);
+            }
+        }
+        // The bundled packs keep their attacks as the printed text alone.
+        if types.is_empty() {
+            types = written_types(&printed.text);
+        }
+        let text = printed.text.trim_start().to_ascii_lowercase();
+        let melee = match (printed.reach_ft, &printed.range_ft) {
+            (Some(_), None) => Some(true),
+            (None, Some(_)) => Some(false),
+            _ if text.starts_with("melee or ranged") => None,
+            _ if text.starts_with("melee") => Some(true),
+            _ if text.starts_with("ranged") => Some(false),
+            _ => None,
+        };
+        (types, melee)
     }
     pub(super) fn strike(
         &self,
@@ -522,6 +629,8 @@ impl Actions {
             "action":self.action, "bonus":self.bonus, "reaction":self.reaction,
             "legendary_max":self.legendary_max, "legendary_left":self.legendary_left,
             "legendary_reset":self.legendary_reset,
+            "resistance":legendary_resistance(snapshot).map(|max| json!({
+                "max":max, "left":max.saturating_sub(self.resisted)})),
             "history":self.history.iter().rev().take(20).collect::<Vec<_>>(),
         })
     }
@@ -577,7 +686,24 @@ impl Actions {
         Ok(())
     }
 
+    pub(super) fn without_history(mut self) -> Self {
+        self.history.clear();
+        self
+    }
+
+    /// R193: budgets and counters as they were, keeping what has been recorded or added since.
+    pub(super) fn rewind(&mut self, was: &Self) {
+        *self = Self {
+            manual: std::mem::take(&mut self.manual),
+            policies: std::mem::take(&mut self.policies),
+            history: std::mem::take(&mut self.history),
+            resisted: self.resisted,
+            ..was.clone()
+        };
+    }
+
     pub(super) fn duplicate(&mut self) {
+        self.resisted = 0;
         self.history.clear();
         for counter in self.counters.values_mut() {
             counter.queued = None;
@@ -694,6 +820,12 @@ impl Actions {
                     return Err(invalid);
                 }
                 counter.queued = *roll;
+            }
+            ActionEdit::Resist { used } => {
+                if legendary_resistance(snapshot).is_none_or(|max| *used > max) {
+                    return Err(invalid);
+                }
+                self.resisted = *used;
             }
             ActionEdit::Record { action } => {
                 self.record(snapshot, action, round, current, targets)?
@@ -990,9 +1122,11 @@ mod tests {
             rule: "pack:breath".into(),
             roll: Some(5),
         };
-        assert!(actions
-            .edit(Some(&listed), &roll, 1, true, &BTreeMap::new())
-            .is_ok());
+        assert!(
+            actions
+                .edit(Some(&listed), &roll, 1, true, &BTreeMap::new())
+                .is_ok()
+        );
         actions.boundary(Some(&listed), Reset::Start);
         assert!(!counter(&actions, "breath").spent);
         assert!(record(&mut actions, &listed, "breath", &["breath"]));
