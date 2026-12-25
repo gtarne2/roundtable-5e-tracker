@@ -122,6 +122,7 @@ const playbook = (() => {
       ability.active = ability.kind !== "use";
       regainAction(state, ability.name);
       playerTraits.featureUsed(state, ability.name);
+      beastShape.used(ability.name);
       playerTraits.give(state, ability.name, ally);
       useFeedback(ability.name + (ability.active ? " activated." : " used."));
       return "using " + ability.name;
@@ -228,6 +229,7 @@ const playbook = (() => {
       }
       regainAction(state, name);
       playerTraits.featureUsed(state, name);
+      beastShape.used(name);
       playerTraits.give(state, name, ally);
       const cost = current.resourceKey ? " · " + (amount ?? current.cost) + " from " + current.pool.name : "";
       useFeedback(name + " used" + cost + ".");
@@ -746,6 +748,8 @@ const playbook = (() => {
         else delete progress.used[pool.key];
         recharge.push(`${pool.name} regained ${gained} (1d${pool.rechargeDie} rolled ${rolled}).`);
       }
+      // R217: a long rest heals the character, not the beast.
+      if (kind === "long") beastShape.drop(state);
       const beforeHp = encounterTracker.hp(state)?.current;
       encounterTracker.healOwner(progress, kind, healing);
       const healed = (progress.hp?.current ?? beforeHp) - beforeHp;

@@ -1200,6 +1200,27 @@ li[data-down] .initiative-name { color: var(--faint); }
 .hit-reminder-form, .hit-reminder-form label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; font-size: .9em; }
 .hit-reminder-form input { width: 5.5em; padding: 3px 6px; min-height: 0; }
 .hit-reminder-actions .hit-reminder-close { margin-left: auto; }
+/* R217: the beast's own attacks sit above the character's, which step back while it lasts. */
+#shape-panel { margin-bottom: 14px; padding: 8px 10px; border: 1px solid var(--teal); border-radius: 3px; background: var(--surface); }
+#shape-panel[hidden] { display: none; }
+.shape-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.shape-heading h3 { margin: 0; }
+.shape-heading small, #shape-panel dl { color: var(--muted); }
+.shape-heading button { margin-left: auto; }
+.shape-attack { display: grid; grid-template-columns: minmax(8em, 1.4fr) minmax(5em, .7fr) minmax(10em, 1.6fr) auto; align-items: center; gap: 4px 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+#shape-panel dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; font-size: .85em; }
+#shape-panel dt { font-weight: 650; }
+#shape-panel dd { margin: 0; }
+body[data-shaped] #action-groups .option-row:has([data-attack-kind]) { opacity: .5; }
+#shape-own-hp { display: block; color: var(--teal); }
+#shape-own-hp[hidden] { display: none; }
+.ability-tile.in-shape strong { color: var(--teal); }
+#shape-list { display: grid; gap: 4px; max-height: 45vh; overflow: auto; }
+#shape-list button { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; text-align: left; }
+#shape-list span { color: var(--muted); }
+#shape-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; }
+#shape-other input[type=number] { width: 5em; }
+#shape-other label { margin-right: 10px; }
 .party-offers-more { justify-self: start; }
 .party-offer-accept { font-weight: 700; }
 
@@ -1791,6 +1812,12 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .party-offer-card { background-color: var(--surface); box-shadow: 0 0 0 1px #86620e55; }
 :root[data-palette="light"] .party-offer-notice { color: var(--muted, #474239); }
 :root[data-palette="light"] .hit-reminders { border-color: var(--line); background-color: var(--surface); }
+:root[data-palette="light"] #shape-panel { border-color: var(--teal); background-color: var(--surface); }
+:root[data-palette="light"] .shape-heading small, :root[data-palette="light"] #shape-panel dl { color: var(--muted); }
+:root[data-palette="light"] .shape-attack { border-top-color: var(--line); }
+:root[data-palette="light"] #shape-own-hp { color: var(--teal); }
+:root[data-palette="light"] .ability-tile.in-shape strong { color: var(--teal); }
+:root[data-palette="light"] #shape-list span { color: var(--muted); }
 :root[data-palette="light"] .death-saves { border-color: #daafae; background-color: #f2ecef; }
 :root[data-palette="light"] .death-saves[data-state=stable] { border-color: #55976f; background-color: #e4ece8; }
 :root[data-palette="light"] .death-saves[data-state=dead] { border-color: #aeaeae; background-color: var(--panel); }

@@ -803,18 +803,22 @@ const concentrationControls = (() => {
 
   // source says what is known about the damage (hitReminders.fromOffer): its types and who dealt it.
   function applyDamage(state, dealt, source = {}) {
-    const hit = hitReminders.arrive(state, dealt, source);
-    const amount = hit.taken;
+    const arrived = hitReminders.arrive(state, dealt, source);
+    const amount = arrived.taken;
     const halved = amount !== dealt;
     const focus = state.focus;
+    // R217: a 2014 beast at 0 HP gives way to the character, who takes only what is left.
+    const burst = beastShape.burst(state, amount);
+    const through = burst ? burst.left : amount;
+    const hit = burst ? {...arrived, raw: through, taken: through, why: []} : arrived;
     const before = encounterTracker.hp(state);
     if (amount > 0) buffReminders.keepRage(state, "hurt");
-    const hp = encounterTracker.damageOwner(state, amount);
-    const downed = before?.current === 0 && amount - (hp.absorbed || 0) > 0;
-    if (hp.changed || focus.active || downed || halved) previewEncounter.log(state, "damage", `Took ${amount} damage${halved ? ` of ${dealt} (${hit.why.join(", ")})` : ""}${hp.current == null ? "" : ` · ${hp.current} HP left`}`);
+    const hp = encounterTracker.damageOwner(state, through);
+    const downed = before?.current === 0 && through - (hp.absorbed || 0) > 0;
+    if (hp.changed || focus.active || downed || halved || burst) previewEncounter.log(state, "damage", `Took ${amount} damage${halved ? ` of ${dealt} (${hit.why.join(", ")})` : ""}${hp.current == null ? "" : ` · ${hp.current} HP left`}`);
     // R89: damage at or to 0 HP feeds the death saves (a failure, or instant death).
-    const dying = deathSaves.damaged(state, before, amount - (hp.absorbed || 0));
-    const feedback = (hp.current == null ? "HP unavailable."
+    const dying = deathSaves.damaged(state, before, through - (hp.absorbed || 0));
+    const feedback = (burst ? `Back from ${burst.name}: ${through} damage carries over to you · ${hp.current} HP left.` : hp.current == null ? "HP unavailable."
       : hp.absorbed ? `${hp.absorbed} absorbed by temporary HP · ${hp.temporary} temp and ${hp.current} HP left.`
       : hp.changed ? `${amount} damage recorded · ${hp.current} HP left.` : downed ? `${amount} damage at 0 HP.` : "HP is already 0.") + (halved ? ` ${hit.why.join(", ")}: ${amount} of ${dealt}.` : "") + dying;
     if (hp.dropped && focus.active) {
@@ -834,7 +838,7 @@ const concentrationControls = (() => {
       return {changed: true, feedback};
     }
     hitReminders.land(state, hit, before);
-    return {changed: hp.changed || halved, feedback};
+    return {changed: hp.changed || halved || Boolean(burst), feedback};
   }
 
   rules.options[0].textContent = "Automatic (" + previewEncounter.ownRules + ")";

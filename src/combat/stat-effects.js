@@ -47,7 +47,7 @@ const statEffects = (() => {
   function render() {
     const state = previewEncounter.current();
     const mods = effectControls.modsFor(state);
-    const base = (key) => layoutPreferences.sharedStat(key) || "";
+    const base = (key) => beastShape.stat(state, key) ?? (layoutPreferences.sharedStat(key) || "");
 
     // R206: exhaustion comes after the effects, because it halves or lowers the final speed.
     const tired = characterTrackers.penalties(state);
@@ -86,7 +86,7 @@ const statEffects = (() => {
 
   /** A whole-number stat with effect bonuses, for what the sheet shares with the party. */
   function shared(state, key) {
-    const value = number(layoutPreferences.sharedStat(key));
+    const value = number(beastShape.stat(state, key) ?? layoutPreferences.sharedStat(key));
     if (value === null) return null;
     const mods = effectControls.modsFor(state);
     return value + (key === "ac" ? mods.ac : ["str", "dex", "con", "int", "wis", "cha"].includes(key) ? mods.save + characterTrackers.penalties(state).d20 : 0);

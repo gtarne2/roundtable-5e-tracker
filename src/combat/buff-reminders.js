@@ -71,11 +71,14 @@ const buffReminders = (() => {
       if (effect.target !== "owner" || !effect.mark) continue;
       const on = effectControls.active(effect), {kind, value} = effect.mark;
       if (kind === "aid" && on !== Boolean(effect.gave)) {
-        const hp = encounterTracker.hp(state);
+        // In a 2014 beast's shape the character's own HP wait elsewhere.
+        const own = beastShape.kept(state), hp = own || encounterTracker.hp(state);
         if (!hp) continue;
         const max = hp.max == null ? null : Math.max(1, hp.max + (on ? value : -value));
         if (on && hp.current === 0) delete progress.deathSaves;
-        progress.hp = {...hp, max, current: on ? hp.current + value : max == null ? hp.current : Math.min(hp.current, max)};
+        const next = {max, current: on ? hp.current + value : max == null ? hp.current : Math.min(hp.current, max)};
+        if (own) Object.assign(own, next);
+        else progress.hp = {...hp, ...next};
         effect.gave = on;
       }
       if (kind === "heroism" && !on && effect.gave) {

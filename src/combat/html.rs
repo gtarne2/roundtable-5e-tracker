@@ -92,7 +92,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     render_abilities(&mut html, &sheet.profile.stats);
     html.push_str("<section class=\"resource-strip\" aria-labelledby=\"resource-heading\"><h2 id=\"resource-heading\">Resources</h2><ul id=\"encounter-resources\"></ul><button type=\"button\" id=\"show-all-resources\" class=\"quiet-button\" data-dialog=\"all-resources\">All pools</button><button type=\"button\" data-configure-moxie id=\"configure-moxie\" hidden></button></section></section>");
     html.push_str("<section class=\"combat-workspace\" id=\"combat\" aria-labelledby=\"options-heading\"><div class=\"workspace-heading\"><div class=\"workspace-title\"><h2 id=\"options-heading\">Combat options</h2><span id=\"economy-chips\" class=\"economy-chips\" role=\"group\" aria-label=\"This turn's actions\" hidden></span><button type=\"button\" id=\"end-my-turn\" hidden>End Turn</button></div>\
-        <div class=\"workspace-tools\"><label class=\"option-search\"><span class=\"visually-hidden\">Search combat options</span><input type=\"search\" id=\"option-search\" placeholder=\"Search options\"></label><button type=\"button\" id=\"toggle-skills-dock\" aria-controls=\"skills-dock\" aria-pressed=\"false\">Skills</button><button type=\"button\" id=\"toggle-inspector\" aria-controls=\"option-inspector\" aria-expanded=\"true\">Hide details</button><details class=\"tools-more\" id=\"options-more\"><summary>More</summary><div><button type=\"button\" data-dialog=\"spell-filters\">Spell filters</button><label class=\"show-unprepared\"><input type=\"checkbox\" id=\"show-unprepared\"> Show unprepared</label><button type=\"button\" id=\"quick-manage\" aria-haspopup=\"dialog\">Pin action</button><button type=\"button\" id=\"open-companion-sidebar\" aria-controls=\"companion-roster-content\">Add companion</button></div></details></div></div>");
+        <div class=\"workspace-tools\"><label class=\"option-search\"><span class=\"visually-hidden\">Search combat options</span><input type=\"search\" id=\"option-search\" placeholder=\"Search options\"></label><button type=\"button\" id=\"toggle-skills-dock\" aria-controls=\"skills-dock\" aria-pressed=\"false\">Skills</button><button type=\"button\" id=\"toggle-inspector\" aria-controls=\"option-inspector\" aria-expanded=\"true\">Hide details</button><details class=\"tools-more\" id=\"options-more\"><summary>More</summary><div><button type=\"button\" data-dialog=\"spell-filters\">Spell filters</button><label class=\"show-unprepared\"><input type=\"checkbox\" id=\"show-unprepared\"> Show unprepared</label><button type=\"button\" id=\"quick-manage\" aria-haspopup=\"dialog\">Pin action</button><button type=\"button\" id=\"open-shape\" aria-haspopup=\"dialog\">Turn into a beast</button><button type=\"button\" id=\"open-companion-sidebar\" aria-controls=\"companion-roster-content\">Add companion</button></div></details></div></div>");
     html.push_str(include_str!("quick-actions.html"));
     html.push_str(
         "<nav class=\"action-tabs\" aria-label=\"Combat options\"><span id=\"group-navigation\">",
@@ -294,10 +294,14 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("sheet-reference.html"));
     html.push_str(include_str!("session-files.html"));
     html.push_str(include_str!("combat-tools.html"));
+    html.push_str(include_str!("beast-shape.html"));
     render_import_report(&mut html, sheet);
     // R108: the SRD rules database for Find. Parsed only when the player first searches.
     html.push_str("</main><script type=\"application/json\" id=\"roundtable-rules\">");
     html.push_str(RULES_DB.trim_end());
+    // R217: the beasts for Wild Shape and Polymorph, read when the player first turns into one.
+    html.push_str("</script><script type=\"application/json\" id=\"roundtable-beasts\">");
+    html.push_str(include_str!("../../content/rules/beasts.json").trim_end());
     html.push_str("</script><script>");
     html.push_str(include_str!("session-view.js"));
     html.push_str(include_str!("preferences.js"));
@@ -323,6 +327,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("hit-reminders.js"));
     html.push_str(include_str!("buff-reminders.js"));
     html.push_str(include_str!("weapon-mastery.js"));
+    html.push_str(include_str!("beast-shape.js"));
     html.push_str(include_str!("rule-words.js"));
     html.push_str(include_str!("common-actions.js"));
     html.push_str(include_str!("quick-actions.js"));

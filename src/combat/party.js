@@ -368,8 +368,10 @@ function initiativeWriter(request) {
     const amount = met ? met.taken : offer.effect.amount;
     if (offer.effect.kind === "damage") {
       const absorbed = Math.min(temporary, amount);
-      const current = Math.max(0, hp.current - (amount - absorbed));
-      const parts = [...(amount === offer.effect.amount ? [] : ["you take " + amount + " (" + met.why.join(", ") + ")"]), "HP " + hp.current + " → " + current + (absorbed ? " (" + absorbed + " from temp HP)" : "")];
+      // R218: past a 2014 beast's last HP, the character is back and takes the rest.
+      const own = beastShape.kept(state), over = own ? amount - absorbed - hp.current : -1;
+      const current = over >= 0 ? Math.max(0, own.current - over) : Math.max(0, hp.current - (amount - absorbed));
+      const parts = [...(amount === offer.effect.amount ? [] : ["you take " + amount + " (" + met.why.join(", ") + ")"]), (over >= 0 ? "ends your beast shape · " : "") + "HP " + (over >= 0 ? own.current : hp.current) + " → " + current + (absorbed ? " (" + absorbed + " from temp HP)" : "")];
       if (current === 0 && hp.current > 0) parts.push("drops you to 0");
       if (state.focus?.active && amount) parts.push(current === 0 ? "ends your concentration" : "Concentration save DC " + Math.min(state.focus.rules === "2024" ? 30 : 0xffffffff, Math.max(10, Math.floor(amount / 2))));
       return parts.join(" · ");
