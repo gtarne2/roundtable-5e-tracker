@@ -51,13 +51,15 @@ const statEffects = (() => {
 
     // R206: exhaustion comes after the effects, because it halves or lowers the final speed.
     const tired = characterTrackers.penalties(state);
-    const slowed = (text) => (speed(text, mods.speed) || "").replace(/\d+/g, (feet) => String(tired.speed(Number(feet))));
+    // R215: Haste doubles whatever the speed is by then.
+    const hasted = effectControls.marked(state, "haste");
+    const slowed = (text) => (speed(text, mods.speed) || "").replace(/\d+/g, (feet) => String(hasted ? 2 * Number(feet) : feet)).replace(/\d+/g, (feet) => String(tired.speed(Number(feet))));
     const ownSpeed = slowed(base("speed"));
-    const isSlow = ownSpeed !== speed(base("speed"), mods.speed);
+    const isSlow = tired.speed(60) !== 60 && Boolean(ownSpeed);
     const speedNode = document.querySelector("#key-stats [data-stat=speed]");
-    const speedWhy = [label(mods, ["speed"]), isSlow ? tired.why : ""].filter(Boolean).join(", ");
+    const speedWhy = [label(mods, ["speed"]), isSlow ? tired.why : "", hasted ? hasted.name : ""].filter(Boolean).join(", ");
     show(speedNode, base("speed"), ownSpeed, speedWhy, isSlow);
-    note(speedNode?.closest(".stat-card"), isSlow ? speedWhy : mods.speed ? `${signed(mods.speed)} ft. · ${speedWhy}` : "");
+    note(speedNode?.closest(".stat-card"), isSlow || hasted ? speedWhy : mods.speed ? `${signed(mods.speed)} ft. · ${speedWhy}` : "");
     for (const fact of document.querySelectorAll("[data-sheet-fact]")) {
       if (fact.querySelector("dt")?.textContent !== "Movement") continue;
       const value = fact.querySelector("dd");

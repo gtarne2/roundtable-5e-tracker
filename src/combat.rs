@@ -742,6 +742,12 @@ impl CombatSheet {
         let summons = casts
             && (option.spell_options.summon.is_some() || spell_options::uses_stat_block(&lower));
         let casting_modifier = spell_scaling::casting_modifier(character, spellcasting);
+        // Heroism's temporary hit points are the caster's modifier, which only this side knows.
+        if let (Some(buff), Some(modifier)) = (&mut option.spell_options.buff, casting_modifier)
+            && buff.contains("mark=heroism")
+        {
+            buff.push_str(&format!(",value={modifier}"));
+        }
         let preview = (kind == OptionKind::Spell && !summons)
             .then(|| {
                 spell_scaling::preview(&text, option.spell_level, character.level, casting_modifier)

@@ -136,7 +136,13 @@ const playerTraits = (() => {
     const progress = state.progress ||= previewEncounter.emptyProgress();
     const effects = progress.effects ||= [];
     const long = state.focus?.rules === "2024";
-    effects.push({id: ++progress.sequence, name: "Rage", target: "owner", category: "effect", kind: "rounds", remaining: long ? 100 : 10,
+    // Nobody concentrates while raging.
+    if (state.focus?.active) {
+      previewEncounter.log(state, "effect", "Concentration ended · " + state.focus.active.name);
+      state.focus.active = null;
+      state.focus.pending = [];
+    }
+    effects.push({id: ++progress.sequence, name: "Rage", target: "owner", entered: progress.turnSequence || 0, category: "effect", kind: "rounds", remaining: long ? 100 : 10,
       notes: "Bonus damage on Strength attacks, advantage on Strength checks and saves, and no spells or concentration."});
   }
   function featureEnded(state, name) {

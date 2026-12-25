@@ -776,6 +776,46 @@
    ],
    "condition": "invisible",
    "targets": 1
+  },
+  {
+   "name": "Haste",
+   "sources": [
+    "PHB",
+    "XPHB"
+   ],
+   "ac": 2,
+   "mark": "haste",
+   "targets": 1
+  },
+  {
+   "name": "Heroism",
+   "sources": [
+    "PHB",
+    "XPHB"
+   ],
+   "mark": "heroism",
+   "targets": 1,
+   "per_slot": 1
+  },
+  {
+   "name": "Aid",
+   "sources": [
+    "PHB",
+    "XPHB"
+   ],
+   "mark": "aid",
+   "seconds": 28800,
+   "targets": 3
+  },
+  {
+   "name": "Death Ward",
+   "sources": [
+    "PHB",
+    "XPHB"
+   ],
+   "mark": "death_ward",
+   "seconds": 28800,
+   "targets": 1
   }
  ],
  "spell_summons_about": "Summon spells such as Summon Beast (R82): the spirit's AC, HP and attack numbers by slot level, names only, never rules text. Used only for a spell the player imported from a listed book. Built once from 5etools-src data/bestiary (summonedBySpell records) and checked by hand.",

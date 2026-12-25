@@ -65,7 +65,7 @@ async function main() {
     // Bonus actions are the ones with uses or slots left.
     const names = () => page.evaluate(() => turnNotes.bonusActions(previewEncounter.current()));
     await fresh();
-    assert.deepEqual((await names()).sort(), ["Bardic Inspiration", "Quick Word", "Rage"]);
+    assert.deepEqual((await names()).sort(), ["Bardic Inspiration", "Hex", "Quick Word", "Rage"]);
     await page.evaluate(() => previewEncounter.transact(draft => {
       for (const pool of encounterTracker.resources(draft)) draft.progress.used[pool.key] = pool.capacity;
       return "spending everything";
@@ -124,7 +124,7 @@ async function main() {
     await fresh({effects: [{name: "Shield", kind: "start", anchor: "owner", remaining: 1}, {name: "Bright Ward", kind: "rounds", remaining: 1}], inspiration: true});
     await attack();
     assert.deepEqual(await page.evaluate(() => turnNotes.upNext(previewEncounter.current())), [["Last turn", "Test Axe"],
-      ["Bonus action", "Quick Word, Rage, Bardic Inspiration"], ["Slots left", "4 × level 1, 1 × level 2"],
+      ["Bonus action", "Quick Word, Hex, Rage and 1 more"], ["Slots left", "4 × level 1, 1 × level 2"],
       ["Ends", "Shield as your turn starts, Bright Ward this round"], ["Unused", "Inspiration"]]);
 
     assert.deepEqual(errors, []);

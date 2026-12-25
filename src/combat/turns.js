@@ -855,6 +855,7 @@ const encounterTracker = (() => {
       const sequence = combatTools.recordWeapon(state, opportunity ? "reaction" : tools?.dataset.turnCost);
       if (!sequence) return false;
       const ended = turnNotes.acted(state);
+      buffReminders.keepRage(state, "attack");
       const roll = attackModifiers.forOption(card, state).adjustment;
       const source = card.dataset.sheetEntry || `option:${card.dataset.pin}`;
       const damageType = combatTools.damageTypeIn(tools?.dataset.baseDamage);

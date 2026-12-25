@@ -205,6 +205,10 @@ Roundtable helps players see what they can do, record what changed and pass the 
 | R209 | An effect turns amber in its last round, before it ends, on its badge and card and on the concentration clock. |
 | R210 | After a spell, the player's other spells carry a quiet note by edition. 2014: after a bonus action spell only cantrips that take an action, and no bonus action spell after another that isn't a cantrip. 2024: one spell slot a turn. The buttons still cast. |
 | R211 | Invisibility ends when its target attacks or casts, on whichever sheet it is on, with the caster's concentration when it was only on themselves. Greater Invisibility stays. One Undo brings it all back. R207, R208 and R210 each have a tick under Settings → **Reminders**. |
+| R212 | Rage. The sheet asks "Does your Rage end?" only when the rules say it may: in 2014 after a turn with no attack and no damage since the last one, in 2024 after a turn that didn't extend it. It asks only a player who marks what they do, never one who says it aloud. Rage ends by itself when the character is knocked out and nothing can keep them up, and in 2024 when Incapacitated. Starting it ends concentration. |
+| R213 | Hex and Hunter's Mark show their extra d6 on every attack they fit, with no press per hit. Casting lists the creatures; the choice is optional. When the chosen one is down, the sheet offers the others on the player's turn, and one press moves the spell and marks the bonus action. |
+| R214 | Aid raises current and maximum HP by 5 for each slot level above 1st, on whichever sheet it lands, and lowers the maximum again when it ends. Death Ward reaches the receiver's sheet too, where R202 offers it. |
+| R215 | Haste doubles speed and gives +2 AC while it lasts. When it ends in a fight, the sheet marks the lost turn (Incapacitated in 2024) until that turn is over. Heroism gives the caster's modifier as temporary HP at the start of each of the receiver's turns and takes back what is left when it ends. R212 and R213 each have a tick under Settings → **Reminders**. |
 
 ## First playtest
 

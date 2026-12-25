@@ -79,6 +79,10 @@ const effectControls = (() => {
   const MARKS = {
     bardic_inspiration: {name: "Bardic Inspiration", valid: (value) => [6, 8, 10, 12].includes(value),
       describe: (value) => "+1d" + value + " to one attack, check or save"},
+    death_ward: {name: "Death Ward", valid: (value) => value == null, describe: () => "Drop to 1 HP instead of 0, once"},
+    haste: {name: "Haste", valid: (value) => value == null, describe: () => "Double speed, advantage on Dexterity saves, and one more action each turn: one attack, Dash, Disengage, Hide or use an object"},
+    heroism: {name: "Heroism", valid: (value) => Number.isInteger(value) && value > 0 && value <= 1000, describe: (value) => value + " temporary HP at the start of each of your turns, and you can't be frightened"},
+    aid: {name: "Aid", valid: (value) => Number.isInteger(value) && value > 0 && value <= 1000, describe: (value) => "+" + value + " HP and maximum HP"},
     invisibility: {name: "Invisibility", valid: (value) => value == null, describe: () => "Ends if you attack or cast a spell"},
   };
   function cleanMark(mark) {
@@ -227,23 +231,27 @@ const effectControls = (() => {
       if (current.some((effect) => effect.target === target)) continue;
       progress.effects.push({id: ++progress.sequence, name: condition ? BUFF_CONDITIONS[condition] : focus.name, notes: focus.trackedSpell.notes, target,
         kind: "manual", category: condition ? "condition" : "effect", linkedFocus: focus.id, spellKind: focus.trackedSpell.kind,
-        source: focus.trackedSpell.source, ...(condition ? {condition} : {}), ...(condition === "invisible" && !lasting(focus.name) ? {mark: {kind: "invisibility"}} : {}),
+        source: focus.trackedSpell.source, ...(condition ? {condition} : {}), ...(condition === "invisible" && !lasting(focus.name) ? {mark: {kind: "invisibility"}} : cleanMark(focus.trackedSpell.mark) ? {mark: cleanMark(focus.trackedSpell.mark)} : {}),
         ...(cleanMods(focus.trackedSpell.mods) ? {mods: cleanMods(focus.trackedSpell.mods)} : {})});
     }
     return true;
   }
 
   /** Puts a timed buff spell such as Longstrider on each chosen target (R79). */
-  function applyBuff(state, {name, mods, seconds, targets, source}) {
+  function applyBuff(state, {name, mods, mark, seconds, targets, source}) {
     const names = spellParticipants(state);
     mods = cleanMods(mods);
-    if (!mods || targets.some((target) => !names.has(target))) return false;
+    mark = cleanMark(mark);
+    if (!mods && !mark || targets.some((target) => !names.has(target))) return false;
     const progress = state.progress ||= previewEncounter.emptyProgress();
     progress.effects ||= [];
     for (const target of new Set(targets)) {
       const timedBuff = Number.isInteger(seconds) && seconds > 0;
-      progress.effects.push({id: ++progress.sequence, name, notes: describeMods(mods), target, category: "effect",
-        kind: timedBuff ? "seconds" : "manual", remaining: timedBuff ? seconds : null, mods, source});
+      // Casting it again replaces it.
+      const before = mark && progress.effects.find((effect) => active(effect) && effect.target === target && effect.mark?.kind === mark.kind);
+      if (before) before.ended = true;
+      progress.effects.push({id: ++progress.sequence, name, notes: [describeMods(mods), describeMark(mark)].filter(Boolean).join(" · "), target, category: "effect",
+        kind: timedBuff ? "seconds" : "manual", remaining: timedBuff ? seconds : null, ...(mods ? {mods} : {}), ...(mark ? {mark} : {}), source});
     }
     return true;
   }
@@ -285,6 +293,8 @@ const effectControls = (() => {
 
   function boundary(state, phase, current) {
     const reminders = [];
+    // R212, R215: Rage is judged as the turn ends, and Heroism gives its HP as the turn starts.
+    if (current === "owner") buffReminders[phase === "end" ? "turnEnds" : "turnStarts"](state);
     for (const effect of entries(state)) {
       if (active(effect) && effect.kind === phase && initiativeEntry(state, effect.anchor || effect.target) === current) {
         effect.remaining -= 1;

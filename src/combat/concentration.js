@@ -174,15 +174,18 @@ const concentrationControls = (() => {
         const kind = {cantrip: "cantrip", ritual: "ritual", free: "free use", slot: "spell slot"}[method];
         const source = "option:" + proposal.key;
         const active = state.focus.active;
-        if (proposal.focus && (["bless", "moonbeam"].includes(proposal.effect) || proposal.buff)) {
+        const mark = proposal.buff?.mark?.kind === "aid"
+          ? {kind: "aid", value: 5 * Math.max(1, (slotLevel(proposal, method, pool) || proposal.level || 2) - 1)} : proposal.buff?.mark;
+        if (proposal.focus && (["bless", "moonbeam"].includes(proposal.effect) || proposal.buff || proposal.quarry)) {
           const limit = targetLimit(proposal, method, pool);
           const mods = proposal.buff?.mods || (proposal.effect === "bless" ? {attackDie: 4, saveDie: 4} : null);
           const notes = proposal.effect === "bless" ? "+1d4 to attack rolls and saving throws."
             : proposal.effect === "moonbeam" ? ["At start of turn: Constitution save", proposal.dc ? "DC " + proposal.dc : "", roll || proposal.damage].filter(Boolean).join(" · ")
             : proposal.buff?.condition ? effectControls.conditionNote(proposal.buff.condition, mods, proposal.name)
-            : effectControls.describeMods(mods);
-          active.trackedSpell = {kind: proposal.effect || "buff", limit, notes, source, ...(mods ? {mods} : {}),
-            ...(proposal.buff?.condition ? {condition: proposal.buff.condition} : {})};
+            : proposal.quarry ? "Extra 1d6 damage on each of " + encounterTracker.ownerName + "'s hits."
+            : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · ");
+          active.trackedSpell = {kind: proposal.quarry ? "quarry" : proposal.effect || "buff", limit, notes, source, ...(mods ? {mods} : {}),
+            ...(proposal.buff?.condition ? {condition: proposal.buff.condition} : {}), ...(mark ? {mark} : {})};
           if (!effectControls.setSpellTargets(state, active, proposal.targets || [])) {
             status.textContent = "The target list changed. Open the spell again.";
             return false;
@@ -190,7 +193,7 @@ const concentrationControls = (() => {
         }
         // R79: a timed buff such as Longstrider goes on each chosen target with its stat changes.
         if (!proposal.focus && proposal.buff && proposal.targets?.length && !effectControls.applyBuff(state,
-            {name: proposal.name, mods: proposal.buff.mods, seconds: proposal.buff.seconds, targets: proposal.targets, source})) {
+            {name: proposal.name, mods: proposal.buff.mods, mark, seconds: proposal.buff.seconds, targets: proposal.targets, source})) {
           status.textContent = "The target list changed. Open the spell again.";
           return false;
         }
@@ -359,7 +362,7 @@ const concentrationControls = (() => {
   }
   function targetLimit(proposal, method, pool) {
     return proposal.effect === "moonbeam" ? Number.MAX_SAFE_INTEGER
-      : proposal.targetCounts[slotLevel(proposal, method, pool) - 1] || (proposal.buff ? 1 : 0);
+      : proposal.targetCounts[slotLevel(proposal, method, pool) - 1] || (proposal.buff || proposal.quarry ? 1 : 0);
   }
   // Summon spells (R83): the overlay's creature numbers, worked out for the slot.
   function readSummon(text) {
@@ -423,7 +426,10 @@ const concentrationControls = (() => {
     const mods = effectControls.cleanMods(values);
     // R104: a condition the spell puts on its targets, such as Invisibility's invisible.
     const condition = effectControls.buffCondition(text.split(",").find((part) => part.startsWith("condition="))?.slice(10));
-    return mods || condition ? {mods, seconds: values.seconds > 0 ? values.seconds : null, ...(condition ? {condition} : {})} : null;
+    // R215: Haste, Heroism, Aid and Death Ward. Aid's amount follows the slot, so it is set on casting.
+    const kind = text.split(",").find((part) => part.startsWith("mark="))?.slice(5);
+    const mark = kind === "aid" ? {kind, value: 5} : effectControls.cleanMark({kind, value: values.value});
+    return mods || condition || mark ? {mods, seconds: values.seconds > 0 ? values.seconds : null, ...(condition ? {condition} : {}), ...(mark ? {mark} : {})} : null;
   }
   // You and allies come first, or enemies when the spell harms its targets.
   function targetFields(host, state, selected = [], harms = false) {
@@ -468,11 +474,11 @@ const concentrationControls = (() => {
     const auto = sheetSettings.get("autoRollArea") && !unreadUpcast(directCast, kind, method);
     castForm.elements.saveDamage.placeholder = auto ? "Rolled on confirm" : String(rolled || "").match(/\d+d\d+(?:\s*[+-]\s*\d+(?:d\d+)?)*/i)?.[0] || "";
     castForm.elements.saveExtra.placeholder = auto ? "Rolled on confirm" : extraPart(rolled, directCast)?.dice || "";
-    const changes = directCast.buff ? effectControls.describeMods(directCast.buff.mods) + " · " : "";
+    const changes = directCast.buff?.mods ? effectControls.describeMods(directCast.buff.mods) + " · " : "";
     byId("cast-target-feedback").textContent = directCast.effect === "moonbeam"
       ? "Select creatures currently in the beam. Update the list as they move."
       : count ? changes + "Choose up to " + count + " target" + (count === 1 ? "." : "s.")
-      : directCast.buff ? changes + "Choose one target." : "";
+      : directCast.buff ? changes + "Choose one target." : directCast.quarry ? "Choose its target, and the sheet says when it can move." : "";
   }
   castForm.elements.slot.onchange = renderCost;
   castForm.elements.freePool.onchange = renderCost;
@@ -533,7 +539,7 @@ const concentrationControls = (() => {
     return map;
   }
 
-  const tracking = () => Boolean(directCast?.focus && ["bless", "moonbeam"].includes(directCast.effect) || directCast?.buff);
+  const tracking = () => Boolean(directCast?.focus && ["bless", "moonbeam"].includes(directCast.effect) || directCast?.buff || directCast?.quarry);
   // Save spells with damage can go to the DM with targets picked here, map or not.
   let saveReady = false, oneList = false, saveKeys = new Map();
   function openSave(proposal) {
@@ -594,6 +600,8 @@ const concentrationControls = (() => {
       manyHits: /attack(?: roll)? for each|separate attack|one creature or several/i.test(row.querySelector(".description")?.textContent || ""),
       look: tools.dataset.spellLook, buff: readBuff(tools.dataset.spellBuff), summon: readSummon(tools.dataset.spellSummon)};
     const aim = window.roundtableScenes?.aimFor(control);
+    // R213: Hex and Hunter's Mark follow one creature, chosen here if the player likes.
+    proposal.quarry = Boolean(focus && buffReminders.quarry(proposal.name));
     if (aim && tools.dataset.baseAttack) proposal.attackTarget = aim.name;
     proposal.healing = tools.hasAttribute("data-healing-cast");
     const mapReady = partyInitiative.templates.available() && Boolean(tools.dataset.spellArea);
@@ -626,7 +634,7 @@ const concentrationControls = (() => {
     }));
     byId("cast-target-field").hidden = !tracking();
     // A buff defaults to the caster; the player ticks anyone else it lands on.
-    if (tracking()) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : [], proposal.effect === "moonbeam");
+    if (tracking()) targetFields(byId("cast-targets"), state, proposal.buff ? ["owner"] : [], proposal.effect === "moonbeam" || proposal.quarry);
     else byId("cast-targets").replaceChildren();
     const field = byId("cast-slot-field");
     field.hidden = level === 0;
@@ -800,6 +808,7 @@ const concentrationControls = (() => {
     const halved = amount !== dealt;
     const focus = state.focus;
     const before = encounterTracker.hp(state);
+    if (amount > 0) buffReminders.keepRage(state, "hurt");
     const hp = encounterTracker.damageOwner(state, amount);
     const downed = before?.current === 0 && amount - (hp.absorbed || 0) > 0;
     if (hp.changed || focus.active || downed || halved) previewEncounter.log(state, "damage", `Took ${amount} damage${halved ? ` of ${dealt} (${hit.why.join(", ")})` : ""}${hp.current == null ? "" : ` · ${hp.current} HP left`}`);

@@ -42,4 +42,20 @@
     <description><p>You flick a spark.</p></description>
     <setters><set name="level">0</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Instantaneous</set></setters>
   </element>
+  <element type="Spell" id="ID_TEST_SPELL_HEX" name="Hex" source="Player's Handbook">
+    <description><p>You curse a creature.</p></description>
+    <setters><set name="level">1</set><set name="time">1 bonus action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Concentration, up to 1 hour</set><set name="isConcentration">true</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_HEROISM" name="Heroism" source="Player's Handbook">
+    <description><p>A creature is brave.</p></description>
+    <setters><set name="level">1</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Concentration, up to 1 minute</set><set name="isConcentration">true</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_AID" name="Aid" source="Player's Handbook">
+    <description><p>Your allies are tougher.</p></description>
+    <setters><set name="level">2</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">8 hours</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_HASTE" name="Haste" source="Player's Handbook">
+    <description><p>A creature is quick. Level 2 here so the fixture can cast it.</p></description>
+    <setters><set name="level">2</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Concentration, up to 1 minute</set><set name="isConcentration">true</set></setters>
+  </element>
 </elements>

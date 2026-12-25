@@ -190,7 +190,6 @@ pub struct BuffMark {
 pub enum MarkKind {
     BardicInspiration,
     DeathWard,
-    WardingBond,
     /// Invisibility that ends when its target attacks or casts, unlike Greater Invisibility.
     Invisibility,
     Haste,

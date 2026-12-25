@@ -89,6 +89,7 @@ const turnNotes = (() => {
         : effectControls.lastRound(effect, state) && "this round");
       return when ? [effect.name + " " + when] : [];
     });
+    lines.unshift(...buffReminders.upNext(state));
     if (ending.length) lines.push(["Ends", list(ending, 3)]);
     if (characterTrackers.inspired(state)) lines.push(["Unused", characterTrackers.inspirationName(state)]);
     return lines;

@@ -120,12 +120,13 @@ const attackModifiers = (() => {
     const adjustment = [attack || die ? [attack ? signed(attack) : "", die].filter(Boolean).join(" ") + " to hit" : "", damage ? signed(damage) + " damage" : "",
       firearmActive ? firearmHint : "", tired?.d20 ? tired.why : ""].filter(Boolean).join(" · ");
     return {attackRoll, damageRoll, adjustment, firearmActive, flatDamage: damage, disadvantage: tired?.disadvantage ? tired.why : "",
-      bardic: kind && hasAttack ? effectControls.marked(state, "bardic_inspiration")?.mark.value || 0 : 0};
+      bardic: kind && hasAttack ? effectControls.marked(state, "bardic_inspiration")?.mark.value || 0 : 0,
+      quarry: kind && hasAttack ? buffReminders.extraDie(state, kind) : null};
   }
 
   function updateOption(card, state) {
     const label = card.querySelector("[data-roll-adjustment]");
-    const {attackRoll, damageRoll, adjustment, firearmActive, flatDamage, disadvantage, bardic} = forOption(card, state);
+    const {attackRoll, damageRoll, adjustment, firearmActive, flatDamage, disadvantage, bardic, quarry} = forOption(card, state);
     label.hidden = !adjustment;
     label.textContent = adjustment;
     const row = card.querySelector(".option-roll");
@@ -151,8 +152,8 @@ const attackModifiers = (() => {
         chip.textContent = (roll ? " · " : "") + extra;
         row.append(chip);
       }
-      // R205, R206: a die that can go on one attack, and disadvantage from exhaustion.
-      for (const [text, title, className] of [bardic && ["+d" + bardic, "Bardic Inspiration: add 1d" + bardic + " to one attack, check or save", "is-spendable"],
+      // R213, R205, R206: a die on every hit, a die that can go on one attack, and disadvantage from exhaustion.
+      for (const [text, title, className] of [quarry && [quarry.text, quarry.title, "is-quarry"], bardic && ["+d" + bardic, "Bardic Inspiration: add 1d" + bardic + " to one attack, check or save", "is-spendable"],
         disadvantage && ["disadvantage", disadvantage, "is-worse"]].filter(Boolean)) {
         const chip = Object.assign(document.createElement("span"), {className: "option-roll-extra " + className, textContent: (row.textContent ? " · " : "") + text, title});
         row.append(chip);

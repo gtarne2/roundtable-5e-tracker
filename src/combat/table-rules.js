@@ -35,6 +35,8 @@ const tableRules = (() => {
       {key: "remindNext", name: "A few lines while I'm up next", hint: "Last turn's attack, bonus actions, slots and what is about to end."},
       {key: "remindOpen", name: "What is still open this turn", hint: "Beside End Turn, once you have marked something as used."},
       {key: "remindSpells", name: "The limit on spells in one turn", hint: "A note on your other spells after you cast."},
+      {key: "remindRage", name: "When my Rage may end", hint: "Asked at the end of a turn without an attack, if you mark your actions."},
+      {key: "remindMarks", name: "Hex and Hunter's Mark", hint: "The extra die on your attacks, and moving it when the target falls."},
       {key: "turnChime", name: "A soft chime when I'm up next and when my turn starts", off: true},
     ],
   };

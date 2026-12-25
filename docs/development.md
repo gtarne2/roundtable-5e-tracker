@@ -69,6 +69,7 @@ Use a check that reaches the affected entry point. Add only the neighboring chec
 | What to do about a hit (R200 to R203) | `cargo test --locked --test table_tools`, `cargo build --bins`, then `node tests/hit-reminders.cjs`. |
 | What helps a save, Bardic Inspiration, exhaustion (R204 to R206) | `cargo test --locked --test party_room --test owlbear_link`, `cargo build --bins`, then `node tests/save-reminders.cjs`. |
 | Up next, still open, last round, one spell limit, Invisibility (R207 to R211) | `cargo build --bins`, then `node tests/turn-notes.cjs` and `node tests/stat-buffs.cjs`. |
+| Rage, Hex, Hunter's Mark, Haste, Heroism, Aid (R212 to R215) | `cargo test --locked --test mechanics_overlay`, `cargo build --bins`, then `node tests/buff-reminders.cjs`. |
 | Smites and other on-hit offers (R166) | `cargo test --locked --lib hit_riders`, `cargo build --bins`, then `node tests/hit-riders.cjs`. |
 | Player's turn: damage box, folded options, common actions (R171, R172) | `cargo build --bins`, then `node tests/player-turn.cjs`. It plays Lark in the practice fight with a real helper and DM dashboard. `TURN_SHOTS=<folder>` saves screenshots. |
 | Rules words on hover (R161) | `cargo build --bins`, then `node tests/rule-words.cjs`. It checks the word finder on sample text and both bundled packs, then the card on an imported sheet. For the phone page and the scenes (R163), `node tests/phone.cjs` and the DM runs `node tests/combat-scenes.cjs --archway` and `--skywell --webgl` tap a word. |
