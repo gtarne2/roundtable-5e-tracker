@@ -217,6 +217,12 @@
       run.setAttribute("aria-label", run.textContent + " with " + run.dataset.recordAttack);
       run.classList.toggle("extra-attack", remaining > 0);
     }
+    // R210: a note only. The button still casts, for Quickened spells and table rulings.
+    const limit = cast && !turnLimit && !reason && turnNotes.spellLimit(state, tools.dataset.turnCost, cast.hasAttribute("data-cast-level") ? Number(cast.dataset.castLevel) : null);
+    if (limit) {
+      reason = limit.rule;
+      summary = limit.badge;
+    }
     if (turnLimit && !cast?.hasAttribute("data-ritual-cast")) {
       run.disabled = true;
       unavailable = true;

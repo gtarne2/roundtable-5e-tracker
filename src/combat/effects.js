@@ -68,8 +68,10 @@ const effectControls = (() => {
     const key = String(value || "").trim().toLowerCase();
     return Object.hasOwn(BUFF_CONDITIONS, key) ? key : null;
   }
-  function conditionNote(condition, mods) {
-    const text = {invisible: "Can't be seen without magic or a special sense. Ends early if the target attacks or casts a spell (Invisibility)."}[condition] || "";
+  // Greater Invisibility lasts through attacks and spells.
+  const lasting = (name) => /\b(greater|improved)\b/i.test(name || "");
+  function conditionNote(condition, mods, spell) {
+    const text = {invisible: "Can't be seen without magic or a special sense." + (lasting(spell) ? "" : " Ends early if the target attacks or casts a spell (Invisibility).")}[condition] || "";
     return [text, describeMods(mods)].filter(Boolean).join(" · ");
   }
   // R205: a named effect the target's sheet has to remember (BuffMark on the wire): a die to add
@@ -77,6 +79,7 @@ const effectControls = (() => {
   const MARKS = {
     bardic_inspiration: {name: "Bardic Inspiration", valid: (value) => [6, 8, 10, 12].includes(value),
       describe: (value) => "+1d" + value + " to one attack, check or save"},
+    invisibility: {name: "Invisibility", valid: (value) => value == null, describe: () => "Ends if you attack or cast a spell"},
   };
   function cleanMark(mark) {
     const known = mark && Object.hasOwn(MARKS, mark.kind) && MARKS[mark.kind];
@@ -224,7 +227,7 @@ const effectControls = (() => {
       if (current.some((effect) => effect.target === target)) continue;
       progress.effects.push({id: ++progress.sequence, name: condition ? BUFF_CONDITIONS[condition] : focus.name, notes: focus.trackedSpell.notes, target,
         kind: "manual", category: condition ? "condition" : "effect", linkedFocus: focus.id, spellKind: focus.trackedSpell.kind,
-        source: focus.trackedSpell.source, ...(condition ? {condition} : {}),
+        source: focus.trackedSpell.source, ...(condition ? {condition} : {}), ...(condition === "invisible" && !lasting(focus.name) ? {mark: {kind: "invisibility"}} : {}),
         ...(cleanMods(focus.trackedSpell.mods) ? {mods: cleanMods(focus.trackedSpell.mods)} : {})});
     }
     return true;
@@ -300,6 +303,17 @@ const effectControls = (() => {
     tickRoundEffects(state, rounds);
     for (const card of state.companions?.cards || []) companionControls.advance(card, "rounds", rounds, state);
     return advanceTime(state, rounds * 6, {initiative});
+  }
+
+  /** R209: true in a fight while this is the effect's last round. A turn-long effect such as
+      Shield counts only on the turn that ends it, or it would always be true. */
+  function lastRound(effect, state) {
+    if (state.progress?.active === false || !state.progress?.current) return false;
+    const focus = state.focus?.active;
+    if (effect.linkedFocus != null) return focus?.id === effect.linkedFocus && focus.remaining > 0 && focus.remaining <= 6;
+    if (effect.ended || !(effect.remaining > 0)) return false;
+    return effect.kind === "rounds" ? effect.remaining === 1 : effect.kind === "seconds" ? effect.remaining <= 6
+      : effect.kind === "end" && effect.remaining === 1 && initiativeEntry(state, effect.anchor || effect.target) === state.progress.current;
   }
 
   function tickRoundEffects(state, rounds) {
@@ -402,7 +416,9 @@ const effectControls = (() => {
       tags.append(chip(kindLabel[effect.kind] || "Effect", effect.kind));
       result.append(withConditionRule(node("h3", effect.name), effect.name), tags);
       if (showTarget) result.append(node("p", names.get(effect.target) || "Unavailable participant"));
-      result.append(node("strong", remaining(effect)));
+      const time = node("strong", remaining(effect));
+      time.classList.toggle("is-last-round", active(effect) && lastRound(effect, state));
+      result.append(time);
       const changes = describeMods(effectMods(effect));
       if (changes && !String(effect.notes || "").startsWith(changes)) {
         const line = node("p", changes);
@@ -450,8 +466,15 @@ const effectControls = (() => {
   }
 
   function indicators(effects, limit) {
-    const children = effects.slice(0, limit).map((effect) =>
-      withConditionRule(chip(effect.name, effect.category === "condition" ? "condition" : effect.kind, effect.name), effect.name));
+    const state = previewEncounter.current();
+    const children = effects.slice(0, limit).map((effect) => {
+      const mark = chip(effect.name, effect.category === "condition" ? "condition" : effect.kind, effect.name);
+      if (lastRound(effect, state)) {
+        mark.classList.add("is-last-round");
+        mark.append(" · last round");
+      }
+      return withConditionRule(mark, effect.name);
+    });
     if (effects.length > limit) {
       const more = chip("+" + (effects.length - limit), "manual");
       more.title = effects.slice(limit).map((effect) => effect.name).join(", ");
@@ -465,7 +488,7 @@ const effectControls = (() => {
     byId("game-time-elapsed").textContent = `Elapsed game time · ${displayTime(state.progress?.elapsedSeconds || 0) || "0 sec"}`;
     const effects = entries(state);
     const display = view(state);
-    const signature = JSON.stringify([effects, [...display.names], [...display.order], state.progress?.round, state.progress?.active, Boolean(state.focus.active)]);
+    const signature = JSON.stringify([effects, [...display.names], [...display.order], state.progress?.round, state.progress?.active, state.progress?.current, state.focus.active?.id, state.focus.active?.remaining]);
     if (signature === lastRender) return;
     lastRender = signature;
     const expired = effects.filter((effect) => activeBefore.has(effect.id) && !effect.ended && !active(effect));
@@ -654,5 +677,5 @@ const effectControls = (() => {
   render();
   return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
     view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, recordDodge, applyBuff, cleanMods, describeMods, modsFor,
-    incapacitated, endConcentrationEffects, chip, wireBuff, fromWire, cleanMark, describeMark, marked, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
+    incapacitated, endConcentrationEffects, chip, lastRound, wireBuff, fromWire, cleanMark, describeMark, marked, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

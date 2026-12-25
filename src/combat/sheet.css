@@ -1151,6 +1151,18 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-calls { display: grid; gap: 6px; margin: 0 0 8px; }
 .party-calls[hidden], .party-recap[hidden] { display: none; }
 .party-call { border-left-color: var(--accent, #d8b45a); }
+.still-open { color: var(--gold); font-size: 12.5px; }
+.still-open[hidden] { display: none; }
+/* On a narrower screen it takes the free end of the tab row, so the options never move under the pointer. */
+@media (max-width: 1599px) {
+  .workspace-heading { position: relative; }
+  .still-open { position: absolute; top: calc(100% + 8px); right: 14px; pointer-events: none; }
+}
+.up-next-notes { display: grid; grid-template-columns: max-content 1fr; gap: 2px 8px; margin: 4px 0 0; font-size: 12.5px; }
+.up-next-notes[hidden] { display: none; }
+.up-next-notes dt { color: var(--muted); }
+.up-next-notes dd { margin: 0; overflow-wrap: anywhere; }
+.is-last-round, .status-chip.is-last-round { color: var(--amber) !important; border-color: var(--amber); }
 .stat-lowered { color: #f0a3a0 !important; }
 .party-call small { flex: 1 1 100%; opacity: .8; }
 .save-notes { display: grid; gap: 2px; margin: 0; font-size: 12px; }
@@ -1767,6 +1779,9 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .stat-boosted { color: var(--teal) !important; }
 :root[data-palette="light"] .stat-boost-note { color: var(--teal); }
 :root[data-palette="light"] .party-call { border-left-color: var(--accent, #826406); }
+:root[data-palette="light"] .still-open { color: var(--gold); }
+:root[data-palette="light"] .up-next-notes dt { color: var(--muted); }
+:root[data-palette="light"] .is-last-round, :root[data-palette="light"] .status-chip.is-last-round { color: var(--amber) !important; border-color: var(--amber); }
 :root[data-palette="light"] .stat-lowered { color: #9b4f4e !important; }
 :root[data-palette="light"] .save-notes b { color: var(--teal); }
 :root[data-palette="light"] .save-notes [data-notes="hurts"] b { color: #9b4f4e; }

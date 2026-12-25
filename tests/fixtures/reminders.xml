@@ -34,4 +34,12 @@
     <description><p>You hold a thought.</p></description>
     <setters><set name="level">1</set><set name="time">1 action</set><set name="range">Self</set><set name="school">Abjuration</set><set name="duration">Concentration, up to 1 minute</set><set name="isConcentration">true</set></setters>
   </element>
+  <element type="Spell" id="ID_TEST_SPELL_QUICK" name="Quick Word">
+    <description><p>You say a short word.</p></description>
+    <setters><set name="level">1</set><set name="time">1 bonus action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Instantaneous</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_SPARK" name="Spark Flick">
+    <description><p>You flick a spark.</p></description>
+    <setters><set name="level">0</set><set name="time">1 action</set><set name="range">60 feet</set><set name="school">Evocation</set><set name="duration">Instantaneous</set></setters>
+  </element>
 </elements>

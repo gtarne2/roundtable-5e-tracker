@@ -250,6 +250,7 @@ const encounterTracker = (() => {
     endTurn.textContent = active?.key === "owner" ? "End Turn" : "End " + (active?.name || "") + "'s turn";
     const banner = byId("party-encounter");
     banner.hidden = !party;
+    banner.dataset.upNext = upNext ? next.key : "";
     if (party) {
       const others = [...new Set([...partyInitiative.players(),
         ...rows.filter((row) => Array.isArray(row.shared) && row.key !== "owner").map((row) => row.name)])];
@@ -853,13 +854,14 @@ const encounterTracker = (() => {
     return update((progress, state) => {
       const sequence = combatTools.recordWeapon(state, opportunity ? "reaction" : tools?.dataset.turnCost);
       if (!sequence) return false;
+      const ended = turnNotes.acted(state);
       const roll = attackModifiers.forOption(card, state).adjustment;
       const source = card.dataset.sheetEntry || `option:${card.dataset.pin}`;
       const damageType = combatTools.damageTypeIn(tools?.dataset.baseDamage);
       progress.lastAttack = {name, roll, source, turn: progress.turnSequence || 0,
         round: progress.active === false ? null : progress.round, sequence: ++progress.sequence, ...(damageType ? {damageType} : {}), ...(opportunity ? {opportunity} : {})};
       combatTools.noteStrike(progress.lastAttack.sequence, origin);
-      byId("encounter-status").textContent = "Recorded attack with " + name + ".";
+      byId("encounter-status").textContent = "Recorded attack with " + name + "." + ended;
       const label = [(opportunity ? "Opportunity attack with " : "Attack with ") + name, targetName && "Target " + targetName, typeof sequence === "string" ? sequence : "", roll].filter(Boolean).join(" · ");
       previewEncounter.log(state, "attack", label, source);
       return "attacking with " + name;

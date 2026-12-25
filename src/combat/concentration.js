@@ -69,6 +69,8 @@ const concentrationControls = (() => {
     byId("effect-concentration-name").textContent = active?.name || "";
     byId("effect-concentration-duration").textContent = duration.textContent;
     duration.hidden = !active;
+    // R209: amber for its last round, before it ends and not after.
+    for (const node of [duration, byId("effect-concentration-duration")]) node.classList.toggle("is-last-round", effectControls.lastRound({kind: "seconds", remaining: active?.remaining ?? 0}, state));
     actions.hidden = !active;
     if (!active) actions.open = false;
     manageTargets.hidden = !active?.trackedSpell;
@@ -159,6 +161,7 @@ const concentrationControls = (() => {
         status.textContent = "That casting resource is unavailable.";
         return false;
       }
+      turnNotes.acted(state);
       const result = proposal.focus ? start(state, proposal.focus) : "casting " + proposal.name;
       const roll = result ? spellRoll(proposal, method, pool) : "";
       if (result && proposal.hit) {
@@ -176,7 +179,7 @@ const concentrationControls = (() => {
           const mods = proposal.buff?.mods || (proposal.effect === "bless" ? {attackDie: 4, saveDie: 4} : null);
           const notes = proposal.effect === "bless" ? "+1d4 to attack rolls and saving throws."
             : proposal.effect === "moonbeam" ? ["At start of turn: Constitution save", proposal.dc ? "DC " + proposal.dc : "", roll || proposal.damage].filter(Boolean).join(" · ")
-            : proposal.buff?.condition ? effectControls.conditionNote(proposal.buff.condition, mods)
+            : proposal.buff?.condition ? effectControls.conditionNote(proposal.buff.condition, mods, proposal.name)
             : effectControls.describeMods(mods);
           active.trackedSpell = {kind: proposal.effect || "buff", limit, notes, source, ...(mods ? {mods} : {}),
             ...(proposal.buff?.condition ? {condition: proposal.buff.condition} : {})};
@@ -205,6 +208,7 @@ const concentrationControls = (() => {
         }
         const situational = proposal.advantageSelected ? "Advantage · " + proposal.advantage : "";
         previewEncounter.log(state, "cast", ["Cast " + proposal.name, proposal.attackTarget && "Target " + proposal.attackTarget, kind, roll, situational].filter(Boolean).join(" · "), source);
+        turnNotes.cast(state, {name: String(proposal.name), timing: proposal.timing, level: proposal.level, slot: method === "slot"});
         castName = String(proposal.name).slice(0, 80);
         combatTools.noteSpellAttack(state, proposal);
         temporary = /^Temporary HP: (.+)$/.exec(roll)?.[1] || "";

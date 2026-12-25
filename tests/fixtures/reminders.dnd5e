@@ -10,7 +10,7 @@
     <magic>
       <spellcasting name="Test Warden" ability="Charisma" attack="7" dc="15">
         <slots s1="4" s2="1" />
-        <spells><spell id="ID_TEST_SPELL_ABSORB" name="Absorb Elements" level="1" prepared="true" /><spell id="ID_TEST_SPELL_REBUKE" name="Hellish Rebuke" level="1" prepared="true" /><spell id="ID_TEST_SPELL_AGATHYS" name="Armor of Agathys" level="1" prepared="true" /><spell id="ID_TEST_SPELL_FOCUS" name="Held Thought" level="1" prepared="true" /></spells>
+        <spells><spell id="ID_TEST_SPELL_ABSORB" name="Absorb Elements" level="1" prepared="true" /><spell id="ID_TEST_SPELL_REBUKE" name="Hellish Rebuke" level="1" prepared="true" /><spell id="ID_TEST_SPELL_AGATHYS" name="Armor of Agathys" level="1" prepared="true" /><spell id="ID_TEST_SPELL_FOCUS" name="Held Thought" level="1" prepared="true" /><spell id="ID_TEST_SPELL_QUICK" name="Quick Word" level="1" prepared="true" /><spell id="ID_TEST_SPELL_SPARK" name="Spark Flick" level="0" prepared="true" /></spells>
       </spellcasting>
     </magic>
     <elements>

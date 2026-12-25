@@ -221,7 +221,7 @@ function initiativeWriter(request) {
           progress.effects.push({id: ++progress.sequence, name: condition ? effectControls.conditionName(condition) : offer.source, target: "owner",
             category: condition ? "condition" : "effect", kind: seconds ? "seconds" : "manual", remaining: seconds,
             ...(mods ? {mods} : {}), ...(condition ? {condition} : {}), ...(mark ? {mark} : {}), partyOffer: offer_id,
-            notes: (condition ? effectControls.conditionNote(condition, mods) + " · " + offer.source : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · "))
+            notes: (condition ? effectControls.conditionNote(condition, mods, mark ? "" : "greater") + " · " + offer.source : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · "))
               + (sender ? " · From " + sender.name : "")});
           previewEncounter.log(draft, "action", "Received " + offer.source + (sender ? " from " + sender.name : ""));
           return "applying " + offer.source;

@@ -32,6 +32,9 @@ const tableRules = (() => {
       {key: "remindHit", name: "What I can do when I'm hit", hint: "Reactions such as Uncanny Dodge or Absorb Elements, and damage I deal back."},
       {key: "remindDrop", name: "What keeps me up at 0 HP", hint: "Relentless Endurance, Death Ward and the like."},
       {key: "remindSaves", name: "What helps a saving throw", hint: "Danger Sense, War Caster, a paladin's aura and the like, on the save itself."},
+      {key: "remindNext", name: "A few lines while I'm up next", hint: "Last turn's attack, bonus actions, slots and what is about to end."},
+      {key: "remindOpen", name: "What is still open this turn", hint: "Beside End Turn, once you have marked something as used."},
+      {key: "remindSpells", name: "The limit on spells in one turn", hint: "A note on your other spells after you cast."},
       {key: "turnChime", name: "A soft chime when I'm up next and when my turn starts", off: true},
     ],
   };
