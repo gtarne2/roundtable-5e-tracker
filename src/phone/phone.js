@@ -256,8 +256,8 @@ function change(text, apply) {
   return {check, number};
 }
 const concentrationChecks = [];
-function takeDamage(amount, from) {
-  const result = change(from ? from + ": " + amount + " damage" : "Took " + amount + " damage", who => hurt(who, amount));
+function takeDamage(amount, from, hit) {
+  const result = change(hit ? hit + " for " + amount : from ? from + ": " + amount + " damage" : "Took " + amount + " damage", who => hurt(who, amount));
   if (result?.check) { concentrationChecks.push({id: uuid(), change: result.number, spell: result.check, dc: Math.max(10, Math.floor(amount / 2))}); render(); }
 }
 // The fight log hears about HP a player changes for themselves. It is only a record.
@@ -270,8 +270,9 @@ let settling = false;
 const AUTO = ["damage", "healing", "temporary_hp", "inspiration"];
 const member = id => view?.members?.find(m => m.member_id === id);
 const from = offer => {
-  const who = offer.sender === view.dm_id ? "the DM" : member(offer.sender)?.name;
-  return /^DM( damage)?$/.test(offer.source) ? "The DM" : offer.source + (who && who !== offer.source ? " from " + who : "");
+  // R169: the attacker, when the room knows it.
+  const who = offer.from || (offer.sender === view.dm_id ? "the DM" : member(offer.sender)?.name);
+  return /^DM( damage)?$/.test(offer.source) ? who[0].toUpperCase() + who.slice(1) : offer.source + (who && who !== offer.source ? " from " + who : "");
 };
 const incoming = () => (view?.offers || []).filter(o => o.recipient === view.self_id && ["pending", "claimed"].includes(o.status));
 async function accept(offer, apply) {
@@ -296,7 +297,7 @@ async function accept(offer, apply) {
 }
 function applyOffer(offer) {
   const {kind, amount} = offer.effect;
-  if (kind === "damage") takeDamage(amount, from(offer));
+  if (kind === "damage") takeDamage(amount, from(offer), offer.hit);
   else if (kind === "healing") change(from(offer) + ": healed " + amount, who => mend(who, amount));
   else if (kind === "temporary_hp") change(from(offer) + ": " + amount + " temporary HP", who => { who.temp = Math.max(who.temp, amount); });
   else if (kind === "inspiration") { update(who => who.inspiration = true); notice("The DM gives you Heroic Inspiration."); }

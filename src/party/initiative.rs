@@ -60,6 +60,16 @@ const GUEST_DEAD: &str = "Dead";
 const GUEST_STABLE: &str = "Stable";
 
 impl Enemy {
+    /// The one name this enemy goes by on every DM screen (R168): the players' name for it, or
+    /// the DM's own when it has none. `name` stays in the record for the edit form.
+    fn shown(&self) -> &str {
+        if self.alias.trim().is_empty() {
+            &self.name
+        } else {
+            &self.alias
+        }
+    }
+
     fn marked(&self, word: &str) -> bool {
         self.conditions
             .split([',', ';', '\n'])
@@ -849,6 +859,16 @@ pub enum Edit {
     },
 }
 
+/// Damage an area sends to a player's sheet.
+pub(super) struct AreaOffer {
+    pub member: Uuid,
+    pub amount: u32,
+    /// The spell, its damage type and the player's save, such as "Fireball (area, fire, saved)".
+    pub source: String,
+    /// Who it came from, when the player may know (R169).
+    pub from: Option<String>,
+}
+
 /// What `Fight::map_hp` asks the room to do.
 pub enum MapHp {
     Enemy(FightEdit),
@@ -1266,9 +1286,9 @@ impl Row {
         match &self.actor {
             Participant::Enemy(enemy) => {
                 row["name"] = json!(if dm {
-                    &enemy.name
+                    enemy.shown()
                 } else if enemy.revealed {
-                    &enemy.alias
+                    enemy.alias.as_str()
                 } else {
                     "DM turn"
                 });
@@ -1672,7 +1692,7 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
         },
         Participant::Enemy(enemy) => Named {
             id,
-            name: enemy.name.clone(),
+            name: enemy.shown().into(),
             alias: enemy.revealed.then(|| enemy.alias.clone()),
             enemy: true,
             member: None,
@@ -1694,6 +1714,34 @@ fn named(rows: &[Row], id: Uuid) -> Option<Named> {
             member: None,
         },
     })
+}
+
+/// A creature as a player's sheet speaks of it (R169): "Goblin 2", "the Giggling goblin", or
+/// "a hidden creature" while the DM keeps it hidden.
+fn spoken(rows: &[Row], id: Uuid) -> Option<String> {
+    Some(match &rows.iter().find(|r| r.id == id)?.actor {
+        Participant::Lair(_) => "the lair".into(),
+        Participant::Enemy(enemy) if enemy.guest.is_some() => enemy.name.clone(),
+        Participant::Enemy(enemy) if enemy.revealed => with_article(&enemy.alias),
+        Participant::Enemy(_) => "a hidden creature".into(),
+        Participant::Player { name, .. } | Participant::Companion { name, .. } => name.clone(),
+    })
+}
+
+/// "the" goes before a description such as "Giggling goblin". A name that ends in a number or
+/// a capitalised word may be someone's own name, so it stands alone.
+fn with_article(name: &str) -> String {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let described = words.len() > 1
+        && words[words.len() - 1].starts_with(char::is_lowercase)
+        && !words
+            .iter()
+            .any(|w| matches!(*w, "the" | "of" | "The" | "A" | "An"));
+    if described {
+        format!("the {name}")
+    } else {
+        name.into()
+    }
 }
 
 /// The row of a member's own character.
@@ -2003,7 +2051,7 @@ impl Fight {
         }
         let rows = &self.position.rows;
         let source_name = |id: Uuid| match rows.iter().find(|r| r.id == id).map(|r| &r.actor) {
-            Some(Participant::Enemy(enemy)) if dm => enemy.name.clone(),
+            Some(Participant::Enemy(enemy)) if dm => enemy.shown().into(),
             Some(Participant::Enemy(enemy)) if enemy.revealed => enemy.alias.clone(),
             Some(Participant::Enemy(_)) | None => "A hidden creature".into(),
             Some(Participant::Lair(lair)) if dm => lair.name.clone(),
@@ -2022,6 +2070,8 @@ impl Fight {
         // The DM follows the log live; players get the recap once the fight has ended.
         if dm || !self.running {
             let revealed = |id: Uuid| match rows.iter().find(|r| r.id == id).map(|r| &r.actor) {
+                // The DM reads a renamed enemy's earlier entries under its new name too (R168).
+                Some(Participant::Enemy(enemy)) if dm => Some(enemy.shown().into()),
                 Some(Participant::Enemy(enemy)) if enemy.revealed => Some(enemy.alias.clone()),
                 _ => None,
             };
@@ -2556,7 +2606,7 @@ impl Fight {
         id: Uuid,
         outcome: &str,
         amount: u32,
-    ) -> Result<Vec<(Uuid, u32, String)>, Rejection> {
+    ) -> Result<Vec<AreaOffer>, Rejection> {
         // Players answer at once, so only the encounter must match, not the revision.
         if self.id != cmd.encounter_id {
             return Err(Rejection::RevisionConflict);
@@ -2587,14 +2637,14 @@ impl Fight {
     }
 
     /// Record the DM's decision on a queued area and lower each enemy's HP. Returns the players
-    /// to send damage offers to, as (member, amount, offer source). The source names the spell,
+    /// to send damage offers to. An offer's source names the spell,
     /// its damage type and the player's save, such as "Fireball (area, fire, saved)".
     pub(super) fn apply_area(
         &mut self,
         cmd: &FightEdit,
         id: Uuid,
         results: &[AreaResult],
-    ) -> Result<(HpChange, Vec<(Uuid, u32, String)>), Rejection> {
+    ) -> Result<(HpChange, Vec<AreaOffer>), Rejection> {
         self.check_revision(cmd)?;
         let area = self
             .areas
@@ -2633,7 +2683,7 @@ impl Fight {
         &mut self,
         id: Uuid,
         results: &[AreaResult],
-    ) -> Result<(HpChange, Vec<(Uuid, u32, String)>), Rejection> {
+    ) -> Result<(HpChange, Vec<AreaOffer>), Rejection> {
         let area = self
             .areas
             .iter()
@@ -2670,12 +2720,18 @@ impl Fight {
             }
         };
         let mut offers = Vec::new();
-        let caster = if area.dm {
-            area.by.and_then(|row| named(&self.position.rows, row))
+        let cast_by = if area.dm {
+            area.by
         } else {
             player_row(&self.position.rows, area.member)
-                .and_then(|row| named(&self.position.rows, row))
         };
+        let caster = cast_by.and_then(|row| named(&self.position.rows, row));
+        // R169: "by" on the DM's own areas starts as whoever's turn it is, so another player is
+        // only blamed for an area their own sheet sent.
+        let from = caster
+            .as_ref()
+            .filter(|by| !area.dm || by.enemy)
+            .and_then(|by| spoken(&self.position.rows, by.id));
         let what = Some(area.spell.clone());
         let round = self.position.round;
         let mut change = HpChange::new(Uuid::new_v4(), what.clone());
@@ -2701,7 +2757,12 @@ impl Fight {
                     change.steps.extend(hp_step(result.row, &was, enemy, lost));
                 }
                 Participant::Player { member, .. } if result.amount > 0 => {
-                    offers.push((*member, result.amount, source(result.save.as_deref())));
+                    offers.push(AreaOffer {
+                        member: *member,
+                        amount: result.amount,
+                        source: source(result.save.as_deref()),
+                        from: from.clone().filter(|_| cast_by != Some(result.row)),
+                    });
                     lost = result.amount;
                 }
                 // Companions and zero damage are settled at the table.
@@ -2807,6 +2868,46 @@ impl Fight {
                 what,
             },
         );
+    }
+
+    /// What a recorded strike's damage says on the player's sheet (R169), before the amount:
+    /// "The Giggling goblin's Scimitar hits you". A hidden attacker keeps its weapon hidden too.
+    pub(super) fn strike_words(&self, action: Uuid, strike: Uuid) -> Option<String> {
+        let rows = &self.position.rows;
+        let (row, strike) = rows
+            .iter()
+            .find_map(|row| Some((row, row.actions.strike(action, strike)?.0)))?;
+        let mut who = spoken(rows, row.id)?;
+        if let Some(first) = who.get(..1) {
+            who.replace_range(..1, &first.to_uppercase());
+        }
+        let weapon = row
+            .foe()
+            .filter(|enemy| enemy.revealed)
+            .and_then(|enemy| row.actions.strike_name(enemy.template.as_deref(), strike));
+        Some(match weapon {
+            // "Claws hit you", "Bite hits you".
+            Some(weapon) if weapon.ends_with('s') && !weapon.ends_with("ss") => {
+                format!("{who}'s {weapon} hit you")
+            }
+            Some(weapon) => format!("{who}'s {weapon} hits you"),
+            None => format!("{who} hits you"),
+        })
+    }
+
+    /// Who damage the DM typed for a player came from (R169): the enemy or lair whose turn it
+    /// is, as in the fight log. Nobody on a player's turn, or while the enemy is hidden.
+    pub(super) fn typed_damage_from(&self, recipient: Uuid) -> Option<String> {
+        let rows = &self.position.rows;
+        let to = player_row(rows, recipient).filter(|_| self.running)?;
+        let by = turn_source(rows, self.position.current, to, false)?;
+        let row = rows.iter().find(|r| r.id == by.id)?;
+        let known = match &row.actor {
+            Participant::Enemy(enemy) => enemy.guest.is_none() && enemy.revealed,
+            Participant::Lair(lair) => self.lair_public(lair),
+            _ => false,
+        };
+        known.then(|| spoken(rows, by.id))?
     }
 
     /// Log healing a member offered another member, while the fight runs (R94). A player's
@@ -3823,7 +3924,7 @@ impl Fight {
                         match &enemy.template {
                             Some(template) => Lair::from_template(template, Some(*owner)),
                             None => Lair {
-                                name: lair_label(name_stem(&enemy.name).0),
+                                name: lair_label(name_stem(enemy.shown()).0),
                                 owner: Some(*owner),
                                 preamble: None,
                                 actions: vec![],

@@ -40,7 +40,7 @@ module.exports = async function encounterPortability({launch,pageFor,api,pkg}) {
   await edit(source,{kind:"start"});
   await edit(source,{kind:"next"});
   const before = (await state(source)).combat;
-  const ogre = before.rows.find(row => row.name === "Glass Ogre");
+  const ogre = before.rows.find(row => row.name === "Big shape");
   assert.equal(before.current,ogre.id);
 
   // Export through the dashboard button. The file carries no member identity.

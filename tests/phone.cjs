@@ -184,7 +184,7 @@ async function main() {
   const row = async name => (await dm.state()).combat.rows.find(r => r.name === name).id;
   const room_id = (await dm.state()).room_id;
   await dm.api("row_hp", {room_id, row: await row("Mira"), healing: false, amount: 24});
-  await mira.getByText("The DM: 24 damage.").waitFor();
+  await mira.getByText("Goblin boss: 24 damage.").waitFor();
   await mira.getByText("Constitution save, DC 12.").waitFor();
   await shot(mira, "7-hit");
   await until("HP after damage", async () => (await vitals("Mira")).current_hp === 12);

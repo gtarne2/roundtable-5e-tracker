@@ -31,9 +31,9 @@ function setupDmInitiative(request, refresh) {
     if (owed.size) status.textContent = [...owed].map(([name, amount]) => "Tell " + name + ": " + amount + " damage.").join(" ");
   };
   const benched = () => room?.combat?.guests || [];
-  // Enemies go by the alias players know them by. The monster type follows in small text when
+  // Enemies go by the name players know them by; the room sends it as the row's name (R168). The monster type follows in small text when
   // the alias doesn't already say it.
-  const shownName = row => row.enemy?.alias || row.name;
+  const shownName = row => row.name;
   const typeName = row => {
     const enemy = row.enemy;
     if (!enemy) return "";
@@ -843,7 +843,7 @@ function setupDmInitiative(request, refresh) {
     head.append(make("h3", lair.name));
     head.append(make("span", "Initiative 20 · after ties", "dm-badge"));
     card.append(head);
-    if (lairSkipped(row)) card.append(make("p", (lairOwner(row).enemy.name || "Its creature") + " is down, so Next Turn skips the lair.", "dm-enemy-notes"));
+    if (lairSkipped(row)) card.append(make("p", (lairOwner(row).name || "Its creature") + " is down, so Next Turn skips the lair.", "dm-enemy-notes"));
     if (lair.preamble) card.append(make("p", lair.preamble, "dm-enemy-notes dm-lair-preamble"));
     const now = lairPick(row, board.round), last = lairPick(row, board.round - 1);
     const pick = action => change({kind:"lair_action", id:row.id, action});
@@ -1783,7 +1783,7 @@ function setupDmInitiative(request, refresh) {
       const guests = rows.filter(r => r.actor?.enemy?.guest).length;
       const spots = rows.filter(r => r.spot).length;
       const current = rows.find(r => r.id === encounter.current);
-      const currentName = current && (current.actor.enemy?.name ?? current.actor.name);
+      const currentName = current && (current.actor.enemy ? current.actor.enemy.alias || current.actor.enemy.name : current.actor.name);
       el("dm-encounter-import-summary").textContent = [
         enemies + (enemies === 1 ? " enemy" : " enemies"), (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players"),
         spots ? spots + (spots === 1 ? " map position" : " map positions") : "",
@@ -2413,7 +2413,7 @@ function setupDmInitiative(request, refresh) {
       item.setAttribute("aria-label", saved.name);
       const counts = new Map();
       for (const e of saved.enemies) {
-        const kind = e.template?.monster?.name || e.name;
+        const kind = e.template?.monster?.name || e.alias || e.name;
         counts.set(kind, (counts.get(kind) || 0) + 1);
       }
       const what = [...counts].map(([kind, n]) => kind + (n > 1 ? " × " + n : "")).join(", ") || "No enemies";
