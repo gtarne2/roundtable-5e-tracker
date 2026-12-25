@@ -371,6 +371,7 @@ impl Practice {
                 join_id: Uuid::new_v4(),
                 invites_open: false,
                 phone_code: None,
+                tv_port: None,
             })?;
             // A hero's answers are given under this lock, so none is cut off half way.
             self.run.lock().await.handed_over = true;
