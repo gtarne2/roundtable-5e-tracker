@@ -817,10 +817,12 @@ const concentrationControls = (() => {
 
   rules.options[0].textContent = "Automatic (" + previewEncounter.ownRules + ")";
   rules.addEventListener("change", () => {
+    // A redraw while another save runs puts the old choice back in the box, so read it first.
+    const edition = rules.value;
     previewEncounter.transact((state) => {
       const focus = state.focus;
-      focus.edition = rules.value;
-      focus.rules = rules.value || previewEncounter.ownRules;
+      focus.edition = edition;
+      focus.rules = edition || previewEncounter.ownRules;
       return "choosing the " + focus.rules + " rules";
     });
   });
