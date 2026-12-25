@@ -4,7 +4,7 @@
 // (launcher/dm-dashboard.js): the current one is whichever the switches match, otherwise Custom.
 const sheetSettings = (() => {
   const KEY = "aurora-sheet-settings-v1";
-  const DEFAULTS = {trackActions: true, trackActionsSolo: false, autoRollArea: false, concentrationReminder: true, autoAcceptOffers: true, rollDeathSaves: false, rollConcentration: false, turnChime: false};
+  const DEFAULTS = {trackActions: true, trackActionsSolo: false, autoRollArea: false, concentrationReminder: true, autoAcceptOffers: true, rollDeathSaves: false, rollConcentration: false, turnChime: false, sendHits: false};
   let values = {...DEFAULTS};
   try { Object.assign(values, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
   // UX rework A: damage from the DM and healing from the party apply by themselves (Undo stays

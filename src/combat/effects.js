@@ -251,6 +251,15 @@ const effectControls = (() => {
       remaining: 1, clockLimit: 6, shield: true, mods: {ac: 5}, source, notes: "+5 AC, including against the triggering attack. Check whether the hit still lands before recording damage."});
   }
 
+  // R172: Dodge lasts until your next turn starts. As a condition it reaches the DM too.
+  function recordDodge(state, notes) {
+    const progress = state.progress ||= previewEncounter.emptyProgress();
+    const effects = progress.effects ||= [];
+    if (effects.some((effect) => active(effect) && effect.name === "Dodging" && effect.target === "owner")) return;
+    effects.push({id: ++progress.sequence, name: "Dodging", target: "owner", category: "condition", kind: "start", anchor: "owner",
+      remaining: 1, clockLimit: 6, notes});
+  }
+
   function boundary(state, phase, current) {
     const reminders = [];
     for (const effect of entries(state)) {
@@ -623,6 +632,6 @@ const effectControls = (() => {
   document.addEventListener("preview-encounter-undo", () => { feedback.textContent = ""; });
   render();
   return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
-    view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, applyBuff, cleanMods, describeMods, modsFor,
+    view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, recordDodge, applyBuff, cleanMods, describeMods, modsFor,
     chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

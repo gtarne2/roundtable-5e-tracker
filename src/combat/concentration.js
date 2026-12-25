@@ -205,6 +205,7 @@ const concentrationControls = (() => {
         const situational = proposal.advantageSelected ? "Advantage · " + proposal.advantage : "";
         previewEncounter.log(state, "cast", ["Cast " + proposal.name, proposal.attackTarget && "Target " + proposal.attackTarget, kind, roll, situational].filter(Boolean).join(" · "), source);
         castName = String(proposal.name).slice(0, 80);
+        combatTools.noteSpellAttack(state, proposal);
         temporary = /^Temporary HP: (.+)$/.exec(roll)?.[1] || "";
       }
       if (result && proposal.map) {
@@ -583,6 +584,9 @@ const concentrationControls = (() => {
       targetCounts: tools.dataset.targetCounts?.split(",").map(Number) || [],
       advantage: tools.dataset.conditionalAdvantage, dc: tools.dataset.saveDc, damage: tools.dataset.baseDamage,
       damageType: tools.dataset.damageType, upcasts: tools.hasAttribute("data-upcasts-damage"), extraDamage: tools.dataset.extraDamage, spellSave: tools.dataset.spellSave, colour: tools.dataset.spellColour,
+      // Magic Missile never misses, so it has no attack roll to go by.
+      attack: Boolean(tools.dataset.baseAttack) || /^magic missile$/i.test(spellName(row)), origin: combatTools.originOf(control),
+      manyHits: /attack(?: roll)? for each|separate attack|one creature or several/i.test(row.querySelector(".description")?.textContent || ""),
       look: tools.dataset.spellLook, buff: readBuff(tools.dataset.spellBuff), summon: readSummon(tools.dataset.spellSummon)};
     const aim = window.roundtableScenes?.aimFor(control);
     if (aim && tools.dataset.baseAttack) proposal.attackTarget = aim.name;

@@ -968,6 +968,7 @@ async function runPlayer() {
         damageOwner:(state,amount)=>state.progress.hp={current:21-amount,changed:true},resources:()=>[{key:"Rage",name:"Rage",capacity:2},{key:"Spell slot:1",name:"Level 1 slots",capacity:4}],
         spendResource:(state,key)=>++state.progress.used[key]<=4};
       const deathSaves = {damaged:()=>""};
+      const combatTools = {originOf:()=>null,noteSpellAttack:()=>{},noteHitSpell:()=>{}};
       const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
       const sheetSettings = {get:key=>key==="trackActions"};
       const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),hiddenEnemies:()=>false,mapLinked:()=>true,logCast:async()=>{},logHp:()=>{}}};

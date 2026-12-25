@@ -1880,7 +1880,12 @@ function setupDmInitiative(request, refresh) {
     return monsterAssist.defense(row.enemy?.template?.monster.stats.defenses, type, {magical: !area.nonmagical});
   }
   function defenseNote(row, area) {
-    return areaParts(area).map(part => defense(row, area, part.type).note).filter(Boolean).join(", ");
+    return areaParts(area).map(part => {
+      const met = defense(row, area, part.type);
+      // R171: a player's weapon hit doesn't say whether the weapon is magical, so the DM is told.
+      const plain = !area.dm && !area.save && met.qualified ? monsterAssist.defense(row.enemy?.template?.monster.stats.defenses, part.type, {magical: false}).note : "";
+      return plain && plain !== met.note ? plain + " unless magical" : met.note;
+    }).filter(Boolean).join(", ");
   }
   function areaAmount(area, row, outcome) {
     if (outcome === "table") return 0;
@@ -1917,6 +1922,8 @@ function setupDmInitiative(request, refresh) {
       for (const label of ["Target", "Save", "Outcome", "Damage"]) head.append(make("th", label));
       table.append(head);
       const inputs = [];
+      // R171: a player's own hit on one creature is a sentence and a number, not a table of saves.
+      const hit = !area.dm && !area.save && !area.settled?.length && area.targets.length === 1 && areaExtra.get(area.id) === undefined;
       // Four wolves read as Wolf 1 to Wolf 4, in initiative order.
       const extra = areaExtra.get(area.id) || new Set();
       const named = board.rows.filter(r => area.targets.includes(r.id) || extra.has(r.id) || area.settled?.some(done => done.row === r.id));
@@ -1982,14 +1989,19 @@ function setupDmInitiative(request, refresh) {
         tr.append(damage);
         table.append(tr);
         inputs.push({row: target, choice, amount, theirs, name: label.get(target)});
+        if (hit) {
+          const line = box.querySelector(".dm-area-head");
+          line.textContent = caster + "'s " + area.spell + " hits " + label.get(target) + " for " + damageText + (note ? ". " + title(note) + "." : ".");
+          box.dataset.hit = "";
+        }
       }
-      box.append(table);
+      if (!hit) box.append(table);
       // Hidden enemies the caster could not pick. Ones the map shows inside come first; none is
       // added until the DM ticks it.
       const inside = insideOf(area);
       const hidden = board.rows.filter(r => r.enemy && !r.enemy.revealed && !area.targets.includes(r.id) && !area.settled?.some(done => done.row === r.id))
         .sort((a, b) => Number(inside.has(b.id)) - Number(inside.has(a.id)));
-      if (hidden.length) {
+      if (hidden.length && !hit) {
         const pick = make("details", null, "dm-area-hidden");
         if (extra.size || hidden.some(r => inside.has(r.id))) pick.open = true;
         pick.append(make("summary", "Hidden creatures in it?" + (inside.size && hidden.some(r => inside.has(r.id)) ? " (" + hidden.filter(r => inside.has(r.id)).length + " inside on the map)" : "")));
@@ -2053,6 +2065,7 @@ function setupDmInitiative(request, refresh) {
         };
         actions.append(all);
       }
+      if (hit && inputs.length) actions.append(inputs[0].amount);
       actions.append(apply, dismiss);
       box.append(actions);
       return box;

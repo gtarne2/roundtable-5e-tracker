@@ -32,6 +32,7 @@ const partyInitiative = (() => {
     Object.assign(progress, progress.partyClock.solo);
     delete progress.partyClock;
     delete progress.lastAttack;
+    delete progress.lastSpellAttack;
     return true;
   }
   // Keep only fields the clock changed. The owner can repair a mistaken
@@ -618,6 +619,7 @@ const partyInitiative = (() => {
     lastTemplates = templates;
     lastAreas = state.combat?.areas || [];
     renderTemplates();
+    combatTools.renderHit();
   }
   // Who is inside each template (O4): the DM's map suggests rows, and the caster confirms or
   // edits the list. Choices stay on this sheet until confirmed.
@@ -682,7 +684,7 @@ const partyInitiative = (() => {
     const rows = (board()?.rows || []).filter(row => row.score !== null || row.key === "owner");
     for (const id of picks.keys()) if (!templates.some(t => t.id === id)) picks.delete(id);
     const NIL = "00000000-0000-0000-0000-000000000000";
-    const direct = lastAreas.filter(area => area.template === NIL && !cleared(area)).slice(-3);
+    const direct = lastAreas.filter(area => area.template === NIL && area.save && !cleared(area)).slice(-3);
     const signature = JSON.stringify([templates, direct.map(area => area.id), lastAreas, rows.map(r => [r.id, rowName(r)]),
       [...picks].map(([id, p]) => [id, p.key, p.edited, [...p.chosen], p.rolled])]);
     if (host.dataset.signature === signature) return;
@@ -694,7 +696,8 @@ const partyInitiative = (() => {
       const again = [...host.querySelectorAll("[aria-label]")].find(node => node.getAttribute("aria-label") === focusLabel);
       again?.focus();
     });
-    // Save spells sent from the cast dialog have no template. Show the latest three.
+    // Save spells sent from the cast dialog have no template. Show the latest three. A hit (R171)
+    // has no save and says what became of it beside its Attack button.
     const names = new Map(rows.map(row => [row.id, rowName(row)]));
     host.hidden = !templates.length && !direct.length;
     const sends = direct.map(area => {
@@ -892,6 +895,11 @@ const partyInitiative = (() => {
         const member = Array.isArray(row.shared) && partyActions.members().find(m => m.member_id === row.member_id);
         return {id:row.id, key:member ? partyActions.memberKey(member) : row.key, name:row.name, enemy:isEnemy(row)};
       }),
+    // R171: who a hit can land on, once the fight is running.
+    foes: () => (board()?.joined && board().running ? board().rows : [])
+      .filter(row => isEnemy(row) && row.score !== null && !row.lair_turn && !row.guest && !row.down)
+      .map((row, _, all) => ({id:row.id, name:row.name + (all.filter(other => other.name === row.name).length > 1 ? " (" + row.score + ")" : "")})),
+    sent: id => lastAreas.find(area => area.id === id),
     // Unrevealed enemies reach this sheet as rows with no score.
     hiddenEnemies: () => (board()?.rows || []).some(row => row.score === null && !row.lair_turn && isEnemy(row)),
     place: template => templateEdit({kind:"place_template", template}),
