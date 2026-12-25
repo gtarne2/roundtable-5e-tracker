@@ -307,7 +307,7 @@ const combatTools = (() => {
     if (area?.results) {
       const result = area.results.find((entry) => entry.row === sent.target);
       sent.done = result?.save === "table" ? "The DM is settling " + sent.foe + " at the table." : sent.foe + " took " + (result?.amount ?? 0) + ".";
-    }
+    } else if (area) sent.done = ""; // The DM's Undo put it back in their queue (R173).
     sent.seen ||= Boolean(area);
     return sent.done || (sent.seen && !area ? "The DM set this damage aside." : "Sent " + sent.amount + " to the DM for " + sent.foe + ".");
   }

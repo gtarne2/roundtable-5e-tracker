@@ -110,6 +110,17 @@ async function main() {
   await said("Ogre took 9.");
   assert.ok((await state()).combat.log.some(entry => JSON.stringify(entry).includes("Fire Bolt")), "the fight log has it");
 
+  // R173: the DM's Undo takes it back too, and the hit returns to be applied or dismissed.
+  await dm.bringToFront();
+  await dm.locator("#dm-hp-undo").getByText("Undo 9 damage to Ogre", {exact: true}).click();
+  await until("The Ogre has its HP back", async () => (await enemy("Ogre")).hp === 68);
+  assert.ok(!(await state()).combat.log.some(entry => entry.kind === "damage"), "the fight log forgets it");
+  await said("Sent 9 to the DM for Ogre.");
+  await hit.getByRole("button", {name: "Apply", exact: true}).click();
+  await until("The Ogre is hurt again", async () => (await enemy("Ogre")).hp === 59);
+  await said("Ogre took 9.");
+  await sheet.bringToFront();
+
   // Undoing the spell takes the box away; the next one starts empty and remembers the target.
   await undo(all);
   assert.equal(await box.count(), 0);

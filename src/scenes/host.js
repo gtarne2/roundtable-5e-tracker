@@ -63,7 +63,15 @@ window.roundtableScenes = (() => {
     const choice = group.querySelector("select");
     choice.add(new Option("Classic", ""));
     for (const scene of registry) choice.add(new Option(scene.name, scene.id));
-    try { choice.value = localStorage.getItem(key) || ""; } catch {}
+    try {
+      // R174: Potion Archway (original) is gone. Whoever chose it gets Potion Archway, with the
+      // settings they left there unless Potion Archway already has its own.
+      const gone = key + "-potion-archway-original", kept = localStorage.getItem(gone);
+      if (localStorage.getItem(key) === "potion-archway-original") localStorage.setItem(key, "potion-archway");
+      if (kept && !localStorage.getItem(key + "-potion-archway")) localStorage.setItem(key + "-potion-archway", kept);
+      localStorage.removeItem(gone);
+      choice.value = localStorage.getItem(key) || "";
+    } catch {}
     if (choice.selectedIndex < 0) choice.selectedIndex = 0;
     const shortcut = document.createElement("button");
     shortcut.type = "button";

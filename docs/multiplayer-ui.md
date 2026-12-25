@@ -6,7 +6,7 @@ Start with the [current handoff](handoff.md#product-baseline). Use this map for 
 
 | Surface | Open it | Start in these files |
 | --- | --- | --- |
-| Windows host, join and resume | Launcher → **Party…** | [TrackerLauncher.cs](../launcher/TrackerLauncher.cs) opens the native picker in [PartySession.cs](../launcher/PartySession.cs). The helper dispatch and transport live in [party_runtime](../src/bin/party_runtime/). |
+| Windows host, join and resume | Launcher → **Host as DM**, **Join a party** and the smaller buttons under them | [TrackerLauncher.cs](../launcher/TrackerLauncher.cs) opens the native picker in [PartySession.cs](../launcher/PartySession.cs). The helper dispatch and transport live in [party_runtime](../src/bin/party_runtime/). |
 | DM dashboard | **Host as DM** or **Resume DM room** | [DM markup](../launcher/dm-dashboard.html), [styles](../launcher/dm-dashboard.css), and [overview and inspector](../launcher/dm-dashboard.js). The dashboard opens without an Aurora save. |
 | Private DM combat scene | Dashboard → **Settings → Combat scene → Wishing Pool → Open scene** | [Scene host](../src/scenes/host.js), [private projection and edits](../launcher/dm-initiative.js), [Wishing Pool](../src/scenes/wishing-pool.js). Click a lantern to target, its name to inspect or the round flower for the order. **Actions** opens the monster controls. **Classic** pauses the scene and returns to the dashboard. |
 | Joined player combat scene | Sheet → **Settings → Combat scene → Wishing Pool → Open scene** | [Player adapter](../src/scenes/player.js), [private actions](../src/scenes/actions.js). Select a visible target, press **A** for actions or **H** for personal activity. Use **Table updates** to answer the DM. **Combat sheet** returns to the full sheet. |

@@ -31,9 +31,9 @@ function setupDmInitiative(request, refresh) {
     if (owed.size) status.textContent = [...owed].map(([name, amount]) => "Tell " + name + ": " + amount + " damage.").join(" ");
   };
   const benched = () => room?.combat?.guests || [];
-  // Enemies go by the alias players know them by. The monster type follows in small text when
+  // Enemies go by the name players know them by; the room sends it as the row's name (R168). The monster type follows in small text when
   // the alias doesn't already say it.
-  const shownName = row => row.enemy?.alias || row.name;
+  const shownName = row => row.name;
   const typeName = row => {
     const enemy = row.enemy;
     if (!enemy) return "";
@@ -843,7 +843,7 @@ function setupDmInitiative(request, refresh) {
     head.append(make("h3", lair.name));
     head.append(make("span", "Initiative 20 · after ties", "dm-badge"));
     card.append(head);
-    if (lairSkipped(row)) card.append(make("p", (lairOwner(row).enemy.name || "Its creature") + " is down, so Next Turn skips the lair.", "dm-enemy-notes"));
+    if (lairSkipped(row)) card.append(make("p", (lairOwner(row).name || "Its creature") + " is down, so Next Turn skips the lair.", "dm-enemy-notes"));
     if (lair.preamble) card.append(make("p", lair.preamble, "dm-enemy-notes dm-lair-preamble"));
     const now = lairPick(row, board.round), last = lairPick(row, board.round - 1);
     const pick = action => change({kind:"lair_action", id:row.id, action});
@@ -1030,6 +1030,63 @@ function setupDmInitiative(request, refresh) {
     box.append(amount, actions, typed, hint);
     return box;
   }
+  // R173: Undo for the DM's latest HP change, whoever it reached and wherever it was made: a
+  // card, the turn list, Damage several, an area spell, a monster's attack or the map.
+  const undoHp = el("dm-hp-undo");
+  function hpUndoText(last) {
+    const rows = last.rows.map(step => ({name:shownName(room.combat.rows.find(r => r.id === step.row) || {name:"?"}), ...step}));
+    const sent = last.sent.map(part => ({name:room.members?.find(m => m.member_id === part.member_id)?.name || "a player", ...part}));
+    const count = rows.length + sent.length;
+    const back = [...rows.map(step => step.told != null ? "tell " + step.name + " to take back " + step.told + " damage"
+      : step.name + " goes back to " + (step.from == null ? "no HP" : step.from + " HP")),
+      ...sent.map(part => part.name + "'s sheet takes back " + part.amount + (part.healing ? " healing" : " damage"))];
+    let label;
+    if (count > 1) label = "Undo " + (last.what || "damage") + " on " + count + " creatures";
+    else if (sent.length) label = "Undo " + sent[0].amount + (sent[0].healing ? " healing on " : " damage to ") + sent[0].name;
+    else {
+      const {name, from, to, told} = rows[0];
+      label = told != null ? "Undo " + told + " damage to " + name : from == null || to == null ? "Undo the HP set for " + name
+        : "Undo " + Math.abs(from - to) + (to < from ? " damage to " : " healing on ") + name;
+    }
+    return {label, back:back.join(", ")};
+  }
+  function renderHpUndo() {
+    const last = room?.combat?.hp_undo;
+    undoHp.hidden = !last;
+    undoHp.disabled = busy;
+    if (!last) return;
+    const {label, back} = hpUndoText(last);
+    undoHp.textContent = label;
+    undoHp.title = back.charAt(0).toUpperCase() + back.slice(1) + ".";
+  }
+  undoHp.onclick = async event => {
+    const last = room?.combat?.hp_undo;
+    // The second click of a double click would land on the change before this one.
+    if (!last || busy || event.detail > 1) return;
+    const {back} = hpUndoText(last);
+    const area = last.area && room.combat.areas?.find(a => a.id === last.area);
+    // An area with choices to make is back in the queue: keep what the DM chose for each row.
+    const settled = area ? [...area.results || [], ...area.settled || []] : [];
+    if (!await change({kind:"undo_hp", id:last.id})) return;
+    const reopened = room.combat.areas?.find(a => a.id === area?.id && !a.results);
+    if (reopened) {
+      for (const {row, amount, save} of settled) {
+        if (reopened.settled?.some(done => done.row === row)) continue;
+        areaChoices.set(reopened.id + "/" + row, {outcome:save || "failed", amount});
+        // A hidden creature the DM had added is ticked again.
+        if (!reopened.targets.includes(row)) areaExtra.set(reopened.id, (areaExtra.get(reopened.id) || new Set()).add(row));
+      }
+      areasKey = null;
+      renderAreas();
+    }
+    for (const {row, from, to} of last.rows) forgetDamage(last.id, row, to < from ? from - to : 0);
+    for (const {member_id, amount, healing} of last.sent) if (!healing) {
+      const row = room.combat.rows.find(r => r.damage_recipient === member_id);
+      if (row) forgetDamage(last.id, row.id, amount);
+    }
+    hitsBefore.delete(last.id);
+    status.textContent = "Undone" + (last.rows.length + last.sent.length > 1 ? " for " + (last.rows.length + last.sent.length) + " creatures" : ": " + back) + "." + (reopened ? " " + reopened.spell + " is waiting to be resolved again." : last.strike ? " You can enter that attack's damage again." : "");
+  };
   // UX rework A: damage or healing for a player straight from their card. It reaches their
   // sheet like damage from the Owlbear token menu (R95), credited to whoever's turn it is.
   let playerNote = {row:null, text:""};
@@ -1271,6 +1328,7 @@ function setupDmInitiative(request, refresh) {
     for (const button of saveForm.querySelectorAll("button"))
       button.disabled = busy || (button.value === "prepared" && !enemies.length);
     renderEnemyCard(row);
+    renderHpUndo();
     renderTurns();
     renderReminders();
     scene?.update(!panel.hidden);
@@ -1725,7 +1783,7 @@ function setupDmInitiative(request, refresh) {
       const guests = rows.filter(r => r.actor?.enemy?.guest).length;
       const spots = rows.filter(r => r.spot).length;
       const current = rows.find(r => r.id === encounter.current);
-      const currentName = current && (current.actor.enemy?.name ?? current.actor.name);
+      const currentName = current && (current.actor.enemy ? current.actor.enemy.alias || current.actor.enemy.name : current.actor.name);
       el("dm-encounter-import-summary").textContent = [
         enemies + (enemies === 1 ? " enemy" : " enemies"), (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players"),
         spots ? spots + (spots === 1 ? " map position" : " map positions") : "",
@@ -1975,7 +2033,9 @@ function setupDmInitiative(request, refresh) {
           areaDamaged(area, results);
           tellGuests(results);
           areaExtra.delete(area.id);
-          for (const {row, choice} of inputs) if (choice.outcome !== "wait") { areaChoices.delete(area.id + "/" + row); delete areaRolls[area.id + "/" + row]; }
+          for (const {row, choice} of inputs) if (choice.outcome !== "wait") areaChoices.delete(area.id + "/" + row);
+          // The rolls stay with the area in case the DM undoes it (R173), and go when it does.
+          for (const key of Object.keys(areaRolls)) if (!room.combat.areas?.some(a => key.startsWith(a.id + "/"))) delete areaRolls[key];
           try { localStorage.setItem(AREA_ROLLS, JSON.stringify(areaRolls)); } catch {}
         }
       };
@@ -2050,7 +2110,7 @@ function setupDmInitiative(request, refresh) {
         roll = "Rolled " + die + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total
           + (total >= dc ? ". Concentration holds." : ". Concentration breaks.");
       }
-      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), guest: Boolean(row.guest), focus, turn,
+      checks.push({id: crypto.randomUUID(), row: row.id, enemy: Boolean(row.enemy), guest: Boolean(row.guest), focus, turn, damage,
         text: name + " took " + damage + " damage while " + focus + ".", dc, roll});
     }
     for (const id of [...lastHp.keys()]) if (!seen.has(id)) lastHp.delete(id);
@@ -2104,7 +2164,22 @@ function setupDmInitiative(request, refresh) {
     try { localStorage.setItem(REMINDERS, JSON.stringify(reminders)); } catch {}
   }
   // Damage types an enemy took since its last turn, for "if the troll takes acid or fire damage".
+  // `hitsBefore` holds what each undoable change (R173) found there.
+  const hitsBefore = new Map();
+  function forgetDamage(change, id, amount) {
+    const hits = hitsBefore.get(change)?.[id];
+    if (hits) { reminders.hits[id] = hits; keepReminders(); }
+    const check = checks.findLast(check => check.row === id && check.damage === amount);
+    if (check) { checks.splice(checks.indexOf(check), 1); renderChecks(); }
+  }
   function tookDamage(id, types) {
+    const change = room?.combat?.hp_undo?.id;
+    if (change) {
+      const found = hitsBefore.get(change) || {};
+      found[id] ||= reminders.hits[id] || [];
+      hitsBefore.set(change, found);
+      if (hitsBefore.size > 20) hitsBefore.delete(hitsBefore.keys().next().value);
+    }
     reminders.hits[id] = [...new Set([...(reminders.hits[id] || []), ...types.filter(Boolean)])];
     keepReminders();
   }
@@ -2351,7 +2426,7 @@ function setupDmInitiative(request, refresh) {
       item.setAttribute("aria-label", saved.name);
       const counts = new Map();
       for (const e of saved.enemies) {
-        const kind = e.template?.monster?.name || e.name;
+        const kind = e.template?.monster?.name || e.alias || e.name;
         counts.set(kind, (counts.get(kind) || 0) + 1);
       }
       const what = [...counts].map(([kind, n]) => kind + (n > 1 ? " × " + n : "")).join(", ") || "No enemies";

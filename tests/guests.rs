@@ -453,6 +453,37 @@ fn damage_the_dm_records_reaches_a_guest() {
             {"row":sam,"amount":6,"save":"failed"},{"row":kit,"amount":6,"save":"failed"}]}),
     );
     assert_eq!(row(&view(&t.service, t.room, HOST), &sam)["enemy"]["hp"], 7);
+    // R173: taking the damage back opens each strike again, also for a guest who keeps their
+    // own HP and was only told the number.
+    let undo = |t: &mut Table| {
+        let last = view(&t.service, t.room, HOST)["hp_undo"].clone();
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind":"undo_hp","id":last["id"]}),
+        );
+        last
+    };
+    undo(&mut t);
+    let told = undo(&mut t);
+    assert_eq!(told["rows"][0]["row"], kit);
+    assert_eq!(told["rows"][0]["told"], 7);
+    undo(&mut t);
+    let board = view(&t.service, t.room, HOST);
+    assert_eq!(row(&board, &sam)["enemy"]["hp"], 20);
+    assert_eq!((&board["damage"], &board["log"]), (&json!({}), &json!([])));
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"finalize_damage","action_id":action,"strike_id":strikes[0],
+            "decision":{"kind":"final","amount":2}}),
+    );
+    assert_eq!(
+        row(&view(&t.service, t.room, HOST), &sam)["enemy"]["hp"],
+        18
+    );
 }
 
 #[test]

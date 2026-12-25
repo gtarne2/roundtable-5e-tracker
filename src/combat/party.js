@@ -238,10 +238,10 @@ function initiativeWriter(request) {
         return label.toLowerCase();
       });
       if (saved !== "durable") throw new Error("Could not save the offer in browser storage. Try again.");
-      const entry = previewEncounter.undoEntry()?.id;
-      if (entry !== before) {
-        appliedBy.set(offer_id, entry);
-        try { localStorage.setItem(APPLIED_BY, JSON.stringify([...appliedBy].slice(-50))); } catch {}
+      const entry = previewEncounter.undoEntry();
+      if (entry && entry.id !== before) {
+        appliedBy.set(offer_id, {entry: entry.id, hp: entry.hp});
+        try { localStorage.setItem(APPLIED_BY, JSON.stringify([...appliedBy].slice(-50).map(([offer, by]) => [offer, by.entry, by.hp]))); } catch {}
       }
       return true;
     }, true);
@@ -262,22 +262,68 @@ function initiativeWriter(request) {
   const autoFailed = new Set();
   let showEarlier = false;
   let railKey;
-  // Offer ID to the history entry that applied it, so a take-back can offer that exact Undo.
+  // Offer ID to the history entry that applied it and the HP it moved, so a take-back can use
+  // that exact Undo, or give the HP back when more has happened since.
   const APPLIED_BY = "aurora-party-applied-by";
   const appliedBy = new Map();
-  try { for (const [offer, entry] of JSON.parse(localStorage.getItem(APPLIED_BY) || "[]")) appliedBy.set(offer, entry); } catch {}
+  try { for (const [offer, entry, hp] of JSON.parse(localStorage.getItem(APPLIED_BY) || "[]")) appliedBy.set(offer, {entry, hp}); } catch {}
   const TAKEN_BACK = "aurora-party-taken-back";
   let takenBack = [];
-  try { takenBack = JSON.parse(localStorage.getItem(TAKEN_BACK) || "[]"); } catch {}
+  // Another tab of this sheet may have added to it.
+  function readTakenBack() {
+    try { takenBack = JSON.parse(localStorage.getItem(TAKEN_BACK) || "[]"); } catch {}
+  }
+  readTakenBack();
   function markTakenBack(offerId) {
+    readTakenBack();
     takenBack = [...takenBack.filter(id => id !== offerId), offerId].slice(-50);
     try { localStorage.setItem(TAKEN_BACK, JSON.stringify(takenBack)); } catch {}
     railKey = null;
   }
   // Undoing an applied offer from anywhere (HP card, header) already takes it back.
   document.addEventListener("preview-encounter-undo", event => {
-    for (const [offer, entry] of appliedBy) if (entry === event.detail) markTakenBack(offer);
+    for (const [offer, by] of appliedBy) if (by.entry === event.detail) markTakenBack(offer);
   });
+  // R173: the DM undid damage or healing this sheet took by itself, so it goes back by itself.
+  // If it is still the sheet's latest change that is its own Undo, concentration and all;
+  // otherwise only the HP moves back. Healing that would leave the character at 0 HP asks.
+  const backFailed = new Set();
+  function hpGivenBack(hp, moved) {
+    if (!hp || !moved?.from || !moved.to) return null;
+    const current = Math.max(0, Math.min(hp.max ?? 0xffffffff, hp.current + moved.from.current - moved.to.current));
+    // Temporary HP doesn't stack, so what was absorbed returns only if nothing touched it since.
+    const temporary = (hp.temporary || 0) === moved.to.temporary ? moved.from.temporary : hp.temporary || 0;
+    return current === 0 && hp.current > 0 ? null : {...hp, current, temporary};
+  }
+  function returnsItself(offer, state) {
+    const by = appliedBy.get(offer.offer_id);
+    return Boolean(by) && offer.sender === state.dm_id && sheetSettings.get("autoAcceptOffers") && !backFailed.has(offer.offer_id)
+      && (previewEncounter.undoEntry()?.id === by.entry || Boolean(hpGivenBack(encounterTracker.hp(previewEncounter.current()), by.hp)));
+  }
+  async function giveBack(offer) {
+    const id = offer.offer_id, by = appliedBy.get(id);
+    const amount = offer.effect.amount + " " + (offer.effect.kind === "temporary_hp" ? "temporary HP" : offer.effect.kind);
+    const before = encounterTracker.hp(previewEncounter.current());
+    if (previewEncounter.undoEntry()?.id !== by.entry || !await previewEncounter.undo(by.entry)) {
+      const saved = await previewEncounter.withWriter(() => {
+        readTakenBack();
+        if (takenBack.includes(id) || previewEncounter.received("back:" + id)) return "already";
+        return previewEncounter.receive("back:" + id, draft => {
+          const hp = hpGivenBack(encounterTracker.hp(draft), by.hp);
+          if (!hp) return false;
+          (draft.progress ||= previewEncounter.emptyProgress()).hp = hp;
+          previewEncounter.log(draft, offer.effect.kind === "damage" ? "healing" : "damage", "The DM took back " + amount);
+          return "taking back " + amount;
+        });
+      }, true);
+      markTakenBack(id);
+      if (saved === "already") return;
+      if (saved !== "durable") throw new Error("Could not take back " + amount + ".");
+    }
+    const now = encounterTracker.hp(previewEncounter.current());
+    notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : ""),
+      null, partyInitiative.untilMyTurnEnds());
+  }
   function notice(text, undoState = null, expired = null) {
     // The Undo is bound to the history entry that was latest when the notice appeared (R118).
     notices.push({id: crypto.randomUUID(), text, expired, undoState, undoId: undoState ? previewEncounter.undoEntry()?.id : null});
@@ -289,9 +335,12 @@ function initiativeWriter(request) {
     const other = members.find(member => member.member_id === (incoming ? offer.sender : offer.recipient));
     const who = !other ? "" : other.member_id === state.dm_id ? "the DM" : partyActions.memberLabel(other);
     const what = {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind];
+    // R169: the attacker, when the room knows it: "The Giggling goblin's Scimitar hits you for 5".
+    if (incoming && offer.hit) return offer.hit + " for " + offer.effect.amount;
+    const giver = incoming && offer.from || who;
     // "DM" and "DM damage" only repeat what "from the DM" says.
     const source = who === "the DM" && /^DM( damage)?$/.test(offer.source) ? "" : offer.source + " · ";
-    return source + offer.effect.amount + " " + what + (who ? (incoming ? " from " : " to ") + who : "");
+    return source + offer.effect.amount + " " + what + (giver ? (incoming ? " from " : " to ") + giver : "");
   }
   // What accepting would do, worked out on a copy of this sheet's HP and concentration.
   function preview(offer) {
@@ -357,7 +406,7 @@ function initiativeWriter(request) {
     const rests = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && offer.effect.kind === "rest" && ["pending", "claimed"].includes(offer.status));
     const reversals = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
-      && HP_KINDS.includes(offer.effect.kind) && offer.reversal_requested && !takenBack.includes(offer.offer_id));
+      && HP_KINDS.includes(offer.effect.kind) && offer.reversal_requested && !takenBack.includes(offer.offer_id) && !returnsItself(offer, state));
     const current = previewEncounter.current();
     for (let i = notices.length - 1; i >= 0; i--) if (notices[i].expired?.()) notices.splice(i, 1);
     const key = JSON.stringify([incoming, rests, reversals.map(offer => offer.offer_id), previewEncounter.undoEntry()?.id, notices.map(n => [n.id, n.undoState === current]), busy, current.progress?.hp, current.focus?.active?.id]);
@@ -427,7 +476,7 @@ function initiativeWriter(request) {
         markTakenBack(offer.offer_id);
         renderRail(state, addressed, members);
       };
-      const entry = appliedBy.get(offer.offer_id);
+      const entry = appliedBy.get(offer.offer_id)?.entry;
       const exact = Boolean(entry) && previewEncounter.undoEntry()?.id === entry;
       if (!exact) card.append(Object.assign(document.createElement("p"), {textContent: "Fix your HP on the HP card."}));
       const button = Object.assign(document.createElement("button"), {type: "button",
@@ -504,7 +553,8 @@ function initiativeWriter(request) {
         const buff = offer.effect.kind === "buff" && offer.effect.amount;
         const rest = offer.effect.kind === "rest" && offer.effect.amount;
         const what = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
-        heading.textContent = `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
+        heading.textContent = incoming && (offer.hit || offer.from) ? `${offerLine(offer, members, state)} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`
+          : `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
         row.append(heading);
         function action(label, work) {
           const control = document.createElement("button");
@@ -570,7 +620,15 @@ function initiativeWriter(request) {
         && addressed.find(offer => offer.recipient === state.self_id && offer.status === "pending"
           && HP_KINDS.includes(offer.effect.kind) && !autoFailed.has(offer.offer_id)
           && (sheetSettings.get("autoAcceptOffers") || ownSave(offer)));
-      if (buff) {
+      const back = !saved && !buff && !automatic && !state.ended && addressed.find(offer => offer.recipient === state.self_id
+        && offer.reversal_requested && offer.status === "accepted" && HP_KINDS.includes(offer.effect.kind)
+        && !takenBack.includes(offer.offer_id) && returnsItself(offer, state));
+      if (back) {
+        setBusy(true);
+        giveBack(back)
+          .catch(error => { backFailed.add(back.offer_id); feedback.textContent = error.message; })
+          .finally(() => { setBusy(false); renderRail(view, view.offers || [], view.members || []); });
+      } else if (buff) {
         setBusy(true);
         decide(state.room_id, buff, "apply")
           .then(() => {

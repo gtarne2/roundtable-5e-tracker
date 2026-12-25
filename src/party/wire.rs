@@ -221,6 +221,13 @@ pub struct Offer {
     pub status: Status,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reversal_requested: bool,
+    /// Who damage came from, when that isn't the sender: "the Giggling goblin" (R169). Only
+    /// names the recipient may see.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// A recorded strike in words, before the amount: "The Giggling goblin's Scimitar hits you".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hit: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
