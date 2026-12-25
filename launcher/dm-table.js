@@ -220,10 +220,10 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, addCondi
   const saveOf = t => { const ability = t.save?.ability || ruleOf(t).ability; return ability ? ability.charAt(0).toUpperCase() + ability.slice(1) + " save" + (t.save ? " DC " + t.save.dc : "") : ""; };
   // `counts` is false for a turn that just ended: the next turn's own count starts fresh.
   function prompt(template, row, verb, counts = true) {
-    if (row.enemy.hp === 0) return;
+    if (row.enemy.hp === 0 || !dmSettings.get("remindAreas")) return;
     if (!hurts(template)) {
       // Nothing to save against twice: a creature already caught is asked about breaking free.
-      if (!dmSettings.get("turnReminders") || ruleOf(template).conditions.length && !brings(template, row).length) return;
+      if (ruleOf(template).conditions.length && !brings(template, row).length) return;
     }
     if (!counts) { prompts.push({id: crypto.randomUUID(), template, row: row.id, verb}); return; }
     const done = hit.get(template.id) || new Set();

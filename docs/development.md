@@ -62,7 +62,7 @@ Use a check that reaches the affected entry point. Add only the neighboring chec
 | Manual monster actions and recovery | `node tests/party-launcher.cjs --monster-actions`. |
 | Finalized DM damage and owner receipts | `node tests/party-launcher.cjs --monster-damage` and the same command with `--fallback-writer`. |
 | DM save and reaction questions | `node tests/party-launcher.cjs --strike-windows` and the same command with `--fallback-writer`. |
-| Settings profiles and defaults | `node tests/party-launcher.cjs --profiles` |
+| Settings, table rules (R230) and profiles | `cargo test --locked --test table_rules`, then `node tests/party-launcher.cjs --profiles` |
 | Roll for me and damage suggestions | `node tests/party-launcher.cjs --monster-assist`. Add `--assist` to the strike-window and damage suites to exercise their flows with it on. |
 | What each stat block ability asks for | `node tests/monster-abilities.cjs` reads every action in both bundled packs. It needs no app or browser. |
 | Smites and other on-hit offers (R166) | `cargo test --locked --lib hit_riders`, `cargo build --bins`, then `node tests/hit-riders.cjs`. |

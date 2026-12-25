@@ -297,6 +297,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str("</script><script>");
     html.push_str(include_str!("session-view.js"));
     html.push_str(include_str!("preferences.js"));
+    html.push_str(include_str!("table-rules.js"));
     html.push_str(include_str!("settings.js"));
     html.push_str(include_str!("portrait.js"));
     html.push_str(include_str!("encounter.js"));

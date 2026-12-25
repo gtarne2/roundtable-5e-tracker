@@ -9,7 +9,7 @@ const buildScenes = require("../tools/build-combat-scenes.cjs");
 const sceneId = process.argv.includes("--skywell") ? "skywell" : "wishing-pool";
 const skywellWebgl = sceneId === "skywell" && process.argv.includes("--webgl");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-const js = ["launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-reminders", "launcher/dm-monsters",
+const js = ["src/combat/table-rules", "launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-reminders", "launcher/dm-monsters",
   "launcher/dm-monster-assist", "launcher/dm-monster-actions", "launcher/dm-table",
   "src/combat/rules-search", "launcher/dm-rules", "src/combat/party", "src/combat/rule-words"].map(file => read(file + ".js")).join("\n");
 // A second frame with no Wishing Pool markup, art or combat code. It runs
@@ -132,6 +132,7 @@ async function run() {
     assert.equal(await page.locator("#combat-scene iframe").count(), 0);
     if (archway) return await archwayDm({page, scene, board, state, writes, hpWrites, errors, scratch, player});
     await page.locator("#dm-settings-open").click();
+    await page.locator("#dm-settings-tab-screen").click();
     await page.locator("#scene-settings select").selectOption(sceneId);
     await page.locator("#scene-settings button").click();
     if (!webgl) {
@@ -897,6 +898,9 @@ async function skywellPlayer(page, errors) {
 }
 async function switchScene(page, settings, id) {
   await page.locator(settings).click();
+  // The scenes are on the Settings window's last page (R230).
+  const screen = page.locator("[id$=settings-tab-screen]");
+  if (await screen.count()) await screen.click();
   await page.locator("#scene-settings select").selectOption(id);
   await page.locator("#scene-settings button").click();
 }

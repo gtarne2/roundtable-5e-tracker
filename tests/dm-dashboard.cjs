@@ -113,6 +113,7 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   await row(id).getByText("11 / 25",{exact:true}).waitFor();
   await row(id).getByText("19",{exact:true}).waitFor();
   await dmPage.getByRole("button",{name:"Settings",exact:true}).click();
+  await dmPage.getByRole("tab",{name:"This screen"}).click();
   await dmPage.getByLabel("Show AC in overview").uncheck();
   await dmPage.locator("#dm-settings").getByRole("button",{name:"Close",exact:true}).click();
   assert.equal(await row(id).getByText("19",{exact:true}).count(),0);

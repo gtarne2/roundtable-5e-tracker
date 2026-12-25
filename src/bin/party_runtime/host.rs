@@ -252,6 +252,7 @@ fn dashboard(party_url: &str, refresh_url: &str, scenes: &str) -> String {
     ]
     .concat();
     let scripts = [
+        sheet!("table-rules.js"),
         launcher!("dm-dashboard.js"),
         launcher!("dm-initiative.js"),
         launcher!("dm-monsters.js"),
@@ -413,7 +414,7 @@ mod tests {
             assert!(page.contains(&text), "{file} is missing");
             files += 1;
         }
-        assert_eq!(files, 17);
+        assert_eq!(files, 18);
         assert!(page.contains("<!-- scenes --></head>"));
         assert!(page.contains("data-party-url=\"http://a/'&quot;\""));
     }

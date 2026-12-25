@@ -11,10 +11,12 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   const current = (where, kind) => where.locator(`[data-${kind}-profile]:checked`).inputValue();
   const setting = name => page.evaluate(name=>dmSettings.get(name),name);
   const settings = names => page.evaluate(names=>names.filter(name=>dmSettings.get(name)),names);
-  const names = ["autoSaves","assistDefault","critFullDice","quickHit","autoSeat","autoRoll","rollHp","rollMonsterInit","rollMonsterConcentration"];
+  const names = ["autoSaves","assistDefault","quickHit","autoSeat","autoRoll","rollHp","rollMonsterInit","rollMonsterConcentration"];
   const pick = (where, kind, value) => where.locator(`[data-${kind}-profile][value=${value}]`).locator("xpath=..").click();
+  const crits = where => where.evaluate(()=>tableRules.get("crits"));
+  const tab = (where, side, name) => where.locator(`#${side}-settings-tab-${name}`).click();
   const store = async (key, value) => {
-    await page.evaluate(([key,value])=>value === null ? localStorage.removeItem(key) : localStorage.setItem(key,JSON.stringify(value)),[key,value]);
+    await page.evaluate(([key,value])=>{ localStorage.removeItem("roundtable-table-rules-v1"); if (value === null) localStorage.removeItem(key); else localStorage.setItem(key,JSON.stringify(value)); },[key,value]);
     await open(page,dm);
   };
 
@@ -24,22 +26,33 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   assert.deepEqual(await settings(names),["autoSaves","autoSeat"]);
   // Settings saved before profiles keep the full-dice crits they had, and stay as they were.
   await store(KEY,{focusedScreen:false,autoSeat:true});
-  assert.equal(await current(page,"dm"),"table");
+  assert.equal(await current(page,"dm"),"default");
+  assert.equal(await crits(page),"full");
   assert.equal(await setting("focusedScreen"),false);
   await store(KEY,{critFullDice:false});
-  assert.equal(await current(page,"dm"),"default");
-  await store(KEY,{critFullDice:true,autoRoll:true});
+  assert.equal(await crits(page),"rulebook");
+  await store(KEY,{critFullDice:true,autoRoll:true,profiles:true});
   assert.equal(await current(page,"dm"),"custom");
+  assert.equal(await crits(page),"full");
+  // R230: once moved, the rule stays put when other settings are saved.
+  await page.evaluate(()=>dmSettings.set("openMore",true));
+  await open(page,dm);
+  assert.equal(await crits(page),"full");
+  // R231: the one switch for reminders becomes the ticks it covered.
+  await store(KEY,{turnReminders:false,profiles:true});
+  assert.deepEqual(await settings(["remindRegen","remindSaves","remindFree","remindEnded","remindTurnRules","remindAreas","remindConcentration"]),["remindAreas","remindConcentration"]);
 
   await store(KEY,{focusedScreen:false,tokenBloodied:true,profiles:true});
   await page.locator("#dm-settings-open").click();
+  assert.equal(await page.locator("#dm-settings [role=tab][aria-selected=true]").textContent(),"Table rules");
+  await tab(page,"dm","rolls");
   assert.ok(await page.locator("[data-dm-profile][value=custom]").locator("xpath=..").isHidden());
   await pick(page,"dm","automatic");
   assert.deepEqual(await settings(names),["autoSaves","assistDefault","autoSeat","autoRoll","rollHp","rollMonsterInit","rollMonsterConcentration"]);
   await pick(page,"dm","manual");
   assert.deepEqual(await settings(names),["autoSeat"]);
-  await pick(page,"dm","table");
-  assert.deepEqual(await settings(names),["autoSaves","critFullDice","autoSeat"]);
+  await pick(page,"dm","default");
+  assert.deepEqual(await settings(names),["autoSaves","autoSeat"]);
   // Screen and map choices are outside every profile.
   assert.equal(await setting("focusedScreen"),false);
   assert.equal(await setting("tokenBloodied"),true);
@@ -52,15 +65,15 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   assert.equal(await current(page,"dm"),"default");
   await page.locator("#dm-settings-open").click();
   await pick(page,"dm","custom");
-  assert.deepEqual(await settings(names),["autoSaves","critFullDice","autoSeat","rollHp"]);
+  assert.deepEqual(await settings(names),["autoSaves","autoSeat","rollHp"]);
   // Roll for me, flipped in the attack window, doesn't overwrite a mix that isn't in use.
-  await pick(page,"dm","table");
+  await pick(page,"dm","default");
   await page.evaluate(()=>dmSettings.set("assistDefault",true));
   assert.equal(await current(page,"dm"),"custom");
   await page.evaluate(()=>dmSettings.set("assistDefault",false));
-  assert.equal(await current(page,"dm"),"table");
+  assert.equal(await current(page,"dm"),"default");
   await pick(page,"dm","custom");
-  assert.deepEqual(await settings(names),["autoSaves","critFullDice","autoSeat","rollHp"]);
+  assert.deepEqual(await settings(names),["autoSaves","autoSeat","rollHp"]);
 
   // Automatic fills in a monster's initiative and rolls its concentration save.
   await pick(page,"dm","automatic");
@@ -99,6 +112,7 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   await open(sheet,guest);
   assert.equal(await current(sheet,"sheet"),"default");
   await sheet.evaluate(()=>document.getElementById("sheet-settings").showModal());
+  await tab(sheet,"sheet","rolls");
   const sheetOn = () => sheet.evaluate(()=>["trackActions","autoRollArea","concentrationReminder","rollConcentration","rollDeathSaves","autoAcceptOffers"].filter(name=>sheetSettings.get(name)));
   await pick(sheet,"sheet","automatic");
   assert.deepEqual(await sheetOn(),["trackActions","autoRollArea","concentrationReminder","rollConcentration","rollDeathSaves","autoAcceptOffers"]);
@@ -109,11 +123,32 @@ module.exports = async function settingsProfiles({launch,pageFor,open,api}) {
   await open(sheet,guest);
   assert.equal(await current(sheet,"sheet"),"custom");
   assert.deepEqual(await sheetOn(),["trackActions","concentrationReminder","rollDeathSaves"]);
+  // R230: the DM's rules reach the sheet, which shows them without offering to change them.
+  const rule = sheet.locator("#sheet-settings-rules");
+  await page.locator("#dm-settings-open").click();
+  await tab(page,"dm","rules");
+  await page.locator("[data-table-preset=book]").locator("xpath=..").click();
+  await sheet.waitForFunction(()=>/plays by the book/.test(document.querySelector("#sheet-settings-rules").textContent));
+  assert.equal(await crits(sheet),"rulebook");
+  await sheet.evaluate(()=>document.getElementById("sheet-settings").showModal());
+  await tab(sheet,"sheet","rules");
+  await page.locator("[data-table-preset=house]").locator("xpath=..").click();
+  await rule.getByText("Your DM set these. Your sheet follows them.").waitFor();
+  await rule.getByText("House rule").waitFor();
+  assert.equal(await rule.locator("select, input").count(),0);
+  assert.equal(await crits(sheet),"full");
+  await page.locator("[data-table-rule=crits]").selectOption("rulebook");
+  await rule.getByText("Your DM plays by the book.").waitFor();
+  assert.ok(await page.locator("[data-table-preset=book]").isChecked());
+  // A resumed room teaches its rules to a browser that has none, and later choices win over it.
+  await page.locator("[data-table-preset=house]").locator("xpath=..").click();
+  await rule.getByText("House rule").waitFor();
+  await store(KEY,{profiles:true});
+  await page.waitForFunction(()=>tableRules.get("crits")==="full");
   assert.deepEqual(errors,[]);
   if (process.env.PROFILE_SHOTS) {
     await page.setViewportSize({width:1920,height:1080}); await sheet.setViewportSize({width:1920,height:1080});
-    await page.locator("#dm-settings-open").click(); await pick(page,"dm","table");
-    await sheet.evaluate(()=>document.getElementById("sheet-settings").showModal());
+    await page.locator("#dm-settings-open").click();
     await page.screenshot({path:process.env.PROFILE_SHOTS+"/dm.png"}); await sheet.screenshot({path:process.env.PROFILE_SHOTS+"/sheet.png"});
   }
   console.log("Settings profiles: defaults, older settings, custom mixes, automatic rolls and the player sheet passed.");

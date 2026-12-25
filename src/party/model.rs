@@ -38,6 +38,9 @@ pub(super) struct Room {
     pub encounter: Option<SharedRound>,
     #[serde(default)]
     pub fight: super::initiative::Fight,
+    /// R230: the house rules the DM chose. `None` until a dashboard has sent some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rules: Option<TableRules>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -127,6 +130,7 @@ impl Room {
             announcements: vec![],
             encounter: None,
             fight: super::initiative::Fight::new(),
+            rules: None,
             ended_grants: Default::default(),
         };
         let change = room.admit(Principal::LocalHost, name)?;
@@ -175,6 +179,9 @@ impl Room {
 
     pub fn combat(&self, id: Uuid, dm: bool) -> serde_json::Value {
         let mut combat = self.fight.view(id, dm);
+        if let Some(rules) = &self.rules {
+            combat["rules"] = serde_json::json!(rules);
+        }
         if dm {
             combat["damage"] = serde_json::json!(&self.damage);
             combat["damage_rolls"] = serde_json::json!(&self.damage_rolls);
@@ -567,6 +574,14 @@ impl Room {
                 current.resolution = Resolution::Answered;
                 change.window_changed(dm, id);
                 self.fight.revised();
+            }
+            SetRules { rules }
+                if principal == Principal::LocalHost && self.mode == HostMode::Dm =>
+            {
+                if !rules.valid() {
+                    return Err(Rejection::InvalidInput);
+                }
+                self.rules = Some(rules.clone());
             }
             SetRound {
                 encounter_id,

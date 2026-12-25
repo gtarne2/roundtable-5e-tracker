@@ -841,3 +841,33 @@ fn players_get_the_owlbear_room_to_open() {
     service.set_map_room(room, "vmy8_kvFGl-XV");
     assert_eq!(map(&service), json!("vmy8_kvFGl-XV"));
 }
+
+/// R230: the DM's house rules reach every sheet, last through a restart, and are the DM's alone.
+#[test]
+fn table_rules_belong_to_the_room() {
+    let database = Database(std::env::temp_dir().join(format!("rules-{}.db", Uuid::new_v4())));
+    let mut service = RoomService::open(&database.0).unwrap();
+    let room = Uuid::new_v4();
+    room_with_wolves(&mut service, room);
+    let revision = board(&service, room)["revision"].clone();
+    assert!(board(&service, room)["rules"].is_null());
+    let mut set = |service: &mut RoomService, who, rules: Value| {
+        let rules = serde_json::from_value(rules).unwrap();
+        service.execute(who, &command(room, SetRules { rules }))
+    };
+    set(&mut service, HOST, json!({"crits":"full"})).unwrap();
+    let seen = |service: &RoomService, who| {
+        service.poll(who, room, 0).unwrap().combat.unwrap()["rules"].clone()
+    };
+    assert_eq!(seen(&service, PLAYER), json!({"crits":"full"}));
+    assert_eq!(seen(&service, HOST), json!({"crits":"full"}));
+    // An edit already on its way still fits.
+    assert_eq!(board(&service, room)["revision"], revision);
+    assert!(set(&mut service, PLAYER, json!({})).is_err());
+    assert!(set(&mut service, HOST, json!({"crits":"<b>"})).is_err());
+
+    drop(service);
+    let mut service = RoomService::open(&database.0).unwrap();
+    service.execute(HOST, &command(room, Resume)).unwrap();
+    assert_eq!(seen(&service, HOST), json!({"crits":"full"}));
+}

@@ -2130,8 +2130,9 @@ function setupDmInitiative(request, refresh) {
     return true;
   }
   function renderChecks() {
-    concentrationList.hidden = !checks.length;
-    concentrationList.replaceChildren(...checks.map(check => {
+    const asked = dmSettings.get("remindConcentration") ? checks : [];
+    concentrationList.hidden = !asked.length;
+    concentrationList.replaceChildren(...asked.map(check => {
       const item = make("li", null, "dm-concentration-check");
       const text = make("span");
       text.append(make("strong", "Concentration check · CON save DC " + check.dc), make("small", check.text + (check.roll ? " " + check.roll : check.guest ? " Ask them to roll." : check.enemy ? " Roll for it." : " Their sheet asks them to roll.")));
@@ -2264,11 +2265,12 @@ function setupDmInitiative(request, refresh) {
       if (names.includes(timer.name) && !await change({kind:"remove_timer", id, timer:timer.id})) return false;
     return true;
   }
+  // R231: the tick in Settings for each kind of reminder.
+  const REMINDER_TICKS = {regen: "remindRegen", save: "remindSaves", free: "remindFree", ended: "remindEnded", rule: "remindTurnRules"};
   function renderReminders() {
-    const running = room.combat.running && dmSettings.get("turnReminders");
-    // A creature at 0 HP holding the turn needs its answer whatever the setting says.
+    // A creature at 0 HP holding the turn needs its answer whatever the ticks say.
     const shown = !room.combat.running ? [] : reminders.open.filter(item => stillOpen(item)
-      && (running || item.kind === "regen" && room.combat.rows.find(r => r.id === item.row)?.enemy.hp === 0));
+      && (dmSettings.get(REMINDER_TICKS[item.kind]) || item.kind === "regen" && room.combat.rows.find(r => r.id === item.row)?.enemy.hp === 0));
     const key = JSON.stringify([shown, busy]);
     if (key === remindersKey) return;
     remindersKey = key;
@@ -2341,7 +2343,7 @@ function setupDmInitiative(request, refresh) {
       return line;
     }));
   }
-  document.addEventListener("dm-settings-change", () => { if (room?.combat) renderReminders(); });
+  document.addEventListener("dm-settings-change", () => { if (room?.combat) { renderReminders(); renderChecks(); } });
 
   // R90: party rests. One button sends a rest offer to every player with the same action ID;
   // each sheet takes the rest with its own choices and answers. The line below shows who's done.

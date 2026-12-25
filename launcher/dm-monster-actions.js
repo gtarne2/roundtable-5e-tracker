@@ -3,7 +3,7 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests) {
   const picker = el("dm-action-rule");
   // R134: one switch, kept as a DM setting and shown at the top of the attack window.
   const rolling = () => dmSettings.get("assistDefault");
-  const fullDiceCrits = () => dmSettings.get("critFullDice");
+  const fullDiceCrits = () => tableRules.is("crits", "full");
   const rollSwitch = el("dm-roll-for-me"), rollInput = rollSwitch.querySelector("input");
   const dialog = el("dm-action-dialog");
   const form = el("dm-action-form");

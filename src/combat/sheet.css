@@ -1114,7 +1114,7 @@ li[data-down] .initiative-name { color: var(--faint); }
   .workspace-title .economy-chips { order: 3; flex-basis: 100%; }
 }
 .combat-workspace.is-my-turn { border-color: var(--gold) !important; box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(239, 197, 118, .22); }
-#sheet-settings { max-width: 520px; }
+#sheet-settings { width: min(94vw, 640px); }
 .settings-group { border: 1px solid var(--line); border-radius: 3px; padding: 8px 12px; margin: 10px 0; }
 .settings-group legend { padding: 0 4px; font-weight: 600; }
 .settings-group label { display: block; margin: 4px 0; }
@@ -2019,4 +2019,11 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .strike-hit > p { color: var(--muted); }
 :root[data-palette="light"] .strike-hit button { border-color: #b98a8f; color: #3f1b1c; }
 :root[data-palette="light"] .strike-hit button:hover:not(:disabled) { border-color: #975158; }
+:root[data-palette="light"] .settings-tabs { border-bottom-color: var(--line); }
+:root[data-palette="light"] .settings-tabs [role=tab] { border-color: currentcolor; border-bottom-color: transparent; background: none; color: var(--muted); }
+:root[data-palette="light"] .settings-tabs [role=tab]:hover { color: var(--text); background: none; }
+:root[data-palette="light"] .settings-tabs [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--text); }
+:root[data-palette="light"] .rule-line { border-top-color: var(--line); }
+:root[data-palette="light"] .rule-value { color: var(--muted); }
+:root[data-palette="light"] .rule-tag { border-color: var(--line-hover); color: var(--muted); }
 /* light-palette:end */

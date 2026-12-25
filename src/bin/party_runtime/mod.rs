@@ -452,6 +452,14 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                         _ => link.status(),
                     });
                 }
+                "rules" => {
+                    let rules = serde_json::from_slice(body)?;
+                    return Ok(json!(h.command(
+                        Principal::LocalHost,
+                        Uuid::new_v4(),
+                        Operation::SetRules { rules },
+                    )?));
+                }
                 "export_encounter" => {
                     return Ok(json!(
                         h.service.export_encounter(Principal::LocalHost, s.room)?

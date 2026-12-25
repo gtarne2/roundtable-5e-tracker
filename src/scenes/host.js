@@ -59,7 +59,7 @@ window.roundtableScenes = (() => {
     group.id = "scene-settings";
     group.className = settings.querySelector("fieldset").className;
     group.innerHTML = '<legend>Combat scene</legend><div><select aria-label="Combat scene"></select><button type="button">Open scene</button></div>';
-    settings.querySelector("fieldset").before(group);
+    (settings.querySelector("[id$=settings-screen] fieldset") || settings.querySelector("fieldset")).before(group);
     const choice = group.querySelector("select");
     choice.add(new Option("Classic", ""));
     for (const scene of registry) choice.add(new Option(scene.name, scene.id));

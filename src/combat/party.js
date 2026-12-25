@@ -757,6 +757,8 @@ function initiativeWriter(request) {
     try {
       const state = await request("state");
       view = state;
+      // R230: the DM's table rules. While reconnecting there is no room to read, so the last ones stay.
+      if (hasSheet && state.combat) tableRules.follow(state.combat.rules);
       if (hasSheet) share(state);
       if (hasSheet) tokenLook(state);
       else {

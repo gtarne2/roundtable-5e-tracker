@@ -6,6 +6,27 @@ use uuid::Uuid;
 
 pub const VERSION: u16 = 2;
 
+/// R230: the house rules a DM chose, such as `"crits": "full"`. What each one means, and its
+/// default, is in `src/combat/table-rules.js`, so a new rule needs no change here unless the room
+/// itself acts on it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TableRules(BTreeMap<String, String>);
+
+impl TableRules {
+    pub fn valid(&self) -> bool {
+        let word = |text: &String| {
+            (1..=40).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric())
+        };
+        self.0.len() <= 64 && self.0.iter().all(|(key, value)| word(key) && word(value))
+    }
+
+    /// Whether the DM chose this option. A rule left alone answers `false` for its house option.
+    pub fn is(&self, key: &str, value: &str) -> bool {
+        self.0.get(key).is_some_and(|chosen| chosen == value)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
@@ -62,6 +83,10 @@ pub enum Operation {
         offer_id: Uuid,
     },
     Initiative(super::initiative::FightEdit),
+    /// R230: the DM's house rules, for every sheet in the room.
+    SetRules {
+        rules: TableRules,
+    },
     WindowReply {
         window: WindowRef,
         reply: Reply,

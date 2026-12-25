@@ -633,7 +633,8 @@ button.dm-pill:hover:not(:disabled) { filter: brightness(1.25); }
 .dm-topbar-tools { display: flex; align-items: center; gap: 8px; }
 .dm-settings-group { border: 1px solid var(--line); border-radius: 3px; padding: 8px 12px; margin: 10px 0; }
 .dm-settings-group label { display: block; margin: 6px 0; }
-#dm-settings { max-width: 520px; }
+#dm-settings { width: min(94vw, 640px); }
+#dm-settings .settings-hint { color: var(--muted); font-size: 13px; }
 ul.dm-concentration { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
 .dm-concentration-check { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #8d6f45; border-radius: 3px; background: #2a2318; }
 .dm-concentration-check span { display: grid; gap: 2px; flex: 1; min-width: 0; }
@@ -1397,6 +1398,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] #dm-initiative .dm-concentration-pick[aria-pressed="true"] { border-color: var(--violet); background-color: #eeece9; }
 :root[data-palette="light"] .dm-more > summary { color: var(--faint); }
 :root[data-palette="light"] .dm-settings-group { border-color: var(--line); }
+:root[data-palette="light"] #dm-settings .settings-hint { color: var(--muted); }
 :root[data-palette="light"] .dm-concentration-check { border-color: #9c7a4b; background-color: #ebe7e1; }
 :root[data-palette="light"] #dm-initiative .dm-reminder-mute { border-color: transparent; background: none; color: var(--faint); }
 :root[data-palette="light"] .dm-concentration-check strong { color: var(--gold); }
@@ -1637,4 +1639,11 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .strike-hit > p { color: var(--muted); }
 :root[data-palette="light"] .strike-hit button { border-color: #b98a8f; color: #3f1b1c; }
 :root[data-palette="light"] .strike-hit button:hover:not(:disabled) { border-color: #975158; }
+:root[data-palette="light"] .settings-tabs { border-bottom-color: var(--line); }
+:root[data-palette="light"] .settings-tabs [role=tab] { border-color: currentcolor; border-bottom-color: transparent; background: none; color: var(--muted); }
+:root[data-palette="light"] .settings-tabs [role=tab]:hover { color: var(--text); background: none; }
+:root[data-palette="light"] .settings-tabs [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--text); }
+:root[data-palette="light"] .rule-line { border-top-color: var(--line); }
+:root[data-palette="light"] .rule-value { color: var(--muted); }
+:root[data-palette="light"] .rule-tag { border-color: var(--line-hover); color: var(--muted); }
 /* light-palette:end */

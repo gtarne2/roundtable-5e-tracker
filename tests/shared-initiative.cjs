@@ -146,6 +146,7 @@ module.exports = async function sharedInitiative({launch,pageFor,open,api}) {
   // R122: the packaged private scene and the Classic player must agree on visibility.
   if (process.argv.includes("--scenes")) {
     await dashboard.locator("#dm-settings-open").click();
+    await dashboard.locator("#dm-settings-tab-screen").click();
     await dashboard.locator("#scene-settings select").selectOption("wishing-pool");
     await dashboard.locator("#scene-settings button").click();
     const pool = dashboard.frameLocator("#combat-scene iframe");
