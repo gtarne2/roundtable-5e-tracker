@@ -306,3 +306,85 @@ fn removing_the_current_creature_goes_on_to_the_next_one() {
     assert_eq!(name_of(&service, id, "current"), "Lark");
     assert_eq!(board(&service, id)["round"], 2);
 }
+
+/// R193: Undo Next Turn puts back the turn, the round, timers and spent actions, once.
+#[test]
+fn next_turn_can_be_taken_back() {
+    let (_db, mut service) = open();
+    let id = Uuid::new_v4();
+    room(&mut service, id, json!({"count": 1}));
+    edit(&mut service, id, HOST, json!({"kind":"start"}));
+    assert!(board(&service, id)["turn_undo"].is_null());
+    let wolf = rows(&service, id)[2].clone();
+    // Restrained until the end of the wolf's own turn.
+    edit(
+        &mut service,
+        id,
+        HOST,
+        json!({"kind":"add_timer","id":wolf["id"],"timer":{"id":Uuid::new_v4(),"name":"Restrained","remaining":1,"ends":"end"}}),
+    );
+    for _ in 0..2 {
+        edit(&mut service, id, HOST, json!({"kind":"next"}));
+    }
+    assert_eq!(name_of(&service, id, "current"), "Wolf");
+    let budget = |action: bool| json!({"kind":"monster_action","id":wolf["id"],"action":{"kind":"correct_budget","action":action,"bonus":true,"reaction":false,"legendary_max":0,"legendary_left":0,"legendary_reset":"start"}});
+    edit(&mut service, id, HOST, budget(false));
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    let after = board(&service, id);
+    assert_eq!(after["round"], 2);
+    assert_eq!(after["turn_undo"], wolf["id"]);
+    assert_eq!(after["rows"][2]["enemy"]["timers"][0]["remaining"], 0);
+    let to = after["current"].clone();
+    assert!(
+        try_edit(
+            &mut service,
+            id,
+            HOST,
+            json!({"kind":"undo_turn","to":wolf["id"]})
+        )
+        .is_err()
+    );
+    assert!(
+        try_edit(
+            &mut service,
+            id,
+            PLAYER,
+            json!({"kind":"undo_turn","to":to})
+        )
+        .is_err()
+    );
+    edit(&mut service, id, HOST, json!({"kind":"undo_turn","to":to}));
+    let back = board(&service, id);
+    assert_eq!(back["round"], 1);
+    assert_eq!(name_of(&service, id, "current"), "Wolf");
+    assert_eq!(back["rows"][2]["enemy"]["timers"][0]["remaining"], 1);
+    assert_eq!(back["rows"][2]["actions"]["action"], false);
+    assert!(back["turn_undo"].is_null(), "it goes back one turn");
+    // The next one can be taken back again, until the DM corrects the turn by hand.
+    edit(&mut service, id, HOST, json!({"kind":"next"}));
+    assert_eq!(board(&service, id)["turn_undo"], wolf["id"]);
+    let lark = rows(&service, id)[0]["id"].clone();
+    let wren = rows(&service, id)[1]["id"].clone();
+    edit(&mut service, id, HOST, json!({"kind":"correct","id":wren}));
+    edit(&mut service, id, HOST, json!({"kind":"correct","id":lark}));
+    assert!(board(&service, id)["turn_undo"].is_null());
+}
+
+/// R185: Legendary Resistance counts its uses, and a repeated click spends one.
+#[test]
+fn legendary_resistance_counts_down() {
+    let (_db, mut service) = open();
+    let id = Uuid::new_v4();
+    room(
+        &mut service,
+        id,
+        json!({"template": monster("ID_SRD51_MONSTER_LICH"), "count": 1}),
+    );
+    let lich = rows(&service, id)[2].clone();
+    assert_eq!(lich["actions"]["resistance"], json!({"max":3,"left":3}));
+    let resist = |used: u32| json!({"kind":"monster_action","id":lich["id"],"action":{"kind":"resist","used":used}});
+    edit(&mut service, id, HOST, resist(1));
+    edit(&mut service, id, HOST, resist(1));
+    assert_eq!(rows(&service, id)[2]["actions"]["resistance"]["left"], 2);
+    assert!(try_edit(&mut service, id, HOST, resist(4)).is_err());
+}

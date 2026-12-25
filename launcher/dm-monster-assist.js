@@ -109,6 +109,35 @@ const monsterAssist = (() => {
     const edge = Math.sign(Number(up.length > 0) - Number(down.length > 0));
     return {fail, edge, why: edge > 0 ? up.join(", ") : edge < 0 ? down.join(", ") : ""};
   }
+  // R191: what the conditions on both sides do to an attack roll. `depends` holds what only the
+  // DM can see, such as whether an ally stands beside the target.
+  function attackEdge({conditions = [], target = [], stats, bloodied, hurt, text = "", name = "It", at = "the target"}) {
+    const has = (list, word) => list.find(entry => new RegExp("^" + word + "\\b", "i").test(entry.trim()));
+    const up = [], down = [], depends = [];
+    const melee = /\bmelee\b/i.test(text), ranged = /\branged\b/i.test(text);
+    for (const word of ["blinded", "frightened", "poisoned", "prone", "restrained"]) if (has(conditions, word)) down.push(name + " is " + word);
+    if (has(conditions, "invisible")) up.push(name + " is invisible");
+    for (const word of ["blinded", "paralyzed", "petrified", "restrained", "stunned", "unconscious"]) if (has(target, word)) up.push(at + " is " + word);
+    if (has(target, "prone") && !has(target, "unconscious")) {
+      if (melee && !ranged) up.push(at + " is prone");
+      else if (ranged && !melee) down.push(at + " is prone");
+      else depends.push(at + " is prone: advantage within 5 feet, disadvantage from farther away");
+    }
+    if (has(target, "invisible")) down.push(at + " is invisible");
+    const still = ["incapacitated", "paralyzed", "petrified", "stunned", "unconscious", "grappled", "restrained"].some(word => has(target, word));
+    if (has(target, "dodging") && !still) down.push(at + " is dodging");
+    for (const trait of stats?.traits || []) {
+      const gives = /\badvantage on (?:an? |melee )?attack rolls?\b/i.test(trait.text);
+      if (!gives) continue;
+      if (/^pack tactics/i.test(trait.name)) depends.push("Pack Tactics: advantage if an ally is within 5 feet of " + at);
+      else if (/^while bloodied\b/i.test(trait.text)) { if (bloodied) up.push(trait.name); }
+      else if (/doesn.t have all its hit points/i.test(trait.text) && hurt && (melee || !/\bmelee\b/i.test(trait.text))) up.push(trait.name);
+    }
+    const edge = Math.sign(Number(up.length > 0) - Number(down.length > 0));
+    const line = [up.length ? "Advantage: " + up.join(", ") + "." : "", down.length ? "Disadvantage: " + down.join(", ") + "." : "",
+      up.length && down.length ? "They cancel out: roll one d20." : "", ...depends.map(note => note + ".")].filter(Boolean).join(" ");
+    return {edge, line};
+  }
   function rollSave(rules) {
     const first = die(20);
     if (!rules.edge) return {d20: first};
@@ -336,5 +365,5 @@ const monsterAssist = (() => {
     return result("none");
   }
 
-  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, saveRules, rollSave, saveDie, concentrationSave, DAMAGE_TYPES, parseSave, savePresets, useName, saveSpellTable};
+  return {needs, die, dice, damageTerms, rollDamage, armor, compare, branch, amount, defense, saveRules, attackEdge, rollSave, saveDie, concentrationSave, DAMAGE_TYPES, parseSave, savePresets, useName, saveSpellTable};
 })();

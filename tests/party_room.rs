@@ -314,6 +314,7 @@ fn buff_offers_validate_and_end_with_their_source() {
     let (room, _, recipient) = roster(&mut service, HostMode::Party);
     let grant_id = Uuid::new_v4();
     let buff = StatBuff {
+        escape_dc: None,
         grant_id,
         speed: 10,
         ac: 0,

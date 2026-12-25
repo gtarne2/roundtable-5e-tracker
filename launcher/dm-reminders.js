@@ -24,6 +24,20 @@ const turnReminders = (() => {
     }
     return null;
   }
+  // R188: what 0 HP sets off: a zombie's Undead Fortitude, a wereboar's Relentless, a magmin's
+  // Death Burst.
+  function downed(template) {
+    const out = [];
+    for (const trait of template?.monster?.stats?.traits || []) {
+      const text = sentences(trait.text).join(" "), name = blockName(trait.name);
+      const least = /\btakes (\d+) damage or less that would reduce it to 0 hit points\b/i.exec(text);
+      if (/\breduces the [^.]*? to 0 hit points\b[^.]*?\bconstitution saving throw\b[^.]*?\b5 (?:\+|plus) the damage\b/i.test(text))
+        out.push({how:"save", name, text, unless:/\bunless the damage is radiant\b/i.test(text) ? ["radiant"] : []});
+      else if (least) out.push({how:"least", name, text, least:Number(least[1])});
+      else if (/\bwhen (?:it|the [\w' -]+?) dies\b/i.test(text) && /\bdamage\b/i.test(text)) out.push({how:"burst", name, text});
+    }
+    return out;
+  }
   // The same rule as Enemy::may_regenerate in src/party/initiative.rs: at 0 HP, but not dead yet.
   function mayRegenerate(enemy) {
     return enemy?.hp === 0 && !conditions(enemy.conditions).some(c => c.toLowerCase() === "dead")
@@ -54,6 +68,32 @@ const turnReminders = (() => {
 
   const CONDITIONS = "blinded|charmed|deafened|frightened|grappled|incapacitated|invisible|paralyzed|petrified|poisoned|prone|restrained|stunned|unconscious";
   const capital = word => word[0].toUpperCase() + word.slice(1);
+
+  // R189: the conditions an action's own text puts on its target: "it is grappled (escape DC
+  // 14)", "has the Prone condition", "or be knocked prone". A save the hit still asks for comes
+  // with them, so the DM is asked how it went. "If the target is prone" gives nothing.
+  function inflicts(text) {
+    const found = [];
+    let save = null, escape = null;
+    for (const sentence of sentences(text)) {
+      // A worse result, or a later one, is the DM's to read.
+      if (/^second failure|^failure by \d|\bfails\b[^.]*? by \d+ or more\b|\breduces (?:the target|it) to 0\b/i.test(sentence)) break;
+      const asked = new RegExp("\\bDC (\\d+) (" + ABILITY + ") saving throw|\\b(" + ABILITY + ") saving throw: DC (\\d+)", "i").exec(sentence);
+      // The next save in a longer text belongs to a later turn.
+      if (asked && !found.length) save = {ability:(asked[2] || asked[3]).toLowerCase(), dc:Number(asked[1] || asked[4])};
+      if (/\b(?:at the (?:start|end) of|repeats? the sav)/i.test(sentence) && found.length) continue;
+      for (const match of sentence.matchAll(new RegExp("\\b(?:is|be|becomes?|falls?|are|knocked|has the|have the|and(?: the)?) (?:knocked |also |magically )?(" + CONDITIONS + ")\\b", "gi"))) {
+        const before = sentence.slice(0, match.index).split(/[,;:.]|\bor\b/i).at(-1);
+        if (!/\bfails\b/i.test(before) && /\b(?:if|while|against|when|already|immune|that|who|another)\b/i.test(before) || /^ (?:or|creature|target)\b/i.test(sentence.slice(match.index + match[0].length))) continue;
+        const name = capital(match[1].toLowerCase());
+        if (name !== "Invisible" && !found.includes(name)) found.push(name);
+      }
+      for (const listed of sentence.matchAll(new RegExp("\\b(?:is|has the) (?:" + CONDITIONS + "), (" + CONDITIONS + ")\\b", "gi")))
+        if (!found.includes(capital(listed[1].toLowerCase()))) found.push(capital(listed[1].toLowerCase()));
+      escape ??= /\bescape DC (\d+)/i.exec(sentence)?.[1] ?? null;
+    }
+    return found.length ? {conditions:found, save, escape:escape && Number(escape)} : null;
+  }
 
   // What an area does to whoever is in it: "Each creature that starts its turn in the webs or
   // that enters them …". `edges` are the turn boundaries that count, `enters` whether walking in
@@ -198,6 +238,27 @@ const turnReminders = (() => {
     return word.length > 2 && (names(effect.text, word) || word.toLowerCase().startsWith(effect.name.toLowerCase().slice(0, 6)));
   });
 
+  // Live conditions the DM sent a player (R189), as {name, grant, dc}.
+  const sentTo = (room, member) => (room.offers || []).filter(offer => member && offer.sender === room.self_id && offer.recipient === member
+    && offer.effect.kind === "buff" && offer.effect.amount.condition && ["pending", "claimed", "accepted"].includes(offer.status))
+    .map(offer => ({name: capital(offer.effect.amount.condition), grant: offer.effect.amount.grant_id, dc: offer.effect.amount.escape_dc ?? null, waiting: offer.status !== "accepted"}));
+  function escapes(room, row) {
+    if (row.enemy) return conditions(row.enemy.conditions).map(name => ({name, dc: Number(/\bescape DC (\d+)/i.exec(name)?.[1]) || null})).filter(hold => hold.dc);
+    const have = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals?.conditions;
+    return sentTo(room, row.damage_recipient).filter(hold => hold.dc && (!have || have.includes(hold.name)));
+  }
+  // R186: enemies that can take a legendary action now that someone else's turn is over.
+  function legendary({room, ended, able, shownName}) {
+    return room.combat.rows.filter(row => row.enemy && !row.guest && row.id !== ended && row.id !== room.combat.current
+      && row.enemy.hp !== 0 && row.actions?.legendary_left > 0 && able(row)).map(row => {
+      const left = row.actions.legendary_left;
+      const picks = row.actions.rules.filter(rule => rule.policy.cost === "legendary" && rule.policy.legendary <= left && !rule.counter.spent && rule.counter.remaining !== 0)
+        .map(rule => ({rule: rule.id, label: blockName(rule.name) + (rule.policy.legendary > 1 ? " (" + rule.policy.legendary + ")" : "")}));
+      return {id: "legendary/" + row.id, kind: "legendary", row: row.id, left, picks, mute: "legendary/" + row.id,
+        title: shownName(row) + " can take a legendary action", text: left + (left === 1 ? " use" : " uses") + " left until its own turn."};
+    }).filter(item => item.picks.length);
+  }
+
   const conditionsOf = (row, member) => row.enemy
     ? [...new Set([...conditions(row.enemy.conditions), ...(row.enemy.timers || []).filter(t => t.remaining).map(t => t.name)])]
     : member?.inspection?.vitals?.conditions || [];
@@ -213,6 +274,18 @@ const turnReminders = (() => {
     if (row.lair) return out;
     const member = room.members?.find(m => m.member_id === row.damage_recipient);
     const push = item => out.push({id: item.key, row: row.id, ...item});
+    // R187: a spent breath weapon comes back on a d6.
+    if (enemy && edge === "start" && enemy.hp !== 0) for (const rule of row.actions?.rules || []) {
+      const back = rule.policy.recharge;
+      if (!back || !rule.counter.spent) continue;
+      const on = back.minimum < back.die ? back.minimum + "–" + back.die : String(back.die);
+      push({key: "recharge/" + row.id + "/" + rule.id, kind: "recharge", rule: rule.id, name: rule.name.replace(/\s*\(recharge[^)]*\)/i, ""), ...back,
+        title: name + ": roll a d" + back.die + " for " + rule.name.replace(/\s*\(recharge[^)]*\)/i, ""), text: "It is spent. It comes back on " + on + "."});
+    }
+    // R189: a hold the DM put on a player, with its escape DC.
+    for (const hold of edge === "start" ? escapes(room, row) : [])
+      push({key: "free/" + row.id + "/" + hold.name, kind: "free", clears: [hold.name], held: !row.enemy, ability: "strength or dexterity", skill: "", save: false, dc: hold.dc, player: !row.enemy,
+        title: name + " can use " + (enemy ? "its" : "their") + " action to escape: DC " + hold.dc, text: hold.name + ". Athletics or Acrobatics check."});
     if (enemy && edge === "start") {
       const heal = regeneration(enemy.template);
       if (heal && enemy.hp != null && (enemy.hp > 0 ? enemy.hp < (enemy.max_hp ?? Infinity) : mayRegenerate(enemy))) {
@@ -294,5 +367,5 @@ const turnReminders = (() => {
     return out;
   }
 
-  return {due, regeneration, mayRegenerate, repeatSave, areaRule, breakFree, ongoing, turnRules, conditions};
+  return {due, downed, inflicts, legendary, sentTo, explained, regeneration, mayRegenerate, repeatSave, areaRule, breakFree, ongoing, turnRules, conditions};
 })();

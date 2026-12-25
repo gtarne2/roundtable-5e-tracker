@@ -183,6 +183,16 @@ async function main() {
   await card.waitFor({state: "hidden"});
   const row = async name => (await dm.state()).combat.rows.find(r => r.name === name).id;
   const room_id = (await dm.state()).room_id;
+  // R189: a condition the DM puts on her needs no tap, and leaves again when the DM clears it.
+  const grant_id = randomUUID(), toMira = (await dm.state()).members.find(m => m.name === "Mira").member_id;
+  const offer = command => dm.api("offer", {room_id, command_id: randomUUID(), command});
+  await offer({kind: "send", action_id: randomUUID(), recipient: toMira, source: "Grappled", effect: {kind: "buff", amount: {grant_id, condition: "grappled", escape_dc: 14}}});
+  await mira.getByText("You are Grappled. Escape DC 14").waitFor();
+  await mira.locator("#me-status").filter({hasText: "Grappled (escape DC 14)"}).waitFor();
+  await until("the DM sees Grappled", async () => (await vitals("Mira")).conditions.includes("Grappled"));
+  await offer({kind: "end_grant", grant_id});
+  await mira.getByText("You are no longer Grappled.").waitFor();
+  await until("Grappled is gone, Poisoned stays", async () => (await vitals("Mira")).conditions.join() === "Poisoned");
   await dm.api("row_hp", {room_id, row: await row("Mira"), healing: false, amount: 24});
   await mira.getByText("Goblin boss: 24 damage.").waitFor();
   await mira.getByText("Constitution save, DC 12.").waitFor();

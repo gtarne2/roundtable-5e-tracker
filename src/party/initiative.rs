@@ -643,6 +643,11 @@ pub enum Edit {
     UndoHp {
         id: Uuid,
     },
+    /// R193: the DM takes back the latest Next Turn. `to` is the row it went to, so a button
+    /// for one turn never reverses a later one.
+    UndoTurn {
+        to: Uuid,
+    },
     /// The DM drops an area from the queue without applying it.
     DismissArea {
         id: Uuid,
@@ -1613,6 +1618,23 @@ pub struct Fight {
     /// order, with a fresh fight log, instead of resuming where the last one stopped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ended: bool,
+    /// R193: what the latest Next Turn changed, while the DM can still take it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn_undo: Option<TurnUndo>,
+}
+
+/// The board as it was before a turn ended. HP, conditions and anything recorded since stay.
+#[derive(Clone, Serialize, Deserialize)]
+struct TurnUndo {
+    from: Uuid,
+    to: Uuid,
+    round: u32,
+    actions: BTreeMap<Uuid, Actions>,
+    /// Turns left on each enemy's timed conditions, by timer ID.
+    timers: BTreeMap<Uuid, u32>,
+    /// Spell areas that went with the turn.
+    #[serde(default)]
+    templates: Vec<PlacedTemplate>,
 }
 
 impl Default for Fight {
@@ -1630,6 +1652,7 @@ impl Default for Fight {
             hp_changes: Vec::new(),
             bench: Vec::new(),
             ended: false,
+            turn_undo: None,
         }
     }
 }
@@ -1659,6 +1682,9 @@ pub struct Clock {
     /// one of those turns still ends. Only creatures the player may know about.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passed: Vec<String>,
+    /// R193: the DM took back Next Turn. The sheet reverses what that turn changed there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undo: bool,
 }
 
 /// "Bandit 2" is ("Bandit", Some(2)); a name without a trailing number is itself.
@@ -1973,6 +1999,7 @@ impl Fight {
         if dm {
             // R155: guests waiting outside the order.
             view["guests"] = json!(&self.bench);
+            view["turn_undo"] = json!(self.undoable_turn().map(|undo| undo.from));
             view["hp_undo"] = json!(self.hp_changes.last().map(HpChange::view));
             // R95: what each saved fight holds, for its summary and difficulty.
             view["save_details"] = json!(
@@ -2577,6 +2604,40 @@ impl Fight {
             })
             .collect()
     }
+    /// The latest Next Turn, while nothing else has moved the turn.
+    fn undoable_turn(&self) -> Option<&TurnUndo> {
+        self.turn_undo.as_ref().filter(|undo| {
+            self.running
+                && self.position.current == Some(undo.to)
+                && self.position.rows.iter().any(|r| r.id == undo.from)
+        })
+    }
+
+    fn turn_snapshot(&self) -> Option<TurnUndo> {
+        let from = self.position.current.filter(|_| self.running)?;
+        let rows = &self.position.rows;
+        Some(TurnUndo {
+            from,
+            to: from,
+            round: self.position.round,
+            actions: rows
+                .iter()
+                .filter(|r| r.foe().is_some())
+                .map(|r| (r.id, r.actions.clone().without_history()))
+                .collect(),
+            timers: rows
+                .iter()
+                .filter_map(|r| match &r.actor {
+                    Participant::Enemy(enemy) => Some(&enemy.timers),
+                    _ => None,
+                })
+                .flatten()
+                .map(|t| (t.id, t.remaining))
+                .collect(),
+            templates: vec![],
+        })
+    }
+
     fn current(&self) -> Option<&Row> {
         self.position
             .rows
@@ -3229,6 +3290,10 @@ impl Fight {
         let order: Vec<Uuid> = self.position.rows.iter().map(|r| r.id).collect();
         // Rows whose turns were skipped between the old and the new current row.
         let mut passed: Vec<Uuid> = vec![];
+        // R193: how the board stood, in case this ends a turn the DM wants back.
+        let stepping = matches!(cmd.edit, Edit::Next | Edit::EndTurn { .. });
+        let before_turn = stepping.then(|| self.turn_snapshot()).flatten();
+        let mut undoing = false;
         let mut phase = Phase::Position;
         let mut wrap = false;
         let mut seconds = 0;
@@ -4150,7 +4215,8 @@ impl Fight {
                 rows.swap(i - 1, i);
             }
             Edit::Correct { id } if self.running && rows.iter().any(|r| r.id == *id) => {
-                self.position.current = Some(*id)
+                self.position.current = Some(*id);
+                self.turn_undo = None;
             }
             Edit::Start if !self.running && !rows.is_empty() => {
                 self.running = true;
@@ -4217,6 +4283,38 @@ impl Fight {
                 }
                 self.position.current = Some(rows[to].id);
                 phase = Phase::Step;
+            }
+            Edit::UndoTurn { to } => {
+                let undo = self
+                    .undoable_turn()
+                    .filter(|undo| undo.to == *to)
+                    .cloned()
+                    .ok_or(Rejection::InvalidTransition)?;
+                self.position.round = undo.round;
+                self.position.current = Some(undo.from);
+                for row in &mut self.position.rows {
+                    if let Some(actions) = undo.actions.get(&row.id) {
+                        row.actions.rewind(actions);
+                    }
+                    if let Participant::Enemy(enemy) = &mut row.actor {
+                        for timer in &mut enemy.timers {
+                            if let Some(left) = undo.timers.get(&timer.id) {
+                                timer.remaining = *left;
+                            }
+                        }
+                    }
+                }
+                for placed in undo.templates {
+                    if !self
+                        .templates
+                        .iter()
+                        .any(|t| t.template.id == placed.template.id)
+                    {
+                        self.templates.push(placed);
+                    }
+                }
+                self.turn_undo = None;
+                undoing = true;
             }
             Edit::Advance {
                 amount,
@@ -4511,11 +4609,22 @@ impl Fight {
         if phase == Phase::Step || !self.running {
             self.calls.clear();
         }
-        self.templates.retain(|t| {
-            casters.contains(&t.member)
-                && !stopped
-                && !(t.template.lasts == Lasting::Turn && ended_turn == Some(t.member))
-        });
+        let gone_with_turn =
+            |t: &PlacedTemplate| t.template.lasts == Lasting::Turn && ended_turn == Some(t.member);
+        if let (Some(mut undo), Some(to)) = (before_turn, self.position.current) {
+            undo.to = to;
+            undo.templates = self
+                .templates
+                .iter()
+                .filter(|t| gone_with_turn(t))
+                .cloned()
+                .collect();
+            self.turn_undo = Some(undo);
+        } else if phase != Phase::Position || stopped {
+            self.turn_undo = None;
+        }
+        self.templates
+            .retain(|t| casters.contains(&t.member) && !stopped && !gone_with_turn(t));
         // A cast only feeds the fight log, which nobody sees until the fight ends. Leaving the
         // revision alone keeps the DM's next click from colliding with every player's casts.
         if !matches!(cmd.edit, Edit::Cast { .. } | Edit::LogHp { .. }) {
@@ -4566,6 +4675,7 @@ impl Fight {
                         rounds,
                         separate,
                         passed: skipped,
+                        undo: undoing,
                     },
                 },
             ));

@@ -701,7 +701,7 @@ function setupDmInitiative(request, refresh) {
     const card = el("dm-enemy-detail");
     const enemy = row?.enemy;
     const member = row && !enemy && row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient);
-    cardKey = JSON.stringify([row, member?.inspection, room?.combat?.running, room?.combat?.current, dmInspiring(room)]);
+    cardKey = JSON.stringify([row, member?.inspection, member && turnReminders.sentTo(room, member.member_id), room?.combat?.running, room?.combat?.current, dmInspiring(room)]);
     el("dm-focus-empty").hidden = Boolean(row);
     card.hidden = !row;
     // Keep folded detail sections the DM opened across refreshes.
@@ -756,7 +756,19 @@ function setupDmInitiative(request, refresh) {
           return tag;
         };
         if (dying) tags.append(iconTag(conditionIcon("death-save"), dying, "dm-tag dm-dying"));
-        for (const condition of vitals.conditions || []) tags.append(withConditionRule(iconTag(conditionIcon(condition), condition, "dm-tag dm-condition"), condition));
+        const held = turnReminders.sentTo(room, row.damage_recipient);
+        for (const condition of vitals.conditions || []) {
+          const mine = held.find(hold => hold.name === condition);
+          const tag = withConditionRule(iconTag(conditionIcon(condition), condition + (mine?.dc ? " (escape DC " + mine.dc + ")" : ""), "dm-tag dm-condition"), condition);
+          if (mine) tag.append(dropSent(row, mine));
+          tags.append(tag);
+        }
+        // On its way, or to a sheet that is closed for now.
+        for (const hold of held) if (hold.waiting && !vitals.conditions?.includes(hold.name)) {
+          const tag = iconTag(conditionIcon(hold.name), hold.name + " · sending", "dm-tag dm-condition");
+          tag.append(dropSent(row, hold));
+          tags.append(tag);
+        }
         if (vitals.concentration) tags.append(withConditionRule(iconTag(conditionIcon("concentrating"), "Concentrating · " + vitals.concentration, "dm-tag dm-concentration"), "concentrating"));
         if (vitals.inspiration) tags.append(iconTag(null, "★ Inspiration", "dm-tag dm-inspired"));
         if (tags.childElementCount) card.append(tags);
@@ -766,6 +778,7 @@ function setupDmInitiative(request, refresh) {
         line.append(playerHp(row), playerInit(row));
         card.append(line);
       }
+      if (row.damage_recipient) card.append(playerConditions(row, vitals));
       if (row.damage_recipient && !vitals?.inspiration) card.append(dmInspireButton(room, row.damage_recipient));
       const details = member?.inspection?.details;
       if (details) {
@@ -806,6 +819,7 @@ function setupDmInitiative(request, refresh) {
       card.append(tags);
     }
     if (enemy.timers?.length) card.append(timerTags(row));
+    if (resistance(row)) card.append(resistPips(row));
     card.append(timerForm(row));
     if (board.running) card.append(table.callForm(row));
     if (enemy.notes) card.append(make("p", enemy.notes, "dm-enemy-notes"));
@@ -818,6 +832,23 @@ function setupDmInitiative(request, refresh) {
       add.onclick = () => change({kind:"add_lair", owner:row.id});
       card.append(add);
     }
+  }
+  // R185: a pip for each use of Legendary Resistance. Pressing one spends it or gives it back.
+  function resistPips(row) {
+    const {max, left} = resistance(row), line = make("div", null, "dm-resist-pips");
+    line.append(make("span", "Legendary Resistance"));
+    for (let i = 0; i < max; i++) {
+      const pip = make("button");
+      pip.type = "button";
+      pip.disabled = busy;
+      pip.setAttribute("aria-pressed", String(i < left));
+      pip.setAttribute("aria-label", i < left ? "Spend a use of Legendary Resistance" : "Give back a use of Legendary Resistance");
+      pip.title = pip.getAttribute("aria-label");
+      pip.onclick = () => setResisted(row, i < left ? left - 1 : left + 1);
+      line.append(pip);
+    }
+    line.append(make("small", left + " of " + max + " left today", "dm-muted"));
+    return line;
   }
   // R155: a guest at 0 HP rolls death saves at the table; the DM only says how it went.
   function guestSaves(row) {
@@ -1004,7 +1035,7 @@ function setupDmInitiative(request, refresh) {
         return;
       }
       const why = note && taken !== raw ? " (" + raw + ", " + note + ")" : list.length > 1 ? " (" + list.map(part => part.value).join(" + ") + ")" : "";
-      if (op === "damage") tookDamage(live.id, [type.value, ...(list.length > 1 ? [extraType.value] : [])].filter((kind, i) => list[i]?.result.apply(list[i].value) > 0));
+      if (op === "damage") tookDamage(live.id, [type.value, ...(list.length > 1 ? [extraType.value] : [])].filter((kind, i) => list[i]?.result.apply(list[i].value) > 0), taken);
       status.textContent = (op === "damage" ? "Damaged " + shownName(live) + " by " + taken + why : op === "heal" ? "Healed " + shownName(live) + " by " + value : "Set " + shownName(live) + "'s HP")
         + ". HP " + hp + (live.enemy.max_hp == null ? "" : " / " + live.enemy.max_hp) + ".";
       done?.();
@@ -1032,7 +1063,7 @@ function setupDmInitiative(request, refresh) {
   }
   // R173: Undo for the DM's latest HP change, whoever it reached and wherever it was made: a
   // card, the turn list, Damage several, an area spell, a monster's attack or the map.
-  const undoHp = el("dm-hp-undo");
+  const undoHp = el("dm-hp-undo"), undoTurn = el("dm-turn-undo");
   function hpUndoText(last) {
     const rows = last.rows.map(step => ({name:shownName(room.combat.rows.find(r => r.id === step.row) || {name:"?"}), ...step}));
     const sent = last.sent.map(part => ({name:room.members?.find(m => m.member_id === part.member_id)?.name || "a player", ...part}));
@@ -1050,6 +1081,18 @@ function setupDmInitiative(request, refresh) {
     }
     return {label, back:back.join(", ")};
   }
+  // R193: one press back to the creature whose turn just ended, while nothing else has moved it.
+  function renderTurnUndo() {
+    const from = room?.combat?.rows.find(r => r.id === room.combat.turn_undo);
+    undoTurn.hidden = !from;
+    undoTurn.disabled = busy;
+    if (from) undoTurn.title = "Go back to " + shownName(from) + "'s turn. Timers, recharges and spent actions go back too; HP stays.";
+  }
+  undoTurn.onclick = async event => {
+    const board = room?.combat, from = board?.rows.find(r => r.id === board.turn_undo);
+    if (!from || busy || event.detail > 1) return;
+    if (await change({kind:"undo_turn", to:board.current})) status.textContent = "Back to " + shownName(from) + "'s turn.";
+  };
   function renderHpUndo() {
     const last = room?.combat?.hp_undo;
     undoHp.hidden = !last;
@@ -1163,9 +1206,62 @@ function setupDmInitiative(request, refresh) {
     next.conditions = list.join(", ");
     return change({kind:"enemy", id:row.id, score:row.score, enemy:next});
   }
+  // R189: a condition the DM puts on a player's sheet, or takes off again. It travels as a buff
+  // offer that applies itself, so the sheet, the map and the turn list all show it.
+  async function sendOffer(command, failed) {
+    try {
+      await request("offer", {room_id:room.room_id, command_id:crypto.randomUUID(), command});
+      return true;
+    } catch (error) { status.textContent = failed + ": " + error.message; return false; }
+  }
+  async function sendCondition(row, name, dc) {
+    if (turnReminders.sentTo(room, row.damage_recipient).some(hold => hold.name === name && (hold.waiting || playerHas(row, name) !== false))) return true;
+    const amount = {grant_id:crypto.randomUUID(), condition:name.toLowerCase(), ...(dc && name === "Grappled" ? {escape_dc:dc} : {})};
+    if (!await sendOffer({kind:"send", action_id:crypto.randomUUID(), recipient:row.damage_recipient, source:name, effect:{kind:"buff", amount}}, "Couldn't add " + name)) return false;
+    await refresh();
+    status.textContent = shownName(row) + " is " + name + (amount.escape_dc ? " (escape DC " + dc + ")" : "") + ". It's on their sheet.";
+    return true;
+  }
+  async function endCondition(row, hold) {
+    if (!await sendOffer({kind:"end_grant", grant_id:hold.grant}, "Couldn't clear " + hold.name)) return false;
+    await refresh();
+    status.textContent = "Cleared " + hold.name + " from " + shownName(row) + ".";
+    return true;
+  }
+  // Whether a player's shared sheet shows a condition, or undefined when it shares none.
+  function playerHas(row, name) {
+    return room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals?.conditions?.includes(name);
+  }
+  function dropSent(row, hold) {
+    const remove = make("button", "×", "dm-timer-remove");
+    remove.type = "button";
+    remove.disabled = busy;
+    remove.setAttribute("aria-label", "Clear " + hold.name + " from " + shownName(row));
+    remove.onclick = () => endCondition(row, hold);
+    return remove;
+  }
+  function playerConditions(row, vitals) {
+    const fold = make("details", null, "dm-timer-add");
+    fold.append(make("summary", "Add a condition"));
+    const quick = make("div", null, "dm-condition-picks"), held = turnReminders.sentTo(room, row.damage_recipient);
+    for (const name of [...QUICK_CONDITIONS.filter(name => name !== "Concentrating"), "Deafened", "Petrified"]) {
+      const hold = held.find(hold => hold.name === name && (hold.waiting || playerHas(row, name) !== false)), own = !hold && vitals?.conditions?.includes(name);
+      const pick = make("button", null, "dm-condition-pick");
+      pick.append(conditionIcon(name), name);
+      pick.type = "button";
+      pick.disabled = busy || own;
+      pick.setAttribute("aria-pressed", String(Boolean(hold || own)));
+      pick.title = own ? "On their sheet already. They clear it there." : (hold ? "Clear " + name : "Put " + name + " on " + shownName(row) + "'s sheet") + "\n" + conditionRule(name);
+      pick.onclick = () => hold ? endCondition(row, hold) : sendCondition(row, name);
+      quick.append(pick);
+    }
+    fold.append(quick);
+    return fold;
+  }
   const QUICK_CONDITIONS = ["Prone","Grappled","Restrained","Frightened","Poisoned","Blinded","Charmed","Incapacitated","Stunned","Paralyzed","Invisible","Unconscious","Concentrating"];
   // How long a one-click condition lasts (playtest 5): pick it here, then click the condition.
   let lasting = "";
+  const immunities = row => String(row.enemy?.template?.monster.stats.defenses?.condition_immunities || "").toLowerCase().split(/[,;]\s*/).map(name => name.trim()).filter(Boolean);
   function timerForm(row) {
     const rows = room.combat.rows;
     const fold = make("details", null, "dm-timer-add");
@@ -1186,14 +1282,17 @@ function setupDmInitiative(request, refresh) {
     lasts.onchange = () => { lasting = lasts.value; paint(); };
     lastsLabel.append(lasts);
     const quick = make("div", null, "dm-condition-picks");
-    const have = new Set(conditionList(row.enemy).map(c => c.toLowerCase()));
+    const plain = name => name.toLowerCase().split(/\s*\(| on /)[0];
+    const have = new Set(conditionList(row.enemy).map(plain));
+    // R191: greyed, not blocked: some effects get past an immunity.
+    const immune = new Set(immunities(row));
     const picks = [];
     function paint() {
       const timed = durations.find(([key]) => key === lasting)?.[2];
       for (const {pick, name, on} of picks) {
         const clearing = on && !timed;
         pick.setAttribute("aria-pressed", String(on));
-        pick.title = clearing ? "Clear " + name : timed ? "Add " + name + ", " + lasts.selectedOptions[0].text.toLowerCase() : "Add " + name + " until you clear it" + "\n" + conditionRule(name);
+        pick.title = (immune.has(name.toLowerCase()) ? "Immune to it. Press to add it anyway.\n" : "") + (clearing ? "Clear " + name : timed ? "Add " + name + ", " + lasts.selectedOptions[0].text.toLowerCase() : "Add " + name + " until you clear it" + "\n" + conditionRule(name));
       }
     }
     for (const name of QUICK_CONDITIONS) {
@@ -1201,6 +1300,7 @@ function setupDmInitiative(request, refresh) {
       pick.append(conditionIcon(name), name);
       pick.type = "button";
       pick.disabled = busy;
+      pick.classList.toggle("dm-immune", immune.has(name.toLowerCase()));
       const on = have.has(name.toLowerCase());
       picks.push({pick, name, on});
       pick.onclick = async () => {
@@ -1212,7 +1312,7 @@ function setupDmInitiative(request, refresh) {
           return;
         }
         const list = conditionList(row.enemy);
-        const next = on ? list.filter(c => c.toLowerCase() !== name.toLowerCase()) : [...list, name];
+        const next = on ? list.filter(c => plain(c) !== name.toLowerCase()) : [...list, name];
         if (await setConditions(row, next)) status.textContent = (on ? "Cleared " : "Added ") + name + (on ? " from " : " to ") + shownName(row) + ".";
       };
       quick.append(pick);
@@ -1264,7 +1364,7 @@ function setupDmInitiative(request, refresh) {
     && kindOf(r) === kindOf(row) && Boolean(r.enemy.revealed) === Boolean(row.enemy.revealed));
   let sceneActor;
   const actionRow = () => sceneActor ? room.combat.rows.find(row=>row.id === sceneActor) : selected();
-  const renderActions = setupMonsterActions(el, change, id => { order.value = id; controls(); }, openGroup, tellGuests);
+  const renderActions = setupMonsterActions(el, change, id => { order.value = id; controls(); }, openGroup, tellGuests, castFocus);
 
   function controls() {
     const board = room?.combat;
@@ -1329,6 +1429,7 @@ function setupDmInitiative(request, refresh) {
       button.disabled = busy || (button.value === "prepared" && !enemies.length);
     renderEnemyCard(row);
     renderHpUndo();
+    renderTurnUndo();
     renderTurns();
     renderReminders();
     scene?.update(!panel.hidden);
@@ -1346,6 +1447,8 @@ function setupDmInitiative(request, refresh) {
       await send(base, edit);
       // Putting the turn right by hand, or loading a fight, ends nobody's turn.
       if (["correct", "load", "import", "start"].includes(edit.kind)) { turnJumped = true; table.jump(); }
+      if (edit.kind === "undo_turn") { turnUndone = true; table.jump(true); }
+      if (edit.action?.kind === "record") struck(edit);
       status.textContent = edit.kind === "correct" ? "Turn corrected. Each owner can adjust committed effects and turn actions on their sheet." : "";
       return true;
     } catch (error) {
@@ -1359,7 +1462,7 @@ function setupDmInitiative(request, refresh) {
   // Refresh first so an add from a dialog that sat open uses the latest revision.
   setupMonsterLibrary(request, async edit => { await refresh(); return change(edit); });
   if (typeof setupDmRules === "function") setupDmRules(request);
-  const table = setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, addCondition, conditionsOf: enemy => [...conditionList(enemy), ...(enemy.timers || []).filter(t => t.remaining).map(t => t.name)]});
+  const table = setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, resistance, resistLabel, resist, addCondition, conditionsOf: enemy => [...conditionList(enemy), ...(enemy.timers || []).filter(t => t.remaining).map(t => t.name)]});
   // Remember whether the DM keeps the selected enemy's stat block open.
   const statBlockDetails = el("dm-instance-stat-block");
   try { statBlockDetails.open = localStorage.getItem("aurora-dm-stat-block-open") === "true"; } catch {}
@@ -1866,6 +1969,18 @@ function setupDmInitiative(request, refresh) {
   function saveRules(row, ability, spell) {
     return monsterAssist.saveRules({stats: row.enemy?.template?.monster.stats, conditions: allConditions(row), ability, spell});
   }
+  // R185: Legendary Resistance as {max, left}, for a creature that has it.
+  function resistance(row) { return row?.enemy && row.actions?.resistance || null; }
+  function resistLabel(row) { return "Succeed instead (" + resistance(row).left + " left)"; }
+  function setResisted(row, left) {
+    return change({kind:"monster_action", id:row.id, action:{kind:"resist", used:resistance(row).max - left}});
+  }
+  async function resist(row) {
+    const left = resistance(row)?.left;
+    if (!left || !await setResisted(row, left - 1)) return false;
+    status.textContent = shownName(row) + " succeeds with Legendary Resistance. " + (left - 1) + " left.";
+    return true;
+  }
   function petrified(row) { return allConditions(row).some(name => /^petrified\b/i.test(name)); }
   // An ability check to break free: "strength", or "strength or dexterity" for the better one.
   // A listed skill already includes its ability.
@@ -1910,7 +2025,7 @@ function setupDmInitiative(request, refresh) {
     // Who the map shows inside each pending area's template, for the hidden-enemy list.
     const insideOf = area => new Set((board.templates || []).find(t => t.id === area.template)?.inside || []);
     // Zone spells that start or enter a turn inside a lasting template are in dm-table.js.
-    const key = JSON.stringify([pending, board.rows.map(r => [r.id, r.name, Boolean(r.enemy?.revealed), allConditions(r)]), pending.map(area => [...insideOf(area)]),
+    const key = JSON.stringify([pending, board.rows.map(r => [r.id, r.name, Boolean(r.enemy?.revealed), allConditions(r), resistance(r)?.left]), pending.map(area => [...insideOf(area)]),
       [...areaExtra].map(([id, rows]) => [id, [...rows]]), room.members?.map(m => [m.member_id, m.online, m.inspection?.details?.saves]), busy]);
     if (key === areasKey) return;
     areasKey = key;
@@ -1987,12 +2102,25 @@ function setupDmInitiative(request, refresh) {
         amount.setAttribute("aria-label", "Damage to " + label.get(target));
         const fill = () => { amount.disabled = choice.outcome === "wait"; amount.value = choice.outcome && choice.outcome !== "wait" ? String(choice.amount ?? areaAmount(area, row, choice.outcome)) : ""; };
         fill();
-        outcome.onchange = () => { choice.outcome = outcome.value; choice.amount = null; fill(); apply.disabled = !ready(); };
+        outcome.onchange = () => { choice.outcome = outcome.value; choice.amount = null; if (resistance(row)?.left) { areasKey = null; renderAreas(); return; } fill(); apply.disabled = !ready(); };
         amount.onchange = () => { choice.amount = amount.valueAsNumber; };
         const cell = make("td");
         cell.append(outcome);
         const note = defenseNote(row, area) || (companion ? "companion" : "");
         if (note) cell.append(make("span", " " + note, "dm-area-note"));
+        if (area.save && !theirs && resistance(row)?.left && choice.outcome === "failed") {
+          const instead = make("button", resistLabel(row), "dm-resist");
+          instead.type = "button";
+          instead.disabled = busy;
+          instead.title = "Legendary Resistance: " + shownName(row) + " chooses to succeed.";
+          instead.onclick = async () => {
+            if (!await resist(row)) return;
+            Object.assign(choice, {outcome:"succeeded", amount:null});
+            areasKey = null;
+            renderAreas();
+          };
+          cell.append(instead);
+        }
         tr.append(cell);
         const damage = make("td");
         damage.append(amount);
@@ -2133,6 +2261,7 @@ function setupDmInitiative(request, refresh) {
       for (const old of checks.filter(check => !check.ended && check.row === row.id && check.focus !== focus)) checks.splice(checks.indexOf(old), 1);
       const before = lastHp.get(row.id);
       lastHp.set(row.id, hp);
+      if (isFoe(row) && before > 0 && hp === 0) fell(row);
       if (before == null || hp >= before || !focus || row.enemy && (hp === 0 || incapacitated(row))) continue;
       const damage = before - hp, {dc, text: dcText} = monsterAssist.concentrationSave(damage, row.enemy?.template?.pack.edition);
       // R138: with the setting on, a monster's save is rolled here when its bonus is known.
@@ -2195,6 +2324,13 @@ function setupDmInitiative(request, refresh) {
         lost.type = "button";
         lost.onclick = async () => { if (await endConcentration(check.row)) drop(); };
         item.append(lost);
+        const row = room.combat.rows.find(r => r.id === check.row);
+        if (resistance(row)?.left) {
+          const instead = make("button", resistLabel(row));
+          instead.type = "button";
+          instead.onclick = async () => { if (await resist(row)) drop(); };
+          item.append(instead);
+        }
       }
       return item;
     }));
@@ -2205,10 +2341,10 @@ function setupDmInitiative(request, refresh) {
   // plain reminder goes with the turn it belongs to. Kept in this browser so a reload loses none.
   const REMINDERS = "aurora-dm-reminders-v1";
   const reminderList = el("dm-reminders");
-  const freshReminders = encounter => ({encounter, turn:null, row:null, open:[], muted:[], hits:{}, told:[]});
+  const freshReminders = encounter => ({encounter, turn:null, row:null, open:[], muted:[], hits:{}, told:[], focus:{}, before:null});
   let reminders = freshReminders(null);
   try { reminders = {...reminders, ...JSON.parse(localStorage.getItem(REMINDERS))}; } catch {}
-  let turnJumped = false, remindersKey = null;
+  let turnJumped = false, turnUndone = false, remindersKey = null, showAll = false;
   function keepReminders() {
     try { localStorage.setItem(REMINDERS, JSON.stringify(reminders)); } catch {}
   }
@@ -2221,7 +2357,7 @@ function setupDmInitiative(request, refresh) {
     const check = checks.findLast(check => check.row === id && check.damage === amount);
     if (check) { checks.splice(checks.indexOf(check), 1); renderChecks(); }
   }
-  function tookDamage(id, types) {
+  function tookDamage(id, types, amount) {
     const change = room?.combat?.hp_undo?.id;
     if (change) {
       const found = hitsBefore.get(change) || {};
@@ -2230,10 +2366,13 @@ function setupDmInitiative(request, refresh) {
       if (hitsBefore.size > 20) hitsBefore.delete(hitsBefore.keys().next().value);
     }
     reminders.hits[id] = [...new Set([...(reminders.hits[id] || []), ...types.filter(Boolean)])];
+    // R188: the hit that took it down, for a save that counts the damage.
+    for (const item of reminders.open) if (item.kind === "downed" && item.row === id && item.damage == null) Object.assign(item, {damage:amount, types:types.filter(Boolean)});
+    renderReminders();
     keepReminders();
   }
   function areaDamaged(area, results) {
-    for (const {row, amount} of results) if (amount > 0) tookDamage(row, areaParts(area).filter(part => part.amount > 0).map(part => part.type));
+    for (const {row, amount} of results) if (amount > 0) tookDamage(row, areaParts(area).filter(part => part.amount > 0).map(part => part.type), amount);
   }
   // A spell's text and save DC: the caster's shared sheet first, then the rules database.
   function spellText(member, name, edition) {
@@ -2262,17 +2401,27 @@ function setupDmInitiative(request, refresh) {
         reminders.open.push(item);
       }
     };
-    if (reminders.turn !== turn) {
+    // R193: Undo puts back what was waiting before the turn moved.
+    if (turnUndone && reminders.before?.turn === turn) {
+      Object.assign(reminders, reminders.before);
+      reminders.before = null;
+    } else if (reminders.turn !== turn) {
+      reminders.before = {turn:reminders.turn, row:reminders.row, open:reminders.open, hits:{...reminders.hits}};
+      showAll = false;
       const row = id => board.rows.find(r => r.id === id);
       const read = (at, edge) => at ? turnReminders.due({room, row:at, edge, hits:reminders.hits, shownName, spellText}) : [];
-      reminders.open = reminders.open.filter(item => !["rule", "free"].includes(item.kind));
-      if (reminders.turn !== null && !turnJumped) add(read(row(reminders.row), "end"));
+      reminders.open = reminders.open.filter(item => !["rule", "free", "recharge", "legendary", "inflict"].includes(item.kind));
+      if (reminders.turn !== null && !turnJumped) {
+        add(read(row(reminders.row), "end"));
+        if (row(reminders.row) && !row(reminders.row).lair) add(turnReminders.legendary({room, ended:reminders.row, able:r => !incapacitated(r), shownName}));
+      }
       add(read(row(board.current), "start"));
       delete reminders.hits[board.current];
       reminders.turn = turn;
       reminders.row = board.current;
     }
-    turnJumped = false;
+    turnJumped = turnUndone = false;
+    watchFocus(add);
     // A timer that ran out waits on the creature until the DM clears it.
     const ended = board.rows.flatMap(row => (row.enemy?.timers || []).filter(t => !t.remaining).map(timer => ({row, timer})));
     reminders.told = reminders.told.filter(id => ended.some(({timer}) => timer.id === id));
@@ -2286,11 +2435,99 @@ function setupDmInitiative(request, refresh) {
     keepReminders();
     renderReminders();
   }
+  // R190: when a held spell ends, the conditions it left on the board. `focus` holds what each
+  // creature was concentrating on.
+  function watchFocus(add) {
+    const now = {};
+    for (const row of room.combat.rows) {
+      if (row.damage_recipient) {
+        const member = room.members?.find(m => m.member_id === row.damage_recipient), vitals = member?.inspection?.vitals;
+        // A sheet that is closed or shares nothing has not ended its spell.
+        now[row.id] = vitals ? vitals.concentration || "" : reminders.focus[row.id] || "";
+      } else if (row.enemy) now[row.id] = allConditions(row).map(name => /^concentrating on (.+)/i.exec(name)?.[1]).find(Boolean) || "";
+    }
+    for (const [id, name] of Object.entries(reminders.focus)) {
+      const row = room.combat.rows.find(r => r.id === id);
+      if (!name || !row || now[id] === name) continue;
+      const member = room.members?.find(m => m.member_id === row.damage_recipient);
+      const spell = spellText(member, name, /2024/.test(row.enemy?.template?.pack?.edition) ? "2024" : undefined);
+      if (!spell) continue;
+      const item = {id:"over/" + id + "/" + name, kind:"over", row:id, spell:{name, text:spell.text}, title:shownName(row) + "'s " + name + " has ended"};
+      // Another spell still up can hold the same condition.
+      item.rows = lingering({...item, rows:room.combat.rows.map(r => r.id)}).map(({row}) => row.id);
+      if (item.rows.length) add([item]);
+    }
+    reminders.focus = now;
+  }
+  // Who still has a condition the ended spell explains: enemies and guests here, and players
+  // whose condition the DM sent.
+  function lingering(item) {
+    return item.rows.map(id => {
+      const row = room.combat.rows.find(r => r.id === id);
+      if (!row || row.lair || id === item.row) return null;
+      const names = row.enemy ? allConditions(row).filter(name => !/concentrat/i.test(name))
+        : turnReminders.sentTo(room, row.damage_recipient).filter(hold => playerHas(row, hold.name) !== false).map(hold => hold.name);
+      return {row, names:turnReminders.explained(names, item.spell)};
+    }).filter(found => found?.names.length);
+  }
+  // R188: a creature that just dropped to 0 HP may have one more thing to do.
+  function fell(row) {
+    for (const rule of turnReminders.downed(row.enemy.template)) {
+      reminders.open = reminders.open.filter(item => item.id !== "downed/" + row.id + "/" + rule.name);
+      reminders.open.push({...rule, id:"downed/" + row.id + "/" + rule.name, kind:"downed", row:row.id, title:shownName(row) + ": " + rule.name});
+    }
+  }
+  // R189: a recorded hit whose own text puts a condition on the target.
+  function struck({id, action}) {
+    const actor = room.combat.rows.find(r => r.id === id);
+    if (!actor || !room.combat.running) return;
+    const found = new Map();
+    for (const strike of action.action.strikes) {
+      const rule = actor.actions?.rules.find(r => r.id === strike.rule), gives = rule && strike.target && ["hit", "save_failure"].includes(strike.outcome) && turnReminders.inflicts(rule.text);
+      if (!gives) continue;
+      // A failed save is settled. One the hit asks for is still to come.
+      const save = strike.outcome === "hit" ? gives.save : null, key = "inflict/" + id + "/" + rule.id + (save ? "/" + strike.target : "");
+      const item = found.get(key) || {id:key, kind:"inflict", row:id, name:rule.name.replace(/\s*\([^)]*\)\s*$/, ""), rows:[], save, conditions:gives.conditions, escape:gives.escape};
+      if (!item.rows.includes(strike.target)) item.rows.push(strike.target);
+      found.set(key, item);
+    }
+    for (const item of found.values()) {
+      reminders.open = reminders.open.filter(old => old.id !== item.id);
+      if (stillOpen(item)) reminders.open.push(item);
+    }
+    keepReminders();
+  }
+  // Each target with the conditions it doesn't have yet and isn't immune to.
+  function takers(item) {
+    return item.rows.map(id => {
+      const row = room.combat.rows.find(r => r.id === id);
+      if (!row || row.lair || row.enemy?.hp === 0) return null;
+      const have = row.enemy ? allConditions(row).map(name => name.toLowerCase()) : [];
+      const immune = immunities(row);
+      return {row, names:item.conditions.filter(name => !immune.includes(name.toLowerCase())
+        && (row.enemy ? !have.some(c => c.startsWith(name.toLowerCase())) : !playerHas(row, name) && !turnReminders.sentTo(room, row.damage_recipient).some(hold => hold.name === name && hold.waiting)))};
+    }).filter(found => found?.names.length && (found.row.enemy || found.row.damage_recipient));
+  }
+  const listed = names => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names.at(-1);
+  // R192: a creature starts concentrating on a spell its stat block casts. The old one ends.
+  async function castFocus(id, spell, cost) {
+    const row = room.combat.rows.find(r => r.id === id);
+    if (!row?.enemy) return;
+    const kept = conditionList(row.enemy).filter(name => !/concentrat/i.test(name));
+    if (!await setConditions(row, [...kept, "Concentrating on " + spell])) return;
+    if (cost) { casting = {caster:id, cost}; await spendGroupUse(id, null); casting = null; }
+    status.textContent = shownName(row) + " is concentrating on " + spell + ".";
+  }
   // Whatever was settled another way needs no answer any more.
   function stillOpen(item) {
     const row = room.combat.rows.find(r => r.id === item.row);
     if (!row) return false;
     if (item.kind === "ended") return row.enemy?.timers?.some(t => t.id === item.timer);
+    if (item.kind === "downed") return row.enemy?.hp === 0 && !(item.how === "least" && item.damage > item.least) && !item.unless?.some(type => item.types?.includes(type));
+    if (item.kind === "recharge") return row.enemy?.hp !== 0 && row.actions?.rules.some(rule => rule.id === item.rule && rule.counter.spent);
+    if (item.kind === "legendary") return row.enemy?.hp !== 0 && !incapacitated(row) && row.actions?.legendary_left === item.left;
+    if (item.kind === "over") return lingering(item).length > 0;
+    if (item.kind === "inflict") return takers(item).length > 0;
     if (item.kind === "regen") return row.enemy?.hp === 0 ? turnReminders.mayRegenerate(row.enemy) : row.enemy?.hp < (row.enemy?.max_hp ?? Infinity);
     if (item.kind !== "save" && item.kind !== "free") return true;
     if (row.enemy?.hp === 0) return false;
@@ -2318,26 +2555,104 @@ function setupDmInitiative(request, refresh) {
     // A creature at 0 HP holding the turn needs its answer whatever the setting says.
     const shown = !room.combat.running ? [] : reminders.open.filter(item => stillOpen(item)
       && (running || item.kind === "regen" && room.combat.rows.find(r => r.id === item.row)?.enemy.hp === 0));
-    const key = JSON.stringify([shown, busy]);
+    // What changes the board now comes first; what may wait comes last.
+    const order = ["downed", "inflict", "regen", "save", "over", "recharge", "legendary", "free", "ended", "rule"];
+    shown.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    const key = JSON.stringify([shown, busy, showAll, shown.map(item => item.kind === "over" ? lingering(item) : item.kind === "inflict" ? takers(item) : resistance(room.combat.rows.find(r => r.id === item.row))?.left)]);
     if (key === remindersKey) return;
     remindersKey = key;
     reminderList.hidden = !shown.length;
-    reminderList.replaceChildren(...shown.map(item => {
+    const most = showAll || shown.length <= 5 ? shown.length : 4;
+    reminderList.replaceChildren(...shown.slice(0, most).map(item => {
       const line = make("li", null, "dm-concentration-check dm-reminder");
       const text = make("span");
-      text.append(make("strong", item.title), make("small", item.text));
+      const line2 = item.kind === "inflict" || item.kind === "over" ? "" : item.text;
+      text.append(make("strong", item.title || ""), make("small", line2));
+      const say = (title, small) => { text.firstChild.textContent = title; text.lastChild.textContent = small; };
       const actions = make("div", null, "dm-reminder-actions");
       const drop = () => { reminders.open = reminders.open.filter(other => other.id !== item.id); keepReminders(); renderReminders(); };
       const button = (label, act, op) => {
         const node = Object.assign(make("button", label), {type:"button", disabled:busy});
-        node.setAttribute("aria-label", label + ": " + item.title);
+        node.setAttribute("aria-label", label + ": " + text.firstChild.textContent);
         if (op) node.dataset.hpOp = op;
         node.onclick = act;
         actions.append(node);
         return node;
       };
       const live = () => room.combat.rows.find(r => r.id === item.row);
-      if (item.kind === "regen") {
+      const muteButton = () => {
+        const mute = button("Stop reminding", () => { reminders.muted.push(item.mute); reminders.open = reminders.open.filter(other => other.mute !== item.mute); keepReminders(); renderReminders(); });
+        mute.className = "dm-reminder-mute";
+        mute.title = "No more reminders about this for the rest of the fight";
+      };
+      if (item.kind === "downed" && item.how === "burst") {
+        const read = monsterAssist.parseSave(item.text);
+        button("Damage…", () => { drop(); openGroup(item.row, item.name, null, read ? {dice:read.dice, type:read.type, save:read} : {dice:"", type:""}); }, "damage");
+        button("Done", drop);
+      } else if (item.kind === "downed") {
+        const row = live(), dc = item.how === "save" && item.damage != null ? 5 + item.damage : null, bonus = dc ? saveBonus(row, "constitution") : null;
+        say(shownName(row) + (item.how === "least" ? ": " + item.name + " keeps it up" : ": " + item.name + (dc ? ", Constitution save DC " + dc : ", Constitution save")), item.text);
+        const up = async said => {
+          if (await writeEnemyHp(live(), 1) == null) return;
+          drop();
+          status.textContent = shownName(row) + (said || "") + " stays up at 1 HP.";
+        };
+        if (bonus !== null) button("Roll it", () => {
+          const roll = monsterAssist.rollSave(saveRules(row, "constitution", false)), total = roll.d20 + bonus;
+          const said = " rolled " + monsterAssist.saveDie(roll) + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
+          if (total >= dc) return up(said + " and");
+          drop();
+          status.textContent = shownName(row) + said + " and dies.";
+        });
+        button("Stays at 1 HP", () => up(), "heal");
+        button("Dies", drop, "damage");
+      } else if (item.kind === "recharge") {
+        const back = async said => {
+          const row = live(), power = row?.actions?.rules.find(rule => rule.id === item.rule);
+          if (!power || !await change({kind:"monster_action", id:row.id, action:{kind:"correct_rule", rule:power.id, policy:power.policy, remaining:power.policy.uses === null ? null : power.counter.remaining, ready:true}})) return;
+          drop();
+          status.textContent = shownName(row) + "'s " + item.name + (said || "") + " is back.";
+        };
+        if (dmSettings.get("assistDefault")) button("Roll d" + item.die, () => {
+          const roll = monsterAssist.die(item.die);
+          if (roll >= item.minimum) return back(" rolled " + roll + " and");
+          drop();
+          status.textContent = shownName(live()) + "'s " + item.name + " rolled " + roll + ". Not yet.";
+        });
+        button("It's back", () => back());
+        button("Not yet", drop);
+      } else if (item.kind === "legendary") {
+        for (const pick of item.picks.slice(0, 4)) button(pick.label, () => { drop(); selectRow(item.row); renderActions.pick(pick.rule); });
+        if (item.picks.length > 4) button("More…", () => { drop(); selectRow(item.row); });
+        button("Not now", drop);
+        muteButton();
+      } else if (item.kind === "over") {
+        const found = lingering(item);
+        say(item.title, "Clear " + listed(found.map(({row, names}) => names.join(" and ") + " from " + shownName(row))) + "?");
+        button(found.length > 1 ? "Clear all" : "Clear", async () => {
+          for (const {row, names} of found) {
+            if (row.enemy) { if (!await clearConditions(row.id, names)) return; }
+            else for (const hold of turnReminders.sentTo(room, row.damage_recipient)) if (names.includes(hold.name) && !await endCondition(row, hold)) return;
+          }
+          drop();
+          status.textContent = item.title + ". Cleared " + listed(found.map(({row}) => shownName(row))) + ".";
+        });
+        button("Keep", drop);
+      } else if (item.kind === "inflict") {
+        const found = takers(item), names = [...new Set(found.flatMap(({names}) => names))], who = listed(found.map(({row}) => shownName(row)));
+        const save = item.save && "DC " + item.save.dc + " " + title(item.save.ability) + " save", escape = item.escape && names.includes("Grappled") ? " (escape DC " + item.escape + ")" : "";
+        say(item.name + (save ? ": " + who + " makes a " + save : " on " + who), (save ? "On a failure: " : "") + listed(names) + escape + ".");
+        button((save ? "Failed: add " : "Add ") + listed(names), async () => {
+          for (const {row, names} of found) {
+            if (row.enemy) { if (!await setConditions(row, [...conditionList(row.enemy), ...names.map(name => name === "Grappled" ? name + escape : name)])) return; }
+            else for (const name of names) if (!await sendCondition(row, name, item.escape)) return;
+          }
+          drop();
+          status.textContent = who + (found.length > 1 ? " are " : " is ") + listed(names) + escape + ".";
+        }, "damage");
+        if (found.length === 1 && save && resistance(found[0].row)?.left) button(resistLabel(found[0].row), async () => { if (await resist(found[0].row)) drop(); });
+        button(save ? "Saved" : "No", drop);
+      } else if (item.kind === "regen") {
         const heal = async () => {
           const row = live(), hp = row?.enemy ? await applyEnemyHp(row, item.amount) : null;
           if (hp == null) return;
@@ -2372,11 +2687,23 @@ function setupDmInitiative(request, refresh) {
           const roll = monsterAssist.rollSave(rules), total = roll.d20 + bonus;
           const said = " rolled " + monsterAssist.saveDie(roll) + (bonus < 0 ? " − " : " + ") + Math.abs(bonus) + " = " + total;
           if (total >= item.dc) return saved(said + (free ? " and broke free" : " and saved"));
+          // With Legendary Resistance left the DM decides, so the reminder stays.
+          if (!free && resistance(live())?.left) { status.textContent = shownName(row) + said + " and failed."; return; }
           drop();
           status.textContent = shownName(row) + said + " and failed. Still " + item.clears.join(", ") + ".";
         });
         button(free ? "Broke free" : "Saved", () => saved());
         button(free ? "Not this turn" : "Failed", drop);
+        if (!free && resistance(row)?.left) button(resistLabel(row), async () => { if (await resist(live())) await saved(" succeeds with Legendary Resistance"); });
+      } else if (item.held) {
+        // What a grapple brings with it goes when the grapple does.
+        button("Escaped", async () => {
+          const row = live();
+          for (const hold of turnReminders.sentTo(room, row?.damage_recipient)) if (["Grappled", "Restrained"].includes(hold.name) && !await endCondition(row, hold)) return;
+          drop();
+          status.textContent = shownName(row) + " escaped.";
+        });
+        button("Not this turn", drop);
       } else if (["save", "free"].includes(item.kind)) button("Done", drop);
       else if (item.kind === "ended") {
         button("Clear it", async () => { if (await change({kind:"remove_timer", id:item.row, timer:item.timer})) drop(); });
@@ -2384,13 +2711,19 @@ function setupDmInitiative(request, refresh) {
       } else {
         if (item.damage) button("Damage…", () => openGroup(item.by, item.name, null, item.kind === "rule" && item.id.startsWith("harm/") ? {...item.damage, target:item.row} : item.damage), "damage");
         button("Done", drop);
-        const mute = button("Stop reminding", () => { reminders.muted.push(item.mute); reminders.open = reminders.open.filter(other => other.mute !== item.mute); keepReminders(); renderReminders(); });
-        mute.className = "dm-reminder-mute";
-        mute.title = "No more reminders about this for the rest of the fight";
+        muteButton();
       }
       line.append(text, actions);
       return line;
     }));
+    if (most < shown.length) {
+      const more = make("button", "Show " + (shown.length - most) + " more reminders", "dm-reminder-more");
+      more.type = "button";
+      more.onclick = () => { showAll = true; renderReminders(); };
+      const line = make("li");
+      line.append(more);
+      reminderList.append(line);
+    }
   }
   document.addEventListener("dm-settings-change", () => { if (room?.combat) renderReminders(); });
 

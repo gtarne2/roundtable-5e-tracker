@@ -64,7 +64,7 @@
       <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
       <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
       <label><input type="checkbox" data-dm-setting="turnReminders"> Remind me when a turn starts or ends</label>
-      <p class="dm-waiting-hint">Regeneration, saves to repeat, conditions that ran out and stat block rules about a turn, each with a button to apply it. They sit under Next Turn.</p>
+      <p class="dm-waiting-hint">Regeneration, saves to repeat, recharge rolls, legendary actions, conditions a hit brings or that ran out, spells that ended and what a creature does at 0 HP, each with a button to apply it. They sit under Next Turn.</p>
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Assists</legend>
@@ -253,7 +253,7 @@
           <button data-edit="move_up">Move up in tie</button><button data-edit="correct">Correct current turn</button>
         </div>
       </details>
-      <div class="dm-status-row"><p id="dm-initiative-status" class="dm-status" role="status"></p><button type="button" id="dm-hp-undo" class="dm-hp-undo" hidden></button></div>
+      <div class="dm-status-row"><p id="dm-initiative-status" class="dm-status" role="status"></p><button type="button" id="dm-turn-undo" class="dm-hp-undo" hidden>Undo Next Turn</button><button type="button" id="dm-hp-undo" class="dm-hp-undo" hidden></button></div>
       <section id="dm-calls" class="dm-areas dm-calls" aria-labelledby="dm-calls-title" hidden>
         <h3 id="dm-calls-title">Reaction calls</h3>
         <div id="dm-call-list"></div>
