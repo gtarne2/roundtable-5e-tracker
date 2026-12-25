@@ -227,6 +227,25 @@ const renderDmParty = (() => {
   }
   const shown = value => value ?? "—";
   const hp = vitals => !vitals ? "—" : shown(vitals.current_hp) + " / " + shown(vitals.max_hp);
+  // R221: what the DM would otherwise have to ask for, and so give away an ambush.
+  function stat(mark, label, value, title, className = "") {
+    const box = node("span", null, "dm-stat " + className);
+    box.title = title;
+    box.append(icon(mark), node("span", label, "dm-stat-label"), node("strong", String(shown(value))));
+    return box;
+  }
+  const passiveStat = value => stat("eyeball", "Perception", value, "Passive Perception", "dm-passive");
+  function saveStrip(saves) {
+    const strip = node("dl", null, "dm-saves");
+    strip.setAttribute("aria-label", "Saving throws");
+    for (const ability of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
+      const value = saves[ability], cell = node("div");
+      cell.title = ability + " save";
+      cell.append(node("dt", ability.slice(0, 3)), node("dd", value == null ? "—" : (value < 0 ? "−" : "+") + Math.abs(value)));
+      strip.append(cell);
+    }
+    return strip;
+  }
   const presence = member => member.online ? "Online" : "Offline";
   function clearInspector() {
     inspector = null;
@@ -298,11 +317,11 @@ const renderDmParty = (() => {
         hpRow.append(value, hpMeter(enemy.hp, enemy.max_hp));
         card.append(hpRow);
       }
-      if (enemy.ac != null && ac.checked) {
-        const stats = node("div", null, "dm-member-stats"), shield = node("span", null, "dm-stat dm-ac");
-        shield.title = "Armor Class";
-        shield.append(icon("checked-shield"), node("span", "AC", "dm-stat-label"), node("strong", String(enemy.ac)));
-        stats.append(shield);
+      const passive = enemy.guest.passive_perception;
+      if (ac.checked && (enemy.ac != null || passive != null)) {
+        const stats = node("div", null, "dm-member-stats");
+        if (enemy.ac != null) stats.append(stat("checked-shield", "AC", enemy.ac, "Armor Class", "dm-ac"));
+        if (passive != null) stats.append(passiveStat(passive));
         card.append(stats);
       }
       return card;
@@ -341,16 +360,8 @@ const renderDmParty = (() => {
         hpRow.append(hpValue, hpMeter(vitals.current_hp, vitals.max_hp));
         const stats = node("div", null, "dm-member-stats");
         if (ac.checked) {
-          const shield = node("span", null, "dm-stat dm-ac");
-          shield.title = "Armor Class";
-          shield.append(icon("checked-shield"), node("span", "AC", "dm-stat-label"), node("strong", shown(vitals.effective_ac)));
-          stats.append(shield);
-        }
-        if (vitals.initiative != null) {
-          const init = node("span", null, "dm-stat");
-          init.title = "Initiative bonus";
-          init.append(icon("dice-twenty-faces-twenty"), node("span", "Init", "dm-stat-label"), node("strong", String(vitals.initiative)));
-          stats.append(init);
+          stats.append(stat("checked-shield", "AC", vitals.effective_ac, "Armor Class", "dm-ac"));
+          if (vitals.passive_perception != null) stats.append(passiveStat(vitals.passive_perception));
         }
         const tags = node("div", null, "dm-tags");
         const dying = dmDeathSaves(vitals);
@@ -363,6 +374,7 @@ const renderDmParty = (() => {
         }
         if (vitals.inspiration) tags.append(node("span", "★ Inspiration", "dm-tag dm-inspired"));
         card.append(hpRow, stats);
+        if (ac.checked && Object.keys(vitals.saves || {}).length) card.append(saveStrip(vitals.saves));
         stats.append(foot);
         if (tags.childElementCount) card.append(tags);
       }

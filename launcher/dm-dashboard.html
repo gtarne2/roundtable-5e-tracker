@@ -60,7 +60,7 @@
     </fieldset>
     <fieldset class="dm-settings-group">
       <legend>Screen</legend>
-      <label><input type="checkbox" id="dm-show-ac" checked> Show AC in overview</label>
+      <label><input type="checkbox" id="dm-show-ac" checked> Show AC, passive Perception and saves in overview</label>
       <label><input type="checkbox" data-dm-setting="focusedScreen"> Screen that follows the fight</label>
       <p class="dm-waiting-hint">Set-up, fight and after-fight each show only their own buttons. In a fight, anything waiting on you (area spells, reaction calls, lasting spells) sits right under Next Turn and End encounter moves to the bottom. Turn off for the classic screen with every tool.</p>
       <label><input type="checkbox" data-dm-setting="turnReminders"> Remind me when a turn starts or ends</label>
@@ -528,6 +528,7 @@
   <label id="dm-guest-hp">HP <input type="number" name="hp" min="0" max="999999"></label>
   <label>Max HP <input type="number" name="max_hp" min="1" max="999999" placeholder="Blank if they track it"></label>
   <label>AC <input type="number" name="ac" min="0" max="99" placeholder="Optional"></label>
+  <label>Passive Perception <input type="number" name="passive_perception" min="0" max="99" placeholder="Optional"></label>
   <div class="dm-dialog-actions"><button class="dm-primary" id="dm-guest-submit"><span>Add player</span></button><button type="button" id="dm-guest-cancel">Cancel</button><button type="button" id="dm-guest-out" class="dm-danger" hidden></button></div>
   <p role="status"></p>
 </form></dialog>

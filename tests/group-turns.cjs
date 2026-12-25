@@ -1,4 +1,4 @@
-// Monsters that act together (R220) and enemies that flee, surrender or change sides (R222),
+// The party at a glance (R221), monsters that act together (R220) and enemies that flee, surrender or change sides (R222),
 // on the practice fight's dashboard, Lark's own sheet and the table screen's data.
 //
 //   cargo build --bins && node tests/group-turns.cjs
@@ -58,6 +58,18 @@ async function main() {
   watch(sheet, "sheet");
   await sheet.waitForURL(/practice-sheet\.html$/);
   await dm.bringToFront();
+
+  // Passive Perception and saves stand on each card, Lark's from their own sheet.
+  const card = name => dm.locator(".dm-member").filter({has: dm.getByRole("heading", {name, exact: true})});
+  const sheetSays = async at => (await sheet.locator(at).first().textContent()).replace("-", "−");
+  await until("Lark's own numbers", async () => {
+    const vitals = (await state()).members.find(m => m.name === "Lark").inspection?.vitals;
+    return Object.keys(vitals?.saves || {}).length === 6 && vitals.passive_perception;
+  });
+  await until("Lark's Wisdom save", async () => (await card("Lark").locator(".dm-saves [title='Wisdom save'] dd").textContent()) === await sheetSays('[data-glance-save="wis"]'));
+  assert.equal(await card("Lark").locator(".dm-passive strong").textContent(), await sheetSays('[data-open-roll="skills|Passive Perception"] strong'));
+  assert.equal(await card("Rowan").locator(".dm-passive strong").textContent(), "14");
+  assert.equal(await card("Rowan").locator(".dm-saves").innerText().then(t => t.replace(/\s+/g, " ")), "Str +0 Dex +7 Con +2 Int +4 Wis +1 Cha +2");
 
   // Two goblins share a turn: one press brings it, and one press passes it.
   while (await holder() !== "Brannoc") await next();

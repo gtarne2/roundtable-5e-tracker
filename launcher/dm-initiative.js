@@ -1684,6 +1684,7 @@ function setupDmInitiative(request, refresh) {
       const known = [...f.class.options].find(option => option.value.toLowerCase() === (enemy.guest.class || "").toLowerCase());
       if (!known) f.class.append(new Option(enemy.guest.class, enemy.guest.class));
       f.class.value = known ? known.value : enemy.guest.class;
+      f.passive_perception.value = enemy.guest.passive_perception ?? "";
       f.score.value = row ? row.score : "";
     }
     el("dm-guest-hp").hidden = !enemy;
@@ -1735,7 +1736,7 @@ function setupDmInitiative(request, refresh) {
     const others = [...room.combat.rows.filter(r => r.guest), ...benched()].filter(guest => guest.id !== editingGuest);
     if (others.some(guest => guest.enemy.name.toLowerCase() === name.toLowerCase())) { guestNote.textContent = "There is already a " + name + ". Give this one another name."; f.name.focus(); return; }
     await refresh();
-    const edit = {kind:"guest", name, class:f.class.value || null, hp, max_hp, ac:number(f.ac), score:number(f.score)};
+    const edit = {kind:"guest", name, class:f.class.value || null, hp, max_hp, ac:number(f.ac), passive_perception:number(f.passive_perception), score:number(f.score)};
     if (editingGuest) edit.id = editingGuest;
     if (await change(edit)) guestDialog.close();
     else guestNote.textContent = status.textContent;
@@ -1911,7 +1912,7 @@ function setupDmInitiative(request, refresh) {
     }
     const member = room.members?.find(m => m.member_id === row.damage_recipient);
     const details = member?.inspection?.details;
-    const save = find(details?.saves);
+    const save = find(details?.saves) ?? find(member?.inspection?.vitals?.saves);
     if (Number.isInteger(save)) return save;
     const score = find(details?.ability_scores);
     return Number.isInteger(score) ? Math.floor((score - 10) / 2) : null;

@@ -32,6 +32,7 @@
     <label>Max HP <input name="max" type="number" inputmode="numeric" min="1" max="9999" required></label>
     <label>AC (optional) <input name="ac" type="number" inputmode="numeric" min="0" max="99"></label>
   </div>
+  <label>Passive Perception (optional) <input name="passive" type="number" inputmode="numeric" min="0" max="99"></label>
   <button class="main">Join</button>
   <p id="join-error" class="error" role="alert"></p>
 </form>
@@ -141,6 +142,7 @@
       <label>Initiative bonus <input name="init" type="number" min="-20" max="50"></label>
       <label>Class <select name="class"></select></label>
     </div>
+    <label>Passive Perception <input name="passive" type="number" inputmode="numeric" min="0" max="99"></label>
     <div class="actions"><button type="button" id="leave" class="danger">Leave the game</button><button class="main">Done</button></div>
   </form>
 </dialog>

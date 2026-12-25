@@ -61,6 +61,9 @@ pub struct Guest {
     /// Picks their map token, such as "Wizard".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
+    /// R221: their passive Perception, for the DM's eyes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passive_perception: Option<i32>,
 }
 
 /// A guest who is not in the current order. They keep their row ID, so their map token and
@@ -737,6 +740,8 @@ pub enum Edit {
         max_hp: Option<u32>,
         #[serde(default)]
         ac: Option<i32>,
+        #[serde(default)]
+        passive_perception: Option<i32>,
     },
     /// Put a guest in the order, or change the initiative of one who is.
     SeatGuest {
@@ -3978,7 +3983,11 @@ impl Fight {
                 hp,
                 max_hp,
                 ac,
+                passive_perception,
             } => {
+                if passive_perception.is_some_and(|p| !(0..=99).contains(&p)) {
+                    return Err(Rejection::InvalidInput);
+                }
                 let name = name.trim().to_string();
                 let same = |id: Uuid, enemy: &Enemy, own: Option<Uuid>| {
                     Some(id) != own && enemy.name.to_lowercase() == name.to_lowercase()
@@ -4021,6 +4030,7 @@ impl Fight {
                             .as_ref()
                             .map(|c| c.trim().to_string())
                             .filter(|c| !c.is_empty()),
+                        passive_perception: *passive_perception,
                     }),
                     stance: None,
                     apart: false,

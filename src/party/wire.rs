@@ -296,6 +296,11 @@ pub struct Vitals {
     /// R117: the character has Heroic Inspiration. Left out when false.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub inspiration: bool,
+    /// R221: what a DM checks in secret, so they needn't ask the table and give it away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passive_perception: Option<i32>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub saves: BTreeMap<String, i32>,
 }
 
 /// R89: a dying character's death saving throws, as the sheet counts them.
