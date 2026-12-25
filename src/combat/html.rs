@@ -5,7 +5,9 @@ use crate::aurora::{
     KeyStats, ProfileSection, RollModifier, RollProficiency, SKILLS,
 };
 
-use super::{ActionGroup, CombatOption, CombatSheet, ConsumableAmount, OptionKind, moxie};
+use super::{
+    ActionGroup, CombatOption, CombatSheet, ConsumableAmount, OptionKind, RiderCost, moxie,
+};
 
 /// Sets the saved colour palette (R107) on `<html>`. The DM dashboard has the same line.
 /// R108: built by tools/build-rules-db.cjs; JSON with `</` escaped, safe inside a script block.
@@ -512,6 +514,42 @@ fn render_encounter(html: &mut String, sheet: &CombatSheet) {
     .unwrap();
     roll_attribute(html, "data-sneak-attack", sheet.sneak_attack.as_deref());
     html.push_str(" hidden>");
+    for rider in &sheet.hit_riders {
+        html.push_str("<span data-hit-rider=\"");
+        escape(html, &rider.key);
+        write!(
+            html,
+            "\" data-count=\"{}\" data-sides=\"{}\"",
+            rider.count, rider.sides
+        )
+        .unwrap();
+        roll_attribute(html, "data-damage-type", Some(&rider.damage_type));
+        if let RiderCost::Slot { pact_only, most } = rider.cost {
+            write!(
+                html,
+                " data-slot=\"{}\" data-most=\"{most}\"",
+                if pact_only { "pact" } else { "any" }
+            )
+            .unwrap();
+        }
+        for (name, set) in [
+            ("data-melee", rider.melee),
+            ("data-once-per-turn", rider.once_per_turn),
+        ] {
+            if set {
+                html.push(' ');
+                html.push_str(name);
+            }
+        }
+        roll_attribute(
+            html,
+            "data-note",
+            (!rider.note.is_empty()).then_some(rider.note),
+        );
+        html.push('>');
+        escape(html, &rider.name);
+        html.push_str("</span>");
+    }
     for resource in &sheet.resources {
         html.push_str("<span data-resource=\"");
         escape(html, &resource.key);
@@ -772,6 +810,16 @@ fn render_option_row(html: &mut String, option: &CombatOption, group: ActionGrou
     }
     if option.hit_maneuver {
         html.push_str(" data-hit-maneuver");
+    }
+    if let Some(hit) = &option.hit_spell {
+        write!(
+            html,
+            " data-hit-spell=\"{}\" data-hit-reach=\"{}\"",
+            if hit.after_hit { "after" } else { "next" },
+            hit.reach
+        )
+        .unwrap();
+        roll_attribute(html, "data-hit-damage", hit.damage.as_deref());
     }
     if matches!(option.kind, OptionKind::Attack | OptionKind::Spell) {
         write!(

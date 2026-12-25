@@ -10,12 +10,14 @@ use crate::encounter::EncounterProgress;
 use crate::inventory::{ConsumableUses, consumable_amounts, consumable_key, is_scroll};
 
 mod feature_rules;
+mod hit_riders;
 mod html;
 mod infusion;
 mod moxie;
 mod spell_options;
 mod spell_scaling;
 
+pub use hit_riders::{HitRider, HitSpell, RiderCost};
 pub(crate) use html::RULES_DB;
 pub use html::{render_html, render_html_with_profile};
 pub use spell_options::{
@@ -101,6 +103,7 @@ pub struct CombatOption {
     pub attunement: Option<String>,
     pub initially_attuned: bool,
     pub hit_maneuver: bool,
+    pub hit_spell: Option<HitSpell>,
     pub resource_binding: Option<feature_rules::ResourceBinding>,
     pub feature_level_available: bool,
     pub concentration: Option<ConcentrationSpell>,
@@ -150,6 +153,7 @@ pub struct CombatSheet {
     pub arcane_firearm: bool,
     pub attacks_per_action: u32,
     pub sneak_attack: Option<String>,
+    pub hit_riders: Vec<HitRider>,
     definitions: Vec<ImportDefinition>,
 }
 
@@ -231,6 +235,7 @@ impl CombatSheet {
             arcane_firearm: false,
             attacks_per_action: feature_rules::attacks_per_action(character),
             sneak_attack: feature_rules::sneak_attack(character),
+            hit_riders: hit_riders::hit_riders(character),
             definitions: import_definitions(character),
             groups: ActionGroup::ALL.map(|action| CombatGroup {
                 action,
@@ -472,7 +477,7 @@ impl CombatSheet {
                 );
                 option.detail("Cost", Some(usage));
                 let rules = plain_text(&option.description).to_ascii_lowercase();
-                option.hit_maneuver = pool.name == "Superiority Dice"
+                option.hit_maneuver = matches!(pool.name.as_str(), "Superiority Dice" | "Ki")
                     && binding.cost.is_some()
                     && rules.contains("when you hit");
                 option.detail(
@@ -721,6 +726,7 @@ impl CombatSheet {
                 spell.and_then(|spell| spell.source.as_deref()),
                 option.spell_level,
             );
+            option.hit_spell = HitSpell::read(&text, time.as_deref());
             option.detail("School", option.spell_options.school.clone());
             option.detail("Trigger", option.spell_options.trigger.clone());
         }
@@ -1151,6 +1157,7 @@ impl CombatOption {
             attunement: None,
             initially_attuned: false,
             hit_maneuver: false,
+            hit_spell: None,
             resource_binding: None,
             feature_level_available: true,
             concentration: None,

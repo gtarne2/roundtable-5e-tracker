@@ -1,5 +1,7 @@
 # Current development handoff
 
+**Smites after a hit (R166) on `claude/project-thread-qjmhpl`, from `dev` 08679ae** — After an attack the sheet offers Divine Smite, Eldritch Smite, once-per-turn dice, 2024 smite spells and waiting 2014 ones. See [Combat actions](architecture.md#combat-actions-spell-targets-and-item-timings). Saved sheets gain optional fields only. R163 to R165 and R167 are in other open work. **Not checked** — Windows, and Grant's real Aurora library. **Next** — Grant tries Kharax's Longsword.
+
 **Combined update of 2026-12-24** — R154 to R159 and R161 (PRs #78, #80 to #85) are merged into `dev` together, on top of R160 (#86). The entries below were written on their own branches, so their branch names and "next free requirement" lines are out of date. Owlbear extension 0.22.0. **Next** — Grant tests on Windows, starting with Room → Smart TV. Next free requirement: R163.
 
 **Practice fight (R156) on `claude/project-thread-vypifc`, from `dev` eb5504a** — **Try a practice fight** in the Windows launcher and the Mac app opens a DM dashboard on a ready-made fight with played heroes. See [Practice fight](architecture.md#practice-fight). No saved-data or room format change. Checked on Linux with `cargo test --locked`, `node tests/practice.cjs` and `node tests/mac-dm-host.cjs`. The Mac app's first question is now a list, because a Mac dialog holds three buttons; `tests/mac-dialogs.sh` follows it. **Not checked** — the launcher button on a real Windows PC. **Next** — Grant tries it.

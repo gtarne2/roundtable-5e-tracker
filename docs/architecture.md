@@ -513,6 +513,8 @@ Optional Action, Bonus Action, and Reaction counters are stored by participant. 
 
 The Rust projection resolves Extra Attack and Sneak Attack through the same class stat evaluator. The browser charges the optional Action counter once at the start of a weapon sequence. Later strikes can use different weapons. Hit and miss outcomes are attached to the current recorded attack. A player may confirm Sneak Attack once per turn or spend a supported maneuver's shared pool on a hit.
 
+Other on-hit offers (R166) come from `src/combat/hit_riders.rs`. Slot smites are known by feature name; once-per-turn dice and smite spells are read from the imported text and casting time. The sheet keeps what was added on the current recorded attack, a once-per-turn use in `hitRiderTurns`, and a 2014 smite spell still waiting for its hit as `nextHit` on the active concentration, so Undo restores all three.
+
 Resolved spell metadata feeds the searchable reaction text, spell filters, and casting dialog. The player selects an incoming event before applying damage, and the reaction list uses prepared spell, slot, and reaction availability. Shield records a temporary effect against the trigger. The player decides the final damage. Supported conditions such as metal armor apply only to the cast being recorded. The tracker logs the chosen advantage and leaves the roll to the player.
 
 Supported target-count clauses are evaluated at the selected slot level. Bless and Moonbeam use participant IDs and the active concentration record. Concentration ending or replacement ends the linked effects in the same transaction. Moonbeam reminders appear when marked creatures start their turns. The player marks which creatures are in the area and resolves saves and damage.
