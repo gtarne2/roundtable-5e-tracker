@@ -306,6 +306,9 @@ struct ApiRequest {
     rows: Vec<Uuid>,
     #[serde(default)]
     hits: Vec<AreaResult>,
+    /// The Owlbear room the extension runs in (R167). Older extensions don't send it.
+    #[serde(default)]
+    map_room: String,
 }
 
 async fn api(
@@ -349,6 +352,7 @@ async fn api(
         "status" => Ok(json!({"room_id": link.room, "role": "dm", "paired": true})),
         "table" => table(&host.service, link.room).map(|mut view| {
             host.service.saw_map(link.room);
+            host.service.set_map_room(link.room, &request.map_room);
             view["selected"] = link.selection();
             view["markers"] = link.markers();
             // R164: an older helper refuses a spot with a map square, so the extension asks first.

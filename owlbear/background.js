@@ -222,7 +222,7 @@ function showKill(metadata) {
 async function refresh() {
   if (client && client.connected && client.paired) {
     try {
-      state.table = await client.table();
+      state.table = await client.table(OBR.room.id);
       state.error = null;
       await syncMap();
       await shareKills().catch(() => {});

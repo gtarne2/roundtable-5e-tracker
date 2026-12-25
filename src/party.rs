@@ -77,6 +77,9 @@ pub struct RoomService {
     bloodied: BTreeSet<Uuid>,
     /// When the DM's map bridge last asked for each room's table (R140). Memory only.
     mapped: BTreeMap<Uuid, Instant>,
+    /// The Owlbear room each DM's map is in (R167), so sheets can open it. Memory only: the
+    /// extension says it again with every table request.
+    map_rooms: BTreeMap<Uuid, String>,
 }
 
 /// A bridge that has not asked for this long is closed, matching the dashboard's "Linked".
@@ -134,6 +137,7 @@ impl RoomService {
             spots: BTreeMap::new(),
             bloodied: BTreeSet::new(),
             mapped: BTreeMap::new(),
+            map_rooms: BTreeMap::new(),
         })
     }
 
@@ -371,6 +375,10 @@ impl RoomService {
                 {
                     combat["map_linked"] = true.into();
                 }
+                // R167: kept when the bridge goes quiet, because the Owlbear room is still there.
+                if let Some(map) = self.map_rooms.get(&room_id) {
+                    combat["map_room"] = map.as_str().into();
+                }
                 if !dm {
                     self.add_statuses(&room, room_id, id, &mut combat);
                 }
@@ -480,6 +488,18 @@ impl RoomService {
     /// The DM's map bridge asked for this room's table just now (R140).
     pub fn saw_map(&mut self, room_id: Uuid) {
         self.mapped.insert(room_id, Instant::now());
+    }
+
+    /// The Owlbear room the DM's extension runs in (R167). Players' sheets put this ID in a
+    /// link, so anything that doesn't look like one is ignored.
+    pub fn set_map_room(&mut self, room_id: Uuid, map: &str) {
+        let valid = (1..=64).contains(&map.len())
+            && map
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+        if valid {
+            self.map_rooms.insert(room_id, map.into());
+        }
     }
 
     /// The DM's Bloodied setting (R91), which also covers the players' turn lists (R135).
