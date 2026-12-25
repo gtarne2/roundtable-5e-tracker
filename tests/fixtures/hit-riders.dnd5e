@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<character version="1.0.3" preview="false">
+  <display-properties><name>Test Knight</name><race>Human</race><class>Test Knight</class><level>9</level></display-properties>
+  <build>
+    <input>
+      <name>Test Knight</name>
+      <attacks>
+        <attack identifier="sword" name="Test Sword" range="5 ft." attack="+7 vs AC" damage="1d8+4 slashing" displayed="true" />
+        <attack identifier="bow" name="Test Longbow" range="150/600 ft." attack="+5 vs AC" damage="1d8+2 piercing" displayed="true" />
+      </attacks>
+    </input>
+    <abilities><strength>18</strength><dexterity>14</dexterity><constitution>14</constitution><intelligence>10</intelligence><wisdom>12</wisdom><charisma>16</charisma></abilities>
+    <magic>
+      <spellcasting name="Test Knight" ability="Charisma" attack="7" dc="15">
+        <slots s1="1" s2="1" s4="1" s5="1" />
+        <spells><spell id="ID_TEST_SPELL_RADIANT_SMITE" name="Radiant Smite" level="1" prepared="true" /><spell id="ID_TEST_SPELL_WAITING_SMITE" name="Waiting Smite" level="1" prepared="true" /></spells>
+      </spellcasting>
+      <spellcasting name="Warlock" ability="Charisma" attack="7" dc="15"><slots s3="2" /></spellcasting>
+    </magic>
+    <elements>
+      <element id="ID_LEVEL_9" type="Level" class="ID_TEST_CLASS_ZEALOT" />
+      <element id="ID_TEST_FEATURE_DIVINE_SMITE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_ELDRITCH_SMITE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_STRIKE" type="Class Feature" />
+    </elements>
+    <sum>
+      <element id="ID_TEST_CLASS_ZEALOT" type="Class" />
+      <element id="ID_TEST_FEATURE_DIVINE_SMITE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_ELDRITCH_SMITE" type="Class Feature" />
+      <element id="ID_TEST_FEATURE_STRIKE" type="Class Feature" />
+    </sum>
+  </build>
+</character>

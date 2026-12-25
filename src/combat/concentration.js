@@ -161,6 +161,12 @@ const concentrationControls = (() => {
       }
       const result = proposal.focus ? start(state, proposal.focus) : "casting " + proposal.name;
       const roll = result ? spellRoll(proposal, method, pool) : "";
+      if (result && proposal.hit) {
+        // R166: a smite spell joins the hit it follows, or waits for the next one.
+        const dice = roll.replace(/^Damage: /, "") || (unreadUpcast(proposal, method, pool) ? "" : proposal.hit.damage) || "";
+        if (proposal.hit.when === "after") combatTools.noteHitSpell(state, proposal.name, dice);
+        else if (proposal.focus) state.focus.active.nextHit = {reach: proposal.hit.reach || "", roll: dice};
+      }
       if (result) {
         const kind = {cantrip: "cantrip", ritual: "ritual", free: "free use", slot: "spell slot"}[method];
         const source = "option:" + proposal.key;
@@ -570,7 +576,8 @@ const concentrationControls = (() => {
     const tools = row.querySelector(".option-execute");
     const firearmEligible = tools.hasAttribute("data-firearm-eligible");
     const firearm = firearmEligible && attackModifiers.firearmEnabled(state);
-    const proposal = {name: focus?.name || spellName(row),
+    const {hitSpell, hitReach, hitDamage} = tools.dataset;
+    const proposal = {name: focus?.name || spellName(row), hit: hitSpell && {when: hitSpell, reach: hitReach, damage: hitDamage},
       focus, activeId: active?.id ?? null, key: row.dataset.pin, level, ritual, firearm, timing,
       previews: control.dataset.castPreviews?.split("|") || [], effect: tools.dataset.spellEffect,
       targetCounts: tools.dataset.targetCounts?.split(",").map(Number) || [],
@@ -932,5 +939,5 @@ const concentrationControls = (() => {
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return { availableSlots, cast, applyDamage, interruptionReactions, applyInterruptionReaction };
+  return { availableSlots, openCast, cast, applyDamage, interruptionReactions, applyInterruptionReaction };
 })();

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic features and spells for tests/hit-riders.cjs. The wording is written for this test;
+     it keeps only the phrases the sheet reads. -->
+<elements>
+  <element type="Class" id="ID_TEST_CLASS_ZEALOT" name="Test Knight"><description><p>A test class.</p></description></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_DIVINE_SMITE" name="Divine Smite"><description><p>Spend a slot when a melee weapon connects.</p></description></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_ELDRITCH_SMITE" name="Eldritch Smite"><description><p>Spend a pact slot when your pact weapon connects.</p></description></element>
+  <element type="Class Feature" id="ID_TEST_FEATURE_STRIKE" name="Blessed Strike"><description><p>Once on each of your turns when you hit a creature with a weapon attack, the target takes an extra 1d8 radiant damage. When you reach 9th level, the extra damage increases to 2d8.</p></description></element>
+  <element type="Spell" id="ID_TEST_SPELL_RADIANT_SMITE" name="Radiant Smite">
+    <description><p>The target takes an extra 2d6 Fire damage from the attack.</p><p>Using a Higher-Level Spell Slot. The damage increases by 1d6 for each spell slot level above 1.</p></description>
+    <setters><set name="level">1</set><set name="time">Bonus Action, which you take immediately after hitting a target with a Melee weapon or an Unarmed Strike</set><set name="range">Self</set><set name="school">Evocation</set><set name="duration">Instantaneous</set></setters>
+  </element>
+  <element type="Spell" id="ID_TEST_SPELL_WAITING_SMITE" name="Waiting Smite">
+    <description><p>The next time you hit a creature with a melee weapon attack during this spell's duration, the attack deals an extra 1d6 thunder damage to the target.</p><p>At Higher Levels. When you cast this spell using a spell slot of 2nd level or higher, the damage increases by 1d6 for each slot level above 1st.</p></description>
+    <setters><set name="level">1</set><set name="time">1 bonus action</set><set name="range">Self</set><set name="school">Evocation</set><set name="duration">Concentration, up to 1 minute</set><set name="isConcentration">true</set></setters>
+  </element>
+</elements>
