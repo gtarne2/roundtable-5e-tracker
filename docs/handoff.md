@@ -1,5 +1,7 @@
 # Current development handoff
 
+**Host and Join first (R170) on `claude/project-thread-zirwh7`** — The Windows launcher's **Party…** menu is gone; its choices are buttons at the top of the window (`PartyButton` and `HasCharacterFor` in `launcher/TrackerLauncher.cs`). No saved-data change. Compiled with `mcs` and clicked through under Mono on Linux: the host and join windows, joining with no character, cancelling the picker, and picking an Aurora save. **Not checked** — a real Windows screen, and a full join from these buttons. **Next** — Grant opens it on Windows.
+
 **Original Potion Archway removed (R174) on `claude/project-thread-9qc7bw`, from the combined update below** — Grant chose the newer one, so `concepts/potion-archway/original`, its scene entry and the tests' `--original` flag are gone. `src/scenes/host.js` moves a saved choice of the original to Potion Archway. The remaining scene's built page is unchanged. No room format change. **Next** — Grant merges it. R168 to R173 are in other open work.
 
 **Combined update of 2026-12-25** — R163 to R167 (PRs #91 to #95) are merged into `dev` together. The five entries below were written on their own branches, so their branch names are out of date and their extension versions differ: all of it ships as Owlbear extension 0.24.0. **Next** — Grant tests on Windows and in real Owlbear. Next free requirement: R168.
