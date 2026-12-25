@@ -1200,6 +1200,10 @@ li[data-down] .initiative-name { color: var(--faint); }
 .hit-reminder-form, .hit-reminder-form label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; font-size: .9em; }
 .hit-reminder-form input { width: 5.5em; padding: 3px 6px; min-height: 0; }
 .hit-reminder-actions .hit-reminder-close { margin-left: auto; }
+/* R212, R213: in the actions block, one line above the options. */
+#buff-reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px; }
+#buff-reminders[hidden] { display: none; }
+#buff-reminders .hit-reminder-actions { flex: 1; }
 .party-offers-more { justify-self: start; }
 .party-offer-accept { font-weight: 700; }
 

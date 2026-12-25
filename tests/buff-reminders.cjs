@@ -52,7 +52,7 @@ async function main() {
       await page.waitForFunction(() => previewEncounter.current().progress.lastAttack);
     };
 
-    const panel = page.locator("#buff-reminders");
+    const panel = page.locator("#all-options > #buff-reminders");
     const look = () => page.evaluate(() => { const now = previewEncounter.current(); return {hp: encounterTracker.hp(now), focus: now.focus.active?.name || null,
       on: effectControls.entries(now).filter(effect => effectControls.active(effect) && effect.target === "owner").map(effect => effect.name)}; });
     const act = async run => { const before = await page.evaluate(() => JSON.stringify(previewEncounter.current())); await run(); await page.waitForFunction(before => JSON.stringify(previewEncounter.current()) !== before, before); };
@@ -117,6 +117,12 @@ async function main() {
     await page.evaluate(() => previewEncounter.transact(draft => { draft.progress.actors[0].hp = 0; return "felling the ogre"; }));
     await panel.waitFor();
     assert.match(await panel.textContent(), /Hex: its target is down/);
+    // On someone else's turn there is nothing to press; the up next lines say it.
+    await next();
+    assert.ok(await panel.isHidden());
+    assert.ok(await page.evaluate(() => turnNotes.upNext(previewEncounter.current()).some(([label, text]) => label === "Hex" && /target is down/.test(text))));
+    await next(); await next();
+    await panel.waitFor();
     await panel.getByRole("button", {name: "Mire Rat"}).click();
     await panel.waitFor({state: "hidden"});
     assert.deepEqual(await page.evaluate(() => effectControls.entries(previewEncounter.current()).filter(effect => effectControls.active(effect)).map(effect => [effect.name, effect.target])), [["Hex", "actor:2"]]);
