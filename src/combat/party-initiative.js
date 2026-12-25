@@ -155,7 +155,7 @@ const partyInitiative = (() => {
       const die = Math.floor(Math.random() * 20) + 1;
       join.elements.score.value = die + bonus;
       const note = document.getElementById("party-encounter-note");
-      note.textContent = "Rolled " + die + (bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : "") + " = " + (die + bonus) + ". Press Join encounter.";
+      note.textContent = "Rolled " + die + (bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : "") + " = " + (die + bonus) + ". Press " + (board()?.rolling ? "Send." : "Join encounter.");
       note.hidden = false;
     };
     const endTurn = document.getElementById("end-my-turn");
@@ -169,7 +169,7 @@ const partyInitiative = (() => {
     };
     const turnReady = id => {
       const combat = board();
-      if (!id || !combat?.running || combat.current !== id || !aligned(combat)) return false;
+      if (!id || !combat?.running || combat.rolling || combat.current !== id || !aligned(combat)) return false;
       const key = combat.rows.find(row => row.id === id)?.key;
       return key === "owner" || Boolean(key?.startsWith("companion:"));
     };
@@ -268,7 +268,7 @@ const partyInitiative = (() => {
       if (state.combat.joined && mine && !busy) {
         const want = cards.map(c => c.id).sort((a, b) => a - b).join();
         const have = (mine.companions || []).map(c => c.local_id).sort((a, b) => a - b).join();
-        if (want !== have && companionSync !== want + "/" + have) {
+        if (want !== have && !state.combat.rolling?.length && companionSync !== want + "/" + have) {
           companionSync = want + "/" + have;
           submit(mine.score);
         }
@@ -276,7 +276,7 @@ const partyInitiative = (() => {
       syncAuras(state, mine, cards);
       leave.hidden = !state.combat.joined;
       correct.hidden = !sheet.progress?.partyClock?.repair;
-      const signature = JSON.stringify([state.combat.rows, state.combat.running, state.combat.current, state.combat.next, state.combat.round, state.combat.joined, companionsAtTable()]);
+      const signature = JSON.stringify([state.combat.rows, state.combat.running, state.combat.current, state.combat.next, state.combat.round, state.combat.joined, state.combat.rolling, companionsAtTable()]);
       if (signature !== order) {
         order = signature;
         document.dispatchEvent(new Event("preview-encounter-change"));
@@ -531,7 +531,7 @@ const partyInitiative = (() => {
     }}]});
     // The log can reach players a poll after the end, so the pop-up waits for it.
     if (board()?.joined && state.combat.running) sawRunning = true;
-    else if (sawRunning && recap) { sawRunning = false; popup(true); }
+    else if (sawRunning && recap) { sawRunning = false; if (sheetSettings.get("recapPopup")) popup(true); }
     else if (!board()) sawRunning = false;
     if (!recap) recapPopup.close();
     document.getElementById("party-recap-show").onclick = () => recap && popup(false);

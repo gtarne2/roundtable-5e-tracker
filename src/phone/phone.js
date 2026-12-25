@@ -185,10 +185,12 @@ async function publish() {
   const session = view?.publication_session;
   if (!session || !me.joined || publishing || elsewhere) return;
   const row = mine();
+  // R233: with secret death saves the count stays on this phone until it is settled.
+  const secret = view.combat?.rules?.deathSaves === "secret" ? {successes: 0, failures: 0} : {};
   const vitals = {current_hp: me.hp, max_hp: me.max || null, temporary_hp: me.temp, effective_ac: me.ac,
     initiative: row?.score ?? null, initiative_bonus: me.init, conditions: me.conditions, concentration: me.concentration || null,
     ...(me.inspiration ? {inspiration: true} : {}),
-    ...(me.hp === 0 ? {death_saves: {successes: 0, failures: 0, stable: false, dead: false, ...me.saves}} : {})};
+    ...(me.hp === 0 ? {death_saves: {successes: 0, failures: 0, stable: false, dead: false, ...me.saves, ...secret}} : {})};
   const signature = JSON.stringify([session, vitals, me.class]);
   if (signature === sent) return;
   publishing = true;
@@ -221,11 +223,16 @@ function hurt(who, amount) {
   if (who.max && through - before >= who.max) { Object.assign(who.saves, {failures: 3, dead: true}); return " That kills you outright."; }
   return " You're down.";
 }
-function mend(who, amount) {
+function mend(who, amount, {resting = false} = {}) {
+  const down = who.hp === 0;
   who.hp = who.max ? Math.min(who.max, who.hp + amount) : who.hp + amount;
   if (who.hp > 0) who.saves = null;
+  // R234: the house rule that being healed from 0 HP costs a level.
+  if (!down || !who.hp || resting || view?.combat?.rules?.revival !== "exhaustion") return "";
+  if (!who.conditions.includes("Exhaustion")) who.conditions = [...who.conditions, "Exhaustion"];
+  return " Back from 0 HP costs a level of exhaustion. Note it on your sheet.";
 }
-const marks = who => ({hp: who.hp, temp: who.temp, saves: structuredClone(who.saves), concentration: who.concentration});
+const marks = who => ({hp: who.hp, temp: who.temp, saves: structuredClone(who.saves), concentration: who.concentration, conditions: who.conditions});
 // One change to HP with a line that can undo it until the next change.
 function change(text, apply) {
   let before, extra = "", check = null;
@@ -397,7 +404,7 @@ const rows = () => view?.combat?.rows || [];
 const mine = () => rows().find(row => row.key === "owner");
 const side = row => row.lair_turn ? "lair" : row.member_id || row.guest ? "party" : row.score == null ? "hidden" : "enemy";
 const enemies = () => rows().filter(row => side(row) === "enemy");
-const myTurn = () => view?.combat?.running && rows().find(row => row.id === view.combat.current && (row.key === "owner" || row.key.startsWith("companion:")));
+const myTurn = () => view?.combat?.running && !view.combat.rolling && rows().find(row => row.id === view.combat.current && (row.key === "owner" || row.key.startsWith("companion:")));
 
 const ICON_HINT = homeScreen ? "" : /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
   ? "For a Roundtable 5e icon on your Home Screen, tap Share (on some iPhones it is under ⋯), then Add to Home Screen."
@@ -420,7 +427,7 @@ function render() {
   $("turn").toggleAttribute("data-mine", Boolean(turn));
   $("turn-round").textContent = running ? "Round " + combat.round : "";
   $("turn-name").textContent = !view ? "Connecting…" : !running ? (over ? "The fight is over" : rows().length ? "Getting ready" : "No fight yet")
-    : turn ? (turn.key === "owner" ? "Your turn" : turn.name + "'s turn") : side(current || {}) === "hidden" ? "The DM's turn" : (current?.name || "Someone") + "'s turn";
+    : combat.rolling ? "Rolling initiative" : turn ? (turn.key === "owner" ? "Your turn" : turn.name + "'s turn") : side(current || {}) === "hidden" ? "The DM's turn" : (current?.name || "Someone") + "'s turn";
   const next = rows().find(row => row.id === combat?.next);
   $("turn-next").textContent = !running ? (rows().length && !over ? "The DM hasn't started the fight." : "")
     : !turn && next?.key === "owner" ? "You're next." : next ? "Next: " + (next.key === "owner" ? "you" : side(next) === "hidden" ? "the DM" : next.name) : "";
@@ -454,7 +461,11 @@ function render() {
 
 function renderOrder(combat, running) {
   const seat = mine();
-  $("roll").hidden = !combat || Boolean(seat);
+  // R239: some tables roll again before every round.
+  const again = Boolean(seat && combat.rolling?.includes(seat.id));
+  $("roll").hidden = !combat || Boolean(seat) && !again;
+  $("roll").querySelector("label").textContent = again ? "Your initiative for round " + (combat.round + 1) : "Your initiative";
+  $("roll").querySelector("button").textContent = again ? "Send" : "Join the fight";
   $("order-hint").textContent = !view ? "" : !rows().length ? "The turn order shows up here when the DM sets up a fight."
     : seat && enemies().length ? "Tap an enemy to send damage, or a friend to heal them." : "";
   // Damage of mine the DM hasn't applied yet.
@@ -467,7 +478,7 @@ function renderOrder(combat, running) {
   $("order").replaceChildren(...rows().map(row => {
     const kind = side(row), item = make("li");
     item.dataset.side = kind;
-    if (running && row.id === combat.current) { item.dataset.current = ""; item.setAttribute("aria-current", "true"); }
+    if (running && !combat.rolling && row.id === combat.current) { item.dataset.current = ""; item.setAttribute("aria-current", "true"); }
     if (row.key === "owner") item.dataset.me = "";
     const own = row.key === "owner";
     if (own ? me.hp === 0 : row.down) item.dataset.down = "";
@@ -578,7 +589,7 @@ function renderPrompts(combat) {
       Object.assign(back, {type: "number", inputMode: "numeric", min: 0, max: 9999});
       label.append("HP back from Hit Dice", back);
       cards.push(prompt(id, "The DM calls a short rest", "Spend Hit Dice on paper and enter the total.",
-        [["Take the rest", () => { const n = Math.max(0, Math.floor(back.valueAsNumber) || 0); return accept(offer, () => n && change("Regained " + n + " HP", who => mend(who, n))); }, true], ["Skip it", decline[1]]], [label]));
+        [["Take the rest", () => { const n = Math.max(0, Math.floor(back.valueAsNumber) || 0); return accept(offer, () => n && change("Regained " + n + " HP", who => mend(who, n, {resting: true}))); }, true], ["Skip it", decline[1]]], [label]));
     } else {
       const text = kind === "buff" ? describeBuff(amount) : kind === "grant" ? signed(amount.attack) + " to hit and " + signed(amount.damage) + " damage on one " + amount.category + " attack" : "";
       cards.push(prompt(id, from(offer), text ? title(text) + ". Note it on your sheet." : "", [["Got it", () => accept(offer), true], decline]));

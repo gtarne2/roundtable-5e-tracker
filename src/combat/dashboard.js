@@ -16,7 +16,7 @@
   showUnprepared.closest("label").hidden = !playbook.hasPreparation;
   const groups = [...workspace.querySelectorAll("[data-group]")];
   const tabs = () => [...workspace.querySelectorAll("[data-nav], [data-filter]")];
-  const wide = matchMedia("(min-width: 1080px)");
+  const wide = textSize.wide(1080);
   const kindOf = (card) => card.querySelector("[data-kind]").dataset.kind;
   const pages = new Map([
     ["combat", workspace], ["character", byId("character-dialog")], ["companions", byId("companion-roster-dialog")],
@@ -37,21 +37,59 @@
     ["Attack", "Attacks"], ["Spell", "Spells"], ["Feature", "Features"],
     ["Scroll", "Scrolls"], ["Item", "Items"],
   ];
+  function category(label) {
+    const box = document.createElement("div");
+    box.className = "option-category";
+    const heading = document.createElement("h3");
+    heading.textContent = label;
+    heading.append(document.createElement("span"));
+    box.append(heading);
+    return box;
+  }
   for (const group of groups) {
     for (const [kind, label] of categories) {
       const cards = [...group.querySelectorAll(":scope > .option-row")]
         .filter((card) => kindOf(card) === kind);
       if (!cards.length) continue;
-      const category = document.createElement("div");
-      category.className = "option-category";
-      const heading = document.createElement("h3");
-      heading.textContent = label;
-      const count = document.createElement("span");
-      heading.append(count);
-      category.append(heading, ...cards);
-      group.append(category);
+      const box = category(label);
+      box.append(...cards);
+      group.append(box);
     }
   }
+  // R232: at a table where drinking a potion is always a bonus action, potions sit on that tab and
+  // spend it. Copies of a row, such as a Favorite, follow.
+  const potions = groups.filter((group) => group.id !== "bonus-action").flatMap((group) =>
+    [...group.querySelectorAll(".option-row")].filter((card) => card.querySelector("[data-consumable]")
+      && /\b(?:potion|elixir|philter)s?\b/i.test(card.querySelector(".option-title").textContent)))
+    .map((card) => ({card, home: card.parentElement, order: [...card.parentElement.children], group: card.querySelector(".option-body").dataset.actionGroup,
+      cost: card.querySelector(".option-execute").dataset.turnCost, kind: card.querySelector(".kind span").textContent}));
+  const bonusPotions = category("Potions");
+  const noBonus = byId("bonus-action")?.querySelector(":scope > .empty");
+  let potionsMoved = false;
+  function placePotions() {
+    const move = potions.length > 0 && tableRules.is("potions", "bonus");
+    if (move === potionsMoved) return false;
+    potionsMoved = move;
+    if (move) byId("bonus-action").append(bonusPotions);
+    for (const {card, home, order, group, cost, kind} of potions) {
+      if (move) bonusPotions.append(card);
+      else home.append(...order.filter((row) => row === card || row.parentElement === home));
+      card.querySelector(".option-body").dataset.actionGroup = move ? "bonus-action" : group;
+      card.querySelector(".kind span").textContent = move ? "· Bonus Action" : kind;
+      const {consumable} = card.querySelector("[data-consumable]").dataset;
+      for (const copy of document.querySelectorAll("[data-consumable]")) {
+        const tools = copy.closest(".option-execute");
+        if (!tools || copy.dataset.consumable !== consumable) continue;
+        if (move) tools.dataset.turnCost = "bonus-action";
+        else if (cost) tools.dataset.turnCost = cost;
+        else delete tools.dataset.turnCost;
+      }
+    }
+    if (!move) bonusPotions.remove();
+    if (noBonus) move ? noBonus.remove() : byId("bonus-action").querySelector("h2").after(noBonus);
+    return true;
+  }
+  placePotions();
 
   function updateInspectorVisibility() {
     columns.classList.toggle("inspector-collapsed", collapsed);
@@ -640,7 +678,7 @@
     sessionView.set("query", query.value);
     showOptions();
   });
-  wide.addEventListener("change", () => {
+  wide.onchange = () => {
     updateInspectorVisibility();
     if (selected) {
       const scope = wide.matches ? inspector : selected;
@@ -649,8 +687,9 @@
     }
     showOptions();
     restoreVisibleScroll();
-  });
+  };
   document.addEventListener("combat-options-change", showOptions);
+  document.addEventListener("table-rules-change", () => { if (placePotions()) showOptions(); });
   const rows = groups.flatMap((group) => [...group.querySelectorAll(".option-row")]);
   sheetReference.setup(rows);
   setupReferencePages(rows);

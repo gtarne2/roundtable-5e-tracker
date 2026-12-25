@@ -234,7 +234,7 @@ function initiativeWriter(request) {
         if (kind === "damage") {
           return concentrationControls.applyDamage(draft, amount, hitReminders.fromOffer(offer)).changed && "recording party damage";
         }
-        const changed = kind === "healing" ? encounterTracker.healOwner(progress, "direct", amount)
+        const changed = kind === "healing" ? encounterTracker.healOwner(progress, "direct", amount, draft)
           : kind === "temporary_hp" && encounterTracker.grantOwnerTemporaryHp(progress, amount);
         if (!changed) return false;
         const label = kind === "healing" ? "Party healing" : "Party temporary HP";
@@ -468,6 +468,7 @@ function initiativeWriter(request) {
       outcome.textContent = offer.effect.amount === "long"
         ? "Opens your long rest: HP, spells and resources come back."
         : "Opens your short rest: spend Hit Dice and recover short-rest resources.";
+      if (!tableRules.is("rests", "rulebook")) outcome.textContent += " It takes " + tableRules.rest(offer.effect.amount === "long" ? "long" : "short")[1] + ".";
       card.append(heading, outcome);
       restButtons(offer, state, (label, work, primary) => {
         const button = document.createElement("button");

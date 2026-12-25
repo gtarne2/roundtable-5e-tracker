@@ -50,7 +50,7 @@ const partyActions = (() => {
       const {hp, recipient} = choices.get(id);
       if (recipient) enqueue(state, recipient, source, {kind, amount}, action);
       else if (kind === "healing") {
-        if (id === "owner") encounterTracker.healOwner(progress, "direct", amount);
+        if (id === "owner") encounterTracker.healOwner(progress, "direct", amount, state);
         else hp.currentHp = Math.min(hp.maxHp ?? 0xffffffff, hp.currentHp + amount);
       } else if (id === "owner") encounterTracker.grantOwnerTemporaryHp(progress, amount);
       else hp.temporary = encounterTracker.temporaryHp(hp, amount);

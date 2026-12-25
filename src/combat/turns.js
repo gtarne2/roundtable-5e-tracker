@@ -210,7 +210,7 @@ const encounterTracker = (() => {
     const rows = watching ? sharedBoard.rows.map((row) => ({...row, rank: 3})) : turns(state);
     const undoLabel = previewEncounter.undoLabel();
     const pinnedResources = layoutPreferences.pinnedResources();
-    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, partyInitiative.players()], byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
+    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, sharedBoard.rolling, partyInitiative.players()], byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
     paintKeyHp(progress);
     paintHpUndo();
     if (signature === lastRender) return;
@@ -224,6 +224,8 @@ const encounterTracker = (() => {
       : rows.find((row) => row.key === progress.current) || rows[0];
     const mine = (row) => row?.key === "owner" || Boolean(row?.key?.startsWith("companion:"));
     const round = watching ? sharedBoard.round : progress.round;
+    // R239: between rounds, while the table rolls initiative again, it is nobody's turn.
+    const rolling = party && running && sharedBoard?.rolling || null;
     // R102: the row after the current one, from the room (it skips defeated enemies).
     const next = party && running && sharedBoard?.next !== sharedBoard?.current ? rows.find((row) => row.id === sharedBoard?.next) || null : null;
     const upNext = Boolean(sharedClock && next && mine(next));
@@ -232,11 +234,12 @@ const encounterTracker = (() => {
     const current = byId("current-turn");
     current.hidden = !active || (party && active.key === "owner");
     current.textContent = current.hidden ? "" : !party && rows.length === 1 ? "Solo turn"
+      : rolling ? `Rolling initiative for round ${round + 1}`
       : party && active.score == null && active.name === "DM turn" ? active.name : "Turn: " + active.name;
-    current.classList.toggle("is-mine", party && mine(active));
+    current.classList.toggle("is-mine", party && !rolling && mine(active));
     // In a shared fight the turn list shows this; the text stays for screen readers.
     current.classList.toggle("visually-hidden", party);
-    document.body.toggleAttribute("data-my-turn", Boolean(party && running && mine(active)));
+    document.body.toggleAttribute("data-my-turn", Boolean(party && running && !rolling && mine(active)));
     byId("encounter-owner").hidden = byId("combatant-panel").hidden = party;
     byId("end-encounter").hidden = !running || party;
     byId("next-turn").hidden = !running || party;
@@ -244,7 +247,7 @@ const encounterTracker = (() => {
     // Party rooms: only the owner of the current row ends it; the DM runs everything else.
     const endTurn = byId("end-my-turn");
     // The clock and order arrive separately. Wait for the same turn before sending the order's revision.
-    endTurn.hidden = !(sharedClock && mine(active) && active.id && sharedBoard?.running && sharedBoard.joined
+    endTurn.hidden = !(sharedClock && !rolling && mine(active) && active.id && sharedBoard?.running && sharedBoard.joined
       && sharedBoard.current === active.id && sharedBoard.round === round);
     endTurn.dataset.row = endTurn.hidden ? "" : active.id;
     endTurn.textContent = active?.key === "owner" ? "End Turn" : "End " + (active?.name || "") + "'s turn";
@@ -257,12 +260,14 @@ const encounterTracker = (() => {
       byId("party-encounter-who").textContent = others.length ? " with " + others.join(", ") : "";
       const joined = sharedClock || sharedBoard?.joined;
       const join = byId("party-join-form");
-      join.hidden = Boolean(joined);
+      join.hidden = Boolean(joined && !rolling?.length);
+      join.querySelector("button:not([type])").textContent = joined ? "Send" : "Join encounter";
       // The last fight's roll is no use for the next one.
-      if (joined) join.elements.score.value = "";
+      if (join.hidden) join.elements.score.value = "";
       const note = byId("party-encounter-note");
       if (!note.dataset.error) note.textContent = !joined ? "Roll initiative to join. The DM can also add you."
         : !running ? "You're in. The DM starts the encounter."
+        : rolling ? (rolling.length ? `Roll initiative for round ${round + 1}.` : `Round ${round + 1} starts once everyone has rolled.`)
         : mine(active) && active.key === "owner" && (progress.hp || initialHp())?.current === 0
           && !progress.deathSaves?.stable && !progress.deathSaves?.dead
           ? "Make a death save on your HP card before ending your turn."
@@ -331,7 +336,7 @@ const encounterTracker = (() => {
         hp.className = "initiative-hp";
         item.append(hp);
       }
-      if (row.key === active?.key) item.setAttribute("aria-current", "true");
+      if (!rolling && row.key === active?.key) item.setAttribute("aria-current", "true");
       else if (next && row.id === next.id) item.dataset.next = "true";
       const mark = party && rowState(row);
       if (mark) name.append(mark);
@@ -685,7 +690,7 @@ const encounterTracker = (() => {
     let healed = 0;
     const healing = update((progress, state) => {
       const current = (progress.hp || initialHp())?.current;
-      if (!healOwner(progress, "direct", amount)) return false;
+      if (!healOwner(progress, "direct", amount, state)) return false;
       const restored = progress.hp.current - current;
       healed = restored;
       previewEncounter.log(state, "healing", `Restored ${restored} HP · ${baseline.dataset.owner}`);
@@ -739,14 +744,16 @@ const encounterTracker = (() => {
       dropped: progress.hp.current === 0, current: progress.hp.current, absorbed, temporary: progress.hp.temporary};
   }
 
-  function healOwner(progress, kind, amount) {
+  // Healing passes its state, so that being brought back from 0 HP can cost what the table says.
+  // Returns true, or what to tell the player about that cost.
+  function healOwner(progress, kind, amount, state) {
     const hp = progress.hp || initialHp();
     if (!hp) return;
     const current = kind === "long" ? hp.max ?? hp.current : Math.min(hp.max ?? 0xffffffff, hp.current + amount);
     const temporary = kind === "long" ? 0 : hp.temporary || 0;
     if (current === hp.current && temporary === (hp.temporary || 0)) return false;
     progress.hp = {...hp, current, temporary};
-    return true;
+    return state && hp.current === 0 && current > 0 && characterTrackers.revived(state) || true;
   }
   function temporaryHp(hp, amount) {
     return Math.max(hp.temporary || 0, amount);
@@ -816,11 +823,12 @@ const encounterTracker = (() => {
       let healed = 0;
       const healing = update((progress, state) => {
         const current = (progress.hp || initialHp())?.current;
-        if (!healOwner(progress, "direct", amount)) { status.textContent = "HP is already full."; return false; }
+        const cost = healOwner(progress, "direct", amount, state);
+        if (!cost) { status.textContent = "HP is already full."; return false; }
         const restored = progress.hp.current - current;
         healed = restored;
         previewEncounter.log(state, "healing", `Restored ${restored} HP · ${baseline.dataset.owner}`);
-        status.textContent = `Healed ${restored} HP.`;
+        status.textContent = `Healed ${restored} HP.${cost === true ? "" : cost}`;
         return `healing ${restored} HP`;
       });
       Promise.resolve(healing).then(() => partyInitiative.templates.logHp(true, healed));

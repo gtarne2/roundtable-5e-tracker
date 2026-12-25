@@ -50,7 +50,8 @@ function setupPartySharing(panel, request) {
     // R117: Heroic Inspiration, so the DM sees who has it. Left out when the player has none.
     if (characterTrackers.inspired(state)) vitals.inspiration = true;
     const dying = deathSaves.current(state);
-    if (dying) vitals.death_saves = dying;
+    // R233: with secret death saves the count stays on this sheet until it is settled.
+    if (dying) vitals.death_saves = tableRules.is("deathSaves", "secret") ? {...dying, successes: 0, failures: 0} : dying;
     if (mode === "vitals") return {sharing: mode, vitals};
 
     function numbers(selector, name, value) {
@@ -170,6 +171,7 @@ function setupPartySharing(panel, request) {
     }
   };
   document.addEventListener("preview-encounter-change", schedule);
+  document.addEventListener("table-rules-change", schedule);
   document.addEventListener("preview-stat-overrides", schedule);
   window.addEventListener("storage", event => {
     if (room && event.key === room.key) select.value = readChoice(room.key);

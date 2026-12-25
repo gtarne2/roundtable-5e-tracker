@@ -163,7 +163,16 @@ function compareChallenge(left, right) {
 // R99: the local pack that holds the DM's own enemies.
 const CUSTOM_PACK = {id:"my-enemies", edition:"Custom", source:"My enemies", attribution:"Made by the DM for this table.", source_version:null};
 
-function setupMonsterLibrary(request, addToEncounter) {
+// A monster's initiative modifier: the printed one, or Dexterity's when the stat block has none.
+function monsterInitiativeBonus(monster) {
+  const printed = monster?.stats.details?.initiative?.modifier;
+  if (Number.isInteger(printed)) return printed;
+  const dex = Object.entries(monster?.stats.abilities || {}).find(([name]) => name.slice(0, 3).toLowerCase() === "dex")?.[1];
+  return Number.isFinite(dex) ? Math.floor((dex - 10) / 2) : 0;
+}
+
+// `groupScore(name, packId)` is the initiative of that kind of monster already in the turn order, or null.
+function setupMonsterLibrary(request, addToEncounter, groupScore) {
   const el = id => document.getElementById(id);
   const library = el("dm-monster-library");
   const packChoice = el("monster-pack");
@@ -231,6 +240,7 @@ function setupMonsterLibrary(request, addToEncounter) {
       // 2014 stat blocks print no initiative score: 10 + the modifier, or + Dexterity's.
       score.value = selected ? selected.stats.details?.initiative?.score ?? 10 + initiativeBonus(selected) : 0;
       if (selected && dmSettings.get("rollMonsterInit")) score.value = rollInitiative(selected).total;
+      joinGroup();
       add.elements.alias.value = "";
       add.elements.alias.placeholder = selected?.name || "Same as name";
       // R111: a monster with lair actions is in its lair unless the DM says otherwise.
@@ -324,6 +334,7 @@ function setupMonsterLibrary(request, addToEncounter) {
 
   el("dm-open-library").onclick = () => {
     library.showModal();
+    joinGroup();
     search.focus();
     search.select();
     run(status, async () => {
@@ -570,13 +581,16 @@ function setupMonsterLibrary(request, addToEncounter) {
     status.textContent = "Saved " + template.name + ".";
   });
 
-  // One shared roll for the group, as the rules suggest for identical monsters: d20 plus the
-  // printed initiative modifier, or the Dexterity modifier when the stat block has none.
-  function initiativeBonus(selected) {
-    const printed = selected?.stats.details?.initiative?.modifier;
-    if (Number.isInteger(printed)) return printed;
-    const dex = Object.entries(selected?.stats.abilities || {}).find(([name]) => name.slice(0, 3).toLowerCase() === "dex")?.[1];
-    return Number.isFinite(dex) ? Math.floor((dex - 10) / 2) : 0;
+  // One shared roll for the group, as the rules suggest for identical monsters.
+  const initiativeBonus = monsterInitiativeBonus;
+  // R235: more of a kind that is already fighting act with the rest of it.
+  function joinGroup() {
+    const selected = monster(), note = el("monster-joins");
+    const score = selected && add.elements.target.value === "" ? groupScore(selected.name, entry().source.pack.info.id) : null;
+    note.hidden = score == null;
+    if (score == null) return;
+    add.elements.score.value = score;
+    note.textContent = "Joins the " + selected.name + " group at " + score + ".";
   }
   function rollInitiative(selected) {
     const die = monsterAssist.die(20), bonus = initiativeBonus(selected);
@@ -587,6 +601,7 @@ function setupMonsterLibrary(request, addToEncounter) {
     if (!selected) return;
     const {die, bonus, total} = rollInitiative(selected);
     add.elements.score.value = total;
+    el("monster-joins").hidden = true;
     status.textContent = "Initiative " + total + " (d20 " + die + (bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : "") + ").";
   };
   function showTarget() {
@@ -594,7 +609,8 @@ function setupMonsterLibrary(request, addToEncounter) {
     el("monster-target-name").hidden = target.value !== "__new";
     el("monster-add-label").textContent = target.value === "" ? "Add to encounter" : target.value === "__new" ? "Add to new fight" : "Add to " + target.value;
   }
-  add.elements.target.onchange = showTarget;
+  add.elements.target.onchange = () => { showTarget(); joinGroup(); };
+  add.elements.score.addEventListener("input", () => { el("monster-joins").hidden = true; });
   add.addEventListener("prepare-target", showTarget);
   // The next visit adds to the encounter again, unless Prepared fights opens it for one.
   library.addEventListener("close", () => { add.elements.target.value = ""; add.elements.count.value = 1; showTarget(); });
@@ -782,7 +798,11 @@ function setupMonsterLibrary(request, addToEncounter) {
         const count = f.count.valueAsNumber || 1;
         let score = number(f.score);
         let rolled = "";
-        if (score == null) {
+        const joined = score == null && !target ? groupScore(monster.name, CUSTOM_PACK.id) : null;
+        if (joined != null) {
+          score = joined;
+          rolled = " Joined the others at " + score + ".";
+        } else if (score == null) {
           const die = monsterAssist.die(20), bonus = monster.stats.details?.initiative?.modifier || 0;
           score = die + bonus;
           rolled = " Initiative " + score + " (d20 " + die + (bonus ? (bonus > 0 ? " + " : " − ") + Math.abs(bonus) : "") + ").";

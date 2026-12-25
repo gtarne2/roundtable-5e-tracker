@@ -233,6 +233,31 @@ async function main() {
   await shot(bram, "9-tablet-down");
   await until("death saves reach the DM", async () => (await vitals("Bram")).death_saves?.failures === 1);
 
+  // The DM's house rules (R233, R234, R239): a secret count, exhaustion, and rolling every round.
+  await dm.api("rules", {deathSaves: "secret", revival: "exhaustion", initiative: "round"});
+  await until("the count is secret", async () => (await vitals("Bram")).death_saves.failures === 0);
+  await bram.getByRole("button", {name: "Failed 1/3"}).waitFor();
+  await bram.getByRole("button", {name: "I'm healed"}).click();
+  await bram.locator("#hp-sheet").getByLabel("Amount").fill("6");
+  await bram.locator("#hp-sheet").getByRole("button", {name: /^heal/i}).click();
+  await bram.getByText("Back from 0 HP costs a level of exhaustion.").waitFor();
+  await until("Bram is tired", async () => (await vitals("Bram")).conditions.includes("Exhaustion"));
+  while (!(await dm.state()).combat.rolling) await dm.edit({kind: "next"});
+  const round = (await dm.state()).combat.round;
+  await bram.getByText("Rolling initiative").waitFor();
+  await bram.getByLabel("Your initiative for round " + (round + 1)).fill("31");
+  await shot(bram, "9b-roll-again");
+  await bram.getByRole("button", {name: "Send", exact: true}).click();
+  await until("Bram's roll", async () => (await dm.state()).combat.rows[0].score === 31);
+  await bram.locator("#roll").waitFor({state: "hidden"});
+  await dm.edit({kind: "next"});
+  await bram.getByText("Your turn", {exact: true}).waitFor();
+  await dm.api("rules", {});
+  await bram.getByRole("button", {name: "I'm hit"}).click();
+  await bram.locator("#hp-sheet").getByLabel("Amount").fill("6");
+  await bram.getByRole("button", {name: "Take damage"}).click();
+  await until("Bram is down again", async () => (await vitals("Bram")).current_hp === 0);
+
   // The page reloads, and later the DM's computer restarts: nobody types anything again.
   await mira.reload();
   await mira.getByText("30", {exact: true}).waitFor();

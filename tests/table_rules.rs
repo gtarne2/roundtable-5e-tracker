@@ -979,3 +979,70 @@ fn a_players_weapon_mastery_marks_an_enemy_until_their_next_turn() {
     }
     assert_eq!(turns, 4);
 }
+
+/// R239: with the table rolling initiative every round, the last turn of a round waits for new
+/// numbers, and the next round starts at the top of the new order.
+#[test]
+fn initiative_can_be_rolled_again_every_round() {
+    let database = Database(std::env::temp_dir().join(format!("rolls-{}.db", Uuid::new_v4())));
+    let mut service = RoomService::open(&database.0).unwrap();
+    let room = Uuid::new_v4();
+    let (wolves, _) = room_with_wolves(&mut service, room);
+    let own = service.poll(PLAYER, room, 0).unwrap().combat.unwrap();
+    let mut rows = own["rows"].as_array().unwrap().iter();
+    let mine = rows.find(|r| r["key"] == "owner").unwrap()["id"].clone();
+    let rules = serde_json::from_value(json!({"initiative":"round"})).unwrap();
+    service
+        .execute(HOST, &command(room, SetRules { rules }))
+        .unwrap();
+    if board(&service, room)["running"] != json!(true) {
+        edit(&mut service, room, HOST, json!({"kind":"start"}));
+    }
+    let count = board(&service, room)["rows"].as_array().unwrap().len();
+    for _ in 1..count {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+        assert!(board(&service, room)["rolling"].is_null());
+    }
+    let last = board(&service, room)["current"].clone();
+    // Rolls only belong between rounds.
+    let early = json!({"kind":"reroll","scores":{}});
+    assert!(try_edit(&mut service, room, HOST, early).is_err());
+
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    let now = board(&service, room);
+    assert_eq!(now["round"], 1);
+    assert_eq!(now["current"], last);
+    assert_eq!(now["rolling"].as_array().unwrap().len(), count);
+    // A player hears only about their own row.
+    let seen = service.poll(PLAYER, room, 0).unwrap().combat.unwrap();
+    assert_eq!(seen["rolling"], json!([mine]));
+
+    // The player sends theirs from the sheet, and the DM sends the first wolf's.
+    let submit = json!({"kind":"submit","score":3,"companions":[]});
+    edit(&mut service, room, PLAYER, submit);
+    let seen = service.poll(PLAYER, room, 0).unwrap().combat.unwrap();
+    assert_eq!(seen["rolling"], json!([]));
+    let first = wolves[0].as_str().unwrap();
+    let rolls = json!({"kind":"reroll","scores":{first:25}});
+    assert!(try_edit(&mut service, room, PLAYER, rolls.clone()).is_err());
+    edit(&mut service, room, HOST, rolls);
+    let now = board(&service, room);
+    assert_eq!(now["next"], wolves[0]);
+    assert_eq!(now["rolling"].as_array().unwrap().len(), count - 2);
+
+    // Whoever is left keeps their number.
+    edit(&mut service, room, HOST, json!({"kind":"next"}));
+    let now = board(&service, room);
+    assert_eq!(now["round"], 2);
+    assert_eq!(now["current"], wolves[0]);
+    assert!(now["rolling"].is_null());
+
+    // Moving the turn by hand calls the rolls off.
+    for _ in 0..count {
+        edit(&mut service, room, HOST, json!({"kind":"next"}));
+    }
+    assert!(!board(&service, room)["rolling"].is_null());
+    let back = json!({"kind":"correct","id":mine});
+    edit(&mut service, room, HOST, back);
+    assert!(board(&service, room)["rolling"].is_null());
+}

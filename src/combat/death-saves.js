@@ -37,7 +37,7 @@ const deathSaves = (() => {
       state.progress.hp = {...health, current: 1, temporary: health.temporary || 0};
       delete state.progress.deathSaves;
       previewEncounter.log(state, "healing", `Death save · natural 20 · ${owner} is back up with 1 HP`);
-      status.textContent = "Natural 20: back up with 1 HP.";
+      status.textContent = "Natural 20: back up with 1 HP." + characterTrackers.revived(state);
       return "a natural 20 death save";
     }
     let outcome;

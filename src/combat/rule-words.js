@@ -98,6 +98,11 @@ const ruleWords = (() => {
     // One capturing group per term, so the group that matched names the term.
     pattern = new RegExp("\\b(?:" + terms.map(term => "(" + term[0] + ")").join("|") + ")\\b", "gi");
   }
+  // R236: at a table with its own rest lengths, the two rests say those.
+  const ruleOf = term => {
+    const kind = {"Short rest": "short", "Long rest": "long"}[term[1]];
+    return kind && typeof tableRules !== "undefined" ? term[2].replace(/At least [^.]+/, "At least " + tableRules.rest(kind)[1]) : term[2];
+  };
   function lookup(match) {
     const term = terms[match.slice(1).findIndex(group => group !== undefined)];
     return term && !(term[3] && !/^[A-Z]/.test(match[0])) ? term : null;
@@ -107,7 +112,7 @@ const ruleWords = (() => {
     if (!pattern) build();
     return [...text.matchAll(pattern)].flatMap(match => {
       const term = lookup(match);
-      return term ? [{index: match.index, word: match[0], name: term[1], rule: term[2]}] : [];
+      return term ? [{index: match.index, word: match[0], name: term[1], rule: ruleOf(term)}] : [];
     });
   }
   function markNode(textNode) {
@@ -148,7 +153,7 @@ const ruleWords = (() => {
     if (!term || !word.isConnected) return;
     anchor = word;
     card.replaceChildren(Object.assign(document.createElement("strong"), {textContent: term[1]}),
-      Object.assign(document.createElement("p"), {textContent: term[2]}));
+      Object.assign(document.createElement("p"), {textContent: ruleOf(term)}));
     // A dialog makes everything outside it untouchable, so where the card is tapped away it moves in.
     const home = !popover || own() ? word.closest("dialog") || document.body : document.body;
     if (card.parentNode !== home) home.append(card);
@@ -159,10 +164,12 @@ const ruleWords = (() => {
       card.showPopover();
     }
     const at = word.getClientRects()[0], size = card.getBoundingClientRect();
+    // Rectangles are in window pixels; lengths are in the page's own, which text size scales (R238).
+    const zoom = Number(document.documentElement.style.zoom) || 1;
     if (!at) return hide();
     const below = at.bottom + 6 + size.height <= innerHeight || at.top < size.height + 6;
-    card.style.left = Math.max(8, Math.min(at.left, innerWidth - size.width - 8)) + "px";
-    card.style.top = (below ? at.bottom + 6 : at.top - size.height - 6) + "px";
+    card.style.left = Math.max(8, Math.min(at.left, innerWidth - size.width - 8)) / zoom + "px";
+    card.style.top = (below ? at.bottom + 6 : at.top - size.height - 6) / zoom + "px";
   }
 
   function start() {

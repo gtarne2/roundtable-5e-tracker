@@ -104,7 +104,7 @@ function setupDmInitiative(request, refresh) {
   function renderTurns() {
     const board = room?.combat;
     const rows = board?.rows || [];
-    const key = JSON.stringify([rows, board?.guests, board?.running, board?.current, board?.next, order.value,
+    const key = JSON.stringify([rows, board?.guests, board?.running, board?.rolling, board?.current, board?.next, order.value,
       room?.members?.map(m => [m.member_id, m.name, m.online, m.inspection?.vitals?.current_hp, m.inspection?.vitals?.max_hp, m.inspection?.vitals?.initiative_bonus, m.inspection?.vitals?.death_saves, m.portrait_tag, m.look?.class]), busy, [...ticked]]);
     if (key === turnsKey) return;
     turnsKey = key;
@@ -112,7 +112,7 @@ function setupDmInitiative(request, refresh) {
     // R102: say whose turn Next Turn moves to, defeated enemies skipped.
     const upcoming = board?.running && rows.find(row => row.id === board.next);
     const nextButton = document.querySelector('#dm-initiative [data-edit="next"]');
-    if (nextButton) nextButton.title = upcoming ? "Next Turn: " + shownName(upcoming) + " (N)" : "Next Turn (N)";
+    if (nextButton) nextButton.title = board?.rolling ? "Start the round (N)" : upcoming ? "Next Turn: " + shownName(upcoming) + " (N)" : "Next Turn (N)";
     el("dm-turns-empty").hidden = rows.length > 0 || waitingCount > 0;
     // A Custom enemy has no rules edition.
     const edition = enemy => enemy?.template?.pack.edition !== "Custom" ? enemy?.template?.pack.edition : undefined;
@@ -123,7 +123,7 @@ function setupDmInitiative(request, refresh) {
       const enemy = row.enemy;
       item.dataset.kind = row.guest ? "player" : enemy ? "enemy" : row.lair ? "lair" : row.damage_recipient ? "player" : "companion";
       // The gold row is the current turn and the next one follows it, so neither is spelled out.
-      if (board.running && row.id === board.current) {
+      if (board.running && !board.rolling && row.id === board.current) {
         item.dataset.current = "true";
         item.setAttribute("aria-current", "true");
       }
@@ -215,7 +215,7 @@ function setupDmInitiative(request, refresh) {
     if (!figure) return closeRowHp();
     figure.dataset.open = "true";
     const box = figure.getBoundingClientRect(), frame = rowHp.offsetParent.getBoundingClientRect();
-    rowHp.style.top = box.bottom - frame.top + 5 + "px";
+    rowHp.style.top = (box.bottom - frame.top) / textSize.factor + 5 + "px";
     rowHp.style.right = Math.max(0, frame.right - box.right) + "px";
   }
   rowHp.addEventListener("keydown", event => {
@@ -626,6 +626,79 @@ function setupDmInitiative(request, refresh) {
       if (!await change({kind:"seat_guest", id, score:typedInit(id)})) return;
     if (await change({kind:"start"})) status.textContent = "";
   };
+  // R239: at a table that rolls initiative every round, Next Turn at the end of a round asks for new
+  // numbers first. Players send theirs from their sheets; the DM types the rest, or lets the app
+  // roll for monsters. Pressing the button again starts the round, and a blank box keeps its number.
+  const reroll = el("dm-reroll"), rerollList = el("dm-reroll-list"), rerollMonsters = el("dm-reroll-monsters");
+  const rolledAgain = new Set();
+  let rerollKey;
+  // One box for each player, and one for each group of the same monster acting on the same count.
+  function rerollGroups() {
+    const due = new Set(room?.combat?.rolling || []), groups = [];
+    for (const row of room?.combat?.rows || []) {
+      if (!due.has(row.id)) continue;
+      const kind = isFoe(row) ? kindOf(row) : null;
+      const group = kind && groups.find(other => other.kind === kind && other.score === row.score);
+      if (group) { group.ids.push(row.id); continue; }
+      const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
+      groups.push({kind, ids:[row.id], score:row.score, name:kind || shownName(row), member:row.damage_recipient,
+        bonus:kind ? monsterInitiativeBonus(row.enemy.template?.monster) : vitals?.initiative_bonus ?? 0});
+    }
+    return groups;
+  }
+  const rollGroups = groups => Object.fromEntries(groups.flatMap(({ids, bonus}) => {
+    const total = monsterAssist.die(20) + bonus;
+    return ids.map(id => [id, total]);
+  }));
+  const typedRolls = () => Object.fromEntries([...rerollList.querySelectorAll("input")].flatMap(input =>
+    input.value && input.checkValidity() ? input.dataset.rows.split(" ").map(id => [id, input.valueAsNumber]) : []));
+  // Players send theirs at the same moment, which makes a press here out of date. It goes again
+  // on the latest board, without anyone who has rolled since.
+  async function sendRolls(scores) {
+    const round = room.combat.id + "/" + room.combat.round;
+    for (let tries = 0; tries < 4; tries++) {
+      const board = room?.combat;
+      if (!board?.rolling || board.id + "/" + board.round !== round) return false;
+      const due = Object.fromEntries(Object.entries(scores).filter(([id]) => board.rolling.includes(id)));
+      if (!Object.keys(due).length || await change({kind:"reroll", scores:due})) return true;
+      await refresh();
+    }
+    return false;
+  }
+  rerollMonsters.onclick = () => sendRolls({...rollGroups(rerollGroups().filter(group => group.kind)), ...typedRolls()});
+  reroll.onsubmit = event => { event.preventDefault(); sendRolls(typedRolls()); };
+  function renderReroll() {
+    const board = room?.combat, rolling = Boolean(board?.running && board.rolling);
+    const next = panel.querySelector(".dm-turn-controls [data-edit=next]");
+    next.querySelector("span").textContent = rolling ? "Start round " + (board.round + 1) : "Next Turn";
+    reroll.hidden = !rolling;
+    if (!rolling) { rerollKey = null; return; }
+    const groups = rerollGroups(), round = board.id + "/" + board.round;
+    // The switches under Who rolls say what the app rolls by itself, once a round.
+    const own = groups.filter(group => group.kind ? dmSettings.get("rollMonsterInit") : group.member && dmSettings.get("autoRoll"));
+    if (own.length && !busy && !rolledAgain.has(round)) {
+      rolledAgain.add(round);
+      queueMicrotask(() => sendRolls(rollGroups(own)));
+    }
+    el("dm-reroll-text").textContent = !groups.length ? "Everyone has rolled for round " + (board.round + 1) + "."
+      : "Roll initiative for round " + (board.round + 1) + ". Players can send theirs from their sheets. A blank box keeps its last number.";
+    rerollMonsters.hidden = !groups.some(group => group.kind);
+    rerollMonsters.disabled = busy;
+    const key = JSON.stringify([round, groups]);
+    if (key === rerollKey) return;
+    rerollKey = key;
+    const typed = new Map([...rerollList.querySelectorAll("input")].map(input => [input.dataset.rows, input.value]));
+    const focused = document.activeElement?.closest?.("#dm-reroll-list input")?.dataset.rows;
+    rerollList.replaceChildren(...groups.map(({ids, name, score}) => {
+      const item = make("li"), label = make("label"), input = make("input");
+      Object.assign(input, {type:"number", step:1, min:-20, max:99, value:typed.get(ids.join(" ")) ?? "", placeholder:String(score)});
+      input.dataset.rows = ids.join(" ");
+      label.append(make("span", name + (ids.length > 1 ? " (" + ids.length + ")" : "")), input);
+      item.append(label);
+      if (input.dataset.rows === focused) queueMicrotask(() => input.focus({preventScroll:true}));
+      return item;
+    }));
+  }
   // End sits right under Next Turn, and a Start after End begins a new fight, so a stray click
   // used to lose the fight. With enemies still standing, End asks once; with every enemy down
   // (or none) it ends straight away.
@@ -924,6 +997,9 @@ function setupDmInitiative(request, refresh) {
     for (const name of ["name","alias","conditions","notes"]) next[name] = enemy[name] ?? "";
     // A stable guest who is hurt again is dying again.
     if (value < 0 && guestState(row) === "Stable") next.conditions = shownConditions(row).join(", ");
+    // R234: a player without the app who is healed from 0 HP, at a table where that costs a level.
+    if (row.guest && enemy.hp === 0 && hp > 0 && tableRules.is("revival", "exhaustion") && !/\bexhaustion\b/i.test(next.conditions))
+      next.conditions = [next.conditions, "Exhaustion"].filter(Boolean).join(", ");
     const board = room.combat;
     const source = enemy.hp != null && hp < enemy.hp && board.running && board.current && board.current !== row.id ? board.current : undefined;
     return await change({kind:"enemy", id:row.id, score:row.score, enemy:next, ...(source ? {source} : {})}) ? hp : null;
@@ -1293,6 +1369,7 @@ function setupDmInitiative(request, refresh) {
     for (const b of panel.querySelectorAll("[data-after-rest]")) b.hidden = el("dm-rest").hidden;
     // R113: once the last enemy falls, one click ends the fight, which opens the recap (R101).
     const enemies = board.rows.filter(isFoe);
+    el("dm-victory-end").textContent = dmSettings.get("recapPopup") ? "End encounter and show the recap" : "End encounter";
     el("dm-victory").hidden = !(board.running && enemies.length && enemies.every(r => r.enemy.hp === 0 && !turnReminders.mayRegenerate(r.enemy)));
     // The turn buttons are set first, so a fault drawing the monster actions can't leave
     // Start or Next Turn stuck disabled (playtest 5).
@@ -1327,6 +1404,7 @@ function setupDmInitiative(request, refresh) {
     panel.querySelector("[data-edit=start]").hidden = board.running;
     for (const button of saveForm.querySelectorAll("button"))
       button.disabled = busy || (button.value === "prepared" && !enemies.length);
+    renderReroll();
     renderEnemyCard(row);
     renderHpUndo();
     renderTurns();
@@ -1357,7 +1435,10 @@ function setupDmInitiative(request, refresh) {
   }
 
   // Refresh first so an add from a dialog that sat open uses the latest revision.
-  setupMonsterLibrary(request, async edit => { await refresh(); return change(edit); });
+  setupMonsterLibrary(request, async edit => { await refresh(); return change(edit); },
+    // The same name in another pack, such as the other edition's Wolf, is another kind.
+    (name, pack) => tableRules.is("reinforcements", "group") ? room?.combat?.rows.find(row => isFoe(row) && kindOf(row) === name
+      && (!row.enemy.template || row.enemy.template.pack.id === pack))?.score : null);
   if (typeof setupDmRules === "function") setupDmRules(request);
   const table = setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, addCondition, conditionsOf: enemy => [...conditionList(enemy), ...(enemy.timers || []).filter(t => t.remaining).map(t => t.name)]});
   // Remember whether the DM keeps the selected enemy's stat block open.
@@ -1419,7 +1500,8 @@ function setupDmInitiative(request, refresh) {
           conditions:[enemy.conditions, ...(enemy.timers || []).filter(timer => timer.remaining).map(timer => timer.name)].filter(Boolean).join(", "), revealed:Boolean(enemy.revealed), skipped:enemy.hp === 0 && !turnReminders.mayRegenerate(enemy)};
         if (!row.damage_recipient) return {...base, kind:"Companion"};
         const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
-        const saves = vitals?.death_saves;
+        // R233: a scene shows no count of secret death saves.
+        const shared = vitals?.death_saves, saves = shared && (shared.stable || shared.dead || !tableRules.is("deathSaves", "secret")) ? shared : null;
         return {...base, look:row.name, kind:"Player", hp:vitals?.current_hp, max:vitals?.max_hp, temp:vitals?.temporary_hp,
           ac:vitals?.effective_ac, conditions:vitals?.conditions?.join(", "), concentration:vitals?.concentration,
           ...(saves ? {deathSaves:{successes:saves.successes || 0, failures:saves.failures || 0, stable:Boolean(saves.stable), dead:Boolean(saves.dead)}} : {})};
@@ -1612,6 +1694,7 @@ function setupDmInitiative(request, refresh) {
       el("dm-start-anyway").textContent = names.length ? "Roll for them and start" : "Start without them";
       startCheck.hidden = false;
     }
+    else if (kind === "next" && room.combat.rolling) { if (await sendRolls(typedRolls())) change({kind}); }
     else change({kind});
   });
   // R155: add or edit a player who isn't using the app.
@@ -2465,7 +2548,7 @@ function setupDmInitiative(request, refresh) {
     const guests = kind === "long" && [...room.combat.rows.filter(row => row.guest), ...benched()].some(guest => guest.enemy.hp != null);
     if (guests && !await change({kind:"rest_guests"})) failed.push("players without the app");
     restBusy = false;
-    restStatus.textContent = (kind === "long" ? "Long rest" : "Short rest") + " called for the party."
+    restStatus.textContent = (kind === "long" ? "Long rest" : "Short rest") + (tableRules.is("rests", "rulebook") ? "" : " (" + tableRules.rest(kind)[1] + ")") + " called for the party."
       + (failed.length ? " Couldn't reach " + failed.join(", ") + "." : "");
     await refresh();
   });

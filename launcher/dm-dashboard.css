@@ -722,6 +722,10 @@ h1, h2, h3, h4 { text-wrap: balance; }
 /* Playtest 5: Start asks before going ahead without players' initiative. */
 .dm-start-check { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--gold-deep); border-radius: 3px; background: var(--surface); font-size: 13px; }
 .dm-start-check p { margin: 0 0 6px; }
+.dm-reroll ul { display: grid; gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
+#dm-initiative .dm-reroll label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; }
+.dm-reroll input { width: 70px; padding: 4px 6px; }
+#dm-initiative .dm-reroll:not([hidden]) { display: block; }
 .dm-lasts { display: flex; gap: 6px; align-items: center; margin: 6px 0; font-size: 13px; color: var(--muted); }
 .dm-lasts select { max-width: 22em; }
 .dm-timer-custom { margin-top: 6px; }

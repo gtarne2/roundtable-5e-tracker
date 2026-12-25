@@ -5,7 +5,7 @@
 const sheetSettings = (() => {
   const KEY = "aurora-sheet-settings-v1";
   // R231: the reminders and their defaults are listed in table-rules.js.
-  const DEFAULTS = {trackActions: true, trackActionsSolo: false, autoRollArea: false, autoAcceptOffers: true, rollDeathSaves: false, rollConcentration: false, sendHits: false,
+  const DEFAULTS = {trackActions: true, trackActionsSolo: false, autoRollArea: false, autoAcceptOffers: true, rollDeathSaves: false, rollConcentration: false, sendHits: false, recapPopup: true,
     ...tableRules.reminders("sheet", "data-sheet-setting")};
   let values = {...DEFAULTS};
   try { Object.assign(values, JSON.parse(localStorage.getItem(KEY)) || {}); } catch {}
