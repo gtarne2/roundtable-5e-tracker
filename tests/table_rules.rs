@@ -306,6 +306,19 @@ fn timed_enemy_conditions_count_down_by_turn() {
         json!({"kind":"advance","amount":1,"rounds":true}),
     );
     assert_eq!(remaining(&service), vec![0, 0]);
+    // R223: time between fights counts too, in game time only.
+    let slowed = json!({"kind":"add_timer","id":wolves[0],"timer":{"id":Uuid::new_v4(),"name":"Slowed","remaining":101,"ends":"end"}});
+    edit(&mut service, room, HOST, slowed);
+    edit(&mut service, room, HOST, json!({"kind":"end"}));
+    let idle = json!({"kind":"advance","amount":1,"rounds":true});
+    assert!(try_edit(&mut service, room, HOST, idle).is_err());
+    edit(
+        &mut service,
+        room,
+        HOST,
+        json!({"kind":"advance","amount":600,"rounds":false}),
+    );
+    assert_eq!(remaining(&service), vec![0, 0, 1]);
     // Ended timers stay until the DM clears them.
     edit(
         &mut service,
@@ -313,7 +326,7 @@ fn timed_enemy_conditions_count_down_by_turn() {
         HOST,
         json!({"kind":"remove_timer","id":wolves[0],"timer":poisoned}),
     );
-    assert_eq!(remaining(&service), vec![0]);
+    assert_eq!(remaining(&service), vec![0, 1]);
     assert!(
         try_edit(
             &mut service,

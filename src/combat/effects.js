@@ -273,6 +273,21 @@ const effectControls = (() => {
     return advanceTime(state, rounds * 6, {initiative});
   }
 
+  // R223: time outside a fight, from a rest or the DM's buttons. Turns go by too, so what lasts
+  // "until your next turn" runs out. Returns the names of what ended.
+  function passTime(state, seconds) {
+    const running = () => [...entries(state).filter(active).map(effect => effect.name), state.focus.active?.name].filter(Boolean);
+    const before = running();
+    for (const effect of entries(state)) {
+      if (active(effect) && (effect.kind === "start" || effect.kind === "end")) {
+        effect.remaining = Math.max(0, effect.remaining - seconds / 6);
+      }
+    }
+    advanceRounds(state, seconds / 6);
+    const after = running();
+    return [...new Set(before)].filter(name => !after.includes(name));
+  }
+
   function tickRoundEffects(state, rounds) {
     for (const effect of entries(state)) {
       if (active(effect) && effect.kind === "rounds") {
@@ -622,7 +637,7 @@ const effectControls = (() => {
   document.addEventListener("preview-encounter-change", render);
   document.addEventListener("preview-encounter-undo", () => { feedback.textContent = ""; });
   render();
-  return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
+  return { boundary, advanceRounds, advanceTime, passTime, displayTime, endForRemovedTarget, removeParticipant, indicators,
     view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, applyBuff, cleanMods, describeMods, modsFor,
     chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

@@ -782,6 +782,18 @@ const encounterTracker = (() => {
     if (remaining !== used) previewEncounter.log(state, "resource", `Recovered ${used - remaining} · ${pool.name}`);
     return true;
   }
+  // Pools that refill at dawn, by their item's own formula. Returns what came back.
+  function recoverAtDawn(state) {
+    const progress = state.progress ||= blank();
+    return resourceList(progress, true).filter((pool) => pool.recovery === "dawn").flatMap((pool) => {
+      const spent = Math.min(progress.used[pool.key] || 0, pool.capacity);
+      if (!spent) return [];
+      const restored = Math.min(spent, pool.dawnDie ? Math.floor(Math.random() * pool.dawnDie) + 1 + pool.dawnBonus : spent);
+      if (spent > restored) progress.used[pool.key] = spent - restored;
+      else delete progress.used[pool.key];
+      return [`${pool.name} recovered ${restored}`];
+    });
+  }
   // HP card quick box: type a number, then choose Damage, Heal, Set HP or Temp HP.
   // With the box empty, the buttons open their full forms as before.
   document.addEventListener("click", (event) => {
@@ -866,7 +878,7 @@ const encounterTracker = (() => {
       return "attacking with " + name;
     });
   }
-  return {enterTurn,damageOwner, healOwner, temporaryHp, grantOwnerTemporaryHp, hpAdjustment, spendResource, restoreResource, recordAttack, hp: (state, baseline) => state.progress?.hp || initialHp(baseline),
+  return {enterTurn,damageOwner, healOwner, temporaryHp, grantOwnerTemporaryHp, hpAdjustment, spendResource, restoreResource, recoverAtDawn, recordAttack, hp: (state, baseline) => state.progress?.hp || initialHp(baseline),
     update, ownerName: baseline.dataset.owner, turns, resources: (state, includeRemoved) => resourceList(get(state), includeRemoved)};
 })();
 

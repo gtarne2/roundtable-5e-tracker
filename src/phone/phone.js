@@ -267,7 +267,7 @@ const logHp = (healing, amount) => {
 
 // Offers. Damage and healing apply by themselves with Undo; the rest wait for a tap.
 let settling = false;
-const AUTO = ["damage", "healing", "temporary_hp", "inspiration"];
+const AUTO = ["damage", "healing", "temporary_hp", "inspiration", "time"];
 const member = id => view?.members?.find(m => m.member_id === id);
 const from = offer => {
   // R169: the attacker, when the room knows it.
@@ -301,6 +301,8 @@ function applyOffer(offer) {
   else if (kind === "healing") change(from(offer) + ": healed " + amount, who => mend(who, amount));
   else if (kind === "temporary_hp") change(from(offer) + ": " + amount + " temporary HP", who => { who.temp = Math.max(who.temp, amount); });
   else if (kind === "inspiration") { update(who => who.inspiration = true); notice("The DM gives you Heroic Inspiration."); }
+  else if (kind === "time") notice((amount % 3600 ? amount / 60 + " minutes" : amount === 3600 ? "1 hour" : amount / 3600 + " hours")
+    + (amount > 60 && amount !== 3600 ? " pass." : " passes.") + (me.concentration ? " Are you still concentrating on " + me.concentration + "?" : ""));
 }
 async function settle() {
   if (settling) return;

@@ -2403,6 +2403,9 @@ function setupDmInitiative(request, refresh) {
     for (const button of restBox.querySelectorAll("[data-party-rest]")) button.disabled = restBusy;
     // A short rest is Hit Dice on a sheet; a guest rolls theirs and the DM types the healing.
     restBox.querySelector("[data-party-rest=short]").hidden = !players.length;
+    // R223: during a fight the turns keep the time.
+    el("dm-time").hidden = !players.length || Boolean(room?.combat?.running);
+    for (const button of el("dm-time").querySelectorAll("button")) button.disabled = restBusy;
     const rests = (room?.offers || []).filter(offer => offer.effect.kind === "rest" && offer.sender === room.self_id);
     const latest = rests.find(offer => offer.action_id === lastRest);
     if (!latest || restBusy) return;
@@ -2438,28 +2441,46 @@ function setupDmInitiative(request, refresh) {
     } catch (error) { status.textContent = "Couldn't give Inspiration: " + error.message; }
     finally { inspiring = false; await refresh(); }
   });
+  // One offer to every player, with one action ID. Returns the names it couldn't reach.
+  async function offerParty(action_id, source, effect) {
+    const failed = [];
+    for (const member of (room.members || []).filter(m => m.member_id !== room.self_id && m.active !== false)) {
+      try {
+        await request("offer", {room_id: room.room_id, command_id: crypto.randomUUID(), command: {kind: "send", action_id,
+          recipient: member.member_id, source, effect}});
+      } catch (error) { failed.push(member.name); console.warn(effect.kind + " offer", error.message); }
+    }
+    return failed;
+  }
+  const unreached = failed => failed.length ? " Couldn't reach " + failed.join(", ") + "." : "";
+  // R223: sheets count their timed effects down by themselves; the DM's own rows do it here.
+  el("dm-time").addEventListener("click", async event => {
+    const button = event.target.closest("[data-pass-time]");
+    if (!button || restBusy || !room || room.combat?.running) return;
+    const amount = Number(button.dataset.passTime);
+    restBusy = true;
+    renderRest();
+    const failed = await offerParty(crypto.randomUUID(), "Time", {kind: "time", amount});
+    if (room.combat?.rows.some(row => row.enemy?.timers?.some(timer => timer.remaining))) await change({kind: "advance", amount, rounds: false});
+    restBusy = false;
+    lastRest = null;
+    restStatus.textContent = button.textContent + " passed." + unreached(failed);
+    await refresh();
+  });
   restBox.addEventListener("click", async event => {
     const kind = event.target.closest("[data-party-rest]")?.dataset.partyRest;
     if (!kind || restBusy || !room) return;
-    const players = (room.members || []).filter(m => m.member_id !== room.self_id && m.active !== false);
     const action_id = crypto.randomUUID();
     lastRest = action_id;
     try { localStorage.setItem("aurora-dm-last-rest", action_id); } catch {}
     restBusy = true;
     renderRest();
-    const failed = [];
-    for (const member of players) {
-      try {
-        await request("offer", {room_id: room.room_id, command_id: crypto.randomUUID(), command: {kind: "send", action_id,
-          recipient: member.member_id, source: kind === "long" ? "Long rest" : "Short rest", effect: {kind: "rest", amount: kind}}});
-      } catch (error) { failed.push(member.name); console.warn("rest offer", error.message); }
-    }
+    const failed = await offerParty(action_id, kind === "long" ? "Long rest" : "Short rest", {kind: "rest", amount: kind});
     // R155: a long rest puts guests whose HP is kept here back to full.
     const guests = kind === "long" && [...room.combat.rows.filter(row => row.guest), ...benched()].some(guest => guest.enemy.hp != null);
     if (guests && !await change({kind:"rest_guests"})) failed.push("players without the app");
     restBusy = false;
-    restStatus.textContent = (kind === "long" ? "Long rest" : "Short rest") + " called for the party."
-      + (failed.length ? " Couldn't reach " + failed.join(", ") + "." : "");
+    restStatus.textContent = (kind === "long" ? "Long rest" : "Short rest") + " called for the party." + unreached(failed);
     await refresh();
   });
 

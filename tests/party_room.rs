@@ -1048,6 +1048,33 @@ fn only_the_host_awards_inspiration() {
 }
 
 #[test]
+fn only_the_host_passes_time_and_at_most_a_day() {
+    let db = Database::new();
+    let mut service = db.open();
+    let (room, first, second) = roster(&mut service, HostMode::Dm);
+    let time = |recipient, seconds| Send {
+        action_id: Uuid::new_v4(),
+        recipient,
+        source: "Time".into(),
+        effect: serde_json::from_value(json!({"kind": "time", "amount": seconds})).unwrap(),
+    };
+    for (who, request) in [(FIRST, time(second, 600)), (HOST, time(first, 86_401))] {
+        rejected(
+            service.execute(who, &command(room, request)),
+            Rejection::InvalidInput,
+        );
+    }
+    let sent = run(&mut service, room, HOST, time(first, 28_800));
+    assert!(matches!(
+        sent,
+        Receipt::Offer {
+            status: Status::Pending,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn vitals_carry_inspiration_only_when_held() {
     let none: Vitals = serde_json::from_value(json!({"current_hp": 7})).unwrap();
     assert!(!none.inspiration);

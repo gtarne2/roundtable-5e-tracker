@@ -187,10 +187,11 @@ function initiativeWriter(request) {
       const grant = offer.effect.kind === "grant" && offer.effect.amount;
       const buff = offer.effect.kind === "buff" && offer.effect.amount;
       const inspiration = offer.effect.kind === "inspiration";
+      const time = offer.effect.kind === "time";
       if (choice === "apply" && grant && !attackModifiers.eligibleTargets(grant.category).has(target)) {
         throw new Error("Choose an eligible attack on your sheet.");
       }
-      if (choice === "apply" && !grant && !buff && !inspiration && !encounterTracker.hp(previewEncounter.current())) {
+      if (choice === "apply" && !grant && !buff && !inspiration && !time && !encounterTracker.hp(previewEncounter.current())) {
         throw new Error("Set your HP on the combat sheet before accepting this offer.");
       }
       await writeOffer(room, {kind: "claim", offer_id});
@@ -199,6 +200,12 @@ function initiativeWriter(request) {
         if (choice === "handled") return false;
         const progress = draft.progress ||= previewEncounter.emptyProgress();
         const {kind, amount} = offer.effect;
+        if (time) {
+          const ended = effectControls.passTime(draft, amount);
+          timePassed = timeText(amount) + (ended.length ? " Ended: " + ended.join(", ") + "." : "");
+          previewEncounter.log(draft, "action", timePassed);
+          return "letting time pass";
+        }
         if (inspiration) {
           // R117: the DM's award. Already having it still counts as received.
           const sender = (view?.members || []).find(member => member.member_id === offer.sender);
@@ -330,6 +337,9 @@ function initiativeWriter(request) {
     if (notices.length > 4) notices.shift();
     railKey = null;
   }
+  // R223: the DM's "1 hour" between fights, and what it ended on this sheet.
+  let timePassed = "";
+  const timeText = seconds => effectControls.displayTime(seconds) + " passed.";
   function offerLine(offer, members, state) {
     const incoming = offer.recipient === state.self_id;
     const other = members.find(member => member.member_id === (incoming ? offer.sender : offer.recipient));
@@ -525,7 +535,7 @@ function initiativeWriter(request) {
       if (recipients.some(member => member.member_id === previous)) field.value = previous;
     }
     const addressed = (state.offers || []).filter(offer => offer.effect.kind === "damage"
-      || hasSheet && ["healing", "temporary_hp", "grant", "buff", "rest", "inspiration"].includes(offer.effect.kind));
+      || hasSheet && ["healing", "temporary_hp", "grant", "buff", "rest", "inspiration", "time"].includes(offer.effect.kind));
     if (!hasSheet) offers.parentElement.hidden = !addressed.length;
     const open = offer => ["pending", "claimed"].includes(offer.status) || offer.reversal_requested;
     const earlier = addressed.filter(offer => !open(offer)).reverse();
@@ -552,7 +562,7 @@ function initiativeWriter(request) {
         const grant = offer.effect.kind === "grant" && offer.effect.amount;
         const buff = offer.effect.kind === "buff" && offer.effect.amount;
         const rest = offer.effect.kind === "rest" && offer.effect.amount;
-        const what = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
+        const what = offer.effect.kind === "time" ? timeText(offer.effect.amount) : offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
         heading.textContent = incoming && (offer.hit || offer.from) ? `${offerLine(offer, members, state)} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`
           : `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
         row.append(heading);
@@ -613,7 +623,7 @@ function initiativeWriter(request) {
         && previewEncounter.received(offer.offer_id));
       // A buff from another player applies itself: there is nothing to choose (R79).
       const buff = !saved && !state.ended && addressed.find(offer => offer.recipient === state.self_id
-        && ["buff", "inspiration"].includes(offer.effect.kind) && offer.status === "pending");
+        && ["buff", "inspiration", "time"].includes(offer.effect.kind) && offer.status === "pending");
       // R105: damage from a save the player answered on this sheet applies itself too.
       const automatic = !saved && !buff && !state.ended
         && encounterTracker.hp(previewEncounter.current())
@@ -632,8 +642,8 @@ function initiativeWriter(request) {
         setBusy(true);
         decide(state.room_id, buff, "apply")
           .then(() => {
-            if (buff.effect.kind !== "inspiration") return;
-            const text = "The DM gave you " + characterTrackers.inspirationName(previewEncounter.current()) + ".";
+            if (!["inspiration", "time"].includes(buff.effect.kind)) return;
+            const text = buff.effect.kind === "time" ? timePassed : "The DM gave you " + characterTrackers.inspirationName(previewEncounter.current()) + ".";
             notice(text, null, partyInitiative.untilMyTurnEnds());
             document.getElementById("encounter-status").textContent = text;
           })

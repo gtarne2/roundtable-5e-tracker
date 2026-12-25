@@ -651,8 +651,8 @@ const playbook = (() => {
     pendingRest = kind;
     const state = previewEncounter.current();
     byId("rest-heading").textContent = kind === "long" ? "Long rest" : "Short rest";
-    const recovering = pools(state).filter((pool) => resets(pool.recovery, kind)).map((pool) =>
-      pool.rechargeDie ? `${pool.name} (1d${pool.rechargeDie} charges)` : pool.name);
+    const recovering = pools(state).filter((pool) => resets(pool.recovery, kind) || kind === "long" && pool.recovery === "dawn").map((pool) =>
+      pool.dawnDie ? `${pool.name} (1d${pool.dawnDie}${pool.dawnBonus ? " + " + pool.dawnBonus : ""} at dawn)` : pool.rechargeDie ? `${pool.name} (1d${pool.rechargeDie} charges)` : pool.name);
     byId("rest-summary").textContent = recovering.length ? `Restores: ${recovering.join(", ")}.` : "No resources are set to recover on this rest.";
     byId("long-rest-choices").hidden = kind !== "long";
     const hp = encounterTracker.hp(state);
@@ -699,7 +699,8 @@ const playbook = (() => {
     const prepared = choices("rest-spells");
     const imbuements = choices("rest-imbuements");
     encounterTracker.update((progress, state) => {
-      const recharge = [];
+      // R224: a long rest runs through dawn.
+      const recharge = kind === "long" ? encounterTracker.recoverAtDawn(state).map(text => text + ".") : [];
       for (const pool of encounterTracker.resources(state, true)) {
         if (!resets(pool.recovery, kind)) continue;
         const used = progress.used[pool.key] || 0;
@@ -740,8 +741,7 @@ const playbook = (() => {
         }
       }
       if (!progress.partyClock) {
-        effectControls.tickRoundEffects(state, seconds / 6);
-        effectControls.advanceTime(state, seconds);
+        effectControls.passTime(state, seconds);
       }
       if (kind === "long") {
         const available = new Set(knownInfusions.map(([id]) => id));

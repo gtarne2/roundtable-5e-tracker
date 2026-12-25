@@ -32,7 +32,7 @@ function setupPartySharing(panel, request) {
   }
   // R221: the sheet's own total, or null when the character has none.
   function passivePerception() {
-    return integer(document.querySelector('[data-open-roll="skills|Passive Perception"] strong')?.textContent);
+    return integer(document.querySelector('[data-open-roll$="|Passive Perception"] strong')?.textContent);
   }
   function numbers(selector, name, value) {
     return Object.fromEntries([...document.querySelectorAll(selector)].flatMap(row => {

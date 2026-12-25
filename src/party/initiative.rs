@@ -4278,10 +4278,8 @@ impl Fight {
                 let e = row.foe().ok_or(Rejection::InvalidInput)?;
                 let (enemy, score) = (e.clone(), row.score);
                 for r in rows {
-                    if let Some(other) = r.foe() {
-                        if same_kind(&enemy, other) {
-                            r.score = score;
-                        }
+                    if r.foe().is_some_and(|other| same_kind(&enemy, other)) {
+                        r.score = score;
                     }
                 }
             }
@@ -4411,9 +4409,13 @@ impl Fight {
             Edit::Advance {
                 amount,
                 rounds: as_rounds,
-            } if self.running && *amount > 0 => {
+            } if *amount > 0 && (self.running || !*as_rounds) => {
                 phase = Phase::Time;
-                if *as_rounds {
+                if !self.running {
+                    // R223: between fights only the DM's own rows count it here. Players'
+                    // sheets get it as an offer, so one who is away still does later.
+                    rounds = *amount / 6;
+                } else if *as_rounds {
                     rounds = *amount;
                     seconds = rounds.checked_mul(6).ok_or(Rejection::InvalidInput)?;
                 } else {

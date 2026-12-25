@@ -100,7 +100,13 @@ pub enum Effect {
     Rest(RestKind),
     /// The DM awards Heroic Inspiration. The sheet marks it without asking (R117).
     Inspiration,
+    /// R223: game seconds that pass outside a fight. Each sheet counts down its timed effects
+    /// without asking.
+    Time(NonZeroU32),
 }
+
+/// The most time one [`Effect::Time`] can pass: a day.
+pub const MAX_TIME: u32 = 86_400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
