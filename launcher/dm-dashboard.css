@@ -1222,6 +1222,9 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .party-card[data-status=declined], :root[data-palette="light"] .party-card[data-status=withdrawn] { border-left-color: var(--faint); }
 :root[data-palette="light"] .dm-panel { border-color: var(--line); background-color: color-mix(in srgb, var(--surface) 60%, var(--panel)); }
 :root[data-palette="light"] .dm-status { color: var(--amber); }
+:root[data-palette="light"] #dm-initiative .dm-resist-pips button { border-color: currentcolor; background: none; }
+:root[data-palette="light"] #dm-initiative .dm-resist-pips button::before { border-color: var(--gold); }
+:root[data-palette="light"] #dm-initiative .dm-resist-pips button[aria-pressed="true"]::before { background-color: var(--gold); }
 :root[data-palette="light"] .dm-group-label { color: var(--faint); }
 :root[data-palette="light"] .dm-muted { color: var(--muted); }
 :root[data-palette="light"] .dm-empty { border-color: var(--line); color: var(--muted); }
