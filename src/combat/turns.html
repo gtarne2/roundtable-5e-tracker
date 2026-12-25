@@ -127,7 +127,7 @@
           <form class="focus-form" id="encounter-resource-form">
             <label>Resource name <input name="name" maxlength="80" required></label>
             <label>Maximum uses <input name="capacity" type="number" min="1" max="4294967295" required></label>
-            <label>Recovers on <select name="recovery"><option value="">Manual reset</option><option value="short">Short or long rest</option><option value="long">Long rest</option><option value="dawn">Dawn</option></select></label>
+            <label>Recovers on <select name="recovery"><option value="">Manual reset</option><option value="short">Short or long rest</option><option value="long">Long rest</option><option value="one">One on a short rest, all on a long rest</option><option value="dawn">Dawn</option></select></label>
             <button id="save-resource">Add resource</button>
             <button type="button" id="remove-resource" class="danger-outline" hidden>Remove resource</button>
           </form>

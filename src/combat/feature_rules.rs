@@ -272,7 +272,9 @@ pub(super) fn shared_pool(
     let definition = lookup(character, id)?;
     let (stat, name) = shared_stat(definition)?;
     let text = plain_text(&option.description).to_ascii_lowercase();
-    let recovery = if text.contains("short or long rest") || text.contains("short rest") {
+    let recovery = if super::regains_one(&text) {
+        "one"
+    } else if text.contains("short or long rest") || text.contains("short rest") {
         "short"
     } else if text.contains("long rest") {
         "long"

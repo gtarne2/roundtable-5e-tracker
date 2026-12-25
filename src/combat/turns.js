@@ -473,11 +473,13 @@ const encounterTracker = (() => {
       return "starting a new encounter";
     });
   });
-  function enterTurn(state, from, to, wrap) {
+  // `passed`: fallen creatures whose turns were skipped (R176); what ends on them still ends.
+  function enterTurn(state, from, to, wrap, passed = []) {
     const progress = state.progress;
     delete progress.spellTurnReminder;
     progress.turnSequence = (progress.turnSequence || 0) + 1;
     if (from) effectControls.boundary(state, "end", from);
+    for (const key of passed) for (const edge of ["start", "end"]) effectControls.boundary(state, edge, key);
     progress.current = to;
     if (wrap) {
       progress.round += 1;

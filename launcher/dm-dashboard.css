@@ -583,7 +583,7 @@ article p { white-space: pre-line; overflow-wrap: anywhere; margin: 4px 0; color
 .dm-area td { padding: 2px 4px; vertical-align: middle; }
 .dm-area td input { width: 5em; }
 .dm-area-note { color: var(--faint); font-size: 11px; }
-.dm-area-actions { display: flex; gap: 6px; margin-top: 6px; }
+.dm-area-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .dm-area-actions > input { width: 5em; }
 .dm-area-hidden { margin-top: 6px; font-size: 12px; }
 .dm-area-hidden summary { cursor: pointer; color: var(--faint); }

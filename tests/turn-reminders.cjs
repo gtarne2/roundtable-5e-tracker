@@ -246,6 +246,27 @@ module.exports = async function turnReminderScreen({launch, pageFor, open, api})
   await caught.getByText(/Wolf ended its turn in Wall of Fire/).waitFor();
   assert.equal(await caught.count(), 2);
   if (process.env.REMINDER_SHOT) await page.screenshot({fullPage: true, path: process.env.REMINDER_SHOT});
+  // R180: damage rolled at the table goes out as typed; Roll for me hides the box.
+  const fire = caught.filter({hasText: "Wall of Fire"});
+  let queued;
+  await page.route(/\/initiative\b/, async route => {
+    const {edit} = route.request().postDataJSON().command;
+    if (edit.kind !== "queue_zone") return route.fallback();
+    queued = edit;
+    await route.fulfill({status: 400, body: "The test keeps this one."});
+  });
+  await fire.getByRole("button", {name: "Roll and queue 5d8", exact: true}).waitFor();
+  await fire.getByLabel("5d8 fire damage you rolled for Wall of Fire").fill("23");
+  await page.waitForTimeout(1200);
+  await fire.getByRole("button", {name: "Queue", exact: true}).click();
+  await until(() => queued, "queued");
+  assert.equal(queued.amount, 23);
+  await page.evaluate(() => dmSettings.set("assistDefault", true));
+  await fire.locator("input").waitFor({state: "detached"});
+  await fire.getByRole("button", {name: "Roll and queue 5d8", exact: true}).click();
+  await until(() => queued.amount !== 23 || queued.amount >= 5, "rolled");
+  await page.evaluate(() => dmSettings.set("assistDefault", false));
+  await fire.locator("input").waitFor();
   await caught.getByRole("button", {name: "Failed: Prone"}).click();
   await until(async () => /Prone/.test((await row("Wolf")).enemy.conditions), "prone");
   await next("Wolf");

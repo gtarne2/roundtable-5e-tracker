@@ -535,7 +535,8 @@ impl Builder {
                 id: format!("ID_IMPORT_CLASS_{}", slug(&class.name)),
                 name: class.name.clone(),
                 kind: "Class",
-                source: None,
+                // The sheet reads the character's rules edition from here (R178).
+                source: Some(phb(self.sheet.modern).to_owned()),
                 origin: self.sheet.file.clone(),
                 setters: Vec::new(),
                 children,
