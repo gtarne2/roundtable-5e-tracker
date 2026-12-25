@@ -1246,6 +1246,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-stat .icon { color: var(--muted); }
 :root[data-palette="light"] .dm-ac .icon { color: #446c97; }
 :root[data-palette="light"] .dm-stat-label { color: var(--faint); }
+:root[data-palette="light"] .dm-saves dt { color: var(--faint); }
 :root[data-palette="light"] .dm-tag { border-color: var(--line); color: var(--muted); }
 :root[data-palette="light"] .dm-dying { border-color: #c46765; color: #8f5758; background-color: #f6eaea; }
 :root[data-palette="light"] .dm-turn-dying { color: #a64549; }
