@@ -327,6 +327,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("reference-pages.js"));
     html.push_str(include_str!("rolls.js"));
     html.push_str(include_str!("stat-effects.js"));
+    html.push_str(include_str!("save-notes.js"));
     html.push_str(include_str!("rules-search.js"));
     html.push_str(include_str!("sheet-reference.js"));
     html.push_str(include_str!("feature-groups.js"));

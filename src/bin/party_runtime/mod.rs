@@ -590,6 +590,9 @@ async fn guest(
                                 .map(|(_, url)| url.clone());
                             row["look"] = json!(look);
                         }
+                        if let Some(aura) = member.aura {
+                            row["aura"] = json!(aura);
+                        }
                         row
                     }).collect();
                     *state = json!({"role":"guest","state":"Joined","members":members,"self_id":view.self_id,"dm_id":view.dm_id,"publication_session":view.publication_session,"combat":view.combat,"room_id":view.room_id,"offers":view.offers,"questions":view.questions,"announcements":view.announcements});

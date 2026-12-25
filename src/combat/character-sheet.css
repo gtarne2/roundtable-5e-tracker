@@ -173,6 +173,7 @@
 .tracker-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .tracker-chips[hidden] { display: none; }
 .tracker-chip { padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+button.tracker-chip { min-height: 0; font-family: inherit; line-height: inherit; cursor: pointer; }
 .tracker-chip.is-inspired { color: var(--gold); border-color: #8d6f45; background: #2e261a; }
 .tracker-chip.is-exhausted { color: #fac9c7; border-color: #6e4e51; background: #2c1f21; }
 .tracker-rest { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--well); }

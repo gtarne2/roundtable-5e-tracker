@@ -144,6 +144,27 @@ const playerTraits = (() => {
     if (effect) effect.ended = true;
   }
 
+  // R205: a feature that is given to someone else, and what lands on their sheet.
+  // "Lvl 7 · Bard · College of Lore" is all Bard; "Bard 5 / Rogue 2" says it for each class.
+  function level(name) {
+    const [, total, classes] = /Lvl (\d+) · ([^·]*)/.exec(document.querySelector(".identity p")?.textContent || "") || [];
+    if (!classes) return 0;
+    return Number(new RegExp("\\b" + name + "\\W*(\\d+)", "i").exec(classes)?.[1] || classes.trim().toLowerCase() === name && total) || 0;
+  }
+  function gift(name) {
+    if (clean(name) !== "bardic inspiration") return null;
+    const written = features.filter((entry) => entry.id === "bardic inspiration").map((entry) => Number(/\(d(6|8|10|12)\)/.exec(entry.name)?.[1]) || 0);
+    const bard = level("bard");
+    return {kind: "bardic_inspiration", value: Math.max(6, ...written, bard >= 15 ? 12 : bard >= 10 ? 10 : bard >= 5 ? 8 : 6)};
+  }
+  function give(state, name, target) {
+    const mark = target && gift(name);
+    if (!mark) return;
+    const progress = state.progress ||= previewEncounter.emptyProgress();
+    (progress.effects ||= []).push({id: ++progress.sequence, name: "Bardic Inspiration", target, category: "effect", kind: "seconds",
+      remaining: state.focus?.rules === "2024" ? 3600 : 600, mark, notes: effectControls.describeMark(mark)});
+  }
+
   // The Character page says what the sheet believes, so a wrong guess is seen and corrected.
   const host = document.createElement("article");
   host.className = "tracker-card tracker-resistances";
@@ -196,5 +217,5 @@ const playerTraits = (() => {
   document.addEventListener("preview-encounter-change", render);
   render();
 
-  return {TYPES, clean, features, feature, matching, spell, effectNamed, defensesIn, defenses, isRaging, featureUsed, featureEnded};
+  return {TYPES, clean, features, feature, matching, spell, effectNamed, defensesIn, defenses, isRaging, featureUsed, featureEnded, gift, give};
 })();

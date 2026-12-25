@@ -170,6 +170,30 @@ pub struct StatBuff {
     /// R104: a rules condition the spell puts on its target, such as Invisibility's invisible.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<BuffCondition>,
+    /// R205: a named effect the recipient's sheet has to remember, such as a Bardic Inspiration
+    /// die or Death Ward.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<BuffMark>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuffMark {
+    pub kind: MarkKind,
+    /// The Bardic Inspiration die's size, or the hit points Heroism and Aid give.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkKind {
+    BardicInspiration,
+    DeathWard,
+    WardingBond,
+    Haste,
+    Heroism,
+    Aid,
 }
 
 /// R104: conditions a buff spell can put on its target.
@@ -187,6 +211,15 @@ impl StatBuff {
             .all(|value| (-100..=100).contains(value))
             && dice(self.attack_die)
             && dice(self.save_die)
+            && self.mark.is_none_or(|mark| match mark.kind {
+                MarkKind::BardicInspiration => {
+                    mark.value.is_some_and(|die| matches!(die, 6 | 8 | 10 | 12))
+                }
+                MarkKind::Heroism | MarkKind::Aid => {
+                    mark.value.is_some_and(|hp| (1..=1000).contains(&hp))
+                }
+                _ => mark.value.is_none(),
+            })
     }
 }
 
@@ -393,6 +426,9 @@ pub struct TokenLook {
     /// A `data:image/webp` or `data:image/png` or `data:image/jpeg` URL, at most
     /// [`TokenLook::MAX_PORTRAIT`] bytes.
     pub portrait: Option<String>,
+    /// R204: what a paladin's Aura of Protection adds to the saves of allies near them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aura: Option<u8>,
 }
 
 impl TokenLook {
@@ -412,6 +448,7 @@ impl TokenLook {
     pub fn valid(&self) -> bool {
         self.class.chars().count() <= Self::MAX_CLASS
             && !self.class.chars().any(char::is_control)
+            && self.aura.is_none_or(|bonus| (1..=20).contains(&bonus))
             && self.portrait.as_ref().is_none_or(|url| {
                 url.len() <= Self::MAX_PORTRAIT
                     && [
@@ -455,6 +492,10 @@ pub struct MemberView {
     /// `portraits` request, so the long poll stays small.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<TokenLook>,
+    /// R204: the player's Aura of Protection. It sits here and not in `look`, whose fields older
+    /// sheets check strictly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aura: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portrait_tag: Option<String>,
 }

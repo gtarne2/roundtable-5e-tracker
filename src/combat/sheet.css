@@ -116,6 +116,8 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .option-roll-adjustment { color: var(--teal); font-size: 12px; align-self: center; }
 .option-row .option-roll-adjustment { display: none; }
 .option-roll-extra { color: var(--teal); font-weight: 650; }
+.option-roll-extra.is-spendable { color: var(--gold); }
+.option-roll-extra.is-worse { color: #f0a3a0; }
 .stat-grid [data-stat="speed"] { font-size: 14px; line-height: 1.4; text-wrap: balance; }
 .overview > .saves-card { grid-area: abilities; }
 .saves-card { display: grid; grid-template-areas: "tiles" "rolls"; align-content: start; gap: 4px; border: 0; background: transparent; padding: 0; }
@@ -1149,7 +1151,13 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-calls { display: grid; gap: 6px; margin: 0 0 8px; }
 .party-calls[hidden], .party-recap[hidden] { display: none; }
 .party-call { border-left-color: var(--accent, #d8b45a); }
+.stat-lowered { color: #f0a3a0 !important; }
 .party-call small { flex: 1 1 100%; opacity: .8; }
+.save-notes { display: grid; gap: 2px; margin: 0; font-size: 12px; }
+.party-call small.save-notes { opacity: 1; }
+.save-notes[hidden] { display: none; }
+.save-notes b { margin-right: 4px; color: var(--teal); }
+.save-notes [data-notes="hurts"] b { color: #f0a3a0; }
 /* Playtest 6: the reaction pick, React and Pass sit on one line, the same height. */
 .party-call { align-items: center; }
 .party-call > label { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; margin: 0; }
@@ -1445,6 +1453,8 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .quick-temp-hp label { color: var(--muted); }
 :root[data-palette="light"] .option-roll-adjustment { color: var(--teal); }
 :root[data-palette="light"] .option-roll-extra { color: var(--teal); }
+:root[data-palette="light"] .option-roll-extra.is-spendable { color: var(--gold); }
+:root[data-palette="light"] .option-roll-extra.is-worse { color: #9b4f4e; }
 :root[data-palette="light"] .saves-card { border-color: currentcolor; background-color: transparent; }
 :root[data-palette="light"] .ability-tile span { color: var(--muted); }
 :root[data-palette="light"] .ability-details div { background-color: var(--well); border-color: var(--line); }
@@ -1757,11 +1767,15 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .stat-boosted { color: var(--teal) !important; }
 :root[data-palette="light"] .stat-boost-note { color: var(--teal); }
 :root[data-palette="light"] .party-call { border-left-color: var(--accent, #826406); }
+:root[data-palette="light"] .stat-lowered { color: #9b4f4e !important; }
+:root[data-palette="light"] .save-notes b { color: var(--teal); }
+:root[data-palette="light"] .save-notes [data-notes="hurts"] b { color: #9b4f4e; }
 :root[data-palette="light"] .party-call > button:not([type=button]) { color: #f4f0ea; background-color: var(--gold); border-color: var(--gold); }
 :root[data-palette="light"] .party-call > button:not([type=button]):hover:not(:disabled) { background-color: #856308; }
 :root[data-palette="light"] .party-recap { border-color: var(--line); }
 :root[data-palette="light"] .party-offer-card { background-color: var(--surface); box-shadow: 0 0 0 1px #86620e55; }
 :root[data-palette="light"] .party-offer-notice { color: var(--muted, #474239); }
+:root[data-palette="light"] .hit-reminders { border-color: var(--line); background-color: var(--surface); }
 :root[data-palette="light"] .death-saves { border-color: #daafae; background-color: #f2ecef; }
 :root[data-palette="light"] .death-saves[data-state=stable] { border-color: #55976f; background-color: #e4ece8; }
 :root[data-palette="light"] .death-saves[data-state=dead] { border-color: #aeaeae; background-color: var(--panel); }

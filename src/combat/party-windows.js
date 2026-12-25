@@ -114,6 +114,9 @@ function setupPartyWindows(panel, request, refresh, restoreEpoch) {
       submit.textContent = "Send reply";
     }
     const buttons = save ? saveButtons : [submit];
+    // R204: the DM's question names no ability, so this lists whatever could apply.
+    const helps = Object.assign(document.createElement("small"), {className: "save-notes", hidden: true});
+    if (save) { saveNotes.show(helps, previewEncounter.current(), {}); form.append(helps); }
     const reactionStatus = document.createElement("p");
     reactionStatus.hidden = true;
     reactionStatus.id = "party-reaction-status-" + number;

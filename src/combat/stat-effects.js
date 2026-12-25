@@ -23,11 +23,12 @@ const statEffects = (() => {
     return names.join(", ");
   }
 
-  function show(node, base, value, why) {
+  function show(node, base, value, why, worse = false) {
     if (!node) return;
     node.textContent = value;
     const boosted = value !== base;
-    node.classList.toggle("stat-boosted", boosted);
+    node.classList.toggle("stat-boosted", boosted && !worse);
+    node.classList.toggle("stat-lowered", boosted && worse);
     node.title = boosted ? `${base} before ${why}` : "";
   }
 
@@ -48,15 +49,20 @@ const statEffects = (() => {
     const mods = effectControls.modsFor(state);
     const base = (key) => layoutPreferences.sharedStat(key) || "";
 
+    // R206: exhaustion comes after the effects, because it halves or lowers the final speed.
+    const tired = characterTrackers.penalties(state);
+    const slowed = (text) => (speed(text, mods.speed) || "").replace(/\d+/g, (feet) => String(tired.speed(Number(feet))));
+    const ownSpeed = slowed(base("speed"));
+    const isSlow = ownSpeed !== speed(base("speed"), mods.speed);
     const speedNode = document.querySelector("#key-stats [data-stat=speed]");
-    const speedWhy = label(mods, ["speed"]);
-    show(speedNode, base("speed"), speed(base("speed"), mods.speed), speedWhy);
-    note(speedNode?.closest(".stat-card"), mods.speed ? `${signed(mods.speed)} ft. · ${speedWhy}` : "");
+    const speedWhy = [label(mods, ["speed"]), isSlow ? tired.why : ""].filter(Boolean).join(", ");
+    show(speedNode, base("speed"), ownSpeed, speedWhy, isSlow);
+    note(speedNode?.closest(".stat-card"), isSlow ? speedWhy : mods.speed ? `${signed(mods.speed)} ft. · ${speedWhy}` : "");
     for (const fact of document.querySelectorAll("[data-sheet-fact]")) {
       if (fact.querySelector("dt")?.textContent !== "Movement") continue;
       const value = fact.querySelector("dd");
       value.dataset.imported ??= value.textContent;
-      show(value, value.dataset.imported, speed(value.dataset.imported, mods.speed), speedWhy);
+      show(value, value.dataset.imported, slowed(value.dataset.imported), speedWhy, isSlow);
     }
 
     const acNode = document.querySelector("#key-stats [data-stat=ac]");
@@ -64,14 +70,15 @@ const statEffects = (() => {
     show(acNode, base("ac"), roll(base("ac"), mods.ac, 0).replace(/^\+/, ""), acWhy);
     note(acNode?.closest(".stat-card"), mods.ac ? `${signed(mods.ac)} · ${acWhy}` : "");
 
-    const saveWhy = label(mods, ["save", "saveDie"]);
+    const saveWhy = [label(mods, ["save", "saveDie"]), tired.d20 ? tired.why : ""].filter(Boolean).join(", ");
+    const worse = mods.save + tired.d20 < 0;
     for (const key of ["str", "dex", "con", "int", "wis", "cha"]) {
       const imported = base(key);
-      const value = roll(imported, mods.save, mods.saveDie);
-      show(document.querySelector(`.ability-tile [data-stat="${key}"]`), imported, value, saveWhy);
-      for (const node of document.querySelectorAll(`[data-glance-save="${key}"]`)) show(node, imported, value, saveWhy);
+      const value = roll(imported, mods.save + tired.d20, mods.saveDie);
+      show(document.querySelector(`.ability-tile [data-stat="${key}"]`), imported, value, saveWhy, worse);
+      for (const node of document.querySelectorAll(`[data-glance-save="${key}"]`)) show(node, imported, value, saveWhy, worse);
       const total = document.querySelector(`[data-roll-save="${key}"] summary > strong`);
-      if (total) show(total, imported, value, saveWhy);
+      if (total) show(total, imported, value, saveWhy, worse);
     }
   }
 
@@ -80,22 +87,22 @@ const statEffects = (() => {
     const value = number(layoutPreferences.sharedStat(key));
     if (value === null) return null;
     const mods = effectControls.modsFor(state);
-    return value + (key === "ac" ? mods.ac : ["str", "dex", "con", "int", "wis", "cha"].includes(key) ? mods.save : 0);
+    return value + (key === "ac" ? mods.ac : ["str", "dex", "con", "int", "wis", "cha"].includes(key) ? mods.save + characterTrackers.penalties(state).d20 : 0);
   }
 
   /** A saving throw rolled for the player (R183): the shared bonus, dice such as Bless's d4, and
       exhaustion by the character's edition. `bonus` is null when the sheet has no such save. */
   function saveParts(state, key) {
-    const bonus = shared(state, key), level = characterTrackers.exhaustion(state), modern = state.focus?.rules === "2024";
-    return {bonus: bonus === null ? null : bonus - (modern ? 2 * level : 0), die: effectControls.modsFor(state).saveDie || 0,
-      disadvantage: !modern && level >= 3};
+    return {bonus: shared(state, key), die: effectControls.modsFor(state).saveDie || 0, disadvantage: characterTrackers.penalties(state).disadvantage};
   }
-  function rollSave(state, key) {
+  /** `swing` is 1 for advantage, -1 for disadvantage and `why` says where it comes from (R204). */
+  function rollSave(state, key, {swing, why} = {}) {
     const d = (sides) => Math.floor(Math.random() * sides) + 1;
     const {bonus, die, disadvantage} = saveParts(state, key), flat = bonus || 0;
-    const first = d(20), second = disadvantage ? d(20) : first, extra = die ? d(die) : 0;
-    const d20 = Math.min(first, second);
-    return {d20, total: d20 + flat + extra, text: "d20 " + (disadvantage ? first + " and " + second + ", exhaustion keeps " + d20 : d20)
+    swing ??= disadvantage ? -1 : 0;
+    const first = d(20), second = swing ? d(20) : first, extra = die ? d(die) : 0;
+    const d20 = swing > 0 ? Math.max(first, second) : Math.min(first, second);
+    return {d20, total: d20 + flat + extra, text: "d20 " + (swing ? first + " and " + second + ", " + (why || (swing > 0 ? "advantage" : "exhaustion")) + " keeps " + d20 : d20)
       + (flat ? (flat > 0 ? " + " : " − ") + Math.abs(flat) : "") + (die ? " + " + extra + " on the d" + die : "")};
   }
 

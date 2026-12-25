@@ -210,14 +210,18 @@ function initiativeWriter(request) {
           const mods = effectControls.fromWire(buff);
           // R104: Invisibility arrives as a condition, so this sheet shows and shares it.
           const condition = effectControls.buffCondition(buff.condition);
-          if (!mods && !condition) return false;
+          const mark = effectControls.cleanMark(buff.mark);
+          if (!mods && !condition && !mark) return false;
+          // A creature holds one Bardic Inspiration die at a time.
+          const before = mark && effectControls.marked(draft, mark.kind);
+          if (before) before.ended = true;
           const sender = (view?.members || []).find(member => member.member_id === offer.sender);
           const seconds = Number.isInteger(buff.seconds) && buff.seconds > 0 ? buff.seconds : null;
           progress.effects ||= [];
           progress.effects.push({id: ++progress.sequence, name: condition ? effectControls.conditionName(condition) : offer.source, target: "owner",
             category: condition ? "condition" : "effect", kind: seconds ? "seconds" : "manual", remaining: seconds,
-            ...(mods ? {mods} : {}), ...(condition ? {condition} : {}), partyOffer: offer_id,
-            notes: (condition ? effectControls.conditionNote(condition, mods) + " · " + offer.source : effectControls.describeMods(mods))
+            ...(mods ? {mods} : {}), ...(condition ? {condition} : {}), ...(mark ? {mark} : {}), partyOffer: offer_id,
+            notes: (condition ? effectControls.conditionNote(condition, mods) + " · " + offer.source : [effectControls.describeMods(mods), effectControls.describeMark(mark)].filter(Boolean).join(" · "))
               + (sender ? " · From " + sender.name : "")});
           previewEncounter.log(draft, "action", "Received " + offer.source + (sender ? " from " + sender.name : ""));
           return "applying " + offer.source;
@@ -565,7 +569,7 @@ function initiativeWriter(request) {
         const grant = offer.effect.kind === "grant" && offer.effect.amount;
         const buff = offer.effect.kind === "buff" && offer.effect.amount;
         const rest = offer.effect.kind === "rest" && offer.effect.amount;
-        const what = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
+        const what = offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || effectControls.describeMark(buff.mark) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
         heading.textContent = incoming && (offer.hit || offer.from) ? `${offerLine(offer, members, state)} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`
           : `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
         row.append(heading);
@@ -872,7 +876,13 @@ function setupTokenLook(request) {
       const look = await window.portraitToken.look();
       const signature = JSON.stringify([session, look]);
       if (signature !== sent) {
-        await request("token", look);
+        // R204: a paladin's aura, which a DM on an older version would refuse along with the look.
+        const aura = saveNotes.ownAura();
+        try { await request("token", aura ? {...look, aura} : look); }
+        catch (error) {
+          if (!aura) throw error;
+          await request("token", look);
+        }
         sent = signature;
       }
     } catch {

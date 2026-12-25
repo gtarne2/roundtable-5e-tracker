@@ -104,7 +104,7 @@ const playbook = (() => {
     if (name === "Action Surge") delete state.progress?.economyUsed?.owner?.action;
   }
 
-  function activate(id, timing) {
+  function activate(id, timing, ally) {
     updateAbility(id, (ability, _progress, state) => {
       if (ability.kind !== "use" && ability.active) {
         ability.active = false;
@@ -122,6 +122,7 @@ const playbook = (() => {
       ability.active = ability.kind !== "use";
       regainAction(state, ability.name);
       playerTraits.featureUsed(state, ability.name);
+      playerTraits.give(state, ability.name, ally);
       useFeedback(ability.name + (ability.active ? " activated." : " used."));
       return "using " + ability.name;
     });
@@ -158,11 +159,27 @@ const playbook = (() => {
       summary: pool ? remaining + " / " + pool.capacity + " " + pool.name : imported && !resourceKey ? "Unlimited uses" : ""};
   }
 
-  function activateFeature(key, timing = optionTimings.get(key)) {
+  // R205: Bardic Inspiration asks who gets it, when there is someone on another sheet to give it to.
+  const allyDialog = byId("feature-ally-dialog");
+  byId("cancel-feature-ally").onclick = () => allyDialog.close();
+  function askAlly(name, use) {
+    const choose = (label, target) => button(label, () => { allyDialog.close(); use(target); });
+    byId("feature-ally-title").textContent = "Who gets " + name + "?";
+    byId("feature-ally-list").replaceChildren(...partyActions.members().map((member) => choose(partyActions.memberLabel(member), partyActions.memberKey(member))),
+      choose("Someone else", ""));
+    allyDialog.showModal();
+  }
+
+  function activateFeature(key, timing = optionTimings.get(key), ally) {
     const use = featureUse(key, previewEncounter.current());
     if (!use || use.reason) return;
+    const name = use.ability?.name || use.imported?.name || use.pool?.name;
+    if (ally === undefined && !use.ability?.active && playerTraits.gift(name) && partyActions.members().length) {
+      askAlly(name, (target) => activateFeature(key, timing, target));
+      return;
+    }
     if (use.ability) {
-      activate(use.ability.id, timing);
+      activate(use.ability.id, timing, ally);
       return;
     }
     if (use.moxie) {
@@ -189,10 +206,10 @@ const playbook = (() => {
       amountDialog.showModal();
       return;
     }
-    recordImportedUse(key, timing);
+    recordImportedUse(key, timing, undefined, undefined, ally);
   }
 
-  function recordImportedUse(key, timing, amount, recipient) {
+  function recordImportedUse(key, timing, amount, recipient, ally) {
     const recorded = previewEncounter.transact((state) => {
       const current = featureUse(key, state);
       if (!current || current.ability || current.reason) {
@@ -211,6 +228,7 @@ const playbook = (() => {
       }
       regainAction(state, name);
       playerTraits.featureUsed(state, name);
+      playerTraits.give(state, name, ally);
       const cost = current.resourceKey ? " · " + (amount ?? current.cost) + " from " + current.pool.name : "";
       useFeedback(name + " used" + cost + ".");
       previewEncounter.log(state, "action", "Used " + name + cost, "option:" + key);

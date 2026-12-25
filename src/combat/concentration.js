@@ -882,6 +882,7 @@ const concentrationControls = (() => {
       + (more > 0 ? ` ${more} more check${more === 1 ? "" : "s"} after this one.` : "");
     const bonus = document.querySelector('.ability-tile [data-stat="con"]')?.textContent;
     byId("concentration-reminder-bonus").textContent = bonus && bonus !== "—" ? `Your Constitution save: ${bonus}` : "";
+    saveNotes.show(byId("concentration-reminder-helps"), state, {ability: "con", concentration: true});
     if (!reminded.has(current.id) && !reminder.open && sheetSettings.get("concentrationReminder")) {
       reminded.add(current.id);
       reminder.show();
@@ -904,7 +905,7 @@ const concentrationControls = (() => {
     const current = previewEncounter.current().focus.pending[0];
     if (!current || current.id !== id) return;
     // R95: with the assist on, Roll save rolls d20 + the Constitution save and records it.
-    const {total, text} = statEffects.rollSave(previewEncounter.current(), "con");
+    const {total, text} = statEffects.rollSave(previewEncounter.current(), "con", saveNotes.swing(previewEncounter.current(), {ability: "con", concentration: true}));
     recordSave(id, total >= current.dc ? "success" : "failure");
     status.textContent = `Constitution save ${total} (${text}) against DC ${current.dc}: ` + (total >= current.dc ? "concentration kept." : "concentration lost.");
   }

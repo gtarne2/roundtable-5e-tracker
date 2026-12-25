@@ -26,6 +26,13 @@ const characterTrackers = (() => {
 
   const progress = (state) => state.progress ||= previewEncounter.emptyProgress();
   const exhaustion = (state) => Math.max(0, Math.min(6, Number(state.progress?.exhaustion) || 0));
+  /** What exhaustion does to this character's numbers now (R206): `d20` on attacks and saves,
+      `speed` on feet of movement, and disadvantage. */
+  function penalties(state) {
+    const level = exhaustion(state), modern = rules(state) === "2024";
+    return {d20: modern ? -2 * level : 0, disadvantage: !modern && level >= 3, why: "Exhaustion " + level,
+      speed: (feet) => Math.max(0, modern ? feet - 5 * level : level >= 5 ? 0 : level >= 2 ? Math.floor(feet / 2) : feet)};
+  }
   const inspired = (state) => state.progress?.inspiration === true;
   const spent = (state, die) => Math.max(0, Math.min(pool.find((entry) => entry.die === die)?.count || 0,
     Number(state.progress?.hitDiceSpent?.[die]) || 0));
@@ -147,8 +154,20 @@ const characterTrackers = (() => {
   const header = document.querySelector(".identity > div");
   const chips = make("span", null, "tracker-chips");
   header?.querySelector("h1")?.after(chips);
+  // R205: the bard's die waits here until it is rolled.
+  chips.addEventListener("click", (event) => {
+    if (event.target.closest("[data-use-bardic]")) act((draft) => {
+      const effect = effectControls.marked(draft, "bardic_inspiration");
+      if (!effect) return false;
+      effect.ended = true;
+      previewEncounter.log(draft, "action", "Used Bardic Inspiration");
+      return "using Bardic Inspiration";
+    });
+  });
   function renderHeader(state, on, level) {
+    const bardic = effectControls.marked(state, "bardic_inspiration");
     const next = [on ? `<span class="tracker-chip is-inspired" title="${inspirationName(state)}">★ ${inspirationName(state)}</span>` : "",
+      bardic ? `<button type="button" class="tracker-chip is-inspired" data-use-bardic title="Add it to one attack, check or save. Click when you roll it.">d${bardic.mark.value} Bardic Inspiration</button>` : "",
       level ? `<span class="tracker-chip is-exhausted" title="${exhaustionEffect(level, state)}">Exhaustion ${level}</span>` : ""].join("");
     if (chips.innerHTML !== next) chips.innerHTML = next;
     chips.hidden = !next;
@@ -236,5 +255,5 @@ const characterTrackers = (() => {
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return {inspired, exhaustion, setInspiration, openRest, applyRest, inspirationName};
+  return {inspired, exhaustion, penalties, setInspiration, openRest, applyRest, inspirationName};
 })();

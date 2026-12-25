@@ -104,6 +104,9 @@ const attackModifiers = (() => {
       attack += owner.attack;
       if (kind === "weapon") damage += owner.damage;
     }
+    // R206: exhaustion lowers the roll in 2024 and gives disadvantage from level 3 in 2014.
+    const tired = kind && hasAttack ? characterTrackers.penalties(state) : null;
+    if (tired) attack += tired.d20;
     const die = hasAttack && owner?.attackDie ? "+1d" + owner.attackDie : "";
     if (!hasAttack) attack = 0;
     const baseDamage = data.baseDamage || "";
@@ -115,13 +118,14 @@ const attackModifiers = (() => {
       }) : baseDamage;
     const firearmActive = data.firearmEligible !== undefined && firearmEnabled(state);
     const adjustment = [attack || die ? [attack ? signed(attack) : "", die].filter(Boolean).join(" ") + " to hit" : "", damage ? signed(damage) + " damage" : "",
-      firearmActive ? firearmHint : ""].filter(Boolean).join(" · ");
-    return {attackRoll, damageRoll, adjustment, firearmActive, flatDamage: damage};
+      firearmActive ? firearmHint : "", tired?.d20 ? tired.why : ""].filter(Boolean).join(" · ");
+    return {attackRoll, damageRoll, adjustment, firearmActive, flatDamage: damage, disadvantage: tired?.disadvantage ? tired.why : "",
+      bardic: kind && hasAttack ? effectControls.marked(state, "bardic_inspiration")?.mark.value || 0 : 0};
   }
 
   function updateOption(card, state) {
     const label = card.querySelector("[data-roll-adjustment]");
-    const {attackRoll, damageRoll, adjustment, firearmActive, flatDamage} = forOption(card, state);
+    const {attackRoll, damageRoll, adjustment, firearmActive, flatDamage, disadvantage, bardic} = forOption(card, state);
     label.hidden = !adjustment;
     label.textContent = adjustment;
     const row = card.querySelector(".option-roll");
@@ -145,6 +149,12 @@ const attackModifiers = (() => {
         const chip = document.createElement("span");
         chip.className = "option-roll-extra";
         chip.textContent = (roll ? " · " : "") + extra;
+        row.append(chip);
+      }
+      // R205, R206: a die that can go on one attack, and disadvantage from exhaustion.
+      for (const [text, title, className] of [bardic && ["+d" + bardic, "Bardic Inspiration: add 1d" + bardic + " to one attack, check or save", "is-spendable"],
+        disadvantage && ["disadvantage", disadvantage, "is-worse"]].filter(Boolean)) {
+        const chip = Object.assign(document.createElement("span"), {className: "option-roll-extra " + className, textContent: (row.textContent ? " · " : "") + text, title});
         row.append(chip);
       }
       row.title = adjustment;

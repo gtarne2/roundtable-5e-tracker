@@ -72,12 +72,26 @@ const effectControls = (() => {
     const text = {invisible: "Can't be seen without magic or a special sense. Ends early if the target attacks or casts a spell (Invisibility)."}[condition] || "";
     return [text, describeMods(mods)].filter(Boolean).join(" · ");
   }
+  // R205: a named effect the target's sheet has to remember (BuffMark on the wire): a die to add
+  // once, or something that will happen later.
+  const MARKS = {
+    bardic_inspiration: {name: "Bardic Inspiration", valid: (value) => [6, 8, 10, 12].includes(value),
+      describe: (value) => "+1d" + value + " to one attack, check or save"},
+  };
+  function cleanMark(mark) {
+    const known = mark && Object.hasOwn(MARKS, mark.kind) && MARKS[mark.kind];
+    return known && known.valid(mark.value) ? {kind: mark.kind, ...(mark.value == null ? {} : {value: mark.value})} : null;
+  }
+  const describeMark = (mark) => cleanMark(mark) ? MARKS[mark.kind].describe(mark.value) : "";
+  /** The active effect on the owner that carries this mark. */
+  const marked = (state, kind) => entries(state).find((effect) => active(effect) && effect.target === "owner" && effect.mark?.kind === kind) || null;
   function wireBuff(effect) {
     const mods = cleanMods(effect.mods);
     const condition = buffCondition(effect.condition);
-    if (!mods && !condition) return null;
+    const mark = cleanMark(effect.mark);
+    if (!mods && !condition && !mark) return null;
     return {speed: mods?.speed || 0, ac: mods?.ac || 0, attack: mods?.attack || 0, attack_die: mods?.attackDie || 0,
-      damage: mods?.damage || 0, save: mods?.save || 0, save_die: mods?.saveDie || 0, ...(condition ? {condition} : {})};
+      damage: mods?.damage || 0, save: mods?.save || 0, save_die: mods?.saveDie || 0, ...(condition ? {condition} : {}), ...(mark ? {mark} : {})};
   }
   function fromWire(amount) {
     return cleanMods({speed: amount.speed, ac: amount.ac, attack: amount.attack, attackDie: amount.attack_die,
@@ -467,8 +481,9 @@ const effectControls = (() => {
     if (!live.childElementCount && !state.focus.active) live.append(node("p", "No active effects."));
     byId("effects").classList.toggle("effects-empty", !activeBefore.size && !state.focus.active);
     byId("ended-effects").hidden = past.childElementCount === 0;
+    // The bard's die has its own button by the name.
     const ownerEffects = byId("owner-effects");
-    ownerEffects.replaceChildren(...indicators(display.activeFor("owner"), 4));
+    ownerEffects.replaceChildren(...indicators(display.activeFor("owner").filter((effect) => effect.mark?.kind !== "bardic_inspiration"), 4));
     ownerEffects.hidden = !ownerEffects.childElementCount;
   }
 
@@ -639,5 +654,5 @@ const effectControls = (() => {
   render();
   return { boundary, advanceRounds, advanceTime, tickRoundEffects, displayTime, endForRemovedTarget, removeParticipant, indicators,
     view, entries, active, spellParticipants, hiddenKeys, setSpellTargets, recordShield, recordDodge, applyBuff, cleanMods, describeMods, modsFor,
-    incapacitated, endConcentrationEffects, chip, wireBuff, fromWire, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
+    incapacitated, endConcentrationEffects, chip, wireBuff, fromWire, cleanMark, describeMark, marked, buffCondition, conditionNote, conditionName: (key) => BUFF_CONDITIONS[buffCondition(key)] || null };
 })();

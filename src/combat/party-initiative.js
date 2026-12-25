@@ -437,7 +437,10 @@ const partyInitiative = (() => {
     const host = document.getElementById("party-saves");
     if (!host) return;
     const calls = board() ? state.combat.save_calls || [] : [];
-    const key = JSON.stringify([calls, saveBusy, [...saveDrafts]]);
+    const sheet = previewEncounter.current();
+    const about = call => ({ability: SAVE_KEYS[call.save.ability], half: call.save.on_success === "half", spell: call.spell,
+      types: [call.damage_type, call.extra?.damage_type]});
+    const key = JSON.stringify([calls, saveBusy, [...saveDrafts], calls.map(call => saveNotes.read(sheet, about(call)))]);
     if (key === savesKey) return;
     savesKey = key;
     for (const id of saveDrafts.keys()) if (!calls.some(call => call.id === id)) saveDrafts.delete(id);
@@ -448,8 +451,10 @@ const partyInitiative = (() => {
       const save = call.save;
       // R112: a second damage type is its own part; a success halves each part.
       const extra = call.extra;
-      const halfOf = n => save.on_success === "half" ? Math.floor(n / 2) : 0;
-      const full = call.amount + (extra ? extra.amount : 0);
+      const notes = about(call), evasion = saveNotes.evasion(sheet, notes);
+      const halfOf = n => save.on_success === "half" && !evasion ? Math.floor(n / 2) : 0;
+      const failOf = n => evasion ? Math.floor(n / 2) : n;
+      const full = failOf(call.amount) + (extra ? failOf(extra.amount) : 0);
       const half = halfOf(call.amount) + (extra ? halfOf(extra.amount) : 0);
       const type = extra ? "" : call.damage_type ? " " + call.damage_type : "";
       const parts = (a, b) => extra ? a + " " + (call.damage_type || "") + " + " + b + " " + extra.damage_type + " (" + (a + b) + ")" : String(a);
@@ -461,8 +466,13 @@ const partyInitiative = (() => {
         return card;
       }
       const stakes = document.createElement("small");
-      stakes.textContent = "Fail: " + parts(call.amount, extra?.amount) + type + " damage · Success: "
-        + (half ? parts(halfOf(call.amount), extra && halfOf(extra.amount)) + type + " damage" : "no damage");
+      stakes.textContent = "Fail: " + parts(failOf(call.amount), extra && failOf(extra.amount)) + type + " damage · Success: "
+        + (half ? parts(halfOf(call.amount), extra && halfOf(extra.amount)) + type + " damage" : "no damage")
+        + (evasion ? " · " + evasion : "");
+      const helps = document.createElement("small");
+      helps.className = "save-notes";
+      saveNotes.show(helps, sheet, notes);
+      const swing = saveNotes.swing(sheet, notes);
       const draft = saveDrafts.get(call.id) || {};
       let bonus = null, die = 0;
       try { ({bonus, die} = statEffects.saveParts(previewEncounter.current(), SAVE_KEYS[save.ability])); } catch {}
@@ -470,7 +480,7 @@ const partyInitiative = (() => {
       if (draft.roll) rolled.textContent = "You rolled " + draft.roll.text + " = " + draft.roll.total + ".";
       const other = Object.assign(document.createElement("input"), {type: "number", min: 0, max: 100000, placeholder: "", value: draft.amount ?? ""});
       other.setAttribute("aria-label", "Damage you take, if not the usual amount");
-      other.title = "For Evasion, a resistance or anything else that changes what you take";
+      other.title = "For anything that changes what you take. Your own resistances are already counted.";
       other.oninput = () => { draft.amount = other.value; saveDrafts.set(call.id, draft); };
       const send = async outcome => {
         if (saveBusy) return;
@@ -491,12 +501,12 @@ const partyInitiative = (() => {
       card.onsubmit = event => event.preventDefault();
       const label = document.createElement("label");
       label.append("Other amount ", other);
-      card.append(stakes, passed, failed);
+      card.append(stakes, helps, passed, failed);
       if (Number.isInteger(bonus)) {
         const roll = Object.assign(document.createElement("button"), {type: "button", className: "quiet-button", disabled: saveBusy,
-          textContent: "Roll it for me (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + (die ? " + 1d" + die : "") + ")"});
+          textContent: "Roll it for me (" + (bonus >= 0 ? "+" : "−") + Math.abs(bonus) + (die ? " + 1d" + die : "") + (swing.swing ? swing.swing > 0 ? ", advantage" : ", disadvantage" : "") + ")"});
         roll.onclick = () => {
-          const made = statEffects.rollSave(previewEncounter.current(), SAVE_KEYS[save.ability]);
+          const made = statEffects.rollSave(previewEncounter.current(), SAVE_KEYS[save.ability], saveNotes.swing(previewEncounter.current(), notes));
           saveDrafts.set(call.id, {...draft, roll: made});
           send(made.total >= save.dc ? "succeeded" : "failed");
         };
