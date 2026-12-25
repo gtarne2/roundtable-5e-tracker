@@ -11,7 +11,7 @@ const skywellWebgl = sceneId === "skywell" && process.argv.includes("--webgl");
 const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const js = ["launcher/dm-dashboard", "launcher/dm-initiative", "launcher/dm-reminders", "launcher/dm-monsters",
   "launcher/dm-monster-assist", "launcher/dm-monster-actions", "launcher/dm-table",
-  "src/combat/rules-search", "launcher/dm-rules", "src/combat/party"].map(file => read(file + ".js")).join("\n");
+  "src/combat/rules-search", "launcher/dm-rules", "src/combat/party", "src/combat/rule-words"].map(file => read(file + ".js")).join("\n");
 // A second frame with no Wishing Pool markup, art or combat code. It runs
 // through the production registry, message port and DM/player adapters.
 const probe = {id:"scene-test", name:"Test scene", html:`<!doctype html>
@@ -417,6 +417,13 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   await bookHas(scene, "hidden from players", "hidden ogre");
   // A monster's page says whose HP it changes, so its own page never reads like an attack.
   await bookHas(scene, "of Ogre · 2 · after resistances", "own HP heading");
+  // R163: a condition's name lays a slip with its meaning on the page, and a tap takes it away.
+  if (!original) {
+    await press(scene, "rule Prone");
+    await bookHas(scene, "Can only crawl", "rules slip");
+    await press(scene, "rules slip");
+    await until(scene, () => !window.__archway.book().buttons.includes("rules slip"), "slip gone");
+  }
   await press(scene, "Damage");
   await bookHas(scene, "28 of 35", "ogre hit");
   assert.equal(writes.at(-1).edit.enemy.hp, 28);
@@ -743,6 +750,17 @@ async function skywellDm({page, scene, board, state, writes, offerWrites, errors
   await tap(lantern(scene, "Ogre · 2"));
   await plaque.filter({hasText:"Hidden from players"}).waitFor();
   assert.equal(await scene.locator(".float.aimed").count(), 1);
+  // R163: a condition under a lantern explains itself and leaves the lantern alone, and so does one on the plaque.
+  board.rows[2].enemy.conditions = "Prone";
+  board.revision++;
+  const card = scene.locator(".rule-card");
+  for (const word of [lantern(scene, "Ogre · 2").locator(".rule-word"), plaque.locator(".rule-word")]) {
+    await tap(word);
+    await card.filter({hasText:"Can only crawl"}).waitFor();
+    assert.equal(await plaque.isVisible(), true);
+    await tap(card);
+    await card.waitFor({state:"hidden"});
+  }
   await scene.locator("#amount").fill("7");
   await plaque.locator('[data-edit="damage"]').click();
   await plaque.filter({hasText:/28\s*of 35/}).waitFor();

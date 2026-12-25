@@ -999,8 +999,60 @@ fn saved_fights_keep_enemy_state_and_token_spots() {
         .collect();
     assert_eq!(enemies.len(), 4);
     assert!(enemies.iter().all(|r| r["spot"].is_object()));
-    // An empty encounter can't be saved as a fight.
+    // R164: an exported file carries the places too: the live report first, else the loaded spot.
     edit(&mut t.service, t.room, HOST, json!({"kind":"end"}));
+    let board = view(&t.service, t.room, HOST);
+    let moved = board["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["enemy"]["hp"] == 3)
+        .unwrap()["id"]
+        .clone();
+    let square = json!({"x":3.5,"y":6.5,"columns":26,"rows":18,"name":"Shrine"});
+    let reports: Vec<SpotReport> = serde_json::from_value(json!([
+        {"row":moved,"spot":{"x":525,"y":975,"scene":"scene-1","map":square}},
+    ]))
+    .unwrap();
+    t.service.report_spots(HOST, t.room, reports).unwrap();
+    let file = serde_json::to_value(t.service.export_encounter(HOST, t.room).unwrap()).unwrap();
+    let rows = file["rows"].as_array().unwrap();
+    assert_eq!(rows.iter().filter(|r| r["spot"].is_object()).count(), 4);
+    assert!(
+        rows.iter()
+            .all(|r| r["actor"]["kind"] == "enemy" || r.get("spot").is_none())
+    );
+    let exported = rows.iter().find(|r| r["id"] == moved).unwrap();
+    assert_eq!(exported["spot"]["map"]["columns"], 26.0);
+    // Importing gives each placed enemy a new row, so its token goes back to its place.
+    let import = |file: &Value| json!({"kind":"import","encounter":file,"seats":{}});
+    edit(&mut t.service, t.room, HOST, import(&file));
+    let map = t.service.table_view(HOST, t.room).unwrap();
+    let enemies = map["encounter"]["rows"].as_array().unwrap();
+    assert_eq!(enemies.len(), 4);
+    assert!(enemies.iter().all(|r| r["spot"].is_object()));
+    assert!(
+        enemies
+            .iter()
+            .all(|r| rows.iter().all(|old| old["id"] != r["id"]))
+    );
+    assert!(enemies.iter().any(|r| r["spot"]["map"]["x"] == 3.5));
+    // A spot off its map, or on a player's seat, is refused.
+    for (kind, spot) in [
+        (
+            "enemy",
+            json!({"x":1,"y":1,"scene":"s","map":{"x":27,"y":1,"columns":26,"rows":18}}),
+        ),
+        ("player", json!({"x":1,"y":1,"scene":"s"})),
+    ] {
+        let mut bad = file.clone();
+        let rows = bad["rows"].as_array_mut().unwrap();
+        rows.iter_mut()
+            .find(|r| r["actor"]["kind"] == kind)
+            .unwrap()["spot"] = spot;
+        assert!(try_edit(&mut t.service, t.room, HOST, import(&bad)).is_err());
+    }
+    // An empty encounter can't be saved as a fight.
     edit(&mut t.service, t.room, HOST, json!({"kind":"new"}));
     assert!(
         try_edit(
@@ -1010,5 +1062,74 @@ fn saved_fights_keep_enemy_state_and_token_spots() {
             json!({"kind":"save","name":"Empty","enemies_only":true}),
         )
         .is_err()
+    );
+}
+
+/// R165: a box dragged around several tokens on the map damages them in one go.
+#[test]
+fn a_box_on_the_map_damages_several_at_once() {
+    use aurora_combat_tracker::party::initiative::AreaResult;
+    let mut t = table();
+    let rows = |t: &Table| {
+        view(&t.service, t.room, HOST)["rows"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let hp = |t: &Table, id: &Value| {
+        rows(t).iter().find(|r| r["id"] == *id).unwrap()["enemy"]["hp"]
+            .as_u64()
+            .unwrap()
+    };
+    let wolves = t.wolves.clone();
+    let wren = rows(&t).iter().find(|r| r["name"] == "Wren").unwrap()["id"].clone();
+    let hit = |id: &Value, amount: u32| -> AreaResult {
+        serde_json::from_value(json!({"row": id, "amount": amount})).unwrap()
+    };
+    let before = [hp(&t, &wolves[0]), hp(&t, &wolves[1])];
+
+    // Only the DM may, and one bad row refuses the whole box without hurting anyone.
+    for (who, hits) in [
+        (PLAYER, vec![hit(&wolves[0], 4)]),
+        (HOST, vec![]),
+        (HOST, vec![hit(&wolves[0], 0)]),
+        (HOST, vec![hit(&wolves[0], 4), hit(&wolves[0], 4)]),
+        (
+            HOST,
+            vec![hit(&wolves[0], 4), hit(&json!(Uuid::new_v4()), 4)],
+        ),
+    ] {
+        assert!(t.service.map_hits(who, t.room, hits).is_err());
+    }
+    assert_eq!([hp(&t, &wolves[0]), hp(&t, &wolves[1])], before);
+
+    // One wolf saved for half, and Wren was in it too.
+    t.service
+        .map_hits(
+            HOST,
+            t.room,
+            vec![hit(&wolves[0], 6), hit(&wolves[1], 3), hit(&wren, 6)],
+        )
+        .unwrap();
+    assert_eq!(
+        [hp(&t, &wolves[0]), hp(&t, &wolves[1])],
+        [before[0] - 6, before[1] - 3]
+    );
+    let offers = serde_json::to_value(t.service.poll(ALLY, t.room, 0).unwrap().offers).unwrap();
+    assert!(
+        offers
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["effect"]["kind"] == "damage" && o["effect"]["amount"] == 6)
+    );
+    // Nothing is left for the DM to settle.
+    let dm = view(&t.service, t.room, HOST);
+    assert!(
+        dm["areas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| !a["results"].is_null())
     );
 }

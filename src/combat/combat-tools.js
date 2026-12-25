@@ -7,6 +7,17 @@ const combatTools = (() => {
       const card = tools.closest("article");
       return {key: card.dataset.pin, name: card.querySelector(".option-title").textContent, timing: tools.dataset.turnCost};
     }).filter((entry, index, entries) => entries.findIndex((other) => other.key === entry.key) === index);
+  // R166: smites and once-per-turn dice from the character's features.
+  const hitRiders = [...byId("encounter-baseline").querySelectorAll("[data-hit-rider]")].map((node) => ({
+    key: node.dataset.hitRider, name: node.textContent, count: Number(node.dataset.count), sides: Number(node.dataset.sides),
+    type: node.dataset.damageType || "", slot: node.dataset.slot, most: Number(node.dataset.most), note: node.dataset.note || "",
+    melee: node.hasAttribute("data-melee"), oncePerTurn: node.hasAttribute("data-once-per-turn"),
+  }));
+  // Spells cast right after a hit (2024 smites).
+  const hitSpells = [...document.querySelectorAll('#action-groups [data-hit-spell="after"]')].map((tools) => {
+    const card = tools.closest("article");
+    return {tools, cast: tools.querySelector("[data-cast-spell]"), key: card.dataset.pin, name: card.querySelector(".option-title").textContent.trim()};
+  }).filter((entry, index, entries) => entry.cast && entries.findIndex((other) => other.name === entry.name) === index);
   const attackRiders = byId("attack-riders");
   const turn = (state) => state.progress?.turnSequence || 0;
 
@@ -31,29 +42,109 @@ const combatTools = (() => {
     return "Attack " + count + " of " + attackCount;
   }
 
-  function recordRider(rider) {
+  // Records something added to the current strike. Choosing a rider says the attack hit, so there
+  // is no separate Record hit step. "spend" pays for it and returns the text for the log, or false.
+  function recordHit(spend, message = "") {
     const id = previewEncounter.current().progress?.lastAttack?.sequence;
     encounterTracker.update((progress, state) => {
       const attack = progress.lastAttack;
-      // Choosing a rider says the attack hit, so there is no separate Record hit step.
       if (attack?.sequence !== id || attack?.turn !== turn(state) || attack.outcome === "miss") return false;
-      if (rider) {
-        const use = playbook.featureUse(rider.key, state);
-        if (!use?.pool || use.reason || attack.maneuver
-          || !actionEconomy.spend(state, "owner", rider.timing)
-          || !encounterTracker.spendResource(state, use.pool.key, use.cost)) return false;
-        attack.maneuver = rider.name;
-      } else {
-        if (progress.sneakAttackTurn === turn(state)) return false;
-        progress.sneakAttackTurn = turn(state);
-        attack.sneak = baseline.sneakAttack;
-      }
+      const added = spend(progress, state, attack);
+      if (!added) return false;
       attack.outcome = "hit";
-      const label = rider?.name || "Sneak Attack · " + baseline.sneakAttack;
-      previewEncounter.log(state, "attack", attack.name + " · " + label, rider ? "option:" + rider.key : attack.source);
-      return "recording " + label;
+      previewEncounter.log(state, "attack", attack.name + " · " + added.label, added.source || attack.source);
+      if (message) byId("encounter-status").textContent = message;
+      return "recording " + added.label;
     });
   }
+
+  function recordManeuver(rider) {
+    recordHit((_progress, state, attack) => {
+      const use = playbook.featureUse(rider.key, state);
+      if (!use?.pool || use.reason || attack.maneuver
+        || !actionEconomy.spend(state, "owner", rider.timing)
+        || !encounterTracker.spendResource(state, use.pool.key, use.cost)) return false;
+      attack.maneuver = rider.name;
+      return {label: rider.name, source: "option:" + rider.key};
+    });
+  }
+
+  function recordSneakAttack() {
+    recordHit((progress, state, attack) => {
+      if (progress.sneakAttackTurn === turn(state)) return false;
+      progress.sneakAttackTurn = turn(state);
+      attack.sneak = baseline.sneakAttack;
+      return {label: "Sneak Attack · " + baseline.sneakAttack};
+    });
+  }
+
+  // Dice already added to this strike, by rider name, with what the player rolls for each.
+  const addedTo = (attack, name) => attack.added?.find((entry) => entry.name === name);
+  const addTo = (attack, name, roll) => { attack.added = [...(attack.added || []), {name, roll}]; };
+  const usedThisTurn = (rider, state) => rider.oncePerTurn && state.progress?.hitRiderTurns?.[rider.key] === turn(state);
+  const rollText = (rider, count) => [`${count}d${rider.sides}`, rider.type].filter(Boolean).join(" ");
+  const cardRoll = (rider, count) => [rollText(rider, count), rider.note].filter(Boolean).join(", ");
+  const ordinal = (level) => level + (["st", "nd", "rd"][level - 1] || "th");
+
+  // One choice per slot level the character still has. A higher slot is left out when a lower one
+  // rolls as many dice.
+  function slotChoices(rider, state) {
+    const choices = [];
+    const open = concentrationControls.availableSlots(state, 1)
+      .map((pool) => ({pool: pool.key, level: Number(pool.key.split(":")[1]), pact: pool.key.startsWith("Pact")}))
+      .filter((slot) => slot.pact || rider.slot !== "pact").sort((a, b) => a.level - b.level);
+    for (const slot of open) {
+      const count = Math.min(rider.most, rider.count + slot.level - 1);
+      const best = choices.at(-1);
+      if (best && best.level < slot.level && best.count === count) continue;
+      choices.push({...slot, count});
+    }
+    return choices;
+  }
+
+  function recordHitRider(rider, choice) {
+    const count = choice?.count || rider.count;
+    recordHit((progress, state, attack) => {
+      if (addedTo(attack, rider.name) || usedThisTurn(rider, state)) return false;
+      if (choice && !encounterTracker.spendResource(state, choice.pool)) return false;
+      if (rider.oncePerTurn) progress.hitRiderTurns = {...progress.hitRiderTurns, [rider.key]: turn(state)};
+      addTo(attack, rider.name, cardRoll(rider, count));
+      const slot = choice && ordinal(choice.level) + "-level slot";
+      return {label: [rider.name, slot, rollText(rider, count)].filter(Boolean).join(" · ")};
+    }, rider.name + ": roll " + cardRoll(rider, count) + ".");
+  }
+
+  // A 2014 smite spell cast earlier lands with this hit.
+  function recordWaitingSpell(id) {
+    recordHit((_progress, state, attack) => {
+      const active = state.focus.active;
+      if (active?.id !== id || !active.nextHit) return false;
+      addTo(attack, active.name, active.nextHit.roll);
+      delete active.nextHit;
+      return {label: [active.name, addedTo(attack, active.name).roll].filter(Boolean).join(" · ")};
+    });
+  }
+
+  // Casting an after-hit spell belongs to the strike it follows.
+  function noteHitSpell(state, name, roll) {
+    const attack = state.progress?.lastAttack;
+    if (attack?.turn !== turn(state) || attack.outcome === "miss" || addedTo(attack, name)) return;
+    attack.outcome = "hit";
+    addTo(attack, name, roll);
+  }
+
+  // The sheet knows a weapon's range, not how it was used: a thrown javelin and a stabbed one look
+  // the same, so only weapons that can't make a melee attack are ruled out.
+  function reachOf(attack) {
+    const control = [...document.querySelectorAll("#action-groups [data-record-attack]")]
+      .find((node) => node.dataset.recordAttack === attack.name);
+    const range = [...(control?.closest("article").querySelectorAll(".option-facts dt") || [])]
+      .find((term) => term.textContent.trim() === "Range")?.nextElementSibling?.textContent || "";
+    const feet = Number(/\d+/.exec(range)?.[0] || 0);
+    if (feet >= 80 || /\b(?:\w*bow|sling|blowgun|dart|pistol|musket|rifle)s?\b/i.test(attack.name)) return "ranged";
+    return feet > 15 || /\d\s*\/\s*\d/.test(range) ? "either" : "melee";
+  }
+  const reaches = (needed, reach) => !needed || reach === "either" || needed === reach;
 
   // R119: the strike number and hit riders sit beside the Attack button the player pressed, in the
   // list, the inspector, Favorites or Quick Actions. Where it was pressed is view state, kept by
@@ -122,6 +213,33 @@ const combatTools = (() => {
     target?.focus({preventScroll: true});
   }
 
+  function addHitRiders(state, attack, add) {
+    const done = (entry) => add([entry.name, entry.roll && "roll " + entry.roll].filter(Boolean).join(" · "), "Added to this attack.", true);
+    for (const entry of attack.added || []) done(entry);
+    const reach = hitRiders.length || hitSpells.length || state.focus?.active?.nextHit ? reachOf(attack) : "";
+    for (const rider of hitRiders) {
+      if (addedTo(attack, rider.name) || usedThisTurn(rider, state) || !reaches(rider.melee && "melee", reach)) continue;
+      const title = ["If the attack hit.", rider.melee && reach === "either" ? "Melee attacks only." : "",
+        "Rolls " + cardRoll(rider, rider.count) + (rider.slot ? " or more." : "."), "A critical hit counts these dice too."].filter(Boolean).join(" ");
+      if (!rider.slot) add("Add " + rider.name + " · " + rider.count + "d" + rider.sides, title, false, () => recordHitRider(rider));
+      else for (const choice of slotChoices(rider, state)) {
+        const slot = choice.pact ? "pact slot" : ordinal(choice.level) + "-level slot";
+        add(rider.name + " · " + slot + " · " + choice.count + "d" + rider.sides, title, false, () => recordHitRider(rider, choice));
+      }
+    }
+    const waiting = state.focus?.active;
+    if (waiting?.nextHit && reaches(waiting.nextHit.reach, reach))
+      add(["Add " + waiting.name, waiting.nextHit.roll].filter(Boolean).join(" · "), "If the attack hit.", false, () => recordWaitingSpell(waiting.id));
+    for (const spell of hitSpells) {
+      const {hitReach, hitDamage} = spell.tools.dataset;
+      const paid = concentrationControls.availableSlots(state, Number(spell.cast.dataset.castLevel) || 1).length
+        || encounterTracker.resources(state).some((pool) => /\bsmite\b/i.test(pool.name) && (state.progress?.used[pool.key] || 0) < pool.capacity);
+      if (addedTo(attack, spell.name) || !reaches(hitReach, reach) || !paid || !playbook.isPrepared(spell.key, state)
+        || actionEconomy.reason(state, "owner", spell.tools.dataset.turnCost)) continue;
+      add(["Cast " + spell.name, hitDamage].filter(Boolean).join(" · "), "If the attack hit. Uses your bonus action.", false, () => concentrationControls.openCast(spell.cast));
+    }
+  }
+
   function renderAttack() {
     const state = previewEncounter.current();
     const progress = state.progress;
@@ -135,8 +253,7 @@ const combatTools = (() => {
     refocus ??= focusLabel();
     // Hit riders show right after the attack. Hit or miss only matters for them, so a character
     // without riders is never asked.
-    const active = attack?.turn === turn(state) && Boolean(baseline.sneakAttack || hitManeuvers.length)
-      && attack.outcome !== "miss";
+    const active = attack?.turn === turn(state) && attack.outcome !== "miss";
     const nodes = [];
     const add = (label, title, disabled, invoke) => {
       const control = document.createElement("button");
@@ -150,17 +267,18 @@ const combatTools = (() => {
     if (active && baseline.sneakAttack) {
       const used = progress.sneakAttackTurn === turn(state);
       add(used ? "Sneak Attack used" : "Add Sneak Attack · " + baseline.sneakAttack,
-        "Record only if this hit meets your Sneak Attack requirements.", used, () => recordRider(null));
+        "Record only if this hit meets your Sneak Attack requirements.", used, recordSneakAttack);
     }
     for (const rider of active ? hitManeuvers : []) {
       const use = playbook.featureUse(rider.key, state);
       if (!use?.pool) continue;
       add(rider.name, use.reason || use.summary || "",
-        Boolean(use.reason || attack.maneuver || actionEconomy.reason(state, "owner", rider.timing)), () => recordRider(rider));
+        Boolean(use.reason || attack.maneuver || actionEconomy.reason(state, "owner", rider.timing)), () => recordManeuver(rider));
     }
+    if (active) addHitRiders(state, attack, add);
     riders = nodes;
     // One attack, one identity: a scene letter for these riders keeps it while they are spent.
-    panel.dataset.id = attackRiders.dataset.id = active ? "strike-" + attack.sequence : "";
+    panel.dataset.id = attackRiders.dataset.id = nodes.length ? "strike-" + attack.sequence : "";
     place();
   }
 
@@ -255,5 +373,5 @@ const combatTools = (() => {
     filtersChanged();
   };
   document.addEventListener("preview-encounter-change", renderAttack);
-  return {recordWeapon, attacksLeft, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
+  return {recordWeapon, noteHitSpell, attacksLeft, originOf, noteStrike, placeStrike: place, filtering, filterSpells, filtersChanged, inventoryAttunement, attuned, renderAttack};
 })();

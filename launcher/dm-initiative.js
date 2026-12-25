@@ -230,6 +230,22 @@ function setupDmInitiative(request, refresh) {
   // R105: tick several creatures, then give them one damage roll ("Damage several"). The
   // ticks are a pointer shortcut; the form lists the same creatures for the keyboard.
   const ticked = new Set();
+  // R165: the ticks that came from a box dragged around tokens in Owlbear.
+  const boxTicked = new Set();
+  let boxSeq = null;
+  function followBox() {
+    const boxed = room?.owlbear_boxed;
+    if (!boxed || boxed.seq === boxSeq) return;
+    // A box from before this page opened is old news.
+    const first = boxSeq === null;
+    boxSeq = boxed.seq;
+    if (first) return;
+    // A new box replaces the last one and leaves the DM's own ticks alone.
+    for (const id of boxTicked) ticked.delete(id);
+    boxTicked.clear();
+    for (const id of boxed.rows) if (!ticked.has(id)) { ticked.add(id); boxTicked.add(id); }
+    turnsKey = null;
+  }
   const tickable = row => Boolean(row.enemy || row.damage_recipient);
   function tickBox(row) {
     const label = make("label", null, "dm-turn-tick");
@@ -237,6 +253,7 @@ function setupDmInitiative(request, refresh) {
     const box = Object.assign(document.createElement("input"), {type:"checkbox", checked:ticked.has(row.id), tabIndex:-1});
     box.onchange = () => {
       if (box.checked) ticked.add(row.id); else ticked.delete(row.id);
+      boxTicked.delete(row.id);
       turnsKey = null;
       renderTurns();
     };
@@ -1685,7 +1702,8 @@ function setupDmInitiative(request, refresh) {
       a.download = "encounter-" + new Date().toISOString().slice(0, 10) + ".json";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      status.textContent = "Exported the encounter without player identities, recorded strikes or pending exchanges.";
+      const spots = file.rows.filter(row => row.spot).length;
+      status.textContent = "Exported the encounter" + (spots ? " with " + spots + (spots === 1 ? " map position," : " map positions,") : "") + " without player identities, recorded strikes or pending exchanges.";
     } catch (error) { status.textContent = error.message; }
   };
   el("dm-import-encounter").onchange = async event => {
@@ -1705,10 +1723,12 @@ function setupDmInitiative(request, refresh) {
       const rows = encounter.rows, seats = rows.filter(r => r.actor?.kind === "player");
       const enemies = rows.filter(r => r.actor?.kind === "enemy" && !r.actor.enemy?.guest).length;
       const guests = rows.filter(r => r.actor?.enemy?.guest).length;
+      const spots = rows.filter(r => r.spot).length;
       const current = rows.find(r => r.id === encounter.current);
       const currentName = current && (current.actor.enemy?.name ?? current.actor.name);
       el("dm-encounter-import-summary").textContent = [
         enemies + (enemies === 1 ? " enemy" : " enemies"), (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players"),
+        spots ? spots + (spots === 1 ? " map position" : " map positions") : "",
         "Round " + encounter.round, currentName ? currentName + "'s turn" : ""
       ].filter(Boolean).join(" · ");
       const players = (room.members || []).filter(m => m.member_id !== room.self_id);
@@ -1746,7 +1766,7 @@ function setupDmInitiative(request, refresh) {
     }
     if (await change({kind:"import", encounter:pendingEncounter.encounter, seats}, room)) {
       importDialog.close();
-      status.textContent = "Imported the encounter. Review the order, then Start encounter.";
+      status.textContent = "Imported the encounter." + (pendingEncounter.encounter.rows.some(row => row.spot) ? " Owlbear puts the tokens where they were saved." : "") + " Review the order, then Start encounter.";
     } else importForm.querySelector("[role=status]").textContent = status.textContent;
   };
 
@@ -2431,6 +2451,7 @@ function setupDmInitiative(request, refresh) {
     table.render(room);
     if (signature === next) {
       followMap();
+      followBox();
       renderTurns();
       scene?.update(!panel.hidden);
       const row = selected();
@@ -2457,6 +2478,7 @@ function setupDmInitiative(request, refresh) {
     wasRunning = board.running;
     renderSaved(board);
     el("dm-round").textContent = board.running ? "Round " + board.round : "Encounter inactive";
+    followBox();
     controls();
     followMap();
   };

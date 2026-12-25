@@ -127,8 +127,9 @@ export class BridgeClient {
     this.onChange("unpaired");
   }
 
-  table() {
-    return this.request("table");
+  // R167: the Owlbear room's ID goes along, so players' sheets can open the map.
+  table(mapRoom) {
+    return this.request("table", mapRoom ? { map_room: mapRoom } : {});
   }
   status() {
     return this.request("status");

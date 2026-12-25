@@ -4,6 +4,7 @@
 //! and a small token-gated API. See `aurora_combat_tracker::owlbear` for the reasoning and
 //! the pairing rules. It never binds to a LAN address.
 use aurora_combat_tracker::owlbear::{self, Pairing};
+use aurora_combat_tracker::party::initiative::AreaResult;
 use aurora_combat_tracker::party::{InsideReport, Principal, RoomService, SpotReport};
 use axum::{
     Json, Router,
@@ -37,6 +38,8 @@ pub struct Link {
     /// The row last selected on the map or on the dashboard (R95). Each side follows the
     /// other's changes by `seq` and ignores its own, so the two never chase each other.
     selection: Arc<Mutex<Selection>>,
+    /// The creatures last boxed on the map (R165), which the dashboard ticks in its turn list.
+    boxed: Arc<Mutex<Boxed>>,
     /// HP on tokens (R98), set in the DM dashboard's Settings and passed to the extension
     /// with the table. `None` until the dashboard sends them, so the extension keeps its own.
     markers: Arc<Mutex<Option<TokenMarkers>>>,
@@ -81,6 +84,12 @@ struct Selection {
     row: Option<Uuid>,
     seq: u64,
     by: &'static str,
+}
+
+#[derive(Default, Clone, serde::Serialize)]
+struct Boxed {
+    rows: Vec<Uuid>,
+    seq: u64,
 }
 
 #[derive(serde::Serialize, Deserialize)]
@@ -159,6 +168,18 @@ impl Link {
     pub fn selection(&self) -> Value {
         json!(*self.selection.lock().unwrap())
     }
+    /// The creatures last boxed on the map (R165), for the dashboard's state.
+    pub fn boxed(&self) -> Value {
+        json!(*self.boxed.lock().unwrap())
+    }
+    fn set_boxed(&self, rows: Vec<Uuid>) -> Value {
+        let mut boxed = self.boxed.lock().unwrap();
+        if boxed.rows != rows {
+            boxed.rows = rows;
+            boxed.seq += 1;
+        }
+        json!(*boxed)
+    }
     /// Record a selection made on one side.
     fn select(&self, row: Option<Uuid>, by: &'static str) -> Value {
         let mut selection = self.selection.lock().unwrap();
@@ -214,6 +235,7 @@ pub async fn start(
         room,
         store,
         selection: Arc::default(),
+        boxed: Arc::default(),
         markers: Arc::default(),
     };
     let app = Router::new()
@@ -280,6 +302,13 @@ struct ApiRequest {
     amount: u32,
     #[serde(default)]
     healing: bool,
+    #[serde(default)]
+    rows: Vec<Uuid>,
+    #[serde(default)]
+    hits: Vec<AreaResult>,
+    /// The Owlbear room the extension runs in (R167). Older extensions don't send it.
+    #[serde(default)]
+    map_room: String,
 }
 
 async fn api(
@@ -323,8 +352,11 @@ async fn api(
         "status" => Ok(json!({"room_id": link.room, "role": "dm", "paired": true})),
         "table" => table(&host.service, link.room).map(|mut view| {
             host.service.saw_map(link.room);
+            host.service.set_map_room(link.room, &request.map_room);
             view["selected"] = link.selection();
             view["markers"] = link.markers();
+            // R164: an older helper refuses a spot with a map square, so the extension asks first.
+            view["map_squares"] = true.into();
             view
         }),
         "select" => Ok(link.select(request.row, "map")),
@@ -348,6 +380,14 @@ async fn api(
                 })
                 .map(|_| json!({"ok": true})),
         },
+        // R165: several tokens boxed on the map. The dashboard ticks them, and the token menu
+        // can damage them all at once.
+        "box" => Ok(link.set_boxed(request.rows)),
+        "hits" => host
+            .service
+            .map_hits(Principal::LocalHost, link.room, request.hits)
+            .map(|()| json!({"ok": true}))
+            .map_err(Error::from),
         "inside" => host
             .service
             .report_inside(Principal::LocalHost, link.room, request.reports)

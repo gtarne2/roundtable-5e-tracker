@@ -3,6 +3,8 @@
 // Potion Archway as a Roundtable combat scene. The archway (concepts/potion-archway)
 // draws the room; this file feeds it the projected encounter and routes every
 // control through the shared controller. Bottles are keyed by opaque row ID.
+// Where a rules word explains itself on a narrow screen (R163). The book and the letters ink their own.
+document.documentElement.dataset.ruleWords = ".rt-prose, .rt-ails";
 let archway = null;
 const scene = connectCombatScene({
   onConnect(preferences) {
@@ -417,6 +419,7 @@ function openBook() {
   if (narrow()) { openLedger(); return; }
   if (bookHold) return;
   // Opened afresh, the book shows a combatant.
+  rtSlip = null;
   rtHistOn = rtAbOn = false;
   if (!rtPageable(F[bookSel])) {
     const start = [scene.target, rtView.acting].map(id => F.findIndex(o => o.id === id)).find(i => rtPageable(F[i]));
@@ -448,6 +451,72 @@ function bookButton(x, side, label, cx, cy, w, col, act, on = true) {
   x.roundRect ? x.roundRect(cx - w / 2, cy - 42, w, 62, 12) : x.rect(cx - w / 2, cy - 42, w, 62); x.stroke();
   bookInk(x, label, cx, cy, '34px "IM Fell English SC", serif', col, "center"); x.globalAlpha = 1;
   if (on) { hitBox(side, cx - w / 2, cy - 42, cx + w / 2, cy + 20, act); bookHits.at(-1).label = label; }
+}
+
+/* Rules words (R163): in the grimoire and in a letter, a word such as "paralyzed" has a dotted line of
+   ink under it. Tapping it lays a slip of paper with its meaning on the page; the next tap takes it away. */
+var rtSlip = null;
+// The rules words in wrapped lines. A term can run over a line's end, so the lines are read as one text.
+function rtRuleLines(lines) {
+  const found = ruleWords.find(lines.join(" "));
+  let from = 0;
+  return lines.map(line => {
+    const at = from, to = at + line.length;
+    from = to + 1;
+    return found.filter(word => word.index < to && word.index + word.word.length > at)
+      .map(word => ({name:word.name, rule:word.rule, start:Math.max(0, word.index - at), end:Math.min(line.length, word.index + word.word.length - at)}));
+  });
+}
+// Underline a line's words where it was inked, and hand each one's box to `tap`.
+function rtUnderline(x, line, words, px, py, tap) {
+  for (const word of words) {
+    const x0 = px + x.measureText(line.slice(0, word.start)).width, x1 = px + x.measureText(line.slice(0, word.end)).width;
+    x.save(); x.shadowBlur = 0; x.strokeStyle = "rgba(122,58,16,.85)"; x.lineWidth = 2.4; x.lineCap = "round"; x.setLineDash([.1, 5.5]);
+    x.beginPath(); x.moveTo(x0 + 1, py + 7); x.lineTo(x1, py + 7); x.stroke(); x.restore();
+    tap(word, [x0 - 4, py - 25, x1 + 4, py + 9]);
+  }
+}
+// The slip itself, under the word or over it, inside [x0, y0, x1, y1]. Returns the box it covers.
+function rtSlipDraw(x, slip, [x0, y0, x1, y1]) {
+  const w = x1 - x0, body = '26px "Alegreya Sans", sans-serif';
+  x.save(); x.font = body;
+  const lines = wrap(x, slip.rule, w - 60), h = 74 + lines.length * 32;
+  const top = Math.max(y0, slip.y + 20 + h <= y1 ? slip.y + 20 : slip.y - 38 - h);
+  x.translate(x0 + w / 2, top + h / 2); x.rotate(-.008); x.translate(-w / 2, -h / 2);
+  const paper = x.createLinearGradient(0, 0, w, h);
+  paper.addColorStop(0, "#f8edd0"); paper.addColorStop(1, "#ead7ab");
+  x.shadowColor = "rgba(50,26,8,.6)"; x.shadowBlur = 20; x.shadowOffsetY = 7; x.fillStyle = paper;
+  // Torn along its lower edge.
+  const r = rtSeed(slip.name);
+  x.beginPath(); x.moveTo(0, 0); x.lineTo(w, 2);
+  for (let k = 0; k <= 22; k++) x.lineTo(w - w * k / 22, h - r() * 7);
+  x.closePath(); x.fill();
+  x.shadowColor = "transparent"; x.strokeStyle = "rgba(110,70,30,.4)"; x.lineWidth = 1.4; x.stroke();
+  inkT(x, slip.name, 30, 42, '33px "IM Fell English SC", serif', "#7a1f16");
+  lines.forEach((line, k) => inkT(x, line, 30, 78 + k * 32, body, "#2a1708"));
+  x.restore();
+  return [x0, top, x1, top + h];
+}
+const rtSlipOff = () => { rtSlip = null; sfx("paper"); };
+// One inked line of a page, with its rules words.
+function bookRules(x, side, line, words, px, py, font, col) {
+  bookInk(x, line, px, py, font, col);
+  rtUnderline(x, line, words, px, py, (word, box) => {
+    hitBox(side, ...box, () => { rtSlip = {side, name:word.name, rule:word.rule, y:py, page:rtSlipPage()}; sfx("paper"); });
+    Object.assign(bookHits.at(-1), {label:"rule " + word.name, word:true});
+  });
+}
+// A slip belongs to the page it was laid on.
+const rtSlipPage = () => [bookSel, rtAbOn, rtAbId, rtAbPart, F[bookSel]?.id].join("/");
+function rtSlipBook() {
+  if (rtSlip && rtSlip.page !== rtSlipPage()) rtSlip = null;
+  if (!rtSlip) return;
+  const box = rtSlipDraw((rtSlip.side === "L" ? cvL : cvR).getContext("2d"), rtSlip, [70, 40, BPX - 78, BPY - 130]);
+  bookText.push(rtSlip.name, rtSlip.rule);
+  const all = {act:rtSlipOff, x0:0, x1:BPX, y0:0, y1:BPY - 130};
+  // The slip covers what it lies on. Everything else still works, and a tap on bare paper takes the slip away.
+  bookHits.unshift({side:rtSlip.side, x0:box[0], y0:box[1], x1:box[2], y1:box[3], act:rtSlipOff, label:"rules slip"});
+  bookHits.push({...all, side:"L"}, {...all, side:"R"});
 }
 // Left page: the combatant the book is open at.
 /* History: the room's log (DM) or the player's own activity, newest first, inked across the
@@ -518,7 +587,7 @@ function rtRead(id) {
   rtAbList = -1;
   if (narrow()) { rtOpen("read"); return; }
   rtHistOn = false; rtAbOn = true; bookSel = F.length + 1; bookDirty = true;
-  if (bookHold) sfx("paper"); else bookUp();
+  if (bookHold) sfx("paper"); else { rtSlip = null; bookUp(); }
 }
 // The folded corners read on through a long text, then turn to the next ability.
 function rtAbStep(dir) {
@@ -604,7 +673,8 @@ function rtAbRight(c) {
   // The text: the numbers first, then the rules, cut into parts that fit.
   const lines = [], put = (text, font, col, gap) => {
     x.font = font;
-    wrap(x, text, W).forEach((line, k) => lines.push({line, font, col, gap:k ? 0 : gap}));
+    const wrapped = wrap(x, text, W), words = rtRuleLines(wrapped);
+    wrapped.forEach((line, k) => lines.push({line, words:words[k], font, col, gap:k ? 0 : gap}));
   };
   const bold = '600 25px "Alegreya Sans", sans-serif';
   let run = "";
@@ -624,7 +694,7 @@ function rtAbRight(c) {
     parts.at(-1).push({...item, y}); y += 32;
   }
   rtAbParts = parts.length; rtAbPart = Math.min(rtAbPart, parts.length - 1);
-  for (const item of parts[rtAbPart]) bookInk(x, item.line, L, item.y, item.font, item.col);
+  for (const item of parts[rtAbPart]) bookRules(x, "R", item.line, item.words, L, item.y, item.font, item.col);
   if (parts.length > 1) bookInk(x, rtAbPart + 1 + " of " + parts.length, BPX / 2, BPY - 58, 'italic 24px "IM Fell English", serif', "#7a5a38", "center");
   if (why) { x.font = 'italic 25px "IM Fell English", serif'; bookInk(x, fitName(x, why, W), BPX / 2, foot + 40, x.font, "#8a3a1a", "center"); foot += 34; }
   const free = !rtView.busy && !scene.pending;
@@ -677,7 +747,8 @@ function drawLeft(c, o, i) {
     if (!o.c.length) bookInk(x, o.known || o.mine || rtView.role === "dm" ? "Nothing at the moment." : "Nothing you can see.", L, y, 'italic 26px "IM Fell English", serif', "#5a3414");
     for (const k of o.c.slice(0, 7)) {
       x.fillStyle = COND[k]; x.strokeStyle = "#4a3018"; x.lineWidth = 1.5; x.beginPath(); x.arc(L + 12, y - 9, 10, 0, 7); x.fill(); x.stroke();
-      bookInk(x, k === "Concentrating" && row.concentration ? "Concentrating · " + row.concentration : k, L + 34, y, '600 27px "Alegreya Sans", sans-serif', "#2a1708"); y += 46;
+      const line = k === "Concentrating" && row.concentration ? "Concentrating · " + row.concentration : k;
+      bookRules(x, "L", line, rtRuleLines([line])[0].slice(0, 1), L + 34, y, '600 27px "Alegreya Sans", sans-serif', "#2a1708"); y += 46;
     }
   }
   corner(x, true, "back");
@@ -720,7 +791,8 @@ function drawRight(c, o, i) {
     bookInk(x, "What it does", M, y, '38px "IM Fell English SC", serif', "#3a220e", "center"); y += 40;
     x.font = '25px "Alegreya Sans", sans-serif';
     const lines = page.text.flatMap(text => wrap(x, text, BPX - 176));
-    lines.slice(0, 8).forEach((line, k) => { bookInk(x, line + (k === 7 && lines.length > 8 ? " …" : ""), 78, y, '25px "Alegreya Sans", sans-serif', "#2a1708"); y += 31; });
+    const words = rtRuleLines(lines);
+    lines.slice(0, 8).forEach((line, k) => { bookRules(x, "R", line + (k === 7 && lines.length > 8 ? " …" : ""), words[k], 78, y, '25px "Alegreya Sans", sans-serif', "#2a1708"); y += 31; });
     if (page.hint) { bookInk(x, page.hint, 78, y + 4, 'italic 25px "IM Fell English", serif', "#6a4a28"); y += 34; }
     if (lines.length > 8) { bookInk(x, "Read all ›", BPX - 100, y - 30, 'italic 26px "IM Fell English", serif', "#2c4c86", "right"); hitBox("R", BPX - 260, y - 62, BPX - 80, y - 16, () => rtRead(page.id)); }
     const use = page.uses[0];
@@ -778,8 +850,8 @@ function rtInspector(row) {
     <p class="rt-meta">${rtEsc(meta.join(" · "))}</p>${hp}
     ${row.shared ? "<p>Sharing · " + rtEsc(row.shared) + "</p>" : ""}
     ${row.resources?.length ? '<dl class="rt-res">' + row.resources.map(item => `<dt>${rtEsc(item.name)}</dt><dd>${item.remaining} / ${item.capacity}</dd>`).join("") + "</dl>" : ""}
-    ${row.conditions ? "<p>" + rtEsc(row.conditions) + "</p>" : ""}
-    ${row.concentration ? "<p>Concentrating · " + rtEsc(row.concentration) + "</p>" : ""}
+    ${row.conditions ? '<p class="rt-ails">' + rtEsc(row.conditions) + "</p>" : ""}
+    ${row.concentration ? '<p class="rt-ails">Concentrating · ' + rtEsc(row.concentration) + "</p>" : ""}
     ${row.budget ? '<p class="rt-budget">' + row.budget.map((ready, i) => ["Action", "Bonus", "Reaction"][i] + (ready ? " ready" : " used")).join(" · ") + "</p>" : ""}
     ${dm && enemy && row.hp != null ? `<div class="rt-adjust"><label for="rtAmount">HP change after defenses</label>
       <input id="rtAmount" type="number" inputmode="numeric" min="1" max="100000" required placeholder="Amount">
@@ -1280,7 +1352,12 @@ function ltDraw(L) {
     mark();
     if (item.t === "text") {
       x.textAlign = "left"; x.font = '27px "IM Fell English", serif'; x.fillStyle = RT_INK;
-      for (const line of wrap(x, item.x, W)) { y += 33; x.fillText(line, M, y); }
+      const lines = wrap(x, item.x, W), words = rtRuleLines(lines);
+      lines.forEach((line, k) => {
+        y += 33; x.fillText(line, M, y);
+        const at = y;
+        rtUnderline(x, line, words[k], M, y, (word, box) => hit(...box, () => { L.slip = {name:word.name, rule:word.rule, y:at, data:d, scroll:L.scroll || 0}; sfx("paper"); ltDraw(L); }));
+      });
       y += 12;
     } else if (item.t === "press") {
       // A run of buttons becomes a row (or rows) of inked boxes.
@@ -1403,7 +1480,13 @@ function ltDraw(L) {
     x.beginPath(); x.moveTo(M, room + 2); x.lineTo(LCW - M, room + 2); x.stroke();
     bands.push({box: [0, room, LCW, LCH], act: () => { L.scroll = rtTurnOn(marks, s0, room); ltDraw(L); }});
   }
-  const all = bands.concat(shown);
+  let all = bands.concat(shown);
+  // A slip with a word's meaning lies on top until the next tap, or until the letter changes under it.
+  if (L.slip && (L.slip.data !== d || L.slip.scroll !== s0)) L.slip = null;
+  if (L.slip) {
+    rtSlipDraw(x, L.slip, [26, 20, LCW - 26, LCH - 20]);
+    all = [{box:[0, 0, LCW, LCH], act:() => { L.slip = null; sfx("paper"); ltDraw(L); }}];
+  }
   L.turnBack = s0 > 0 ? bands[0].act : null; L.turnOn = L.long && s0 + room < end ? bands.at(-1).act : null;
   x.shadowBlur = 0; L.mt.needsUpdate = true;
   L.boxes = all.map(h => h.box); L.acts = all.map(h => h.act);
@@ -1452,7 +1535,7 @@ function liftCard(o) {
   if (o.side === "lair") h += "<p>Acts on initiative 20 and loses ties.</p>";
   else if (o.known) h += "<p>" + o.hp + " of " + o.max + " HP" + (o.hp > 0 && o.hp <= o.max / 2 ? " · Bloodied" : "") + "</p>";
   else h += "<p class=\"ls\">" + (o.side === "foe" ? "How hurt it is stays with the DM." : "Their health is theirs to share.") + "</p>";
-  h += o.c.length ? o.c.map(k => "<div class=\"lc\"><i style=\"background:" + COND[k] + ";color:" + COND[k] + "\"></i><div><b>" + rtEsc(k) + "</b><span>" + rtEsc(CDESC[k] || "") + "</span></div></div>").join("") : "";
+  h += o.c.length ? o.c.map(k => "<div class=\"lc\"><i style=\"background:" + COND[k] + ";color:" + COND[k] + "\"></i><div><b>" + rtEsc(k) + "</b><span>" + rtEsc(conditionRule(k) || CDESC[k] || "") + "</span></div></div>").join("") : "";
   h += "<p class=\"lh\">Tap anywhere to set it back</p>";
   $("liftCard").innerHTML = h;
 }

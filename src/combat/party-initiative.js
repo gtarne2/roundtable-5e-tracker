@@ -2,6 +2,24 @@ const partyInitiative = (() => {
   let view, left = null;
   let sendEdit = null, refreshView = null;
   const clearing = new Set();
+  // R167: the DM's Owlbear room in its own tab. A second click returns to that tab, so the map
+  // isn't loaded again. The tab gets no handle on the sheet.
+  const mapButton = document.getElementById("open-map");
+  const mapRoom = () => (view && !view.ended && view.combat?.map_room) || null;
+  let mapTab = null, mapShown = null;
+  mapButton.addEventListener("click", () => {
+    const room = mapRoom();
+    if (!room) return;
+    if (!mapTab || mapTab.closed || mapShown !== room) {
+      if (!mapTab || mapTab.closed) mapTab = window.open("about:blank");
+      if (!mapTab) return;
+      try { mapTab.opener = null; } catch {}
+      // Owlbear's links end in the room's name, which extensions can't read.
+      mapTab.location.replace("https://www.owlbear.rodeo/room/" + encodeURIComponent(room) + "/Map");
+      mapShown = room;
+    }
+    mapTab.focus();
+  });
   function rows(state) {
     const clock = state.progress.partyClock;
     if (view?.combat?.id === clock.encounter && view.combat.rows.length)
@@ -184,6 +202,7 @@ const partyInitiative = (() => {
       const portraits = portraitKey();
       if (portraits !== lastPortraits) { lastPortraits = portraits; document.dispatchEvent(new Event("preview-encounter-change")); }
       panel.hidden = !state?.combat || state.ended;
+      mapButton.hidden = !mapRoom();
       if (hadBoard && !board()) { order = ""; document.dispatchEvent(new Event("preview-encounter-change")); }
       if (!state?.room_id || !state.self_id || state.role === "host") return;
       const key = state.room_id + "/" + state.self_id;

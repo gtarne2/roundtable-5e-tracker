@@ -595,6 +595,31 @@ async function main() {
       assert(wolfSpot.spot.art === undefined, "art that is not an https URL is not kept");
       assert(spots.find((s) => s.row === "s1").spot.art.url === art.url, "uploaded art is kept");
       assert((await t.tokenSpots(setup(rows), null)).length === 0, "no scene tag, no spots");
+
+      // R164: a fight file from another scene goes by the square on the same map picture.
+      const map = (id, x, y, name, extra = {}) => sdk.scene.set(id, { id, type: "IMAGE", layer: "MAP", name, position: { x, y }, scale: { x: 1, y: 1 }, rotation: 0,
+        image: { url: "https://images.example.test/shrine.webp", mime: "image/webp", width: 2600, height: 1800 }, grid: { dpi: 100, offset: { x: 0, y: 0 } }, metadata: {}, ...extra });
+      const square = { x: 13.5, y: 9.5, columns: 26, rows: 18 };
+      const imported = (encounter, ...spots) => ({ room_id: ROOM3, map_squares: true, encounter: { id: encounter, revision: 1, running: false, round: 1, current: null,
+        rows: spots.map((m, i) => ({ id: `${encounter}-${i}`, kind: "enemy", revealed: false, name: "Goblin", down: false, template: wolf, spot: { x: 7, y: 7, scene: "elsewhere", map: m } })) } });
+      const at = (id, x, y) => tok(id).position.x === x && tok(id).position.y === y;
+      map("m1", 300, -150, "Shrine");
+      const file = imported("f1", square, { ...square, x: 0.5, name: "Shrine" }, { ...square, name: "Crypt" }, { ...square, columns: 30 });
+      assert((await t.placeNewRows(file)) === 2, "another map's name or size is not used");
+      assert(at("f1-0", 300 + 13.5 * 150, -150 + 9.5 * 150) && at("f1-1", 375, 1275), "squares count from the map picture's corner, whatever its pixels");
+      assert(tok("f1-0").visible === false, "an imported hidden enemy stays hidden");
+      const reported = (await t.tokenSpots(file, tag)).find((s) => s.row === "f1-1").spot;
+      assert(JSON.stringify(reported.map) === JSON.stringify({ x: 0.5, y: 9.5, columns: 26, rows: 18, name: "Shrine" }), "a report names the square and the map");
+      assert((await t.tokenSpots({ ...file, map_squares: false }, tag)).every((s) => !s.spot.map), "an older helper gets no squares");
+      sdk.scene.set("m1", { ...sdk.scene.get("m1"), rotation: 90 });
+      assert((await t.placeNewRows(imported("f2", square))) === 1, "a turned map is not guessed at");
+      map("m1", 300, -150, "Shrine"); map("m2", 9000, 0, "Shrine");
+      assert((await t.placeNewRows(imported("f3", square))) === 1, "two maps alike are not guessed between");
+      sdk.scene.delete("m2");
+      const late = imported("f3", square);
+      await OBRdelete(tok("f3-0").id);
+      await t.addTokens(late, ["f3-0"], { places: await t.savedPlaces(late) });
+      assert(at("f3-0", 2325, 1275), "Add all to map uses the saved squares once the map is open");
     }
     console.log("owlbear-tokens: all checks passed");
   } finally {

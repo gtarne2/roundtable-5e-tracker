@@ -86,10 +86,31 @@ function host(resume) {
 
     const save = path.join(__dirname, "fixtures/combat-sheet.dnd5e"), sources = [path.join(__dirname, "fixtures/combat-sheet.xml")];
     const player = await start("player", ["--service"], JSON.stringify({save, sources, profile:"sheet:test", plan:{Join:{name:"Lark", invite}}}));
-    await open(player.page);
+    const sheet = await open(player.page);
     const party = board.locator("#dm-party-list");
     await party.getByText("Lark").first().waitFor();
     if (shots) { fs.mkdirSync(shots, {recursive:true}); await board.screenshot({path:path.join(shots, "dm-dashboard.png")}); }
+
+    // R167: once the DM's Owlbear is linked, Map on the sheet opens that room, and only one tab of it.
+    const map = sheet.locator("#open-map");
+    assert(await map.isHidden(), "no Map button before an Owlbear room is linked");
+    await context.route("https://www.owlbear.rodeo/**", route => route.fulfill({contentType:"text/html", body:"<title>Owlbear</title>"}));
+    const link = await board.evaluate(() => fetch(document.body.dataset.partyUrl + "/owlbear", {method:"POST"}).then(r => r.json()));
+    const bridge = (action, body) => fetch(`http://127.0.0.1:${link.port}/obr/api/${action}`,
+      {method:"POST", headers:{Origin:`http://127.0.0.1:${link.port}`, "content-type":"application/json"}, body:JSON.stringify(body)}).then(r => r.json());
+    const {token} = await bridge("pair", {code:link.code});
+    await bridge("table", {token, map_room:"vmy8_kvFGl-XV"});
+    await map.waitFor();
+    if (shots) await sheet.screenshot({path:path.join(shots, "sheet-map-button.png")});
+    const [tab] = await Promise.all([context.waitForEvent("page"), map.click()]);
+    await tab.waitForURL("https://www.owlbear.rodeo/room/vmy8_kvFGl-XV/Map");
+    assert.equal(await tab.evaluate(() => window.opener), null, "Owlbear gets no handle on the sheet");
+    const tabs = context.pages().length;
+    await sheet.bringToFront();
+    await map.click();
+    assert.equal(context.pages().length, tabs, "a second click returns to the same tab");
+    await tab.close();
+    await Promise.all([context.waitForEvent("page"), map.click()]).then(([again]) => again.close());
 
     await board.locator("#dm-open-library").click();
     await board.waitForFunction(() => document.querySelectorAll("#monster-matches option, #monster-matches [role=option], #monster-matches button").length > 100);

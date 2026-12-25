@@ -77,6 +77,9 @@ pub struct RoomService {
     bloodied: BTreeSet<Uuid>,
     /// When the DM's map bridge last asked for each room's table (R140). Memory only.
     mapped: BTreeMap<Uuid, Instant>,
+    /// The Owlbear room each DM's map is in (R167), so sheets can open it. Memory only: the
+    /// extension says it again with every table request.
+    map_rooms: BTreeMap<Uuid, String>,
 }
 
 /// A bridge that has not asked for this long is closed, matching the dashboard's "Linked".
@@ -134,6 +137,7 @@ impl RoomService {
             spots: BTreeMap::new(),
             bloodied: BTreeSet::new(),
             mapped: BTreeMap::new(),
+            map_rooms: BTreeMap::new(),
         })
     }
 
@@ -371,6 +375,10 @@ impl RoomService {
                 {
                     combat["map_linked"] = true.into();
                 }
+                // R167: kept when the bridge goes quiet, because the Owlbear room is still there.
+                if let Some(map) = self.map_rooms.get(&room_id) {
+                    combat["map_room"] = map.as_str().into();
+                }
                 if !dm {
                     self.add_statuses(&room, room_id, id, &mut combat);
                 }
@@ -482,6 +490,18 @@ impl RoomService {
         self.mapped.insert(room_id, Instant::now());
     }
 
+    /// The Owlbear room the DM's extension runs in (R167). Players' sheets put this ID in a
+    /// link, so anything that doesn't look like one is ignored.
+    pub fn set_map_room(&mut self, room_id: Uuid, map: &str) {
+        let valid = (1..=64).contains(&map.len())
+            && map
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+        if valid {
+            self.map_rooms.insert(room_id, map.into());
+        }
+    }
+
     /// The DM's Bloodied setting (R91), which also covers the players' turn lists (R135).
     pub fn show_bloodied(&mut self, room_id: Uuid, show: bool) {
         if show {
@@ -551,6 +571,43 @@ impl RoomService {
                 }
             }
         })
+    }
+
+    /// R165: damage several linked tokens boxed on the map, each with its own amount. Goes
+    /// through the Damage several queue and is applied at once, so enemies lose HP, players get
+    /// damage on their sheets and the log reads the same as from the dashboard.
+    pub fn map_hits(
+        &mut self,
+        principal: Principal,
+        room_id: Uuid,
+        hits: Vec<initiative::AreaResult>,
+    ) -> Result<(), PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        let request = room.fight.map_hits(&hits)?;
+        let id = request.id;
+        for edit in [
+            initiative::Edit::QueueDamage { request },
+            initiative::Edit::ApplyArea { id, results: hits },
+        ] {
+            // Each edit moves the fight's revision on.
+            let fight = store::load(&self.db, room_id)?
+                .ok_or(Rejection::UnknownRoom)?
+                .fight;
+            self.execute(
+                principal,
+                &Command {
+                    version: VERSION,
+                    room_id,
+                    command_id: Uuid::new_v4(),
+                    command: Operation::Initiative(fight.edit_now(edit)),
+                },
+            )?;
+        }
+        Ok(())
     }
 
     /// Replace the DM tabletop's record of who is inside each template. DM-only. Reports for
@@ -647,7 +704,8 @@ impl RoomService {
         if principal != Principal::LocalHost || room.mode != HostMode::Dm {
             return Err(Rejection::Forbidden.into());
         }
-        Ok(room.fight.export())
+        let none = BTreeMap::new();
+        Ok(room.fight.export(self.spots.get(&room_id).unwrap_or(&none)))
     }
 
     pub fn check_window(

@@ -25,6 +25,7 @@ const WRONG_WINDOW: Duration = Duration::from_secs(60);
 
 const PAGE: &str = include_str!("../../phone/phone.html");
 const SCRIPT: &str = include_str!("../../phone/phone.js");
+const RULES: &str = include_str!("../../combat/rule-words.js");
 const STYLE: &str = include_str!("../../phone/phone.css");
 const FONTS: &str = include_str!("../../combat/fonts.css");
 const ICON_APPLE: &[u8] = include_bytes!("../../phone/icon-180.png");
@@ -260,6 +261,10 @@ fn routes(served: Served) -> Router {
     Router::new()
         .route("/", file("text/html; charset=utf-8", PAGE))
         .route("/phone.js", file("text/javascript; charset=utf-8", SCRIPT))
+        .route(
+            "/rule-words.js",
+            file("text/javascript; charset=utf-8", RULES),
+        )
         .route("/phone.css", file("text/css; charset=utf-8", STYLE))
         .route("/fonts.css", file("text/css; charset=utf-8", FONTS))
         .route("/icon-180.png", icon(ICON_APPLE))

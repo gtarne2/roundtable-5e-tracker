@@ -57,7 +57,8 @@
             && count(entry.round) && texts(entry.roster) && activity(entry.activity)), removedResources: texts,
           infusions: texts, prepared: flags, economyEnabled: flags, economyOverrides: actionMap, economyUsed: actionMap,
           followupUses: (items) => map(items, count), turnSequence: count, itemChargeBindings: textMap,
-          attunedItems: flags, attackSequence: (entry) => object(entry) && count(entry.turn) && count(entry.count), sneakAttackTurn: count}),
+          attunedItems: flags, attackSequence: (entry) => object(entry) && count(entry.turn) && count(entry.count), sneakAttackTurn: count,
+          hitRiderTurns: (turns) => map(turns, count)}),
     });
   }
 

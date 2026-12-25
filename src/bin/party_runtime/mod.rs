@@ -424,7 +424,8 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     };
                     return Ok(
                         json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
-                            "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection())}),
+                            "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection()),
+                            "owlbear_boxed":s.owlbear.as_ref().map(|link| link.boxed())}),
                     );
                 }
                 "owlbear" | "owlbear_code" | "owlbear_disconnect" | "owlbear_select"
