@@ -73,9 +73,10 @@ const LIBRARY: Option<Part> = if cfg!(target_os = "macos") {
 } else if cfg!(all(windows, target_arch = "x86_64")) {
     Some(Part {
         id: "sherpa-onnx-2.0.4",
-        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MD-Release.tar.bz2",
-        bytes: 28_718_737,
-        sha256: "5a1ad01f99cc4ccb4dfd2078d55bd96a3b22b369e9c55d293202f5851919a84a",
+        // The MT build carries the Visual C++ runtime, which not every PC has.
+        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release.tar.bz2",
+        bytes: 33_731_595,
+        sha256: "111d4a471e049b65137bef589837f4fdcab4d4732cc4e4a7f2412f16063d41bc",
     })
 } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     Some(Part {
