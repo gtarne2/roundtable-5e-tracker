@@ -65,7 +65,7 @@ async function main() {
     await call("open", JSON.stringify(["Goblin 1", "Goblin 2", "Lark"]));
     state = await settle("starting");
     assert.equal(state.step, "listening", state.error);
-    const loaded = (Date.now() - began) / 1000, audio = Buffer.concat([Buffer.alloc(32000), speech, Buffer.alloc(3 * 32000)]);
+    const loaded = (Date.now() - began) / 1000, audio = Buffer.concat([Buffer.alloc(32000), speech, Buffer.alloc(12 * 32000)]);
     const spoken = 1 + speech.length / 32000, start = Date.now();
     let view, first;
     const hits = () => talk.read(view.words.map(word => word[2]).join(" "), [{name: "Goblin 1"}, {name: "Goblin 2"}], ["Lark"], {settled: true, actor: "Lark"});
@@ -73,6 +73,8 @@ async function main() {
       await delay(Math.max(0, start + at / 32 - Date.now()));
       view = await call("audio?keep=" + encodeURIComponent(keep), audio.subarray(at, at + 6400));
       if (first === undefined && hits().length) first = (Date.now() - start) / 1000 - spoken;
+      // Every word has been read, and the voices kept are up to date.
+      if (first !== undefined && view.heard > spoken + 1.5) break;
     }
     console.log((keep ? "filtered" : "everyone") + ": started in " + loaded.toFixed(1) + " s, hit shown " + first?.toFixed(1) + " s after the last word, a read takes " + view.read_time.toFixed(2) + " s" + (view.slow ? ", TOO SLOW FOR THE FILTER" : ""));
     console.log("  " + view.words.map(word => word[2]).join(" "));
@@ -81,7 +83,7 @@ async function main() {
     await call("close");
   }
   for (const who of ["@DM", "Lark"]) await call("forget?who=" + encodeURIComponent(who));
-  console.log("voice engine: ok");
+  console.log("voice engine: ok on " + os.arch() + ", " + os.cpus()[0].model + ", " + os.cpus().length + " cores");
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => service?.kill());

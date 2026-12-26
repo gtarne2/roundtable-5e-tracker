@@ -253,7 +253,7 @@ The dashboard sends 16 kHz audio to the helper about five times a second at `/{c
 
 The speech library is loaded at run time (`libloading`) from files `fetch_parts` downloads and checks against pinned sizes and SHA-256 sums, so packages stay small and nobody else is affected. `voice_engine.rs` writes the C option structs by offset; a new library version needs its offsets checked against that version's `c-api.h` along with the new sums.
 
-`Narrow` runs one VoxLock filter per voice to keep and adds their outputs. It is used only when every voice asked for is known: filtering with one missing would silence that person. On a computer that falls five seconds behind, it switches itself off (`slow`). Mixing some unfiltered sound back in made recognition worse in trials.
+`Narrow` runs one VoxLock filter per voice to keep and adds their outputs. It is used only when every voice asked for is known: filtering with one missing would silence that person. On a computer that falls five seconds behind, or whose reads take over 2.2 seconds with it on, it switches itself off (`slow`). Mixing some unfiltered sound back in made recognition worse in trials.
 
 `table-talk.js` is pure and rereads the whole turn each time, so a later "wait, 9" just changes the answer. `dm-voice.js` places words in turns by when they were said and pairs hits with what the DM already answered. Damage goes through `applyEnemyHp` and `row_hp`, like typed damage. Abilities use the DM edits `note_ability` and `drop_note`, which touch only the fight log and, like `cast`, leave the room revision alone.
 

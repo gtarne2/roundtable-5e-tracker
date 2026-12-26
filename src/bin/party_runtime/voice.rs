@@ -607,6 +607,7 @@ impl Voice {
         recognizer.read(&vec![0.0; RATE], "")?;
         let voice = self.clone();
         std::thread::spawn(move || voice.narrow(run, engine));
+        let mut late = 0;
         loop {
             let (clip, names) = {
                 let mut inner = self.lock();
@@ -631,7 +632,17 @@ impl Voice {
             if inner.run != run {
                 return Ok(());
             }
-            inner.ear.read_time = began.elapsed().as_secs_f64();
+            let took = began.elapsed().as_secs_f64();
+            inner.ear.read_time = took;
+            // A slow computer can't filter and read at once. A quick answer matters more.
+            late = if took > 2.2 && !inner.kept.is_empty() {
+                late + 1
+            } else {
+                0
+            };
+            if late == 2 {
+                inner.slow = true;
+            }
             inner.ear.settle(now, words);
         }
     }
