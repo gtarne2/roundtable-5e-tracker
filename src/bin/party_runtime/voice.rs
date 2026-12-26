@@ -666,7 +666,9 @@ impl Voice {
                     .collect();
                 // Someone at the table who isn't known would be taken out, so everyone stays.
                 let voices = voices.filter(|_| !inner.slow).unwrap_or_default();
-                inner.kept = voices.iter().map(|(who, _)| who.clone()).collect();
+                if !pieces.is_empty() {
+                    inner.kept = voices.iter().map(|(who, _)| who.clone()).collect();
+                }
                 let audio: Vec<f32> = pieces.into_iter().flat_map(|(audio, _)| audio).collect();
                 (audio, voices)
             };
@@ -913,7 +915,7 @@ mod tests {
         // The widest gap between 3 and 5.2 seconds is before "eight".
         let words = |last| {
             vec![
-                word(1.0, "hit"),
+                word(2.5, "hit"),
                 word(3.2, "him"),
                 word(4.5, "eight"),
                 word(5.5, last),

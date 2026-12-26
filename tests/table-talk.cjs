@@ -1,6 +1,7 @@
 // What the table says and the hits it should give: node tests/table-talk.cjs
 const assert = require('assert'), talk = require('../launcher/table-talk.js');
 const foes = ['Goblin 1', 'Goblin 2', 'Goblin 3', 'Bugbear'], party = ['Eggwig', 'Kharax', 'Brynngar'];
+const kobolds = ['Kobold 1', 'Kobold 2'];
 const rows = names => names.map(name => ({ name }));
 const hits = (actor, text) => {
   const enemyTurn = !party.includes(actor);
@@ -14,11 +15,18 @@ for (const [actor, text, want] of [
   ['Eggwig', 'I attack Goblin 1. 11. That misses. That would have been 8 damage.', ''],
   ['Eggwig', 'Eggwig is gonna hit Brengar. Um, eight damage.', '8 > Brynngar'],
   ['Eggwig', 'I hit Goblin 1 and Goblin 3 for 6 damage.', '6 > Goblin 1 & Goblin 3'],
+  ['Eggwig', 'I shoot the bugbear. 21 to hit. Hints. 6 piercing plus 14 sneak attack.', '6 piercing + 14 > Bugbear'],
+  ['Eggwig', 'I shoot the bugbear. 21? Hits. 6 piercing plus 14 sneak attack, so 20 total.', '20 piercing > Bugbear'],
+  ['Eggwig', 'I take a shot at Goblin 3. 19 to hit. Hits. Can force damage.', '10 force > Goblin 3'],
   ['Eggwig', 'I stab the goblin. 15? Hits. 7 damage.', '7 > Goblin 1 / Goblin 2 / Goblin 3'],
   ['Goblin 2', 'Goblin 2 is going to hit Carax and Eggwig for 10 damage. It hits, ten damage.', '10 > Eggwig & Kharax'],
   ['Goblin 2', 'Goblin 2 swings at Eggwig. Does a 15 hit? Yes. You take 5 slashing damage. I have 13 hit points left.', '5 slashing > Eggwig'],
+  ['Goblin 2', 'Goblin 2 is gonna hit Eggwig, does a fifteen damage? Yes. 12 damage.', '12 > Eggwig'],
   ['Goblin 2', 'Goblin 2 targets Kharax. Does a ten hit? No.', ''],
 ]) assert.strictEqual(hits(actor, text), want, text);
+
+for (const [heard, names, want] of [['hitting cobbled too with my axe', kobolds, 'Kobold 2'], ['step over to cobble one', kobolds, 'Kobold 1'], ['hopkoplin one shoots', ['Hobgoblin 1', 'Goblin 1'], 'Hobgoblin 1'], ['a couple of them', ['Goblin 1', 'Kobold 1'], '']])
+  assert.strictEqual(talk.mentioned(talk.words(heard), rows(names)).map(k => k.name).join(), want, heard);
 
 // Spells and abilities, by half-remembered names too.
 const sheets = { Eggwig: ['Spellbound Daggers', 'Web', 'Mage Armor', 'Fire Bolt', 'Misty Step', 'Second Wind'], Kharax: ['Rage', 'Reckless Attack', 'Divine Smite'], 'Goblin 2': ['Nimble Escape', 'Scimitar'] };

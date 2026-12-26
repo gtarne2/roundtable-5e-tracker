@@ -80,6 +80,7 @@ function setupTableVoice(fight) {
         const rows = hit.targets.map(target => room.combat.rows.find(row => row.name === target.name)).filter(Boolean);
         return {parts: hit.parts, rows, each: hit.targets.all || rows.length === 1};
       });
+      steady(turn, hits);
       // Pair what the DM already answered with the hits still heard. A changed amount is a correction.
       const left = [...hits], answered = [];
       for (const choice of turn.choices) {
@@ -96,6 +97,18 @@ function setupTableVoice(fight) {
       }
     }
     return out;
+  }
+
+  // The latest words are reread and can come out differently for a moment. A hit that has stood for
+  // a few reads stays until something else takes its place, so its button doesn't slip away.
+  function steady(turn, hits) {
+    turn.stood ||= [];
+    hits.forEach((hit, i) => {
+      const shape = JSON.stringify([hit.parts, hit.rows.map(row => row.id)]), was = turn.stood[i];
+      if (was?.shape === shape) { was.hit = hit; if (was.heard !== view.heard) { was.heard = view.heard; was.reads++; } }
+      else turn.stood[i] = {shape, hit, heard: view.heard, reads: 1};
+    });
+    for (let i = hits.length; turn.stood[i]?.reads > 2; i++) hits.push(turn.stood[i].hit);
   }
 
   async function deal(guess, rows) {

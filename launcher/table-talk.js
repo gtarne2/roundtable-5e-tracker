@@ -4,7 +4,7 @@ const tableTalk = (() => {
   const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
   const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
   const TYPES = 'acid bludgeoning cold fire force lightning necrotic piercing poison psychic radiant slashing thunder'.split(' ');
-  const SOUNDS = { well: 12, while: 12, hen: 10, hand: 10, ate: 8, eat: 8, levin: 11, leaven: 11, tin: 10, sex: 6, won: 1, too: 2, for: 4, and: 10, livin: 11, tevin: 7, kevin: 7 };
+  const SOUNDS = { well: 12, while: 12, hen: 10, hand: 10, ate: 8, eat: 8, levin: 11, leaven: 11, tin: 10, sex: 6, won: 1, too: 2, for: 4, and: 10, livin: 11, tevin: 7, kevin: 7, heaven: 7, fix: 6, sick: 6, sects: 6, aid: 8, nein: 9, fine: 9, find: 9, mine: 9, can: 10, tan: 10 };
   const MARK = /^(so|totals?|wait|weight|actually|sorry|oops|no|make|meant|correction)$/;
   const FILLER = new Set("a an and is it that that's thats it's its for i got get have uh um okay ok so total totals at s wait no actually sorry oops oh make meant alright right well just of damage points then with my roll rolled natural dirty".split(' '));
 
@@ -21,7 +21,8 @@ const tableTalk = (() => {
       } else if (typeof last === 'number' && !/^\d+$/.test(w) && n < 10 && n && last % 10 === 0 && last >= 20 && last < 100) out[out.length - 1] = last + n;
       else out.push(n);
     }
-    return out;
+    // "Hits" by itself is easily heard as "hints".
+    return out.map(w => w === 'hints' ? 'hits' : w);
   }
 
   function distance(a, b) {
@@ -38,8 +39,16 @@ const tableTalk = (() => {
   // How a name sounds, so "Brengar" and "Bringer" find Brynngar and "Carax" finds Kharax.
   const sound = w => w.replace(/'/g, '').replace(/ph/g, 'f').replace(/([kgct])h/g, '$1').replace(/ck|c|q/g, 'k').replace(/x/g, 'ks')
     .replace(/[aeiouy]+/g, 'a').replace(/(.)\1+/g, '$1');
+  // Only the consonants, so "cobble" finds Kobold and "Hopkoplin" finds Hobgoblin.
+  const bones = w => sound(w).replace(/a/g, '');
+  const blunt = w => w.replace(/[bpgkdtvfzs]/g, c => ({ b: 'p', g: 'k', d: 't', v: 'f', z: 's' })[c] || c);
+  function boned(a, b) {
+    if (a.length < 5 || b.length < 5) return false;
+    const x = bones(a), y = bones(b);
+    return (y.length > 3 && x === y) || (x.length > 2 && y.length === x.length + 1 && y.startsWith(x)) || (y.length > 4 && blunt(x) === blunt(y));
+  }
   function alike(a, b) {
-    if (near(a, b)) return true;
+    if (near(a, b) || boned(a, b)) return true;
     const x = sound(a), y = sound(b);
     return b.length > 4 && x[0] === y[0] && (x === y || (y.length > 5 && Math.abs(x.length - y.length) < 2 && distance(x, y) < 2));
   }
@@ -57,7 +66,7 @@ const tableTalk = (() => {
           const said = ws.slice(i, i + n);
           if (said.some(w => typeof w === 'number') || !alike(said.join(''), base)) continue;
           let after = ws[i + n];
-          if ((after === 'to' || after === 'too') && i + n + 1 === ws.length) after = 2;
+          if (after === 'too' || (after === 'to' && i + n + 1 === ws.length)) after = 2;
           s = Math.max(s, number === null ? 4 : after === number ? 5 : typeof after === 'number' && enemies.some(e => e.name.endsWith(' ' + after)) ? 0 : 2);
         }
         if (typeof ws[i] === 'string' && parts.length > 1 && parts.some(p => p.length > 3 && near(ws[i], p))) s = Math.max(s, 1);
@@ -106,7 +115,8 @@ const tableTalk = (() => {
         || !enemyTurn && heroes.some(h => new RegExp(`\\b${h}\\b.*\\b(take|takes|gets)\\b`).test(line));
 
       const damage = [];
-      if (!other) ws.forEach((w, i) => {
+      // "Does a 15 damage" is a roll to hit, misheard.
+      if (!other && !/^does an? \d+ damages?$/.test(line)) ws.forEach((w, i) => {
         let guess = false;
         if (typeof w !== 'number' && state === 'hit' && SOUNDS[w] && (i === 0 || ws.slice(0, i).every(x => FILLER.has(x)))) { guess = true; w = SOUNDS[w]; }
         if (typeof w !== 'number' || !w) return;
@@ -114,7 +124,9 @@ const tableTalk = (() => {
         while (/^(points?|of|more|extra)$/.test(ws[j])) j++;
         const type = TYPES.find(t => ws[j] === t || (typeof ws[j] === 'string' && (t.length > 5 ? near(ws[j], t) : ws[j] === t + 'd')));
         const muffled = typeof ws[j] === 'string' && /^damages?$/.test(ws[j + 1]) && !FILLER.has(ws[j]);
-        if (type || (enemyTurn && /^takes?$/.test(ws[i - 1]) && j === ws.length) || (!guess && (muffled || /^damages?$/.test(ws[j])))) damage.push({ amount: w, type: type || null, at: i, guess });
+        // "6 piercing plus 14 sneak attack" is one hit.
+        const bonus = damage.length > 0 && /^(plus|and)$/.test(ws[i - 1]) && /^(sneak|smite|divine|hex|hexblade|rage|bonus|extra|from|for)$/.test(ws[i + 1]);
+        if (type || bonus || (enemyTurn && /^takes?$/.test(ws[i - 1]) && j === ws.length) || (!guess && (muffled || /^damages?$/.test(ws[j])))) damage.push({ amount: w, type: type || null, at: i, guess, bonus });
       });
       const named = [...foes.map(f => f.name), ...friends].flatMap(n => n.toLowerCase().match(/[a-z']+/g));
       const numbers = ws.filter((w, i) => typeof w === 'number' && !(typeof ws[i - 1] === 'string' && named.some(n => near(ws[i - 1], n))));
@@ -133,7 +145,7 @@ const tableTalk = (() => {
           const again = found.length && (blow >= 0 || found.some(f => !last?.targets.includes(f)));
           if (last && !rolls && !fix && !again && last.parts.some(p => p.amount === d.amount && (!d.type || !p.type || p.type === d.type))) continue;
           if (state === 'done' && last && fix) last.parts = [{ amount: d.amount, type: d.type || last.parts[0].type }];
-          else if (state === 'done' && last && joined && d.type && last.parts.every(p => p.type !== d.type)) last.parts.push(part);
+          else if (state === 'done' && last && joined && (d.bonus || d.type) && last.parts.every(p => !d.type || p.type !== d.type)) last.parts.push(part);
           else { last = { parts: [part], targets: target, sure: state === 'hit' && target.length === 1 && !d.guess }; hits.push(last); }
           state = 'done'; rolls = false;
         }
@@ -144,7 +156,7 @@ const tableTalk = (() => {
         last = { parts: [{ amount: numbers[0], type: null }], targets: target, sure: false }; hits.push(last); state = 'done'; rolls = false; return;
       }
 
-      const rolled = /^does (a |an )?\w+ hit$/.test(line) || numbers.length && (/\bto (hit|head)\b/.test(line) || /\ba? ?\d+ hit$/.test(line) || (question && /\bhit\b/.test(line)) || /\bnatural|dirty\b/.test(line) || (bare && (question || state !== 'hit')));
+      const rolled = /^does (a |an )?\w+ (hit|damages?)$/.test(line) || numbers.length && (/\bto (hit|head)\b/.test(line) || /\ba? ?\d+ hit$/.test(line) || (question && /\bhit\b/.test(line)) || /\bnatural|dirty\b/.test(line) || (bare && (question || state !== 'hit')));
       if ((state === 'rolled' && /^no\b/.test(line)) || /\b(miss|misses|missed|nope)\b|(not|doesn't|don't|won't) (quite )?hit|natural 1$/.test(line)) state = 'miss';
       else if (rolled && !other) state = 'rolled';
       else if (/\bhits?\b/.test(line) && !/\bhit points?|to hit\b/.test(line) && !question && !strongAttack(line) && !(found.length && /\band hit\b|\bhitting\b/.test(line))) state = 'hit';
