@@ -1,0 +1,423 @@
+"use strict";
+
+// R240: "Listen to the table". The helper turns the microphone into timed words on this computer,
+// table-talk.js finds the damage and abilities in them, and this shows each hit as a guess above
+// the turn order. Nothing is dealt until the DM presses it.
+//
+// `fight` is what the turn order offers: note(edit), deal(row, parts), takeBack(dealt), names(row), rules().
+function setupTableVoice(fight) {
+  const url = document.body.dataset.partyUrl;
+  const el = id => document.getElementById(id);
+  const make = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+  const button = (text, onclick, className = "") => make("button", {type: "button", textContent: text, onclick, className});
+  const DM = "@DM", MICROPHONE = "roundtable-microphone";
+  const SENTENCE = "I swing at the goblin by the door. Does a seventeen hit? Then that's twelve slashing damage, and I'll step back behind the big oak table.";
+  const open = el("dm-voice-open"), dialog = el("dm-voice"), heard = el("dm-heard");
+  let room, helper = {step: "off", people: []}, view = null, microphone = null, turns = [], names = "", rules = [], drawn = "", touched = 0, loud = 0, teaching = null, polling = null, problem = "";
+
+  async function call(action, body, query = {}) {
+    const response = await fetch(url + "/voice/" + action + "?" + new URLSearchParams(query), {method: "POST", cache: "no-store", referrerPolicy: "no-referrer",
+      body: body instanceof ArrayBuffer || ArrayBuffer.isView(body) ? body : JSON.stringify(body ?? null)});
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.error || "Roundtable's helper didn't answer.");
+    return answer;
+  }
+
+  // ---- Whose turn it is, in the recording's own time ----
+  const board = () => room?.combat?.running ? room.combat : null;
+  const rowOf = id => room?.combat?.rows.find(row => row.id === id);
+  const isEnemy = row => Boolean((row?.enemy && !row.guest || row?.lair) && row.stance !== "ally");
+  const owner = row => room?.members?.find(member => member.member_id === (row?.damage_recipient || row?.member_id))?.name || row?.name;
+  const standing = row => !["fled", "surrendered"].includes(row.stance) && !row.lair && !(isEnemy(row) && row.enemy.hp === 0);
+  const clock = () => view ? view.clock + (view.arrived ? (performance.now() - view.arrived) / 1000 : 0) : 0;
+  function follow() {
+    const now = board(), key = now ? now.id + "/" + now.round + "/" + now.current : "", last = turns.at(-1);
+    if (last?.key === key) return;
+    const at = microphone ? clock() : 0;
+    if (last) last.to = at;
+    // Next Turn pressed and undone goes on with the same turn.
+    const back = key && turns.at(-2)?.key === key ? turns.at(-2) : null;
+    if (back) { turns.pop(); back.to = Infinity; return; }
+    turns.push({key, row: now?.current, from: at, to: Infinity, choices: [], waiting: new Map(), noted: new Map()});
+    turns = turns.slice(-4);
+  }
+  function said(turn) {
+    let text = "", last = null;
+    for (const [from, to, word] of view?.words || []) {
+      if (from < turn.from || from >= turn.to) continue;
+      // A pause ends a phrase, unless it falls inside "sixteen ... damage".
+      if (last !== null) text += from - last > 1 && !/[.,?!]$/.test(text) && !/^damage/i.test(word) ? "; " : " ";
+      text += word;
+      last = to;
+    }
+    return {text, last};
+  }
+
+  // ---- Guesses ----
+  const sum = parts => parts.reduce((total, part) => total + part.amount, 0);
+  const amounts = parts => parts.map(part => part.amount + (part.type ? " " + part.type : "")).join(" and ");
+  const list = items => items.length < 3 ? items.join(" and ") : items.slice(0, -1).join(", ") + " and " + items.at(-1);
+  // Damage the DM typed for this turn, so a guess for it goes away by itself.
+  const typed = (turn, amount, ids) => (room.combat.log || []).filter(entry => entry.kind === "damage" && entry.round === +turn.key.split("/")[1]
+    && entry.by?.id === turn.row && entry.amount === amount && (!ids.length || ids.includes(entry.to?.id) || ids.includes(rowFor(entry.to)?.id))).length;
+  const rowFor = named => named && room.combat.rows.find(row => row.id === named.id || row.damage_recipient && row.damage_recipient === named.member_id);
+
+  function guesses() {
+    const out = [];
+    if (!board() || !view) return out;
+    for (const turn of turns.slice(-2)) {
+      const actor = rowOf(turn.row);
+      if (!actor) continue;
+      const {text, last} = said(turn);
+      if (!text) continue;
+      const enemyTurn = isEnemy(actor), rows = room.combat.rows.filter(standing);
+      const foes = rows.filter(row => isEnemy(row) !== enemyTurn), friends = rows.filter(row => isEnemy(row) === enemyTurn);
+      const named = side => side.map(row => ({name: row.name, id: row.id}));
+      // Someone who has just gone down is still who the last hit was on.
+      const down = room.combat.rows.filter(row => !standing(row) && !row.lair && isEnemy(row) !== enemyTurn && turn.choices.some(choice => choice.dealt?.some(one => one.id === row.id)));
+      const settled = last !== null && view.heard - last > 1.1;
+      const hits = tableTalk.read(text, named([...foes, ...down]), friends.map(row => row.name), {settled, actor: actor.name, enemyTurn}).map(hit => {
+        const rows = hit.targets.map(target => room.combat.rows.find(row => row.name === target.name)).filter(Boolean);
+        return {parts: hit.parts, rows, each: hit.targets.all || rows.length === 1};
+      });
+      steady(turn, hits);
+      // Pair what the DM already answered with the hits still heard. A changed amount is a correction.
+      const left = [...hits], answered = [];
+      for (const choice of turn.choices) {
+        const same = left.findIndex(hit => sum(hit.parts) === choice.amount);
+        if (same >= 0) left.splice(same, 1); else answered.push(choice);
+      }
+      for (const hit of left) {
+        const order = hits.indexOf(hit), was = answered.find(choice => choice.order === order && choice.dealt), amount = sum(hit.parts);
+        if (!was && typed(turn, amount, hit.rows.map(row => row.id)) > turn.choices.filter(choice => choice.amount === amount).length) {
+          turn.choices.push({order, amount});
+          continue;
+        }
+        out.push({turn, actor, hit, order, was, foes, others: friends.filter(row => row !== actor)});
+      }
+    }
+    return out;
+  }
+
+  // The latest words are reread and can come out differently for a moment. A hit that has stood for
+  // a few reads stays until something else takes its place, so its button doesn't slip away.
+  function steady(turn, hits) {
+    turn.stood ||= [];
+    hits.forEach((hit, i) => {
+      const shape = JSON.stringify([hit.parts, hit.rows.map(row => row.id)]), was = turn.stood[i];
+      if (was?.shape === shape) { was.hit = hit; if (was.heard !== view.heard) { was.heard = view.heard; was.reads++; } }
+      else turn.stood[i] = {shape, hit, heard: view.heard, reads: 1};
+    });
+    for (let i = hits.length; turn.stood[i]?.reads > 2; i++) hits.push(turn.stood[i].hit);
+  }
+
+  async function deal(guess, rows) {
+    const {turn, hit, order, was} = guess, amount = sum(hit.parts), choice = {order, amount, dealt: []};
+    // Answered before it is sent, so a second press can't deal it twice.
+    turn.choices.push(choice);
+    draw(true);
+    for (const row of was && was.dealt ? [...was.dealt].reverse() : []) if (!await fight.takeBack(row)) { drop(turn, choice); return; }
+    if (was) turn.choices = turn.choices.filter(other => other !== was);
+    for (const row of rows) {
+      const done = await fight.deal(row.id, hit.parts);
+      if (done) choice.dealt.push(done);
+    }
+    if (!choice.dealt.length) drop(turn, choice);
+    draw(true);
+  }
+  const drop = (turn, choice) => { turn.choices = turn.choices.filter(other => other !== choice); draw(true); };
+
+  // ---- Spells and abilities ----
+  const loggedAlready = (by, name, round) => (room.combat.log || []).filter(entry => entry.kind === "spell" && entry.round === round && entry.by?.id === by && entry.spell.toLowerCase() === name.toLowerCase()).length;
+  function abilities() {
+    const asks = [];
+    if (!board() || !view) return asks;
+    for (const turn of turns.slice(-2)) {
+      const actor = rowOf(turn.row), {text} = said(turn);
+      if (!actor || !text) continue;
+      const rows = room.combat.rows.filter(row => !row.lair), round = +turn.key.split("/")[1];
+      for (const used of tableTalk.abilities(text, {own: fight.names(actor), rules, creatures: rows.map(row => ({name: row.name})), actor: actor.name})) {
+        const by = rows.find(row => row.name === used.by) || actor;
+        // A reaction is read against its own sheet.
+        const mine = by === actor ? [] : tableTalk.abilities(text, {own: fight.names(by), rules, creatures: rows.map(row => ({name: row.name})), actor: actor.name}).filter(other => other.by === used.by && other.sure);
+        const name = mine[0]?.name || used.name, sure = used.sure || mine.length > 0;
+        const to = used.targets.map(target => rows.find(row => row.name === target.name)?.id).filter(Boolean);
+        const key = by.id + "/" + name, note = turn.noted.get(key);
+        if (note) {
+          // The target was said a moment later.
+          if (note.id && !note.to.length && to.length && !note.busy) { note.busy = true; unlog(note).then(ok => { if (ok) return log(turn, key, by.id, name, to); note.busy = false; }); }
+          continue;
+        }
+        if (!sure && isEnemy(by)) continue;
+        // Wait until the words have stopped changing.
+        const shape = key + "/" + to, seen = turn.waiting.get(shape);
+        if (!seen) { turn.waiting.set(shape, performance.now()); continue; }
+        if (performance.now() - seen < 1200) continue;
+        if (loggedAlready(by.id, name, round)) { turn.noted.set(key, {to}); continue; }
+        if (sure) log(turn, key, by.id, name, to);
+        else asks.push({turn, key, by, name, to});
+      }
+    }
+    return asks;
+  }
+  async function log(turn, key, by, name, to) {
+    const note = {id: crypto.randomUUID(), by, name, to, at: performance.now(), busy: true};
+    turn.noted.set(key, note);
+    if (!await fight.note({kind: "note_ability", id: note.id, by, name, to})) turn.noted.delete(key);
+    note.busy = false;
+    draw(true);
+  }
+  async function unlog(note) {
+    if (!await fight.note({kind: "drop_note", id: note.id})) return false;
+    note.id = null;
+    draw(true);
+    return true;
+  }
+
+  // ---- What the DM sees ----
+  function draw(force) {
+    const hits = guesses(), asks = abilities();
+    const notes = turns.slice(-2).flatMap(turn => [...turn.noted.values()]).filter(note => note.id && performance.now() - note.at < 20000);
+    const shape = JSON.stringify([hits.map(g => [g.turn.key, g.order, g.hit.parts, g.hit.rows.map(row => row.id), g.hit.each, Boolean(g.was)]), asks.map(a => [a.key, a.to]), notes.map(n => [n.id, n.to])]);
+    if (!force && shape === drawn) return;
+    drawn = shape;
+    touched = performance.now();
+    // A guess that changed under the pointer waits a moment before it can be pressed.
+    const press = act => () => { if (performance.now() - touched > 250) act(); };
+    const lines = hits.map(guess => {
+      const {hit, was, actor, foes, others} = guess, sure = hit.each && hit.rows.length > 0;
+      const say = sure ? (was ? "Make that " : "") + amounts(hit.parts) + (hit.rows.length > 1 ? " each" : "") + " to " + list(hit.rows.map(row => row.name)) + "?"
+        : (was ? "Make that " : "") + amounts(hit.parts) + " to who?";
+      const tools = make("div", {className: "dm-heard-tools"});
+      if (sure) tools.append(Object.assign(button(was ? "Change it" : "Deal it", press(() => deal(guess, hit.rows)), "dm-primary"), {title: "Press Y"}));
+      else {
+        for (const row of hit.rows.length ? hit.rows : foes) tools.append(button(row.name, press(() => deal(guess, [row]))));
+        const more = button("Someone else…", press(() => more.replaceWith(...[...foes, ...others].filter(row => !hit.rows.includes(row)).map(row => button(row.name, () => deal(guess, [row]))))));
+        if (hit.rows.length) tools.append(more);
+      }
+      tools.append(button("No", press(() => { guess.turn.choices.push({order: guess.order, amount: sum(hit.parts)}); draw(true); }), "dm-heard-no"));
+      return make("li", {className: "dm-heard-hit"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: actor.name + "'s turn"})), tools);
+    });
+    const target = to => to.length ? " on " + list(to.map(id => rowOf(id)?.name || "?")) : "";
+    for (const ask of asks) lines.push(make("li", {}, make("span", {}, make("strong", {textContent: "Log “" + ask.name + "”" + target(ask.to) + " for " + ask.by.name + "?"})),
+      make("div", {className: "dm-heard-tools"}, button("Log it", press(() => log(ask.turn, ask.key, ask.by.id, ask.name, ask.to))), button("No", press(() => { ask.turn.noted.set(ask.key, {to: ask.to}); draw(true); }), "dm-heard-no"))));
+    for (const note of notes) lines.push(make("li", {className: "dm-heard-note"}, make("span", {}, (rowOf(note.by)?.name || "?") + ": " + note.name + target(note.to) + ". Logged."), button("Undo", () => unlog(note))));
+    heard.replaceChildren(...lines);
+    heard.hidden = !lines.length;
+  }
+  document.addEventListener("keydown", event => {
+    if (event.key.toLowerCase() !== "y" || event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+    const first = heard.querySelector(".dm-heard-hit .dm-primary");
+    if (first) { event.preventDefault(); first.click(); }
+  });
+
+  // ---- Listening ----
+  // Safari keeps the microphone from a page opened from a file, so a small window from the helper has it.
+  const needsWindow = () => !navigator.mediaDevices?.getUserMedia || location.protocol === "file:" && /^((?!chrome|chromium|android|crios|firefox|fxios|edg).)*safari/i.test(navigator.userAgent);
+  function microphoneWindow(device, hear, ended) {
+    const page = window.open(url.replace("//127.0.0.1", "//localhost") + "/microphone#" + encodeURIComponent(device), "roundtable-microphone", "popup,width=380,height=230");
+    if (!page) return Promise.reject(new Error("The browser blocked the microphone window. Allow pop-ups for this page and try again."));
+    return new Promise((resolve, reject) => {
+      const stop = () => { removeEventListener("message", listen); clearInterval(watch); try { page.postMessage("stop", "*"); } catch {} };
+      const end = () => { stop(); ended(); reject(new Error("The microphone window was closed.")); };
+      const watch = setInterval(() => { if (page.closed) end(); }, 1000);
+      const listen = ({source, data}) => {
+        if (source !== page || !data?.tableMicrophone) return;
+        if (data.error) { stop(); reject(Object.assign(new Error(data.error), {name: data.error})); }
+        else if (data.ended) end();
+        else if (data.devices) resolve({stop, devices: data.devices});
+        else hear(data.samples, data.peak);
+      };
+      addEventListener("message", listen);
+    });
+  }
+  const chosen = () => { try { return localStorage.getItem(MICROPHONE) || ""; } catch { return ""; } };
+  const microphoneProblem = error => error.name === "NotFoundError" || error.name === "OverconstrainedError" ? "No microphone was found. Plug one in or pick another one, then try again."
+    : error.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it for this page, then try again. On a Mac, also check System Settings → Privacy & Security → Microphone." : error.message;
+  function showDevices(devices) {
+    const pick = el("dm-voice-device");
+    pick.replaceChildren(new Option("This computer's usual microphone", ""), ...devices.map(device => new Option(device.name, device.id)));
+    pick.value = devices.some(device => device.id === chosen()) ? chosen() : "";
+  }
+  const begin = (hear, ended) => needsWindow() ? microphoneWindow(chosen(), hear, ended) : tableMicrophone({device: chosen(), hear, ended});
+
+  let queue = [], sending = false;
+  function hear(samples, peak) {
+    if (peak > 0.02) loud = performance.now();
+    open.style.setProperty("--level", Math.min(1, peak * 1.6).toFixed(2));
+    el("dm-voice-level").value = Math.min(1, peak * 1.4);
+    if (teaching) { teaching(samples, peak); return; }
+    queue.push(samples);
+    pass();
+  }
+  async function pass() {
+    if (sending || !queue.length || !microphone) return;
+    sending = true;
+    const pieces = queue.splice(0), audio = new Int16Array(pieces.reduce((size, piece) => size + piece.length, 0));
+    pieces.reduce((at, piece) => { audio.set(piece, at); return at + piece.length; }, 0);
+    const actor = rowOf(board()?.current), keep = !actor ? [] : isEnemy(actor) ? [DM] : [DM, owner(actor)];
+    try {
+      const next = await call("audio", audio, {since: Math.max(0, turns.at(-3)?.from || 0), keep: keep.join("/")});
+      if (!microphone) return;
+      if (next.step === "listening") { view = {...next, arrived: performance.now()}; helper.step = next.step; }
+      else if (next.step === "off") { names = ""; await hearNames(); }
+      else if (next.step === "failed") { stop(next.error); return; }
+      update();
+    } catch (error) { if (microphone) stop(error.message); }
+    finally { sending = false; if (queue.length) pass(); }
+  }
+  // The recognizer leans towards the names in this fight and what the current creature can do.
+  async function hearNames() {
+    const actor = rowOf(board()?.current);
+    const next = JSON.stringify([...new Set([...(room?.combat?.rows || []).map(row => row.name), ...(actor ? fight.names(actor) : [])])].filter(name => name.length > 2).slice(0, 150));
+    if (next === names) return;
+    names = next;
+    helper = await call("open", JSON.parse(next));
+  }
+  async function start() {
+    if (microphone) return;
+    problem = "";
+    if (helper.step === "missing" || helper.step === "fetching" || helper.step === "unpacking" || helper.step === "unavailable") { show(); return; }
+    // The microphone comes first: a browser only opens its window straight after a press.
+    const waiting = microphone = {stop() {}};
+    render();
+    try {
+      const started = await begin(hear, () => stop("The microphone stopped. Press Listen to start again."));
+      if (microphone !== waiting) { started.stop(); return; }
+      microphone = started;
+      showDevices(started.devices);
+      view = null; turns = []; names = ""; queue = []; loud = performance.now();
+      if (!rules.length) fight.rules().then(found => { rules = found; }).catch(() => {});
+      follow();
+      await hearNames();
+    } catch (error) { if (microphone) { stop(microphoneProblem(error)); show(); } }
+    render();
+  }
+  function stop(why = "") {
+    microphone?.stop();
+    microphone = null;
+    view = null; turns = []; queue = [];
+    problem = why;
+    open.style.removeProperty("--level");
+    call("close").then(state => { helper = state; render(); }).catch(() => {});
+    draw(true);
+    render();
+  }
+  function update() {
+    if (!microphone) return;
+    follow();
+    hearNames().catch(() => {});
+    draw();
+    render();
+  }
+
+  // ---- The set-up window ----
+  const megabytes = bytes => Math.round(bytes / 1e6);
+  const people = () => [DM, ...new Set((room?.combat?.rows || []).filter(row => !isEnemy(row) && !row.lair && (row.damage_recipient || row.guest)).map(owner)
+    .concat((room?.members || []).filter(member => member.member_id !== room.self_id).map(member => member.name)))];
+  let peopleDrawn = "";
+  function render() {
+    const on = Boolean(microphone), ready = ["off", "starting", "listening", "failed"].includes(helper.step) && !(helper.step === "failed" && helper.bytes);
+    const silence = on ? performance.now() - loud : 0, quiet = silence > 8000;
+    open.hidden = !dmSettings.get("listen") || !room?.combat || room.ended;
+    open.setAttribute("aria-pressed", String(on));
+    open.textContent = !on ? "Listen" : helper.step === "listening" ? "Listening" : "Starting…";
+    open.title = on ? "Stop listening" : "Hear damage and abilities said at the table";
+    open.dataset.problem = String(Boolean(problem) || silence > 60000);
+    if (!dialog.open) return;
+    const fetching = helper.step === "fetching" || helper.step === "unpacking";
+    el("dm-voice-setup").hidden = ready;
+    el("dm-voice-ready").hidden = !ready;
+    el("dm-voice-fetch").hidden = fetching || helper.step === "unavailable";
+    el("dm-voice-fetch").textContent = helper.step === "failed" ? "Try again" : "Download it";
+    el("dm-voice-progress").hidden = !fetching;
+    if (helper.step === "fetching") el("dm-voice-progress").value = helper.done / helper.bytes; else el("dm-voice-progress").removeAttribute("value");
+    el("dm-voice-setup-note").textContent = helper.step === "unavailable" ? "Listening isn't available on this kind of computer."
+      : helper.step === "fetching" ? megabytes(helper.done) + " of " + megabytes(helper.bytes) + " MB" : helper.step === "unpacking" ? "Unpacking. This can take a minute."
+      : "It needs a free speech recognizer that runs on this computer: a one-time download of about " + megabytes(helper.bytes || 0) + " MB.";
+    el("dm-voice-toggle").textContent = on ? "Stop listening" : "Start listening";
+    el("dm-voice-toggle").hidden = !ready;
+    el("dm-voice-toggle").disabled = Boolean(teaching);
+    el("dm-voice-said").textContent = !on ? "" : quiet ? "It's very quiet. Move the microphone closer, or pick another one."
+      : (view?.slow ? "This computer is too busy to tell voices apart, so it hears everyone. " : "") + (view?.words?.length ? "Heard: " + view.words.slice(-14).map(word => word[2]).join(" ") : "Say something to check it.");
+    el("dm-voice-problem").textContent = problem || (helper.step === "failed" ? helper.error : "");
+    const known = helper.people || [], key = JSON.stringify([people(), known, Boolean(teaching)]);
+    if (key === peopleDrawn) return;
+    peopleDrawn = key;
+    el("dm-voice-people").replaceChildren(...people().map(who => {
+      const has = known.includes(who), row = make("li", {}, make("span", {textContent: who === DM ? "You, the DM" : who}), make("small", {textContent: has ? "Voice known" : ""}));
+      row.append(Object.assign(button(has ? "Teach again" : "Teach", () => teach(who)), {disabled: Boolean(teaching)}));
+      if (has) row.append(Object.assign(button("Forget", async () => { helper = {...await call("forget", null, {who}), step: helper.step}; render(); }), {disabled: Boolean(teaching)}));
+      return row;
+    }));
+  }
+  async function poll() {
+    clearTimeout(polling);
+    try { const state = await call("status"); helper = state; } catch {}
+    render();
+    if (dialog.open) polling = setTimeout(poll, ["fetching", "unpacking"].includes(helper.step) ? 500 : 2000);
+  }
+  function show() { if (!dialog.open) dialog.showModal(); peopleDrawn = ""; poll(); }
+
+  // Eight seconds of one person reading one line.
+  async function teach(who) {
+    const pieces = [], box = el("dm-voice-teach"), bar = el("dm-voice-teach-bar"), note = el("dm-voice-teach-note");
+    const LENGTH = 8 * 16000;
+    let size = 0, borrowed = null, begun = false, finish, abandon;
+    const done = new Promise((resolve, reject) => { finish = resolve; abandon = reject; });
+    done.catch(() => {});
+    problem = "";
+    el("dm-voice-teach-line").textContent = SENTENCE;
+    note.textContent = (who === DM ? "DM, read this" : who + ", read this") + " out loud, in your normal voice. Everyone else stays quiet.";
+    bar.value = 0;
+    box.hidden = false;
+    // The line to read takes the list's place, so it is in view on a small screen.
+    el("dm-voice-people").hidden = true;
+    teaching = (samples, peak) => {
+      // It starts by itself with the first words.
+      if (!begun && peak < 0.03) return;
+      begun = true;
+      pieces.push(samples);
+      size += samples.length;
+      bar.value = size / LENGTH;
+      if (size >= LENGTH) finish();
+    };
+    el("dm-voice-teach-cancel").onclick = () => abandon(null);
+    render();
+    try {
+      if (!microphone) { borrowed = await begin(hear, () => abandon(new Error("The microphone stopped."))); showDevices(borrowed.devices); }
+      await done;
+      const audio = new Int16Array(size);
+      pieces.reduce((at, piece) => { audio.set(piece, at); return at + piece.length; }, 0);
+      const step = helper.step;
+      helper = {...await call("learn", audio, {who}), step};
+    } catch (error) { if (error) problem = microphoneProblem(error); }
+    teaching = null;
+    borrowed?.stop();
+    box.hidden = true;
+    el("dm-voice-people").hidden = false;
+    render();
+  }
+
+  open.onclick = () => microphone ? stop() : problem ? (show(), problem = "") : start();
+  el("dm-voice-toggle").onclick = () => microphone ? stop() : start();
+  el("dm-voice-fetch").onclick = async () => { problem = ""; try { helper = await call("fetch"); } catch (error) { problem = error.message; } poll(); };
+  el("dm-voice-setup-open").onclick = () => { el("dm-settings").close(); show(); };
+  el("dm-voice-close").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => { clearTimeout(polling); el("dm-voice-teach-cancel").onclick?.(); });
+  el("dm-voice-device").onchange = async event => {
+    try { localStorage.setItem(MICROPHONE, event.target.value); } catch {}
+    if (microphone) { stop(); await start(); }
+  };
+  document.addEventListener("dm-settings-change", () => { if (!dmSettings.get("listen") && microphone) stop(); render(); });
+  showDevices([]);
+  if (dmSettings.get("listen")) poll();
+  const setting = document.querySelector('[data-dm-setting="listen"]');
+  setting?.addEventListener("change", () => { if (setting.checked) { el("dm-settings").close(); show(); } });
+  return state => {
+    room = state;
+    if (room?.ended && microphone) stop();
+    if (microphone) update(); else render();
+  };
+}

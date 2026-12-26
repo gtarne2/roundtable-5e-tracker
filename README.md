@@ -89,6 +89,12 @@ If your table uses paper maps or no map, press **Table screen** on the DM dashbo
 
 A smart TV can open the same screen in its own web browser, with no cable. Press **Room → Smart TV** on the DM dashboard, turn it on, and type the address it shows into the TV's browser with the remote. The TV has to be on the same Wi-Fi, and any device on that Wi-Fi can open the page while it is on. Roku devices have no web browser.
 
+### Listen to the table
+
+The DM dashboard can hear the damage as people say it. Turn on **Settings → This screen → Listen to the table** and press **Download it** once (about 600 MB, free). Then press **Listen** and play the way you always do: “I attack Goblin 2.” “Does a 17 hit?” “It hits.” “8 damage.” About a second later **8 to Goblin 2?** shows above the turn order, and **Deal it** or `Y` applies it. A monster's hit on a player works the same way. Spells and abilities go in the fight log by themselves, even when the name isn't quite right, with an Undo.
+
+Everything runs on the DM's computer. Nothing said is saved or sent anywhere. If people chat during turns, press **Teach** for the DM and each player: once it knows both voices, it hears only the DM and the player whose turn it is. A voice sample stays on that computer until **Forget**.
+
 ## Play on a Mac
 
 The DM and players can each use a Mac with `Roundtable 5e Tracker.app`, and mix with Windows PCs in one room. [Download the latest Mac build](https://github.com/gtarne2/roundtable-5e-tracker/releases/download/dev-build-mac/Roundtable-5e-Tracker-Mac.zip), made by GitHub Actions from `dev`. It is unsigned, so the first launch needs one extra step. See [Roundtable for Mac](docs/mac-player.md).
@@ -149,6 +155,7 @@ Roundtable: 5e Tracker's own code is released under the [MIT License](LICENSE). 
 
 - Monster stat blocks come from the System Reference Document 5.1 and 5.2.1 by Wizards of the Coast LLC, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). See the [2014 notices](content/monster-packs/SRD-5.1-NOTICES.txt) and [2024 notices](content/monster-packs/SRD-5.2.1-NOTICES.txt).
 - Some icons are by Lorc and Delapouite from [game-icons.net](https://game-icons.net), under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). See [third-party assets](docs/third-party-assets.md).
+- The speech recognizer behind **Listen to the table** is NVIDIA's [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), run by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). [VoxLock](https://github.com/arbazsiddiqui/voxlock) keeps the voices apart. Both are under Apache 2.0. They are downloaded only when a DM asks for them.
 - Rust libraries and the Owlbear Rodeo SDK are listed with their licenses in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt), which ships in every package.
 
 The tracker does not include any book text beyond the SRD. Monsters you import from 5etools files, and characters and content from Aurora or another app, stay on your own computer.

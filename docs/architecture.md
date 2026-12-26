@@ -23,6 +23,7 @@ The Windows Forms launcher invokes `combat-sheet` to generate a local player she
 | macOS app | `macos/` (bundle files), `tools/package-macos.sh`, `src/bin/party_runtime/player.rs` (first question, player), `src/bin/party_runtime/host.rs` (DM) and `src/preview.rs`. | [macOS launcher](#macos-launcher) |
 | Phone companion | `src/bin/party_runtime/phone.rs` serves the page and its requests on the LAN. `src/phone/` holds the page. The switch and QR code are in `launcher/dm-dashboard.*`. | [Phone companion](#phone-companion) |
 | Practice fight | `src/bin/party_runtime/practice.rs` seats and plays the heroes in `content/practice/`. `launcher/dm-practice.js` is the dashboard's line, and `src/combat/practice-sheet.js` starts Lark's sheet fresh. | [Practice fight](#practice-fight) |
+| Listen to the table | `src/bin/party_runtime/voice.rs` (download, timed words, taught voices) and `voice_engine.rs` (the speech library), `launcher/table-talk.js` (words to hits and abilities), `launcher/dm-voice.js` (guesses and set-up), `launcher/dm-microphone.*`. | [Listen to the table](#listen-to-the-table) |
 | Verification | `tests/` holds Rust integration tests and Playwright rehearsals. `tests/fixtures/` holds synthetic character, XML, and wire data. `launcher/build.cmd` assembles the Windows package. | [Development checks](development.md#validation-matrix) |
 
 For a UI rework, use the [multiplayer UI handoff](multiplayer-ui.md) to map the user flows to their owning files and browser scenarios.
@@ -245,6 +246,18 @@ R153 gives tables without a map the turn order on a TV or projector. A display i
 The screen's data is built by allowlist in `Fight::screen_view`. It is not the Owlbear feed, which carries hidden enemies' aliases and member IDs for the DM's own extension. A hidden enemy is its row ID, "DM turn" and whether it is down, which the page needs to skip its turns. `RoomService::screen_view` adds the conditions and downed state players share, removes member IDs and lists who is at the table. `screen.rs` adds the DM's moment switches. `screen.html` is one self-contained file that fetches a relative `state`, so another listener can mount `screen::page` and `screen::state` under its own key. It reuses the kill and victory logic in `owlbear/moments.js`, inlined when the page is first served.
 
 `tv.rs` mounts that page for smart TVs (R158) on a listener of its own, not the phones' one, so each has its own switch and the TV's address can be the bare IP number on port 80. It falls back to 8080 and then any free port, and the room binding keeps the port (`tv_port`) for the next session. macOS does not let an app take port 80 on one adapter, so a Mac shows `:8080`. The listener answers three GET routes under the exact `Host` only. There is no code to type with a remote; the DM's switch is the permission, and `Fight::screen_view` is all it can give. The dashboard sends its palette with `tv_colors`, and the page gets it with its data. Plain HTTP pages can't hold a wake lock, so the page loops a 1.6 KB black video instead. Because LG's 2018 browser is Chrome 53, `screen.html` and `owlbear/moments.js` keep to ES2015 and CSS without grid or flex gaps.
+
+### Listen to the table
+
+The dashboard sends 16 kHz audio to the helper about five times a second at `/{cap}/voice/audio` and gets back every word with its time (R240). `Ear` in `voice.rs` rereads the last few seconds with an offline recognizer (Parakeet), because it is far more accurate on table talk than the streaming models tried; words older than a few seconds are settled. Names in the fight and the current creature's abilities go along as phrases to lean towards. Their weight is 1.0: higher ones invent damage nobody said.
+
+The speech library is loaded at run time (`libloading`) from files `fetch_parts` downloads and checks against pinned sizes and SHA-256 sums, so packages stay small and nobody else is affected. `voice_engine.rs` writes the C option structs by offset; a new library version needs its offsets checked against that version's `c-api.h` along with the new sums.
+
+`Narrow` runs one VoxLock filter per voice to keep and adds their outputs. It is used only when every voice asked for is known: filtering with one missing would silence that person. On a computer that falls five seconds behind, or whose reads take over 2.2 seconds with it on, it switches itself off (`slow`). Mixing some unfiltered sound back in made recognition worse in trials.
+
+`table-talk.js` is pure and rereads the whole turn each time, so a later "wait, 9" just changes the answer. `dm-voice.js` places words in turns by when they were said and pairs hits with what the DM already answered. Damage goes through `applyEnemyHp` and `row_hp`, like typed damage. Abilities use the DM edits `note_ability` and `drop_note`, which touch only the fight log and, like `cast`, leave the room revision alone.
+
+A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.
 
 ### Players without the app
 

@@ -11,6 +11,8 @@ mod rules;
 mod screen;
 mod tv;
 mod vault;
+mod voice;
+mod voice_engine;
 use aurora_combat_tracker::party::initiative::FightEdit;
 use aurora_combat_tracker::party::interruptions::{Reply, WindowRef};
 use aurora_combat_tracker::party::{PartyError, Principal, RoomService, wire::*};
@@ -142,6 +144,7 @@ struct Local {
     phones: Option<phone::Door>,
     practice: Option<practice::Practice>,
     tv: Option<tv::Door>,
+    voice: Option<voice::Voice>,
 }
 
 #[derive(Deserialize)]
@@ -805,6 +808,9 @@ async fn start(
     let url = format!("http://{}/{cap}", listener.local_addr()?);
     let screen_key = Uuid::new_v4().to_string();
     let screen_url = format!("http://{}/screen/{screen_key}/", listener.local_addr()?);
+    // The recognizer and the voices are the computer's, so every room and practice fight shares them.
+    let voice = (role == "dm").then(crate::app_data).transpose()?;
+    let voice = voice.map(|directory| voice::Voice::new(directory.join("voice")));
     let monster_library = (role == "dm").then(|| directory.join("monster-library.sqlite3"));
     let bestiary = Arc::new(std::sync::Mutex::new(Value::Null));
     let sources = cfg.bestiary;
@@ -821,6 +827,7 @@ async fn start(
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
         .merge(monster_library::routes())
         .merge(rules::routes())
+        .merge(voice::routes())
         .merge(screen::routes())
         .with_state(Local {
             cap,
@@ -839,6 +846,7 @@ async fn start(
             phones,
             practice,
             tv,
+            voice,
         });
     let server = async move {
         axum::serve(listener, app).await?;

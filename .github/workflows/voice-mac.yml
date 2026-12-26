@@ -1,0 +1,27 @@
+# Listen to the table (R240) with the real speech recognizer on Apple silicon. The macOS app build runs
+# the same test on Intel. It is separate, and only for changes to the listener, because GitHub can take
+# a long time to supply an Apple silicon runner.
+name: Listen on Apple silicon
+
+on:
+  pull_request:
+    branches: [dev]
+    paths: ["src/bin/party_runtime/voice*.rs", "tests/voice-engine.cjs", "launcher/table-talk.js", ".github/workflows/voice-mac.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  listen:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the helper
+        run: cargo build --release --locked --bin aurora-party
+      - name: Hear a sentence said by the Mac
+        run: AURORA_PARTY="$PWD/target/release/aurora-party" VOICE_HOME="$RUNNER_TEMP/voice" node tests/voice-engine.cjs

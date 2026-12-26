@@ -746,6 +746,18 @@ pub enum Edit {
     },
     /// The DM clears the fight log before the next fight.
     ClearLog,
+    /// R240: the DM's dashboard heard a creature use a spell or ability. `id` names the note, so
+    /// the DM can take it back.
+    NoteAbility {
+        id: Uuid,
+        by: Uuid,
+        name: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to: Vec<Uuid>,
+    },
+    DropNote {
+        id: Uuid,
+    },
     /// The owner of the current row ends that turn. Same effect as the DM's Next.
     EndTurn {
         id: Uuid,
@@ -3657,7 +3669,14 @@ impl Fight {
         players: &BTreeMap<Uuid, String>,
     ) -> Result<Vec<(Uuid, Event)>, Rejection> {
         // A cast is logged against whatever revision the room is at (see below).
-        if matches!(cmd.edit, Edit::Cast { .. } | Edit::LogHp { .. }) {
+        let only_log = matches!(
+            cmd.edit,
+            Edit::Cast { .. }
+                | Edit::LogHp { .. }
+                | Edit::NoteAbility { .. }
+                | Edit::DropNote { .. }
+        );
+        if only_log {
             if self.id != cmd.encounter_id {
                 return Err(Rejection::RevisionConflict);
             }
@@ -4138,9 +4157,25 @@ impl Fight {
                     LogEvent::Spell {
                         by,
                         spell: spell.trim().to_string(),
+                        to: vec![],
                     },
                 );
             }
+            Edit::NoteAbility { id, by, name, to } if self.running => {
+                if !label(name) || name.chars().count() > 80 || to.len() > 40 {
+                    return Err(Rejection::InvalidInput);
+                }
+                let find = |id: &Uuid| named(rows, *id).ok_or(Rejection::InvalidInput);
+                let event = LogEvent::Spell {
+                    by: find(by)?,
+                    spell: name.trim().to_string(),
+                    to: to.iter().map(find).collect::<Result<_, _>>()?,
+                };
+                push_change(&mut self.log, self.position.round, Some(*id), event);
+            }
+            Edit::DropNote { id } => self.log.retain(|entry| {
+                entry.change != Some(*id) || !matches!(entry.event, LogEvent::Spell { .. })
+            }),
             Edit::LogHp { healing, amount } if self.running => {
                 if !(1..=1_000_000).contains(amount) {
                     return Err(Rejection::InvalidInput);
@@ -5202,7 +5237,7 @@ impl Fight {
             .retain(|t| casters.contains(&t.member) && !stopped && !gone_with_turn(t));
         // A cast only feeds the fight log, which nobody sees until the fight ends. Leaving the
         // revision alone keeps the DM's next click from colliding with every player's casts.
-        if !matches!(cmd.edit, Edit::Cast { .. } | Edit::LogHp { .. }) {
+        if !only_log {
             self.revision += 1;
         }
         let after = self.members();
