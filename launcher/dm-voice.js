@@ -234,7 +234,7 @@ function setupTableVoice(fight) {
   }
   const chosen = () => { try { return localStorage.getItem(MICROPHONE) || ""; } catch { return ""; } };
   const microphoneProblem = error => error.name === "NotFoundError" || error.name === "OverconstrainedError" ? "No microphone was found. Plug one in or pick another one, then try again."
-    : error.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it for this page, then try again." : error.message;
+    : error.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it for this page, then try again. On a Mac, also check System Settings → Privacy & Security → Microphone." : error.message;
   function showDevices(devices) {
     const pick = el("dm-voice-device");
     pick.replaceChildren(new Option("This computer's usual microphone", ""), ...devices.map(device => new Option(device.name, device.id)));
@@ -319,12 +319,12 @@ function setupTableVoice(fight) {
   let peopleDrawn = "";
   function render() {
     const on = Boolean(microphone), ready = ["off", "starting", "listening", "failed"].includes(helper.step) && !(helper.step === "failed" && helper.bytes);
-    const quiet = on && performance.now() - loud > 8000;
+    const silence = on ? performance.now() - loud : 0, quiet = silence > 8000;
     open.hidden = !dmSettings.get("listen") || !room?.combat || room.ended;
     open.setAttribute("aria-pressed", String(on));
     open.textContent = !on ? "Listen" : helper.step === "listening" ? "Listening" : "Starting…";
     open.title = on ? "Stop listening" : "Hear damage and abilities said at the table";
-    open.dataset.problem = String(Boolean(problem) || quiet);
+    open.dataset.problem = String(Boolean(problem) || silence > 60000);
     if (!dialog.open) return;
     const fetching = helper.step === "fetching" || helper.step === "unpacking";
     el("dm-voice-setup").hidden = ready;
@@ -338,6 +338,7 @@ function setupTableVoice(fight) {
       : "It needs a free speech recognizer that runs on this computer: a one-time download of about " + megabytes(helper.bytes || 0) + " MB.";
     el("dm-voice-toggle").textContent = on ? "Stop listening" : "Start listening";
     el("dm-voice-toggle").hidden = !ready;
+    el("dm-voice-toggle").disabled = Boolean(teaching);
     el("dm-voice-said").textContent = !on ? "" : quiet ? "It's very quiet. Move the microphone closer, or pick another one."
       : (view?.slow ? "This computer is too busy to tell voices apart, so it hears everyone. " : "") + (view?.words?.length ? "Heard: " + view.words.slice(-14).map(word => word[2]).join(" ") : "Say something to check it.");
     el("dm-voice-problem").textContent = problem || (helper.step === "failed" ? helper.error : "");
@@ -368,9 +369,11 @@ function setupTableVoice(fight) {
     done.catch(() => {});
     problem = "";
     el("dm-voice-teach-line").textContent = SENTENCE;
-    note.textContent = (who === DM ? "Read this" : who + ", read this") + " out loud, in your normal voice. Everyone else stays quiet.";
+    note.textContent = (who === DM ? "DM, read this" : who + ", read this") + " out loud, in your normal voice. Everyone else stays quiet.";
     bar.value = 0;
     box.hidden = false;
+    // The line to read takes the list's place, so it is in view on a small screen.
+    el("dm-voice-people").hidden = true;
     teaching = (samples, peak) => {
       // It starts by itself with the first words.
       if (!begun && peak < 0.03) return;
@@ -393,6 +396,7 @@ function setupTableVoice(fight) {
     teaching = null;
     borrowed?.stop();
     box.hidden = true;
+    el("dm-voice-people").hidden = false;
     render();
   }
 
