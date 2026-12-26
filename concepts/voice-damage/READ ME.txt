@@ -8,6 +8,12 @@ VOICE DAMAGE TEST
      "I'm attacking Goblin 2."  "Does a 17 hit?"  "Hit."  "8 damage."
 5. Tap Deal it, No, or the right enemy. Press Next turn when the turn ends.
 
+Keys: Enter deals the first guess, Esc says no, N is the next turn.
+
+Put the microphone in the middle of the table, close to the players. Side talk nearly as
+loud as the person whose turn it is hides their words. Only the first start
+needs internet. Any recent 64-bit Windows laptop should do, with any graphics card.
+
 Each guess says how many seconds it took to show.
 "Save this test" keeps the sound and the words in the saved-tests folder. Nothing is
 sent anywhere. Closing the black window stops everything. To remove it, delete this folder.

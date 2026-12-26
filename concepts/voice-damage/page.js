@@ -121,7 +121,7 @@ function hear(force) {
       more.onclick = press(() => more.replaceWith(...rows.filter(r => !r.hero !== side && r !== g.turn.who).map(r => el('button', { textContent: r.name, onclick: () => deal(g, [r]) }))));
       row.append(more);
     }
-    row.append(el('button', { textContent: 'No', onclick: press(() => dismiss(g)) }));
+    row.append(el('button', { textContent: 'No', className: 'no', onclick: press(() => dismiss(g)) }));
     return el('div', { className: 'guess' }, el('p', { textContent: say }), row,
       el('p', { className: 'delay', textContent: `${g.turn.who.name}'s turn. Shown ${g.delay.toFixed(1)} seconds after it was said.` }));
   }));
@@ -135,6 +135,14 @@ function transcript() {
 }
 
 // ---- Microphone ----
+// The names of microphones are only known once the browser may use one.
+async function microphones() {
+  const found = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId && d.label);
+  const chosen = $('mic').value || localStorage.getItem('voice-mic') || '';
+  $('mic').replaceChildren(el('option', { value: '', textContent: "This computer's usual microphone" }), ...found.filter(d => !['default', 'communications'].includes(d.deviceId)).map(d => el('option', { value: d.deviceId, textContent: d.label })));
+  if (found.some(d => d.deviceId === chosen)) $('mic').value = chosen;
+}
+let loud = 0;
 let queue = [], sending = false, base = 0, stop = null;
 function send() {
   if (sending || !queue.length) return;
@@ -149,6 +157,7 @@ function send() {
     view = { ...v, arrived: performance.now() / 1000, clockAt: base };
     if (v.status === 'loading') notice('Learning the names. This takes a few seconds.');
     else if (v.status !== 'ready') notice(v.status);
+    else if (performance.now() - loud > 8000) notice("It's very quiet. Move the microphone closer, or pick another one above.");
     else notice('Listening. Nothing you say leaves this computer.');
     hear(false);
   }).catch(() => notice('The black window was closed. Start the test again.')).finally(() => { sending = false; if (queue.length) send(); });
@@ -156,8 +165,9 @@ function send() {
 async function listen() {
   if (stop) { stop(); return; }
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { ...($('mic').value && { deviceId: { exact: $('mic').value } }), channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
   catch (e) { notice(e.name === 'NotFoundError' ? 'No microphone was found. Plug one in and press Start listening.' : 'The browser may not use the microphone. Allow it next to the address bar, then press Start listening.'); return; }
+  microphones();
   const audio = new AudioContext({ sampleRate: 16000 });
   await audio.audioWorklet.addModule('microphone.js');
   const node = new AudioWorkletNode(audio, 'microphone');
@@ -169,11 +179,14 @@ async function listen() {
       for (let i = 0; i < part.length; i++) { const x = Math.max(-1, Math.min(1, part[i])); out[i] = x * 32767; peak = Math.max(peak, Math.abs(x)); }
       queue.push(out); total += out.length;
     }
+    if (peak > 0.02) loud = performance.now();
     base = performance.now() / 1000 - total / 16000;
     $('level').firstElementChild.style.width = Math.min(100, peak * 140) + '%';
     send();
   };
   audio.createMediaStreamSource(stream).connect(node);
+  loud = performance.now();
+  stream.getAudioTracks()[0].onended = () => { if (stop) stop(); notice('The microphone was unplugged. Pick another one and press Start listening.'); };
   listening = true; $('listen').textContent = 'Stop listening'; $('save').disabled = false; hear(true);
   stop = () => { stream.getTracks().forEach(t => t.stop()); audio.close(); stop = null; listening = false; $('listen').textContent = 'Start listening'; $('level').firstElementChild.style.width = 0; notice('Stopped.'); hear(true); };
 }
@@ -192,6 +205,17 @@ async function prepare() {
 
 const list = text => [...new Set(text.split(',').map(s => s.trim()).filter(Boolean))];
 $('next').onclick = next;
+$('mic').onchange = async () => { localStorage.setItem('voice-mic', $('mic').value); if (stop) { stop(); await listen(); } };
+// Enter answers the first guess, Escape says no, N is Next turn. Buttons and boxes keep their own keys.
+addEventListener('keydown', e => {
+  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|SUMMARY)$/.test(e.target.tagName)) return;
+  const card = document.querySelector('.guess');
+  if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') card?.querySelector('button.main')?.click();
+  else if (e.key === 'Escape') card?.querySelector('button.no')?.click();
+  else if (e.key.toLowerCase() === 'n') next();
+});
+addEventListener('beforeunload', e => { if (listening) e.preventDefault(); });
+navigator.mediaDevices?.addEventListener('devicechange', () => { if ($('mic').options.length > 1) microphones(); });
 $('reset').onclick = start;
 $('listen').onclick = listen;
 $('use').onclick = () => { const party = list($('party').value), enemies = list($('enemies').value); if (!party.length || !enemies.length) return; fight = { party, enemies }; localStorage.setItem('voice-fight', JSON.stringify(fight)); start(); };
@@ -201,3 +225,4 @@ $('all').ontoggle = () => { $('everything').textContent = transcript(); };
 $('copy').onclick = async () => { await navigator.clipboard.writeText(transcript()); notice('Copied. Paste it into the chat with Claude.'); };
 start();
 prepare();
+microphones().catch(() => {});

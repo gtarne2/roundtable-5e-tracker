@@ -40,5 +40,9 @@ const [, , wav, fightsFile, name, shots] = process.argv;
   await page.click('#all summary'); console.log(await page.locator('#everything').textContent());
   await page.click('#save'); await page.waitForFunction(() => /Saved/.test(document.querySelector('#notice').textContent));
   if (shots) await page.screenshot({ path: `${shots}/end.png` });
+  // The keyboard: N moves on, and a stray Enter with no guess does nothing.
+  const before = await page.locator('#turns li.now b').textContent();
+  await page.locator('h1').click(); await page.keyboard.press('Enter'); await page.keyboard.press('n');
+  console.log('N key:', before, '->', await page.locator('#turns li.now b').textContent(), '| microphones offered:', await page.locator('#mic option').count());
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -82,7 +82,7 @@ const tableTalk = (() => {
     const heroes = friends.map(p => p.toLowerCase());
     const others = enemyTurn ? [] : friends.filter(p => p !== actor).map(name => ({ name, hero: true }));
     const hits = [];
-    let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false;
+    let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false, rolls = false;
     clauses.forEach((clause, index) => {
       const ws = words(clause), line = ws.join(' ');
       if (!ws.length) return;
@@ -131,17 +131,17 @@ const tableTalk = (() => {
           const joined = d.at > 0 && /^(plus|and|another)$/.test(ws[d.at - 1]);
           // The same number again is an echo, unless it comes with a new attack or a new target.
           const again = found.length && (blow >= 0 || found.some(f => !last?.targets.includes(f)));
-          if (state === 'done' && last && !fix && !again && last.parts.some(p => p.amount === d.amount && (!d.type || !p.type || p.type === d.type))) continue;
+          if (last && !rolls && !fix && !again && last.parts.some(p => p.amount === d.amount && (!d.type || !p.type || p.type === d.type))) continue;
           if (state === 'done' && last && fix) last.parts = [{ amount: d.amount, type: d.type || last.parts[0].type }];
           else if (state === 'done' && last && joined && d.type && last.parts.every(p => p.type !== d.type)) last.parts.push(part);
           else { last = { parts: [part], targets: target, sure: state === 'hit' && target.length === 1 && !d.guess }; hits.push(last); }
-          state = 'done';
+          state = 'done'; rolls = false;
         }
         return;
       }
       if (bare && fix && !open) { last.parts = [{ amount: numbers[0], type: last.parts[0].type }]; return; }
       if (bare && state === 'hit' && !question && !open && !area) {
-        last = { parts: [{ amount: numbers[0], type: null }], targets: target, sure: false }; hits.push(last); state = 'done'; return;
+        last = { parts: [{ amount: numbers[0], type: null }], targets: target, sure: false }; hits.push(last); state = 'done'; rolls = false; return;
       }
 
       const rolled = /^does (a |an )?\w+ hit$/.test(line) || numbers.length && (/\bto (hit|head)\b/.test(line) || /\ba? ?\d+ hit$/.test(line) || (question && /\bhit\b/.test(line)) || /\bnatural|dirty\b/.test(line) || (bare && (question || state !== 'hit')));
@@ -151,6 +151,7 @@ const tableTalk = (() => {
       else if (/\broll (your |the |for )?damage\b|\bfails?\b/.test(line)) state = 'hit';
       else if (state === 'rolled' && /^(oh |uh )?(yes|yep|yeah|yup|sure|definitely|that'll|just|that does|it does|go ahead)\b|\bdo it\b|\bbarely\b/.test(line)) state = 'hit';
       else if (!found.length ? /\b(second|another|again|next) (attack|swing|shot)\b|\bagain$|\bi(?:'ll|'m gonna)? (then )?(shoot|attack|swing|stab|cast)\b/.test(line) : /\b(attack|swing|shoot|shot|cast|stab|on|at)\b/.test(line)) state = 'rolled';
+      if (state === 'rolled') rolls = true;
     });
     return hits;
   }

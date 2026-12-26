@@ -14,7 +14,7 @@
   section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
   button { font: inherit; color: var(--text); background: #33291f; border: 1px solid #58493a; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
   button:hover { border-color: var(--gold); }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   button.main { background: var(--gold); border-color: var(--gold); color: #1d150b; font-weight: 650; }
   button:disabled { opacity: .45; cursor: default; }
   #notice { grid-column: 1 / -1; font-size: 18px; }
@@ -41,6 +41,8 @@
   #all { margin: 0; } #everything { white-space: pre-wrap; font: inherit; max-height: 320px; overflow: auto; }
   details { margin-top: 14px; } summary { cursor: pointer; color: var(--soft); }
   label { display: block; margin-top: 10px; color: var(--soft); font-size: 15px; }
+  select { font: inherit; color: var(--text); background: #33291f; border: 1px solid #58493a; border-radius: 8px; padding: 9px 10px; max-width: 290px; }
+  .keys { grid-column: 1 / -1; margin: 0; color: var(--soft); font-size: 15px; } kbd { font: inherit; border: 1px solid #58493a; border-radius: 5px; padding: 1px 7px; color: var(--text); }
   input { width: 100%; font: inherit; color: var(--text); background: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   .side, .wide { display: grid; gap: 20px; align-content: start; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
@@ -49,6 +51,7 @@
   <header>
     <h1>Voice damage test</h1>
     <div id="level" aria-hidden="true"><i></i></div>
+    <select id="mic" aria-label="Microphone"><option value="">This computer's usual microphone</option></select>
     <button id="listen" class="main" disabled>Start listening</button>
     <button id="save" disabled>Save this test</button>
   </header>
@@ -72,6 +75,7 @@
     <section><details id="all"><summary>Everything it heard</summary><pre id="everything"></pre></details><div class="row"><button id="copy">Copy everything it heard</button></div></section>
     <section><h2>Dealt</h2><ul id="log"></ul></section>
   </div>
+  <p class="keys"><kbd>Enter</kbd> deal the first guess &nbsp; <kbd>Esc</kbd> no &nbsp; <kbd>N</kbd> next turn &nbsp;&nbsp; Version @VERSION@</p>
 </main>
 <script src="table-talk.js"></script>
 <script src="page.js"></script>
