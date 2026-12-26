@@ -1,4 +1,4 @@
-// Turns what was said during one player's turn into the hits they dealt.
+// Turns what was said during one turn into the hits that creature dealt.
 // The whole turn is read again whenever more words arrive, so a later "wait, 9" simply changes the answer.
 const tableTalk = (() => {
   const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
@@ -70,13 +70,17 @@ const tableTalk = (() => {
       const same = enemies.filter(e => e.name.endsWith(' ' + ws[n]));
       if (same.length === 1) return same;
     }
+    // "Kharax and Eggwig" is both of them. "The goblin" is one we can't tell yet.
+    best.all = best.length > 1 && score > 3 && !ws.includes('or');
     return best;
   }
 
-  function read(text, enemies, party = [], settled = false, actor = '') {
+  // foes: who this creature normally hits, as [{ name }]. friends: the names on its own side.
+  // enemyTurn: the DM speaks for the attacker, so "you take 5" is a hit and not talk about something else.
+  function read(text, foes, friends = [], { settled = false, actor = '', enemyTurn = false } = {}) {
     const clauses = text.match(/[^.,?!;]+[.,?!;]*/g) || [];
-    const heroes = party.map(p => p.toLowerCase());
-    const others = party.filter(p => p !== actor).map(name => ({ name, hero: true }));
+    const heroes = friends.map(p => p.toLowerCase());
+    const others = enemyTurn ? [] : friends.filter(p => p !== actor).map(name => ({ name, hero: true }));
     const hits = [];
     let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false;
     clauses.forEach((clause, index) => {
@@ -86,19 +90,20 @@ const tableTalk = (() => {
       const question = /\?/.test(clause) || /^(does|do|did|is|are|can|how|what|who|will|would)\b/.test(line);
 
       const strong = /\b(attack\w*|hit|hitting|shoot\w*|swing\w*|stab\w*|go|goes|going|cast\w*|charge\w*|finish\w*|target\w*|shot|at|on|use|over to|up to|after)\b/.test(line);
-      let found = mentioned(ws, enemies);
+      let found = mentioned(ws, foes);
       // A player is only a target when someone says they attack them.
       const blow = ws.findIndex(w => /^(attack\w*|hit|hits|hitting|shoot\w*|stab\w*|strik\w*|punch\w*|target\w*|smack\w*)$/.test(w));
       if (!found.length && blow >= 0) found = mentioned(ws.slice(blow + 1), others);
       if (/\b(both|all the|each|everyone|every)\b/.test(line)) area = true;
-      if (found.length && (strong || !firm)) {
+      const takes = enemyTurn && /\b(take|takes|damage)\b/.test(line);
+      if (found.length && (strong || !firm || takes)) {
         target = found; firm = strong;
-        if (strong && found.length === 1 && !/\bboth\b/.test(line)) area = false;
+        if ((strong || takes) && found.length === 1 && !/\bboth\b/.test(line)) area = false;
       }
 
       // Harm to a player, healing, and talk about other times are not hits on an enemy.
-      const other = /\b(you|he|she|they|we|i|i'm) (take|takes|took|taking)\b|\b(to|on) (you|me)\b|\bheal\w*|\bback\b.*\bhp\b|hit points?|\bhp\b|\b(would|would've|could|last time|if)\b|\b(feet|foot|dc|ac|left)\b/.test(line)
-        || heroes.some(h => new RegExp(`\\b${h}\\b.*\\b(take|takes|gets)\\b`).test(line));
+      const other = (enemyTurn ? /\b(we|i|i'm|i'll) (take|took|taking|only take)\b/ : /\b(you|he|she|they|we|i|i'm) (take|takes|took|taking)\b|\b(to|on) (you|me)\b/).test(line) || /\bheal\w*|\bback\b.*\bhp\b|hit points?|\bhp\b|\b(would|would've|could|last time|if)\b|\b(feet|foot|dc|ac|left)\b/.test(line)
+        || !enemyTurn && heroes.some(h => new RegExp(`\\b${h}\\b.*\\b(take|takes|gets)\\b`).test(line));
 
       const damage = [];
       if (!other) ws.forEach((w, i) => {
@@ -109,9 +114,9 @@ const tableTalk = (() => {
         while (/^(points?|of|more|extra)$/.test(ws[j])) j++;
         const type = TYPES.find(t => ws[j] === t || (typeof ws[j] === 'string' && (t.length > 5 ? near(ws[j], t) : ws[j] === t + 'd')));
         const muffled = typeof ws[j] === 'string' && /^damages?$/.test(ws[j + 1]) && !FILLER.has(ws[j]);
-        if (type || (!guess && (muffled || /^damages?$/.test(ws[j])))) damage.push({ amount: w, type: type || null, at: i, guess });
+        if (type || (enemyTurn && /^takes?$/.test(ws[i - 1]) && j === ws.length) || (!guess && (muffled || /^damages?$/.test(ws[j])))) damage.push({ amount: w, type: type || null, at: i, guess });
       });
-      const named = enemies.flatMap(e => e.name.toLowerCase().match(/[a-z']+/g));
+      const named = [...foes.map(f => f.name), ...friends].flatMap(n => n.toLowerCase().match(/[a-z']+/g));
       const numbers = ws.filter((w, i) => typeof w === 'number' && !(typeof ws[i - 1] === 'string' && named.some(n => near(ws[i - 1], n))));
       const bare = !other && numbers.length === 1 && ws.every(w => typeof w === 'number' || FILLER.has(w));
       const marked = correcting || ws.some(w => MARK.test(w));
@@ -124,7 +129,9 @@ const tableTalk = (() => {
         for (const d of damage) {
           const part = { amount: d.amount, type: d.type };
           const joined = d.at > 0 && /^(plus|and|another)$/.test(ws[d.at - 1]);
-          if (state === 'done' && last && !fix && last.parts.some(p => p.amount === d.amount && (!d.type || !p.type || p.type === d.type))) continue;
+          // The same number again is an echo, unless it comes with a new attack or a new target.
+          const again = found.length && (blow >= 0 || found.some(f => !last?.targets.includes(f)));
+          if (state === 'done' && last && !fix && !again && last.parts.some(p => p.amount === d.amount && (!d.type || !p.type || p.type === d.type))) continue;
           if (state === 'done' && last && fix) last.parts = [{ amount: d.amount, type: d.type || last.parts[0].type }];
           else if (state === 'done' && last && joined && d.type && last.parts.every(p => p.type !== d.type)) last.parts.push(part);
           else { last = { parts: [part], targets: target, sure: state === 'hit' && target.length === 1 && !d.guess }; hits.push(last); }
@@ -137,8 +144,8 @@ const tableTalk = (() => {
         last = { parts: [{ amount: numbers[0], type: null }], targets: target, sure: false }; hits.push(last); state = 'done'; return;
       }
 
-      const rolled = numbers.length && (/\bto (hit|head)\b/.test(line) || /\ba? ?\d+ hit$/.test(line) || (question && /\bhit\b/.test(line)) || /\bnatural|dirty\b/.test(line) || (bare && (question || state !== 'hit')));
-      if (/\b(miss|misses|missed|nope)\b|(not|doesn't|don't|won't) (quite )?hit|natural 1$/.test(line)) state = 'miss';
+      const rolled = /^does (a |an )?\w+ hit$/.test(line) || numbers.length && (/\bto (hit|head)\b/.test(line) || /\ba? ?\d+ hit$/.test(line) || (question && /\bhit\b/.test(line)) || /\bnatural|dirty\b/.test(line) || (bare && (question || state !== 'hit')));
+      if ((state === 'rolled' && /^no\b/.test(line)) || /\b(miss|misses|missed|nope)\b|(not|doesn't|don't|won't) (quite )?hit|natural 1$/.test(line)) state = 'miss';
       else if (rolled && !other) state = 'rolled';
       else if (/\bhits?\b/.test(line) && !/\bhit points?|to hit\b/.test(line) && !question && !strongAttack(line) && !(found.length && /\band hit\b|\bhitting\b/.test(line))) state = 'hit';
       else if (/\broll (your |the |for )?damage\b|\bfails?\b/.test(line)) state = 'hit';

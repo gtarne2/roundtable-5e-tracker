@@ -44,18 +44,18 @@ function said(turn) {
   }
   return { text, last };
 }
+const names = list => list.map(t => t.name).join(' and ');
 const sum = hit => hit.parts.reduce((n, p) => n + p.amount, 0);
 const words = hit => hit.parts.map(p => p.amount + (p.type ? ' ' + p.type : '')).join(' and ');
 
 function guesses() {
   const out = [];
   turns.slice(-3).forEach(turn => {
-    if (!turn.who.hero) return;
     const { text, last } = said(turn);
     const settled = view && last !== null && view.heard - last > 1.1;
-    const enemies = rows.filter(r => !r.hero);
-    const hits = tableTalk.read(text, enemies, fight.party, settled, turn.who.name)
-      .map(h => ({ ...h, targets: h.targets.map(t => rows.find(r => r.name === t.name) || t) }));
+    const enemyTurn = !turn.who.hero;
+    const hits = tableTalk.read(text, rows.filter(r => !r.hero === !enemyTurn), enemyTurn ? fight.enemies : fight.party, { settled, actor: turn.who.name, enemyTurn })
+      .map(h => ({ ...h, all: h.targets.all, targets: h.targets.map(t => rows.find(r => r.name === t.name) || t) }));
     // Pair what the DM already answered with the hits still heard; a changed amount is a correction.
     const open = [...hits], answered = [];
     for (const choice of turn.choices) {
@@ -66,22 +66,22 @@ function guesses() {
       const order = hits.indexOf(hit);
       const was = answered.find(c => c.order === order && c.dealt);
       const key = order + ':' + words(hit);
-      if (!turn.seen.has(key)) turn.shown.push(`${words(hit)} to ${hit.targets.map(t => t.name).join(' or ') || '(which one?)'}`);
+      if (!turn.seen.has(key)) turn.shown.push(`${words(hit)} to ${hit.targets.map(t => t.name).join(hit.all ? ' and ' : ' or ') || '(which one?)'}`);
       if (!turn.seen.has(key)) turn.seen.set(key, last === null ? 0 : Math.max(0, view.arrived - view.clockAt - last));
       out.push({ turn, hit, order, was, key, delay: turn.seen.get(key) });
     }
   });
   return out;
 }
-function deal(guess, enemy) {
+function deal(guess, targets) {
   const amount = sum(guess.hit);
   if (guess.was) {
-    guess.was.entry.enemy.hp += guess.was.amount;
+    guess.was.entry.targets.forEach(t => { t.hp += guess.was.amount; });
     log = log.filter(e => e !== guess.was.entry);
     guess.turn.choices = guess.turn.choices.filter(c => c !== guess.was);
   }
-  enemy.hp -= amount;
-  const entry = { by: guess.turn.who.name, text: `${words(guess.hit)} to ${enemy.name}`, enemy, amount, delay: guess.delay };
+  targets.forEach(t => { t.hp -= amount; });
+  const entry = { by: guess.turn.who.name, text: `${words(guess.hit)} to ${names(targets)}`, targets, amount, delay: guess.delay };
   log.unshift(entry);
   guess.turn.choices.push({ order: guess.order, amount, dealt: true, entry });
   draw();
@@ -94,7 +94,7 @@ function draw() {
     el('b', { textContent: r.name }), el('span', { className: 'hp', textContent: r.hero && r.hp === HP ? 'player' : `${Math.max(0, r.hp)} / ${HP} HP` }))));
   $('log').replaceChildren(...log.map(e => el('li', {}, el('span', { textContent: `${e.by}: ${e.text}` }),
     el('span', { className: 'empty', textContent: `${e.delay.toFixed(1)} s` }),
-    el('button', { textContent: 'Undo', onclick: () => { e.enemy.hp += e.amount; log = log.filter(x => x !== e); draw(); } }))));
+    el('button', { textContent: 'Undo', onclick: () => { e.targets.forEach(t => { t.hp += e.amount; }); log = log.filter(x => x !== e); draw(); } }))));
   if (!log.length) $('log').append(el('li', { className: 'empty', textContent: 'Nothing yet.' }));
   hear(true);
 }
@@ -110,22 +110,22 @@ function hear(force) {
   // A guess that changed under the pointer waits a moment before it can be pressed.
   const press = act => () => { if (performance.now() - touched > 250) act(); };
   $('guesses').replaceChildren(...list.map(g => {
-    const alive = rows.filter(r => !r.hero && r.hp > 0), one = g.hit.targets.length === 1 ? g.hit.targets[0] : null;
+    const side = g.turn.who.hero, alive = rows.filter(r => !r.hero === side && r.hp > 0), one = g.hit.targets.length === 1 || g.hit.all ? g.hit.targets : null;
     const choices = one ? [] : (g.hit.targets.length ? g.hit.targets.filter(t => t.hp > 0) : alive);
-    const say = one ? `${g.was ? 'Make that ' : ''}${words(g.hit)} to ${one.name}?` : `${words(g.hit)} to who?`;
+    const say = one ? `${g.was ? 'Make that ' : ''}${words(g.hit)}${one.length > 1 ? ' each' : ''} to ${names(one)}?` : `${words(g.hit)} to who?`;
     const row = el('div', { className: 'row' });
     if (one) row.append(el('button', { className: 'main', textContent: g.was ? 'Change it' : 'Deal it', onclick: press(() => deal(g, one)) }));
-    for (const c of choices) row.append(el('button', { textContent: c.name, onclick: press(() => deal(g, c)) }));
+    for (const c of choices) row.append(el('button', { textContent: c.name, onclick: press(() => deal(g, [c])) }));
     if (!one) {
-      const more = el('button', { textContent: 'A player…' });
-      more.onclick = press(() => more.replaceWith(...rows.filter(r => r.hero && r !== g.turn.who).map(r => el('button', { textContent: r.name, onclick: () => deal(g, r) }))));
+      const more = el('button', { textContent: 'Someone else…' });
+      more.onclick = press(() => more.replaceWith(...rows.filter(r => !r.hero !== side && r !== g.turn.who).map(r => el('button', { textContent: r.name, onclick: () => deal(g, [r]) }))));
       row.append(more);
     }
     row.append(el('button', { textContent: 'No', onclick: press(() => dismiss(g)) }));
     return el('div', { className: 'guess' }, el('p', { textContent: say }), row,
       el('p', { className: 'delay', textContent: `${g.turn.who.name}'s turn. Shown ${g.delay.toFixed(1)} seconds after it was said.` }));
   }));
-  if (!list.length) $('guesses').append(el('p', { className: 'empty', textContent: turn.who.hero ? `It's ${turn.who.name}'s turn. Say who you attack, then the roll and the damage.` : `It's ${turn.who.name}'s turn. Damage to players is ignored, so press Next turn when you're ready.` }));
+  if (!list.length) $('guesses').append(el('p', { className: 'empty', textContent: turn.who.hero ? `It's ${turn.who.name}'s turn. Say who you attack, then the roll and the damage.` : `It's ${turn.who.name}'s turn. Say who it attacks, then the damage, like "8 to Eggwig" or "you take 8".` }));
 }
 
 // Turns with nothing said are left out.
