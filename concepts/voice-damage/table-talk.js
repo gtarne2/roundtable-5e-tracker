@@ -35,6 +35,15 @@ const tableTalk = (() => {
   }
   const near = (a, b) => a === b || (b.length > 3 && a[0] === b[0] && distance(a, b) <= (b.length > 7 ? 2 : 1));
 
+  // How a name sounds, so "Brengar" and "Bringer" find Brynngar and "Carax" finds Kharax.
+  const sound = w => w.replace(/'/g, '').replace(/ph/g, 'f').replace(/([kgct])h/g, '$1').replace(/ck|c|q/g, 'k').replace(/x/g, 'ks')
+    .replace(/[aeiouy]+/g, 'a').replace(/(.)\1+/g, '$1');
+  function alike(a, b) {
+    if (near(a, b)) return true;
+    const x = sound(a), y = sound(b);
+    return b.length > 4 && x[0] === y[0] && (x === y || (y.length > 5 && Math.abs(x.length - y.length) < 2 && distance(x, y) < 2));
+  }
+
   // Every enemy a clause could mean: "goblin 2" is one, "the goblin" is all of them.
   function mentioned(ws, enemies) {
     let best = [], score = 0;
@@ -46,7 +55,7 @@ const tableTalk = (() => {
       for (let i = 0; i < ws.length; i++) {
         for (let n = 1; n <= parts.length + 1 && i + n <= ws.length; n++) {
           const said = ws.slice(i, i + n);
-          if (said.some(w => typeof w === 'number') || !near(said.join(''), base)) continue;
+          if (said.some(w => typeof w === 'number') || !alike(said.join(''), base)) continue;
           let after = ws[i + n];
           if ((after === 'to' || after === 'too') && i + n + 1 === ws.length) after = 2;
           s = Math.max(s, number === null ? 4 : after === number ? 5 : typeof after === 'number' && enemies.some(e => e.name.endsWith(' ' + after)) ? 0 : 2);
@@ -64,9 +73,10 @@ const tableTalk = (() => {
     return best;
   }
 
-  function read(text, enemies, party = [], settled = false) {
+  function read(text, enemies, party = [], settled = false, actor = '') {
     const clauses = text.match(/[^.,?!;]+[.,?!;]*/g) || [];
     const heroes = party.map(p => p.toLowerCase());
+    const others = party.filter(p => p !== actor).map(name => ({ name, hero: true }));
     const hits = [];
     let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false;
     clauses.forEach((clause, index) => {
@@ -76,7 +86,10 @@ const tableTalk = (() => {
       const question = /\?/.test(clause) || /^(does|do|did|is|are|can|how|what|who|will|would)\b/.test(line);
 
       const strong = /\b(attack\w*|hit|hitting|shoot\w*|swing\w*|stab\w*|go|goes|going|cast\w*|charge\w*|finish\w*|target\w*|shot|at|on|use|over to|up to|after)\b/.test(line);
-      const found = mentioned(ws, enemies);
+      let found = mentioned(ws, enemies);
+      // A player is only a target when someone says they attack them.
+      const blow = ws.findIndex(w => /^(attack\w*|hit|hits|hitting|shoot\w*|stab\w*|strik\w*|punch\w*|target\w*|smack\w*)$/.test(w));
+      if (!found.length && blow >= 0) found = mentioned(ws.slice(blow + 1), others);
       if (/\b(both|all the|each|everyone|every)\b/.test(line)) area = true;
       if (found.length && (strong || !firm)) {
         target = found; firm = strong;
@@ -134,7 +147,7 @@ const tableTalk = (() => {
     });
     return hits;
   }
-  const strongAttack = line => /\b(i|i'll|i'm|gonna|to|then) (\w+ )?hit\b|\bhit (it|him|her|them)\b/.test(line);
+  const strongAttack = line => /\b(i|i'll|i'm|gonna|to|then|wants to|tries to) (\w+ )?hit\b|\bhit (it|him|her|them)\b/.test(line);
   return { read, words, mentioned };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;

@@ -6,15 +6,19 @@ const HP = 40;
 let fight = JSON.parse(localStorage.getItem('voice-fight') || 'null') || { party: ['Eggwig', 'Kharax'], enemies: ['Goblin 1', 'Goblin 2', 'Goblin 3', 'Bugbear'] };
 let rows = [], now = 0, turns = [], log = [], view = null, listening = false, drawn = '', touched = 0;
 
+// Everything heard since the page opened, turn by turn. Reset the fight doesn't clear it.
+const heardTurns = [];
+
 // ---- The fight ----
 function start() {
   const { party, enemies } = fight;
   rows = [];
   for (let i = 0; i < Math.max(party.length, enemies.length); i++) {
-    if (party[i]) rows.push({ name: party[i], hero: true });
+    if (party[i]) rows.push({ name: party[i], hero: true, hp: HP });
     if (enemies[i]) rows.push({ name: enemies[i], hp: HP });
   }
   now = 0; log = []; turns = [];
+  if (heardTurns.length) heardTurns.push(null);
   begin();
   $('party').value = party.join(', ');
   $('enemies').value = enemies.join(', ');
@@ -22,10 +26,10 @@ function start() {
   draw();
 }
 // Words belong to a turn by when they were said, so pressing Next turn early loses nothing.
-function begin() { turns.push({ who: rows[now], from: view ? view.clock : 0, to: Infinity, choices: [], seen: new Map() }); }
+function begin() { turns.push({ who: rows[now], from: view ? view.clock : 0, to: Infinity, choices: [], seen: new Map(), shown: [], text: '' }); heardTurns.push(turns.at(-1)); }
 function next() {
   turns.at(-1).to = view ? view.clock : 0;
-  do now = (now + 1) % rows.length; while (!rows[now].hero && rows[now].hp <= 0);
+  do now = (now + 1) % rows.length; while (rows[now].hp <= 0 && rows.some(r => r.hp > 0));
   begin(); draw();
 }
 
@@ -50,7 +54,8 @@ function guesses() {
     const { text, last } = said(turn);
     const settled = view && last !== null && view.heard - last > 1.1;
     const enemies = rows.filter(r => !r.hero);
-    const hits = tableTalk.read(text, enemies, fight.party, settled);
+    const hits = tableTalk.read(text, enemies, fight.party, settled, turn.who.name)
+      .map(h => ({ ...h, targets: h.targets.map(t => rows.find(r => r.name === t.name) || t) }));
     // Pair what the DM already answered with the hits still heard; a changed amount is a correction.
     const open = [...hits], answered = [];
     for (const choice of turn.choices) {
@@ -61,6 +66,7 @@ function guesses() {
       const order = hits.indexOf(hit);
       const was = answered.find(c => c.order === order && c.dealt);
       const key = order + ':' + words(hit);
+      if (!turn.seen.has(key)) turn.shown.push(`${words(hit)} to ${hit.targets.map(t => t.name).join(' or ') || '(which one?)'}`);
       if (!turn.seen.has(key)) turn.seen.set(key, last === null ? 0 : Math.max(0, view.arrived - view.clockAt - last));
       out.push({ turn, hit, order, was, key, delay: turn.seen.get(key) });
     }
@@ -84,8 +90,8 @@ function dismiss(guess) { guess.turn.choices.push({ order: guess.order, amount: 
 
 // ---- Drawing ----
 function draw() {
-  $('turns').replaceChildren(...rows.map((r, i) => el('li', { className: (i === now ? 'now ' : '') + (!r.hero && r.hp <= 0 ? 'down' : '') },
-    el('b', { textContent: r.name }), el('span', { className: 'hp', textContent: r.hero ? 'player' : `${Math.max(0, r.hp)} / ${HP} HP` }))));
+  $('turns').replaceChildren(...rows.map((r, i) => el('li', { className: (i === now ? 'now ' : '') + (r.hp <= 0 ? 'down' : '') },
+    el('b', { textContent: r.name }), el('span', { className: 'hp', textContent: r.hero && r.hp === HP ? 'player' : `${Math.max(0, r.hp)} / ${HP} HP` }))));
   $('log').replaceChildren(...log.map(e => el('li', {}, el('span', { textContent: `${e.by}: ${e.text}` }),
     el('span', { className: 'empty', textContent: `${e.delay.toFixed(1)} s` }),
     el('button', { textContent: 'Undo', onclick: () => { e.enemy.hp += e.amount; log = log.filter(x => x !== e); draw(); } }))));
@@ -95,6 +101,8 @@ function draw() {
 function hear(force) {
   const turn = turns.at(-1), { text } = said(turn);
   $('heard').replaceChildren(text || el('span', { className: 'empty', textContent: listening ? 'Listening…' : 'Press Start listening, then talk the way you do at the table.' }));
+  for (const t of turns.slice(-3)) t.text = said(t).text;
+  if ($('all').open) $('everything').textContent = transcript();
   const list = guesses();
   const shape = JSON.stringify(list.map(g => [g.key, g.turn.who.name, g.hit.targets.map(t => t.name), !!g.was]));
   if (!force && shape === drawn) return;
@@ -104,15 +112,26 @@ function hear(force) {
   $('guesses').replaceChildren(...list.map(g => {
     const alive = rows.filter(r => !r.hero && r.hp > 0), one = g.hit.targets.length === 1 ? g.hit.targets[0] : null;
     const choices = one ? [] : (g.hit.targets.length ? g.hit.targets.filter(t => t.hp > 0) : alive);
-    const say = one ? `${g.was ? 'Make that ' : ''}${words(g.hit)} to ${one.name}?` : `${words(g.hit)} to which enemy?`;
+    const say = one ? `${g.was ? 'Make that ' : ''}${words(g.hit)} to ${one.name}?` : `${words(g.hit)} to who?`;
     const row = el('div', { className: 'row' });
     if (one) row.append(el('button', { className: 'main', textContent: g.was ? 'Change it' : 'Deal it', onclick: press(() => deal(g, one)) }));
     for (const c of choices) row.append(el('button', { textContent: c.name, onclick: press(() => deal(g, c)) }));
+    if (!one) {
+      const more = el('button', { textContent: 'A player…' });
+      more.onclick = press(() => more.replaceWith(...rows.filter(r => r.hero && r !== g.turn.who).map(r => el('button', { textContent: r.name, onclick: () => deal(g, r) }))));
+      row.append(more);
+    }
     row.append(el('button', { textContent: 'No', onclick: press(() => dismiss(g)) }));
     return el('div', { className: 'guess' }, el('p', { textContent: say }), row,
       el('p', { className: 'delay', textContent: `${g.turn.who.name}'s turn. Shown ${g.delay.toFixed(1)} seconds after it was said.` }));
   }));
   if (!list.length) $('guesses').append(el('p', { className: 'empty', textContent: turn.who.hero ? `It's ${turn.who.name}'s turn. Say who you attack, then the roll and the damage.` : `It's ${turn.who.name}'s turn. Damage to players is ignored, so press Next turn when you're ready.` }));
+}
+
+// Turns with nothing said are left out.
+function transcript() {
+  return heardTurns.map(t => !t ? '--- fight reset ---' : !t.text ? '' :
+    `${t.who.name}'s turn: ${t.text}\n    guessed: ${t.shown.join(' | ') || 'nothing'}`).filter(Boolean).join('\n') || 'Nothing yet.';
 }
 
 // ---- Microphone ----
@@ -176,7 +195,9 @@ $('next').onclick = next;
 $('reset').onclick = start;
 $('listen').onclick = listen;
 $('use').onclick = () => { const party = list($('party').value), enemies = list($('enemies').value); if (!party.length || !enemies.length) return; fight = { party, enemies }; localStorage.setItem('voice-fight', JSON.stringify(fight)); start(); };
-$('save').onclick = async () => { const r = await post('/save', { fight, turns: turns.map(t => ({ who: t.who.name, from: t.from, to: t.to === Infinity ? null : t.to })), dealt: log.map(e => ({ by: e.by, text: e.text, delay: e.delay })) }).catch(() => ({})); notice(r.saved ? 'Saved as ' + r.saved : 'Not saved.'); };
+$('save').onclick = async () => { const r = await post('/save', { fight, transcript: transcript(), turns: heardTurns.filter(Boolean).map(t => ({ who: t.who.name, from: t.from, to: t.to === Infinity ? null : t.to })), dealt: log.map(e => ({ by: e.by, text: e.text, delay: e.delay })) }).catch(() => ({})); notice(r.saved ? 'Saved as ' + r.saved : 'Not saved.'); };
 post('/restart').catch(() => {});
+$('all').ontoggle = () => { $('everything').textContent = transcript(); };
+$('copy').onclick = async () => { await navigator.clipboard.writeText(transcript()); notice('Copied. Paste it into the chat with Claude.'); };
 start();
 prepare();

@@ -38,6 +38,7 @@
   #log button { padding: 3px 10px; }
   #level { width: 110px; height: 10px; border-radius: 5px; background: #33291f; overflow: hidden; }
   #level i { display: block; height: 100%; width: 0; background: var(--green); }
+  #all { margin: 0; } #everything { white-space: pre-wrap; font: inherit; max-height: 320px; overflow: auto; }
   details { margin-top: 14px; } summary { cursor: pointer; color: var(--soft); }
   label { display: block; margin-top: 10px; color: var(--soft); font-size: 15px; }
   input { width: 100%; font: inherit; color: var(--text); background: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
@@ -68,6 +69,7 @@
   <div class="wide">
     <section><h2>Guesses for the DM</h2><div id="guesses" aria-live="polite"></div></section>
     <section><h2>What it heard this turn</h2><div id="heard"></div></section>
+    <section><details id="all"><summary>Everything it heard</summary><pre id="everything"></pre></details><div class="row"><button id="copy">Copy everything it heard</button></div></section>
     <section><h2>Dealt</h2><ul id="log"></ul></section>
   </div>
 </main>

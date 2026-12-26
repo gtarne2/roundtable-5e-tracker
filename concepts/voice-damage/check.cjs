@@ -37,6 +37,7 @@ const [, , wav, fightsFile, name, shots] = process.argv;
   while ((Date.now() - began) / 1000 < fight.len + 1) { await answer(); await page.waitForTimeout(150); }
   console.log('said:', want.join(' / '));
   console.log('dealt:', (await page.locator('#log li').allTextContents()).reverse().join(' / '));
+  await page.click('#all summary'); console.log(await page.locator('#everything').textContent());
   await page.click('#save'); await page.waitForFunction(() => /Saved/.test(document.querySelector('#notice').textContent));
   if (shots) await page.screenshot({ path: `${shots}/end.png` });
   await browser.close();
