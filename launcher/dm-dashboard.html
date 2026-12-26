@@ -5,7 +5,7 @@
     <span class="dm-brand-mark"><svg class="icon" aria-hidden="true"><use href="#gi-dice-twenty-faces-twenty"/></svg></span>
     <div><p class="product-name">Roundtable: 5e Tracker</p><h1>DM dashboard</h1></div>
   </div>
-  <div class="dm-topbar-tools"><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
+  <div class="dm-topbar-tools"><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
 <section id="dm-practice" class="dm-practice" aria-label="Practice fight" hidden>
   <p aria-live="polite"><strong id="dm-practice-who"></strong> <q id="dm-practice-line"></q> <span id="dm-practice-how"></span></p>
@@ -33,6 +33,7 @@
     <dl class="shortcut-list">
       <dt><kbd>N</kbd></dt><dd>Next turn</dd>
       <dt><kbd>D</kbd></dt><dd>Jump to the damage box of the selected creature</dd>
+      <dt><kbd>Y</kbd></dt><dd>Deal the first damage heard while listening</dd>
       <dt><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>Search the rules, spells and monsters</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>In the rules search: move through the results</dd>
       <dt><kbd>Enter</kbd></dt><dd>In the rules search: open the first result</dd>
@@ -42,6 +43,33 @@
     <p class="dm-settings-note">Shortcuts don't fire while you type in a box or while a pop-up is open.</p>
     <div class="dm-controls dm-dialog-actions"><button class="dm-primary">Close</button></div>
   </form>
+</dialog>
+<dialog id="dm-voice" aria-labelledby="dm-voice-title">
+  <div class="dm-library-body dm-voice-body">
+    <h2 id="dm-voice-title">Listen to the table</h2>
+    <p>Play the way you do now: “I attack Goblin 2.” “Does a 17 hit?” “It hits.” “8 damage.” The damage shows above the turn order, and you press it to deal it. Nothing said leaves this computer.</p>
+    <section id="dm-voice-setup" hidden>
+      <p id="dm-voice-setup-note"></p>
+      <progress id="dm-voice-progress" max="1" aria-label="Download" hidden></progress>
+      <button type="button" id="dm-voice-fetch" class="dm-primary">Download it</button>
+    </section>
+    <section id="dm-voice-ready" hidden>
+      <label class="dm-voice-device">Microphone <select id="dm-voice-device"></select></label>
+      <meter id="dm-voice-level" min="0" max="1" aria-label="Microphone level"></meter>
+      <h3>Voices</h3>
+      <p class="dm-waiting-hint">Optional, and best with side conversations. Once it knows your voice and a player's, only the two of you count on that player's turn.</p>
+      <ul id="dm-voice-people" class="dm-voice-people"></ul>
+      <div id="dm-voice-teach" class="dm-voice-teach" hidden>
+        <p id="dm-voice-teach-note"></p>
+        <blockquote id="dm-voice-teach-line"></blockquote>
+        <progress id="dm-voice-teach-bar" max="1" value="0" aria-label="Recorded"></progress>
+        <button type="button" id="dm-voice-teach-cancel">Cancel</button>
+      </div>
+      <p id="dm-voice-said" class="dm-voice-said"></p>
+    </section>
+    <p id="dm-voice-problem" class="dm-status" role="alert"></p>
+    <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-voice-toggle" class="dm-primary">Start listening</button><button type="button" id="dm-voice-close">Close</button></div>
+  </div>
 </dialog>
 <dialog id="dm-settings" aria-labelledby="dm-settings-title">
   <form method="dialog" class="dm-library-body">
@@ -103,6 +131,8 @@
         <label><input type="checkbox" data-dm-setting="openMore"> Keep "More options" sections open</label>
         <label><input type="checkbox" data-dm-setting="recapPopup"> Open the recap when a fight ends</label>
         <p class="dm-waiting-hint">When off, Show recap waits below the turn order.</p>
+        <label><input type="checkbox" data-dm-setting="listen"> Listen to the table</label>
+        <p class="dm-waiting-hint">Hears who is attacked and the damage as people say it, and offers it above the turn order for you to press. It runs on this computer and is free. <button type="button" id="dm-voice-setup-open">Microphone and voices</button></p>
       </fieldset>
       <fieldset class="dm-settings-group">
         <legend>Text size</legend>
@@ -231,6 +261,7 @@
         <ul id="dm-reroll-list"></ul>
         <div class="dm-controls"><button type="button" id="dm-reroll-monsters" class="dm-secondary">Roll for the monsters</button></div>
       </form>
+      <ul id="dm-heard" class="dm-heard" aria-label="Heard at the table" aria-live="polite" hidden></ul>
       <ul id="dm-reminders" class="dm-concentration" aria-label="Turn reminders" aria-live="polite" hidden></ul>
       <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>

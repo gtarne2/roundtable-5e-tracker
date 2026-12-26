@@ -433,6 +433,34 @@ fn the_fight_log_names_who_did_what_and_hides_unrevealed_enemies() {
     let _ = t.wren_member;
 }
 
+/// R240: an ability the DM's dashboard heard goes in the fight log with its targets, and comes out
+/// again. Neither moves the room's revision, so it never collides with the DM's next press.
+#[test]
+fn a_heard_ability_is_noted_and_dropped() {
+    let mut t = table();
+    let before = view(&t.service, t.room, HOST)["revision"].clone();
+    let id = Uuid::new_v4();
+    let note = json!({"kind":"note_ability","id":id,"by":t.lark,"name":"Web","to":[t.wolves[0]]});
+    assert!(try_edit(&mut t.service, t.room, PLAYER, note.clone()).is_err());
+    edit(&mut t.service, t.room, HOST, note);
+    let after = view(&t.service, t.room, HOST);
+    assert_eq!(after["revision"], before);
+    let entry = after["log"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(entry["spell"], "Web");
+    assert_eq!(entry["to"][0]["id"], t.wolves[0]);
+    let missing =
+        json!({"kind":"note_ability","id":Uuid::new_v4(),"by":Uuid::new_v4(),"name":"Web"});
+    assert!(try_edit(&mut t.service, t.room, HOST, missing).is_err());
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"drop_note","id":id}),
+    );
+    let log = view(&t.service, t.room, HOST)["log"].clone();
+    assert!(log.as_array().unwrap().iter().all(|e| e["kind"] != "spell"));
+}
+
 /// R95: damage or healing from an Owlbear token. Enemies change HP with turn credit; players
 /// get an offer, and the DM's damage is logged against whoever's turn it is.
 #[test]

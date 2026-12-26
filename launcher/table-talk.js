@@ -156,6 +156,75 @@ const tableTalk = (() => {
     return hits;
   }
   const strongAttack = line => /\b(i|i'll|i'm|gonna|to|then|wants to|tries to) (\w+ )?hit\b|\bhit (it|him|her|them)\b/.test(line);
-  return { read, words, mentioned };
+
+  // ---- Spells and abilities ----
+  const USE = /^(casts?|casting|uses?|using|activates?|activating|throws? up|drops?|pops?|popping)$/;
+  // Ordinary things people "use", and words that never begin an ability's name.
+  const PLAIN = new Set('my the a an his her their its your our that this it one some another'.split(' '));
+  const NOT_ABILITY = /^(actions?|bonus|reactions?|movement|turns?|dice|die|app|that|this|it|them|him|her|you|me|up|all|both|something|anything|everything|what|whatever|which|spells?|abilit(y|ies)|slots?|one|two|three|same|other|rest|remaining|door|phone|bathroom|map|mic|microphone|laptop|computer|bow|sword|axe|weapon|inspiration|advantage|disadvantage|\d+)$/;
+  // Where the name ends and the target or the chatter begins.
+  const AFTER = /^(on|at|to|centered|centred|centering|against|with|targeting|toward|towards|around|over|near|behind|between|for|from|and|then|or|so|as|because|if|when|but|please|which|who|now|again|instead|here|there|right|let's|i|i'm|i'll|he|she|they|he's|she's)$/;
+  const HESITATION = /^(uh|um|er|erm|like|actually|hmm)$/;
+
+  const share = (a, b) => 1 - distance(a, b) / Math.max(a.length, b.length, 1);
+  // How well what was said fits a name, from 0 to 1. Half of a name counts when it is spot on.
+  function fit(said, name) {
+    const parts = name.toLowerCase().replace(/[’]/g, "'").match(/[a-z']+|\d+/g) || [];
+    if (!parts.length) return 0;
+    const a = said.join(''), b = parts.join('');
+    const whole = Math.max(share(a, b), 0.97 * share(sound(a), sound(b)) * Math.min(1, b.length / 6));
+    const long = parts.filter(p => p.length > 4);
+    const heard = long.filter(p => said.some(w => alike(String(w), p)));
+    return Math.max(whole, long.length > 1 && heard.length ? 0.55 + 0.35 * heard.join('').length / long.join('').length : 0);
+  }
+
+  // What was cast or used in `text`. own: names on the creature's own sheet. rules: other names from
+  // the rules. creatures: everyone in the fight, as [{ name }].
+  // Gives [{ name, sure, by, targets }]. `sure` is false when the name was heard but isn't known.
+  function abilities(text, { own = [], rules = [], creatures = [], actor = '' } = {}) {
+    const found = [];
+    for (const sentence of text.match(/[^.?!;]+[.?!;]*/g) || []) {
+      const ws = words(sentence).map(String).filter(w => !HESITATION.test(w));
+      const line = ws.join(' ');
+      // "Can I cast Web?" and "I used it already" are talk about an ability, not using it.
+      if (/\?/.test(sentence) || /^(can|could|should|would|does|do|did|is|are|what|how|if|when|maybe|remember)\b|\b(don't|didn't|won't|can't|cannot|not|could|should|would|might|if|used to|instead of|want to know|thinking (of|about))\b/.test(line)) continue;
+      ws.forEach((verb, i) => {
+        if (!USE.test(verb)) return;
+        let at = i + 1;
+        while (PLAIN.has(ws[at])) at++;
+        const rest = [];
+        for (let j = at; j < ws.length && rest.length < 6 && !USE.test(ws[j]); j++) rest.push(ws[j]);
+        if (!rest.length) return;
+        const best = (names, floor) => {
+          let top = null;
+          for (const name of names) {
+            const size = name.split(/[\s/-]+/).length;
+            for (let n = Math.max(1, size - 1); n <= Math.min(rest.length, size + 1); n++) {
+              const score = fit(rest.slice(0, n), name);
+              if (score >= floor && (!top || score > top.score || (score === top.score && name.length > top.name.length))) top = { name, score, n };
+            }
+          }
+          return top;
+        };
+        const mine = best(own, 0.68), any = best(rules, 0.84);
+        const pick = mine && (!any || mine.score + 0.12 >= any.score) ? mine : any;
+        // The recognizer writes "on goblin 2", so the target is whatever creature comes after the name.
+        const end = rest.findIndex((w, n) => n > 0 && AFTER.test(w));
+        const raw = rest.slice(0, end < 0 ? rest.length : end);
+        if (!pick && (end === 0 || AFTER.test(rest[0]) || NOT_ABILITY.test(rest[0]) || raw.length > 4 || raw.some(w => creatures.some(c => alike(w, c.name.toLowerCase().replace(/[^a-z']/g, '')))))) return;
+        const tail = ws.slice(at + (pick ? pick.n : raw.length)).map(w => /^\d+$/.test(w) ? +w : w);
+        const before = ws.slice(Math.max(0, i - 6), i).map(w => /^\d+$/.test(w) ? +w : w);
+        const speaker = mentioned(before, creatures);
+        const targets = tail.some(w => typeof w === 'string' && /^(on|at|to|centered|centred|against|targeting|around|over|near|for|with|toward|towards)$/.test(w)) ? mentioned(tail, creatures) : [];
+        const name = pick ? pick.name : raw.map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+        const entry = { name, sure: !!pick, by: speaker.length === 1 ? speaker[0].name : actor, targets: targets.length === 1 || targets.all ? [...targets] : [] };
+        const same = found.find(f => f.name === name && f.by === entry.by);
+        if (!same) found.push(entry);
+        else if (!same.targets.length) same.targets = entry.targets;
+      });
+    }
+    return found;
+  }
+  return { read, words, mentioned, abilities };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;

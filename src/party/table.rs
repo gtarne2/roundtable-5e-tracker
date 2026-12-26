@@ -152,8 +152,13 @@ pub(super) enum LogEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<Named>,
     },
-    /// A player cast a spell during the fight.
-    Spell { by: Named, spell: String },
+    /// A player cast a spell during the fight, or the DM's dashboard heard an ability used (R240).
+    Spell {
+        by: Named,
+        spell: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to: Vec<Named>,
+    },
     /// A player answered a reaction call by reacting.
     Reaction { by: Named, note: String },
     /// R111: the DM picked what a lair does on its turn.
@@ -207,8 +212,12 @@ impl LogEntry {
             LogEvent::Down { who, by } => {
                 json!({"kind": "down", "who": named(who), "by": by.as_ref().map(named)})
             }
-            LogEvent::Spell { by, spell } => {
-                json!({"kind": "spell", "by": named(by), "spell": spell})
+            LogEvent::Spell { by, spell, to } => {
+                let mut cast = json!({"kind": "spell", "by": named(by), "spell": spell});
+                if !to.is_empty() {
+                    cast["to"] = to.iter().map(named).collect();
+                }
+                cast
             }
             LogEvent::Reaction { by, note } => {
                 json!({"kind": "reaction", "by": named(by), "note": note})

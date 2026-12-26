@@ -1185,6 +1185,58 @@ function setupDmInitiative(request, refresh) {
     box.append(amount, actions, typed, hint);
     return box;
   }
+  // R240: what the listener offers for a press. Damage goes the way the cards' own boxes send it.
+  const typedDamage = (row, parts) => parts.map(part => ({...part, taken: row.enemy ? monsterAssist.defense(row.enemy.template?.monster.stats.defenses, part.type || "", {magical:true, petrified:petrified(row)}).apply(part.amount) : part.amount}));
+  const voice = window.setupTableVoice?.({
+    // Notes only reach the fight log, so they never hold up the DM's own presses.
+    async note(edit) {
+      try { await send(room, edit); } catch { return false; }
+      await refresh();
+      return true;
+    },
+    names: row => {
+      const details = room?.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.details;
+      return [...(row.actions?.rules || []), ...(details ? [...details.spells, ...details.features, ...details.attacks] : [])].map(item => item.name).filter(Boolean);
+    },
+    rules: async () => (await request("rules/db")).entries.filter(entry => entry.kind === "spell" || entry.kind === "feature" && / feature/.test(entry.sub || "") && entry.name.length > 5 && !/^(spellcasting|expertise|defense)$/i.test(entry.name)).map(entry => entry.name),
+    // Gives what `takeBack` needs, or null when nothing was dealt.
+    async deal(id, parts) {
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return null;
+      const list = typedDamage(row, parts), raw = parts.reduce((sum, part) => sum + part.amount, 0), taken = list.reduce((sum, part) => sum + part.taken, 0);
+      if (!row.enemy) {
+        if (!await sendPlayerHp(row, raw, false)) return null;
+      } else if (row.enemy.hp == null) {
+        status.textContent = row.guest ? "Tell " + shownName(row) + ": " + raw + " damage." : shownName(row) + " has no HP yet. Type it and press Set HP.";
+        return row.guest ? {id, amount:0} : null;
+      } else {
+        const hp = await applyEnemyHp(row, -taken);
+        if (hp == null) return null;
+        tookDamage(id, list.filter(part => part.type && part.taken > 0).map(part => part.type), taken);
+        status.textContent = "Damaged " + shownName(row) + " by " + taken + (taken !== raw ? " (" + raw + " before its defenses)" : "") + ". HP " + hp + (row.enemy.max_hp == null ? "" : " / " + row.enemy.max_hp) + ".";
+      }
+      return {id, amount:row.enemy ? taken : raw, undo:room.combat.hp_undo?.id};
+    },
+    // The latest change is undone. An earlier one is healed back.
+    async takeBack({id, amount, undo}) {
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return false;
+      if (!amount) return true;
+      if (undo && room.combat.hp_undo?.id === undo) return Boolean(await change({kind:"undo_hp", id:undo}));
+      return row.enemy ? await applyEnemyHp(row, amount) != null : sendPlayerHp(row, amount, true);
+    }
+  });
+  async function sendPlayerHp(row, amount, healing) {
+    busy = true; controls();
+    try {
+      await request("row_hp", {room_id:room.room_id, row:row.id, healing, amount});
+      status.textContent = (healing ? "Healed " + shownName(row) + " by " + amount + "." : "Sent " + shownName(row) + " " + amount + " damage.") + " It's on their sheet.";
+      return true;
+    } catch (error) {
+      status.textContent = error.message;
+      return false;
+    } finally { await refresh(); busy = false; controls(); }
+  }
   // R173: Undo for the DM's latest HP change, whoever it reached and wherever it was made: a
   // card, the turn list, Damage several, an area spell, a monster's attack or the map.
   const undoHp = el("dm-hp-undo"), undoTurn = el("dm-turn-undo");
@@ -1635,7 +1687,7 @@ function setupDmInitiative(request, refresh) {
       const amount = [entry.amount,entry.temp ? "temporary HP" : entry.kind === "heal" ? "HP restored" : "damage"].join(" ");
       const what = {
         damage:[target,amount,entry.what], heal:[target,amount,entry.what], down:[entry.who?.name,"Down"],
-        spell:[entry.spell], reaction:["Reaction",entry.note], lair:["Lair",entry.action]
+        spell:[entry.spell, (entry.to?.map?.(one => one.name) || []).join(", ")], reaction:["Reaction",entry.note], lair:["Lair",entry.action]
       }[entry.kind] || [];
       return {round:entry.round,label:[source,...what].filter(Boolean).join(" · ")};
     });
@@ -3067,6 +3119,7 @@ function setupDmInitiative(request, refresh) {
 
   return async state => {
     room = state;
+    voice?.(room);
     renderRest();
     panel.hidden = !room?.combat || room.ended;
     if (!panel.hidden) { watchConcentration(); watchTurns(); }

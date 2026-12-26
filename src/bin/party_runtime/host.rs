@@ -254,6 +254,9 @@ fn dashboard(party_url: &str, refresh_url: &str, scenes: &str) -> String {
     let scripts = [
         sheet!("table-rules.js"),
         launcher!("dm-dashboard.js"),
+        launcher!("table-talk.js"),
+        launcher!("dm-microphone.js"),
+        launcher!("dm-voice.js"),
         launcher!("dm-initiative.js"),
         launcher!("dm-monsters.js"),
         launcher!("dm-monster-assist.js"),

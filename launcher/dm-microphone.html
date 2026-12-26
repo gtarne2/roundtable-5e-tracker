@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microphone · Roundtable: 5e Tracker</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 12px; padding: 20px; box-sizing: border-box; background: #1b1916; color: #ece5d8; font: 16px/1.45 system-ui, sans-serif; text-align: center; }
+  h1 { font-size: 19px; margin: 0; } p { margin: 0; color: #b9b0a0; }
+  #level { height: 6px; border-radius: 3px; background: #38342d; overflow: hidden; } #level i { display: block; height: 100%; width: 0; background: #d9b36c; }
+  button { font: inherit; padding: 8px 14px; }
+</style></head>
+<body><h1 id="title">Starting the microphone…</h1><p id="note">Allow the microphone if the browser asks.</p><div id="level"><i></i></div>
+<script>/*microphone*/</script>
+<script>
+  // Passes the audio to the dashboard that opened this window, and to nothing else.
+  const dashboard = window.opener, el = id => document.getElementById(id);
+  const tell = message => dashboard?.postMessage({tableMicrophone: true, ...message}, "*");
+  let microphone;
+  const fail = error => { el("title").textContent = "The microphone didn't start"; el("note").textContent = error.name === "NotAllowedError" ? "Allow the microphone for this page, then reload it." : error.message; tell({error: error.name}); };
+  tableMicrophone({device: decodeURIComponent(location.hash.slice(1)),
+    hear: (samples, peak) => { el("level").firstElementChild.style.width = Math.min(100, peak * 140) + "%"; tell({samples, peak}); },
+    ended: () => close()}).then(started => {
+    microphone = started;
+    el("title").textContent = "Roundtable is listening";
+    el("note").textContent = "Keep this window open while you play. Closing it stops listening.";
+    tell({devices: started.devices});
+  }, fail);
+  addEventListener("message", event => { if (event.source === dashboard && event.data === "stop") { microphone?.stop(); close(); } });
+  addEventListener("pagehide", () => { microphone?.stop(); tell({ended: true}); });
+  setInterval(() => { if (!dashboard || dashboard.closed) { microphone?.stop(); close(); } }, 2000);
+</script></body></html>
