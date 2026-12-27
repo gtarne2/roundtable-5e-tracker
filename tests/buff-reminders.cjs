@@ -75,6 +75,7 @@ async function main() {
     await next();
     await panel.waitFor();
     assert.match(await panel.textContent(), /No attack and no damage taken/);
+    assert.equal(await panel.locator(".buff-reminder").getAttribute("data-id"), "rage");
     await panel.getByRole("button", {name: "Rage ends"}).click();
     await panel.waitFor({state: "hidden"});
     assert.deepEqual((await look()).on, []);

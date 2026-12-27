@@ -1222,6 +1222,7 @@ body[data-shaped] #action-groups .option-row:has([data-attack-kind]) { opacity: 
 /* R212, R213: in the actions block, one line above the options. */
 #buff-reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 10px; }
 #buff-reminders[hidden] { display: none; }
+.buff-reminder { display: contents; }
 #buff-reminders .hit-reminder-actions { flex: 1; }
 .party-offers-more { justify-self: start; }
 .party-offer-accept { font-weight: 700; }

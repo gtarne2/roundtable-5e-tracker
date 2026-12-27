@@ -1666,6 +1666,29 @@ function setupDmInitiative(request, refresh) {
     return {id:rule.id, name:rule.name, cost:policy.cost, ready:Boolean(ready),
       uses:policy.uses == null ? null : [counter.remaining, policy.uses]};
   }
+  // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
+  function sceneUse(id, ruleId, target) {
+    const board = room?.combat;
+    const actor = board?.rows.find(row => row.id === id && row.enemy && row.actions);
+    if (room?.ended || !actor || busy) return false;
+    const reset = () => {
+      if (sceneActor !== id) return;
+      sceneActor = null;
+      renderActions.aim(null);
+      if (room?.combat) renderActions(room,selected(),busy);
+    };
+    sceneActor = id;
+    renderActions(room,actor,busy);
+    renderActions.aim(() => target()?.id);
+    const picker = el("dm-action-rule");
+    picker.value = ruleId;
+    picker.dispatchEvent(new Event("change"));
+    const dialog = el("dm-action-dialog");
+    if (picker.value === ruleId && !el("dm-preview-action").disabled) el("dm-preview-action").click();
+    if (!dialog.open) { reset(); return "That action is not ready."; }
+    dialog.addEventListener("close", reset, {once:true});
+    return true;
+  }
   function recentEvents() {
     return (room.combat.log || []).slice(-40).map(entry => {
       const source = entry.by?.name;
@@ -1683,7 +1706,8 @@ function setupDmInitiative(request, refresh) {
     project() {
       const board = room.combat;
       const rows = board.rows.map(row => {
-        const base = {id:row.id, name:shownName(row), score:row.score, shared:row.shared?.join(", ")};
+        // acts: the rest of a group that shares the turn lights up with it (R242).
+        const base = {id:row.id, name:shownName(row), score:row.score, shared:row.shared?.join(", "), ...(row.id !== board.current && actsNow(row) ? {acts:true} : {})};
         if (row.lair) return {...base, kind:"Lair", skipped:lairSkipped(row)};
         const enemy = row.enemy;
         if (row.guest) return {...base, kind:"Player", guest:true, look:row.name, hp:enemy.hp, max:enemy.max_hp, ac:enemy.ac,
@@ -1716,38 +1740,20 @@ function setupDmInitiative(request, refresh) {
     },
     // R125: the scenes that read letters see the room's own reply cards as letters.
     prompts:[{selector:"#dm-call-list > *", kind:"attack"}, {selector:"#dm-area-list > *", kind:"save"},
-      {selector:"#dm-zone-list > *", kind:"save"}, {selector:"#dm-concentration > li", kind:"conc"}],
+      {selector:"#dm-zone-list > *", kind:"save"}, {selector:"#dm-concentration > li", kind:"conc"},
+      {selector:"#dm-reminders > .dm-reminder", kind:"note"}],
     // A monster's action letter asks only for the target, the table's outcome and the damage:
     // the Roll for me switch, the rules text, roll totals, dice and private notes stay on the dashboard.
     plain:["#dm-roll-for-me", ".dm-shared-roll > button", "#dm-action-dialog .dm-rule-text:not([role=status])",
       "#dm-action-dialog fieldset > p", "#dm-action-dialog fieldset > div", "#dm-action-dialog details.dm-more",
-      '#dm-action-dialog label:has(> input[aria-label="Attack roll"])', "#dm-area-list tr:has(> th)"].join(", "),
+      '#dm-action-dialog label:has(> input[aria-label="Attack roll"])', "#dm-area-list tr:has(> th)",
+      // A reminder's own damage arrives filled in, so its form asks only what was rolled and who it hits.
+      ".dm-reminder-mute", ".dm-reminder-list", "#dm-group label:has(> [name=by])", "#dm-group .dm-group-use", "#dm-group .dm-group-quick",
+      "#dm-group .dm-custom-hint", "#dm-group-details:has([name=amount]:valid)"].join(", "),
     news:() => el("dm-initiative-status")?.textContent.trim() || "",
     history:recentEvents,
     recap:() => room?.combat && !room.combat.running && typeof fightRecap === "function" ? fightRecap(room.combat.log, room.combat.round) : null,
-    // Using a rule from the parchment opens the same Preview action form, which the scene reads as a letter.
-    use(id, ruleId, {target}) {
-      const board = room?.combat;
-      const actor = board?.rows.find(row => row.id === id && row.enemy && row.actions);
-      if (room?.ended || !actor || busy) return false;
-      const reset = () => {
-        if (sceneActor !== id) return;
-        sceneActor = null;
-        renderActions.aim(null);
-        if (room?.combat) renderActions(room,selected(),busy);
-      };
-      sceneActor = id;
-      renderActions(room,actor,busy);
-      renderActions.aim(() => target()?.id);
-      const picker = el("dm-action-rule");
-      picker.value = ruleId;
-      picker.dispatchEvent(new Event("change"));
-      const dialog = el("dm-action-dialog");
-      if (picker.value === ruleId && !el("dm-preview-action").disabled) el("dm-preview-action").click();
-      if (!dialog.open) { reset(); return "That action is not ready."; }
-      dialog.addEventListener("close", reset, {once:true});
-      return true;
-    },
+    use:(id, ruleId, {target}) => sceneUse(id, ruleId, target),
     tools(action, id, folio, {target, rowFor}) {
       if (room?.ended || !room?.combat || busy) return false;
       const board = room.combat;
@@ -2751,6 +2757,7 @@ function setupDmInitiative(request, refresh) {
     const most = showAll || shown.length <= 5 ? shown.length : 4;
     reminderList.replaceChildren(...shown.slice(0, most).map(item => {
       const line = make("li", null, "dm-concentration-check dm-reminder");
+      line.dataset.id = item.id;
       const text = make("span");
       const line2 = item.kind === "inflict" || item.kind === "over" ? "" : item.text;
       const short = item.kind === "recharge";
@@ -2816,8 +2823,14 @@ function setupDmInitiative(request, refresh) {
         button("It's back", () => back());
         button("Not yet", drop);
       } else if (item.kind === "legendary") {
-        for (const pick of item.picks.slice(0, 4)) button(pick.label, () => { drop(); selectRow(item.row); renderActions.pick(pick.rule); });
-        if (item.picks.length > 4) button("More…", () => { drop(); selectRow(item.row); });
+        for (const pick of item.picks.slice(0, 4)) button(pick.label, () => {
+          drop();
+          if (scene?.reading()) return sceneUse(item.row, pick.rule, scene.target);
+          selectRow(item.row);
+          renderActions.pick(pick.rule);
+        });
+        // The list of actions it opens is Classic's.
+        if (item.picks.length > 4) button("More…", () => { drop(); selectRow(item.row); }).className = "dm-reminder-list";
         button("Not now", drop);
         muteButton();
       } else if (item.kind === "over") {

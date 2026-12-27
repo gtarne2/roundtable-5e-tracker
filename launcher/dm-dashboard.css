@@ -670,7 +670,8 @@ ul.dm-concentration { list-style: none; margin: 0 0 8px; padding: 0; display: gr
   border: 1px solid var(--line-hover); border-radius: var(--round); background: var(--raised); box-shadow: 0 8px 24px rgb(0 0 0 / .45);
 }
 .dm-reminder > span:has(> .dm-reminder-rule:not(:empty)) { cursor: help; }
-.dm-reminder > span:not(:hover, :focus-visible) > .dm-reminder-rule, .dm-reminder-rule:empty { display: none; }
+/* A 3D scene reads the card into a note, so there the rule stays. */
+body:not(:has(#combat-scene[open])) .dm-reminder > span:not(:hover, :focus-visible) > .dm-reminder-rule, .dm-reminder-rule:empty { display: none; }
 .dm-reminder-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 70%; }
 /* A fight's screen: one Add button, and what it rarely needs in the Room menu. */
 .dm-add, .dm-add-list { display: contents; }

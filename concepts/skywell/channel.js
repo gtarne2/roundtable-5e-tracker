@@ -64,8 +64,9 @@ function distantLanterns(s) {
     // place in the channel. Reversing the order keeps adjacent boats close.
     boats=Array.from(view.document.querySelectorAll(".waiting")).reverse().map((node,i)=>{
       const acting=node.classList.contains("active"),aimed=node.classList.contains("aimed");
-      const dye=acting?0xffeea7:aimed?0xff3728:parseInt(node.style.getPropertyValue("--glow").slice(1),16);
-      const shade=blend(0xff942d,dye,acting||aimed?1:.67);
+      const together=node.classList.contains("together");
+      const dye=acting||together?0xffeea7:aimed?0xff3728:parseInt(node.style.getPropertyValue("--glow").slice(1),16);
+      const shade=blend(0xff942d,dye,acting||together||aimed?1:.67);
       const id=Number(node.dataset.id),prior=old.find(b=>b.id===id);
       const berth=slots[i],departing=step===1&&previous.find(e=>e.id===id);
       const boat=prior||{id,base:berth.clone(),pos:V(),ride:lanternMotion()};

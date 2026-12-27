@@ -5,6 +5,7 @@
 .skywell.moonlit:not(.table) .float .caption { display:block; position:absolute; left:50%; top:calc(100% + .35rem); transform:translateX(-50%); width:max-content; max-width:none; overflow:visible; padding:.05em .7em; font-size:max(14px,2.05rem); line-height:1.25; pointer-events:none; }
 .skywell.moonlit .float[data-side=foe] .caption { color:#e9cdff; }
 .skywell.moonlit .float.active .caption { color:var(--acting); font-size:max(16px,2.5rem); }
+.skywell.moonlit .float.together .caption { color:var(--acting); }
 .skywell.moonlit .float.aimed .caption { color:var(--target); }
 .skywell.moonlit .float.aimed[data-side=friend] .caption { color:var(--health); }
 .skywell.moonlit .float.down .caption { color:#b9adc4; }
