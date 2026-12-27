@@ -234,6 +234,7 @@ Roundtable helps players see what they can do, record what changed and pass the 
 | R237 | **Open the recap when a fight ends** on Settings → This screen, on by default, separately for the DM and each player. When off, **Show recap** is still there. |
 | R238 | Text size on Settings → This screen: normal, large (115%) or larger (130%). The whole page grows with its text and still fits the window. The DM dashboard and sheets in one browser share it. The 3D scenes, the phone page and the table screen keep their own sizes. |
 | R239 | Roll initiative again every round, a table rule, off by default. After the last turn the round waits: players send a new number from their sheet or phone, the DM types the rest or rolls for the monsters, and **Start round 2** begins at the top of the new order. Anyone who sends nothing keeps their number, so the DM is never stuck. With the switches under Who rolls on, the app rolls by itself. |
+| R241 | A fight survives bad luck. After a dropped connection, a laptop that dies or a DM restart, HP, turns and effects come out right without anyone fixing them. A sheet that lost the DM says so and keeps working, short drops are retried by themselves, and a player can reopen the sheet before the DM is back. |
 
 ## First playtest
 
