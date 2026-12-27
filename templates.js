@@ -84,6 +84,11 @@ export function placement(template, caster, aim, dpi, perFoot) {
       return { position: edge, rotation, points: [{ x: 0, y: 0 }, { x: size, y: -size / 2 }, { x: size, y: size / 2 }] };
     case "line":
     case "cube": {
+      // A cube such as Web's sits on the creature it is centred on, square with the grid.
+      if (template.centred && aim) {
+        const h = size / 2;
+        return { position: { ...aim }, rotation: 0, points: [{ x: -h, y: -h }, { x: h, y: -h }, { x: h, y: h }, { x: -h, y: h }] };
+      }
       const width = template.shape === "cube" ? size : (template.width || 5) * perFoot;
       return {
         position: edge,
