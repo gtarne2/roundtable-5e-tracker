@@ -1,0 +1,22 @@
+# Temporary: removed again once the cause is known.
+name: Mac download probe
+on:
+  pull_request:
+    branches: [dev]
+    paths: ["tests/mac-download-probe.cjs"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --prefix target/browser-tools --no-save --no-package-lock playwright@1.62.1
+          NODE_PATH="$PWD/target/browser-tools/node_modules" node tests/mac-download-probe.cjs
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
