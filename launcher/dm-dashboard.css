@@ -1212,6 +1212,14 @@ ul.dm-heard[hidden] { display: none; }
 .dm-voice-people li { display: flex; align-items: center; gap: 8px; }
 .dm-voice-people li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .dm-voice-people small { color: var(--muted); }
+.dm-voice-names { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dm-voice-names[hidden] { display: none; }
+.dm-voice-names li { display: flex; }
+.dm-voice-names button[data-known="true"] { border-color: var(--gold); }
+.dm-voice-names button + button { margin-left: -1px; padding-inline: 8px; }
+.dm-voice-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dm-voice-kept[hidden] { display: none; }
+.dm-voice-kept span { flex: 1 1 200px; }
 .dm-voice-teach { padding: 10px 12px; border: 1px solid var(--gold); border-radius: 3px; }
 .dm-voice-teach[hidden] { display: none; }
 .dm-voice-teach blockquote { margin: 8px 0; font-size: 19px; line-height: 1.45; }
@@ -1583,6 +1591,7 @@ ul.dm-heard[hidden] { display: none; }
 :root[data-palette="light"] .dm-heard > .dm-heard-note { border-color: var(--line); background: none; color: var(--muted); }
 :root[data-palette="light"] .dm-voice-body :is(progress, meter) { accent-color: var(--gold); }
 :root[data-palette="light"] .dm-voice-people small { color: var(--muted); }
+:root[data-palette="light"] .dm-voice-names button[data-known="true"] { border-color: var(--gold); }
 :root[data-palette="light"] .dm-voice-teach { border-color: var(--gold); }
 :root[data-palette="light"] .dm-voice-said { color: var(--muted); }
 /* from rules-search.css */

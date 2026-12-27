@@ -5,7 +5,7 @@
     <span class="dm-brand-mark"><svg class="icon" aria-hidden="true"><use href="#gi-dice-twenty-faces-twenty"/></svg></span>
     <div><p class="product-name">Roundtable: 5e Tracker</p><h1>DM dashboard</h1></div>
   </div>
-  <div class="dm-topbar-tools"><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
+  <div class="dm-topbar-tools"><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
 <section id="dm-practice" class="dm-practice" aria-label="Practice fight" hidden>
   <p aria-live="polite"><strong id="dm-practice-who"></strong> <q id="dm-practice-line"></q> <span id="dm-practice-how"></span></p>
@@ -59,6 +59,9 @@
       <h3>Voices</h3>
       <p class="dm-waiting-hint">Optional, and best with side conversations. Once it knows your voice and a player's, only the two of you count on that player's turn.</p>
       <ul id="dm-voice-people" class="dm-voice-people"></ul>
+      <h3 id="dm-voice-names-title">Names</h3>
+      <p id="dm-voice-names-hint" class="dm-waiting-hint">If it keeps missing a name, press it and say one line the way your group says it.</p>
+      <ul id="dm-voice-names" class="dm-voice-names"></ul>
       <div id="dm-voice-teach" class="dm-voice-teach" hidden>
         <p id="dm-voice-teach-note"></p>
         <blockquote id="dm-voice-teach-line"></blockquote>
@@ -66,6 +69,7 @@
         <button type="button" id="dm-voice-teach-cancel">Cancel</button>
       </div>
       <p id="dm-voice-said" class="dm-voice-said"></p>
+      <div id="dm-voice-kept" class="dm-voice-kept" hidden><span id="dm-voice-kept-count"></span><button type="button" id="dm-voice-kept-save">Save file</button><button type="button" id="dm-voice-kept-clear">Delete</button></div>
     </section>
     <p id="dm-voice-problem" class="dm-status" role="alert"></p>
     <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-voice-toggle" class="dm-primary">Start listening</button><button type="button" id="dm-voice-close">Close</button></div>

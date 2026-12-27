@@ -292,6 +292,35 @@ async function main() {
   const turn = (await state()).combat.current;
   await answer("End Brannoc's turn?", "10-end");
   await until("the next turn begins", async () => (await state()).combat.current !== turn);
+  // A name it keeps missing is taught with one line, which isn't taken for a hit.
+  const setup = async () => { await dm.locator("#dm-settings-open").click(); await dm.locator("[data-settings-page=screen]").click(); await dm.locator("#dm-voice-setup-open").click(); };
+  await setup();
+  await dm.locator("#dm-voice-names").getByRole("button", {name: "Brannoc", exact: true}).click();
+  await dm.locator("#dm-voice-teach-note").getByText("Say this out loud").waitFor();
+  assert.match(await dm.locator("#dm-voice-teach-line").textContent(), /^I attack Brannoc now\./);
+  await shot("11-name");
+  await delay(400);
+  say("I attack Brain Awk now. Does Brain Awk get hit? Bran Hawk takes 10 damage. Brain Awk is up next.");
+  await dm.locator("#dm-voice-names").getByRole("button", {name: "Brannoc ✓", exact: true}).waitFor();
+  await shot("12-names");
+  await dm.locator("#dm-voice-close").click();
+  await delay(700);
+  assert.equal(await dm.locator("#dm-heard .dm-heard-hit").count(), 0);
+  say("Now Brain. Awk is blinded.");
+  await answer("Brannoc is Blinded?");
+  // Something it got wrong is kept as words, and leaves only as a file the DM saves.
+  await dm.locator("#dm-voice-missed").click();
+  await dm.locator("#dm-voice-missed").getByText("Kept").waitFor();
+  await setup();
+  await dm.locator("#dm-voice-kept").getByText("1 missed moment kept").waitFor();
+  const [file] = await Promise.all([dm.waitForEvent("download"), dm.locator("#dm-voice-kept-save").click()]);
+  const [moment] = JSON.parse(fs.readFileSync(await file.path(), "utf8")).moments;
+  assert.ok(moment.words.some(word => word[2] === "Brain.") && moment.taught.Brannoc.includes("brainawk") && moment.creatures.some(one => one.name === "Ogre" && one.enemy));
+  await dm.locator("#dm-voice-kept-clear").click();
+  await dm.locator("#dm-voice-kept").waitFor({state: "hidden"});
+  await dm.getByRole("button", {name: "Forget how Brannoc sounds"}).click();
+  await dm.locator("#dm-voice-names").getByRole("button", {name: "Brannoc", exact: true}).waitFor();
+  await dm.locator("#dm-voice-close").click();
   await listen.click();
   await listen.getByText("Listen", {exact: true}).waitFor();
   assert.equal(step, "off", "pressing it again stops the recognizer");

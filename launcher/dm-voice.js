@@ -12,10 +12,13 @@ function setupTableVoice(fight) {
   const el = id => document.getElementById(id);
   const make = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
   const button = (text, onclick, className = "") => make("button", {type: "button", textContent: text, onclick, className});
-  const DM = "@DM", MICROPHONE = "roundtable-microphone";
+  const DM = "@DM", MICROPHONE = "roundtable-microphone", SPOKEN = "roundtable-spoken-names", MISSED = "roundtable-voice-missed";
   const SENTENCE = "I swing at the goblin by the door. Does a seventeen hit? Then that's twelve slashing damage, and I'll step back behind the big oak table.";
   const open = el("dm-voice-open"), dialog = el("dm-voice"), heard = el("dm-heard");
-  let room, helper = {step: "off", people: []}, view = null, microphone = null, turns = [], names = "", rules = [], drawn = "", asked = new Map(), loud = 0, teaching = null, polling = null, problem = "";
+  let room, helper = {step: "off", people: []}, view = null, microphone = null, turns = [], names = "", rules = [], drawn = "", asked = new Map(), loud = 0, teaching = null, polling = null, problem = "", naming = null, hushed = [];
+  const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) || empty; } catch { return empty; } };
+  const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
+  let spoken = stored(SPOKEN, {}), missed = stored(MISSED, []);
 
   async function call(action, body, query = {}) {
     const response = await fetch(url + "/voice/" + action + "?" + new URLSearchParams(query), {method: "POST", cache: "no-store", referrerPolicy: "no-referrer",
@@ -46,7 +49,7 @@ function setupTableVoice(fight) {
   function said(turn, since = turn.from) {
     let text = "", last = null;
     for (const [from, to, word] of view?.words || []) {
-      if (from < since || from >= turn.to) continue;
+      if (from < since || from >= turn.to || hushed.some(quiet => from >= quiet.from && from < quiet.to)) continue;
       // A pause ends a phrase, unless it falls inside "sixteen ... damage".
       if (last !== null) text += from - last > 1 && !/[.,?!]$/.test(text) && !/^damage/i.test(word) ? "; " : " ";
       text += word;
@@ -371,16 +374,23 @@ function setupTableVoice(fight) {
     sending = true;
     const pieces = queue.splice(0), audio = new Int16Array(pieces.reduce((size, piece) => size + piece.length, 0));
     pieces.reduce((at, piece) => { audio.set(piece, at); return at + piece.length; }, 0);
-    const actor = rowOf(board()?.current), keep = !actor ? [] : isEnemy(actor) ? [DM] : [DM, owner(actor)];
+    const actor = rowOf(board()?.current), keep = !actor || naming ? [] : isEnemy(actor) ? [DM] : [DM, owner(actor)];
     try {
       const next = await call("audio", audio, {since: Math.max(0, turns.at(-3)?.from || 0), keep: keep.join("/")});
       if (!microphone) return;
-      if (next.step === "listening") { view = {...next, arrived: performance.now()}; helper.step = next.step; }
+      if (next.step === "listening") { view = {...next, raw: next.words, words: spelled(next.words), arrived: performance.now()}; helper.step = next.step; }
       else if (next.step === "off") { names = ""; await hearNames(); }
       else if (next.step === "failed") { stop(next.error); return; }
       update();
     } catch (error) { if (microphone) stop(error.message); }
     finally { sending = false; if (queue.length) pass(); }
+  }
+  // Everyone's name without its number, players first.
+  const base = name => name.replace(/\s+\d+$/, "");
+  const called = () => [...new Set([...(room?.combat?.rows || [])].filter(row => !row.lair).sort((a, b) => isEnemy(a) - isEnemy(b)).map(row => base(row.name)))];
+  function spelled(words) {
+    const here = called(), book = here.filter(name => spoken[name]).map(name => ({name, heard: spoken[name]}));
+    return book.length ? tableTalk.respell(words, book, here) : words;
   }
   // The recognizer leans towards the names in this fight and what the current creature can do.
   async function hearNames() {
@@ -402,7 +412,7 @@ function setupTableVoice(fight) {
       if (microphone !== waiting) { started.stop(); return; }
       microphone = started;
       showDevices(started.devices);
-      view = null; turns = []; names = ""; queue = []; loud = performance.now();
+      view = null; turns = []; hushed = []; names = ""; queue = []; loud = performance.now();
       if (!rules.length) fight.rules().then(found => { rules = found; }).catch(() => {});
       follow();
       await hearNames();
@@ -440,6 +450,7 @@ function setupTableVoice(fight) {
     open.textContent = !on ? "Listen" : helper.step === "listening" ? "Listening" : "Starting…";
     open.title = on ? "Stop listening" : "Hear damage and abilities said at the table";
     open.dataset.problem = String(Boolean(problem) || silence > 60000);
+    el("dm-voice-missed").hidden = open.hidden || !on || helper.step !== "listening";
     if (!dialog.open) return;
     const fetching = helper.step === "fetching" || helper.step === "unpacking";
     el("dm-voice-setup").hidden = ready;
@@ -453,17 +464,20 @@ function setupTableVoice(fight) {
       : "It needs a free speech recognizer that runs on this computer: a one-time download of about " + megabytes(helper.bytes || 0) + " MB.";
     el("dm-voice-toggle").textContent = on ? "Stop listening" : "Start listening";
     el("dm-voice-toggle").hidden = !ready;
-    el("dm-voice-toggle").disabled = Boolean(teaching);
+    el("dm-voice-toggle").disabled = Boolean(teaching || naming);
+    renderNames();
+    el("dm-voice-kept").hidden = !missed.length;
+    el("dm-voice-kept-count").textContent = missed.length + (missed.length === 1 ? " missed moment" : " missed moments") + " kept, as words only.";
     el("dm-voice-said").textContent = !on ? "" : quiet ? "It's very quiet. Move the microphone closer, or pick another one."
       : (view?.slow ? "This computer is too busy to tell voices apart, so it hears everyone. " : "") + (view?.words?.length ? "Heard: " + view.words.slice(-14).map(word => word[2]).join(" ") : "Say something to check it.");
     el("dm-voice-problem").textContent = problem || (helper.step === "failed" ? helper.error : "");
-    const known = helper.people || [], key = JSON.stringify([people(), known, Boolean(teaching)]);
+    const known = helper.people || [], key = JSON.stringify([people(), known, Boolean(teaching || naming)]);
     if (key === peopleDrawn) return;
     peopleDrawn = key;
     el("dm-voice-people").replaceChildren(...people().map(who => {
       const has = known.includes(who), row = make("li", {}, make("span", {textContent: who === DM ? "You, the DM" : who}), make("small", {textContent: has ? "Voice known" : ""}));
-      row.append(Object.assign(button(has ? "Teach again" : "Teach", () => teach(who)), {disabled: Boolean(teaching)}));
-      if (has) row.append(Object.assign(button("Forget", async () => { helper = {...await call("forget", null, {who}), step: helper.step}; render(); }), {disabled: Boolean(teaching)}));
+      row.append(Object.assign(button(has ? "Teach again" : "Teach", () => teach(who)), {disabled: Boolean(teaching || naming)}));
+      if (has) row.append(Object.assign(button("Forget", async () => { helper = {...await call("forget", null, {who}), step: helper.step}; render(); }), {disabled: Boolean(teaching || naming)}));
       return row;
     }));
   }
@@ -473,7 +487,102 @@ function setupTableVoice(fight) {
     render();
     if (dialog.open) polling = setTimeout(poll, ["fetching", "unpacking"].includes(helper.step) ? 500 : 2000);
   }
-  function show() { if (!dialog.open) dialog.showModal(); peopleDrawn = ""; poll(); }
+  function show() { if (!dialog.open) dialog.showModal(); peopleDrawn = namesDrawn = ""; poll(); }
+
+  // ---- Names, the way this group says them ----
+  let namesDrawn = "";
+  function renderNames() {
+    const all = called(), key = JSON.stringify([all, spoken, Boolean(teaching || naming)]);
+    if (key === namesDrawn) return;
+    namesDrawn = key;
+    for (const id of ["dm-voice-names-title", "dm-voice-names-hint"]) el(id).hidden = !all.length;
+    const busy = Boolean(teaching || naming);
+    el("dm-voice-names").replaceChildren(...all.map(name => {
+      const known = Boolean(spoken[name]), item = make("li", {}, Object.assign(button(name + (known ? " ✓" : ""), () => teachName(name)), {disabled: busy,
+        title: known ? "It also listens for: " + spoken[name].join(", ") + ". Press to add more." : "Teach it how your group says " + name}));
+      item.firstChild.dataset.known = String(known);
+      if (known) {
+        const forget = Object.assign(button("×", () => { spoken = {...spoken}; delete spoken[name]; store(SPOKEN, spoken); render(); }), {disabled: busy, title: "Forget how " + name + " sounds"});
+        forget.setAttribute("aria-label", forget.title);
+        item.append(forget);
+      }
+      return item;
+    }));
+  }
+  // One line with the name in four places. What the recognizer makes of it is what to listen for.
+  async function teachName(name) {
+    const box = el("dm-voice-teach"), bar = el("dm-voice-teach-bar"), note = el("dm-voice-teach-note"), lists = ["dm-voice-people", "dm-voice-names"].map(el);
+    const was = Boolean(microphone);
+    let cancelled = false, quiet = null;
+    problem = "";
+    naming = name;
+    el("dm-voice-teach-line").textContent = "I attack " + name + " now. Does " + name + " get hit? " + name + " takes ten damage. " + name + " is up next.";
+    note.textContent = "Getting ready…";
+    bar.value = 0;
+    box.hidden = false;
+    for (const list of lists) list.hidden = true;
+    el("dm-voice-teach-cancel").onclick = () => { cancelled = true; };
+    render();
+    try {
+      if (!was) await start();
+      while (!cancelled && microphone && !(helper.step === "listening" && view)) await new Promise(resolve => setTimeout(resolve, 100));
+      // It isn't part of the fight, so nobody is asked to deal it.
+      if (microphone && !cancelled) hushed.push(quiet = {from: clock(), to: Infinity});
+      note.textContent = "Say this out loud, the way your group says the name. Everyone else stays quiet.";
+      const until = performance.now() + 40000;
+      let found = [];
+      while (!cancelled && microphone && performance.now() < until) {
+        const words = (view?.raw || []).filter(([from]) => from >= quiet.from), last = words.at(-1)?.[1];
+        found = tableTalk.spellings(words.map(word => word[2]).join(" "));
+        bar.value = Math.min(1, words.length / 17);
+        // Settled: the words have stopped, and enough of the line was there.
+        if (words.length > 9 && view.heard - last > 1.4) break;
+        await new Promise(resolve => setTimeout(resolve, 150));
+      }
+      if (!cancelled && microphone) {
+        if (found.length < 2) problem = "That didn't come through. Try again, a little slower.";
+        else { spoken = {...spoken, [name]: [...new Set([...found, ...spoken[name] || []])].slice(0, 16)}; store(SPOKEN, spoken); }
+      }
+    } finally {
+      if (quiet) quiet.to = clock() + .3;
+      naming = null;
+      box.hidden = true;
+      for (const list of lists) list.hidden = false;
+      const why = problem;
+      if (!was && microphone) stop(why);
+      render();
+    }
+  }
+
+  // ---- What it got wrong ----
+  // The DM's own record of a miss: the words of the last 20 seconds, what was offered for them and
+  // what the turn came to. No sound. It stays here until the DM saves it as a file and sends it.
+  function keepMiss() {
+    const now = board(), turn = turns.at(-1), at = clock(), actor = now && rowOf(now.current);
+    if (!view) return;
+    const kept = {at: new Date().toISOString(), turn: actor?.name || null, creatures: (room?.combat?.rows || []).filter(row => !row.lair).map(row => ({name: row.name, enemy: isEnemy(row)})),
+      asked: [...heard.querySelectorAll("li strong, li.dm-heard-note > span")].map(node => node.textContent), taught: Object.fromEntries(called().filter(name => spoken[name]).map(name => [name, spoken[name]]))};
+    const button = el("dm-voice-missed"), round = now?.round, id = now?.id;
+    button.textContent = "Kept";
+    setTimeout(() => { button.textContent = "Missed it"; }, 1500);
+    const words = () => { kept.words = (view?.raw || []).filter(([from]) => from >= at - 20 && from < at + 4); };
+    words();
+    missed = [...missed, kept].slice(-60);
+    store(MISSED, missed);
+    render();
+    // The last words are still being read, and the DM has yet to put it right by hand.
+    setTimeout(() => { if (view && turns.includes(turn)) words(); store(MISSED, missed); }, 5000);
+    setTimeout(() => {
+      if (room?.combat?.id === id) kept.dealt = (room.combat.log || []).filter(entry => entry.round === round && entry.by?.id === actor?.id && ["damage", "heal", "spell"].includes(entry.kind))
+        .map(({kind, amount, temp, spell, to}) => ({kind, amount, temp, spell, to: [].concat(to || []).map(one => one.name)}));
+      store(MISSED, missed);
+    }, 30000);
+  }
+  function saveMisses() {
+    const link = URL.createObjectURL(new Blob([JSON.stringify({roundtable: "missed words", moments: missed}, null, 1) + "\n"], {type: "application/json"}));
+    Object.assign(document.createElement("a"), {href: link, download: "roundtable-missed-" + new Date().toISOString().slice(0, 10) + ".json"}).click();
+    setTimeout(() => URL.revokeObjectURL(link), 1000);
+  }
 
   // Eight seconds of one person reading one line.
   async function teach(who) {
@@ -488,7 +597,7 @@ function setupTableVoice(fight) {
     bar.value = 0;
     box.hidden = false;
     // The line to read takes the list's place, so it is in view on a small screen.
-    el("dm-voice-people").hidden = true;
+    for (const id of ["dm-voice-people", "dm-voice-names"]) el(id).hidden = true;
     teaching = (samples, peak) => {
       // It starts by itself with the first words.
       if (!begun && peak < 0.03) return;
@@ -511,7 +620,7 @@ function setupTableVoice(fight) {
     teaching = null;
     borrowed?.stop();
     box.hidden = true;
-    el("dm-voice-people").hidden = false;
+    for (const id of ["dm-voice-people", "dm-voice-names"]) el(id).hidden = false;
     render();
   }
 
@@ -519,6 +628,9 @@ function setupTableVoice(fight) {
   el("dm-voice-toggle").onclick = () => microphone ? stop() : start();
   el("dm-voice-fetch").onclick = async () => { problem = ""; try { helper = await call("fetch"); } catch (error) { problem = error.message; } poll(); };
   el("dm-voice-setup-open").onclick = () => { el("dm-settings").close(); show(); };
+  el("dm-voice-missed").onclick = keepMiss;
+  el("dm-voice-kept-save").onclick = saveMisses;
+  el("dm-voice-kept-clear").onclick = () => { missed = []; store(MISSED, missed); render(); };
   el("dm-voice-close").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { clearTimeout(polling); el("dm-voice-teach-cancel").onclick?.(); });
   el("dm-voice-device").onchange = async event => {

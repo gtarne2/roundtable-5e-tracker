@@ -176,4 +176,21 @@ for (const [text, want] of [
   ['Goblin 1 needs to make a saving throw. If Goblin 2 fails he takes 20.', '----'],
 ]) assert.strictEqual(saved(text), want, text);
 assert.strictEqual(saved('Kharax saves, Eggwig fails.', ['Kharax', 'Eggwig']), 'SF');
+
+// A name taught with one line, and what it is then heard in.
+const line = (...n) => talk.spellings(`I attack ${n[0]} now. Does ${n[1]} get hit? ${n[2]} takes 10 damage. ${n[3]} is up next.`);
+assert.deepStrictEqual(line('Corax', 'Karax', 'Heraxe', 'Corax'), ['corax', 'karax', 'heraxe', 'corax']);
+assert.deepStrictEqual(line('Ill. Rin', 'Il Rin', 'Ill. Rin', 'Ill, Rin'), ['illrin', 'ilrin', 'illrin', 'illrin']);
+assert.deepStrictEqual(talk.spellings('Pass me the chips. Does he get hit?'), []);
+const book = [{ name: 'Ilmryn', heard: ['illrin', 'ilrin'] }, { name: 'Tzeentra', heard: ['xintra', 'xingtra'] }];
+const respelled = text => talk.respell(text.split(' ').map((w, i) => [i, i + 0.5, w]), book, ['Goblin 1', 'Centaur']).map(w => w[2]).join(' ');
+for (const [text, want] of [
+  ['I attack Ill. Rin. Does a 15 hit?', 'I attack Ilmryn. Does a 15 hit?'],
+  ["Okay, it's Xing Tra's turn.", "Okay, it's Tzeentra's turn."],
+  ['Goblin 1 hits Zing Tra for 8 damage.', 'Goblin 1 hits Tzeentra for 8 damage.'],
+  ['Still Rin is grappled.', 'Ilmryn is grappled.'],
+  ['The entry is in the center. Then track it.', 'The entry is in the center. Then track it.'],
+  ['Centaur takes 5 damage.', 'Centaur takes 5 damage.'],
+  ['I will. Run and hit him for 8.', 'I will. Run and hit him for 8.'],
+]) assert.strictEqual(respelled(text), want, text);
 console.log('ok');

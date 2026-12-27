@@ -261,6 +261,8 @@ A player's view carries their own noted abilities as `heard`, without hidden tar
 
 `ends`, `conditions` and `saves` in `table-talk.js` read the other things said in a turn. A condition is answered by its place among the same statements in the turn, not by its target, because "the goblin" means someone else once a goblin drops. Conditions go through the same edits as the DM's own buttons. Saves are read from the words since the previous area was applied, and `setSave` takes each outcome once, so a pick the DM makes afterwards stays.
 
+`spellings` takes a name out of the taught line by the words around it, and `respell` puts names back into the timed words before anything else reads them, so every reader gains from it. A match must be close, and may be rougher (0.66 against 0.84) only beside words like "hits" or "takes". In six invented names and four computer voices that found 98 of 144 names instead of 54, with 23 false names in 82,000 words of other text. Taught names and missed moments live in the dashboard's local storage. sherpa-onnx before 2.0 can loop forever on some audio with a phrase list; 2.0.4 limits the symbols per frame.
+
 An `AreaTemplate` with `centred` is a cube that sits on its aim (Web), where other cubes start at the caster (Thunderwave). The cast dialog sets it for cubes whose range is a distance.
 
 A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.

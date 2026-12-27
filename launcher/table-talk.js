@@ -510,6 +510,48 @@ const tableTalk = (() => {
     });
     return out;
   }
-  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves };
+  // ---- Names said the way this group says them ----
+  const plain = text => String(text).toLowerCase().replace(/[’]/g, "'").replace(/'s\b/g, '').replace(/[^a-z]/g, '');
+  // Words the game needs, which no name may take over.
+  const TAKEN = new Set([...ONES, ...Object.keys(TENS), ...TYPES, ...Object.keys(SOUNDS), ...FILLER, ...("attack attacks hit hits miss misses damage does do heal heals healing takes take cast casts web on now get gets got for you your they he she him her "
+    + "them we us me who what the this next turn goblin save saves saved fail fails prone up down go going gonna with from in out not dead").split(' ')]);
+  // Said in the places a name comes up: after a verb, in a question and at the start.
+  const TEACH = [/\battacks? (.+?) (?:no[wt]|does)\b/i, /\b(?:does|is|this) (.+?) (?:gets?|got) (?:hit|it)\b/i, /\b(?:hit|it) (\S+(?: \S+){0,2}?) takes?\b/i, /\bdamages? (\S+(?: \S+){0,2}?) (?:is|has) up\b/i];
+  // "I attack Kharax now. Does Kharax get hit? Kharax takes ten damage. Kharax is up next." Gives
+  // how each came out.
+  function spellings(text) {
+    const flat = text.replace(/[.,?!;]/g, ' ').replace(/\s+/g, ' ');
+    return TEACH.map(line => plain(flat.match(line)?.[1] || '')).filter(heard => heard.length > 2 && heard.length < 25 && !TAKEN.has(heard));
+  }
+  const BEFORE = /^(hits?|hitting|attacks?|attacking|heals?|healing|on|okay)$/;
+  const AFTERWARDS = /^(takes?|gets?|is|stands?|fails?|saves?|falls?|breaks?|you're|casts?|uses?|attacks?|heals?)\b/;
+  // Puts taught names back into the timed words. book: [{ name, heard: [spelling] }]. A name can
+  // come out as several words, and with a full stop inside it. others: the names of everyone else,
+  // which stay as they are.
+  function respell(timed, book, others = []) {
+    if (!book.length) return timed;
+    const known = book.map(({ name, heard }) => ({ name, forms: [...new Set(heard)].map(form => ({ form, sound: sound(form) })) }));
+    const keep = new Set(others.map(plain)), out = [];
+    for (let i = 0; i < timed.length;) {
+      let best = null;
+      for (let n = Math.min(3, timed.length - i); n > 0; n--) {
+        const some = timed.slice(i, i + n), parts = some.map(word => plain(word[2]));
+        if (parts.some(part => !part || keep.has(part)) || parts.every(part => TAKEN.has(part)) || n > 1 && (TAKEN.has(parts[0]) && parts[0] !== 'then' || TAKEN.has(parts[n - 1]))) continue;
+        const said = parts.join(''), like = sound(said);
+        // Where a name belongs, a rougher match will do.
+        const floor = !/^(the|a|an|my|your|this|that|his|her|their)$/.test(plain(timed[i - 1]?.[2] || '')) && (BEFORE.test(plain(timed[i - 1]?.[2] || '')) || AFTERWARDS.test((timed[i + n]?.[2] || '').toLowerCase())) ? 0.66 : 0.84;
+        for (const { name, forms } of known) for (const { form, sound: other } of forms) {
+          const score = said === form ? 1 : said.length > 4 && form.length > 4 ? Math.max(share(said, form), share(like, other) * 0.95) : 0;
+          if (score >= floor && (!best || score > best.score)) best = { score, n, name };
+        }
+      }
+      if (!best) { out.push(timed[i++]); continue; }
+      const end = timed[i + best.n - 1], tail = end[2].match(/(?:['’]s)?[.,?!;]*$/)[0];
+      out.push([timed[i][0], end[1], best.name + tail]);
+      i += best.n;
+    }
+    return out;
+  }
+  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves, spellings, respell };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;
