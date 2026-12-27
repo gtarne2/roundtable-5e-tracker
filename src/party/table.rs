@@ -152,8 +152,13 @@ pub(super) enum LogEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<Named>,
     },
-    /// A player cast a spell during the fight.
-    Spell { by: Named, spell: String },
+    /// A player cast a spell during the fight, or the DM's dashboard heard an ability used (R240).
+    Spell {
+        by: Named,
+        spell: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to: Vec<Named>,
+    },
     /// A player answered a reaction call by reacting.
     Reaction { by: Named, note: String },
     /// R111: the DM picked what a lair does on its turn.
@@ -207,8 +212,12 @@ impl LogEntry {
             LogEvent::Down { who, by } => {
                 json!({"kind": "down", "who": named(who), "by": by.as_ref().map(named)})
             }
-            LogEvent::Spell { by, spell } => {
-                json!({"kind": "spell", "by": named(by), "spell": spell})
+            LogEvent::Spell { by, spell, to } => {
+                let mut cast = json!({"kind": "spell", "by": named(by), "spell": spell});
+                if !to.is_empty() {
+                    cast["to"] = to.iter().map(named).collect();
+                }
+                cast
             }
             LogEvent::Reaction { by, note } => {
                 json!({"kind": "reaction", "by": named(by), "note": note})
@@ -270,6 +279,9 @@ pub(super) struct HpSent {
     pub amount: u32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub healing: bool,
+    /// R240: temporary HP, which is also `healing`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub temp: bool,
 }
 
 /// HP changes the DM can step back through.
@@ -298,7 +310,7 @@ impl HpChange {
             "rows": self.steps.iter().map(|s| json!({"row": s.row, "from": s.from, "to": s.to,
                 "told": s.told})).collect::<Vec<_>>(),
             "sent": self.sent.iter().map(|s| json!({"member_id": s.member, "amount": s.amount,
-                "healing": s.healing})).collect::<Vec<_>>()})
+                "healing": s.healing, "temp": s.temp})).collect::<Vec<_>>()})
     }
 }
 

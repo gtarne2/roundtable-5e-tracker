@@ -575,6 +575,27 @@ impl RoomService {
         })
     }
 
+    /// R240: temporary HP from the DM, as an offer to a player's sheet. The dashboard tracks none
+    /// for the creatures it keeps itself.
+    pub fn temporary_hp(
+        &self,
+        principal: Principal,
+        room_id: Uuid,
+        row: Uuid,
+        amount: u32,
+    ) -> Result<Operation, PartyError> {
+        let mut op = self.map_hp(principal, room_id, row, true, amount)?;
+        match &mut op {
+            Operation::Send { effect, .. } => {
+                if let Effect::Healing(amount) = *effect {
+                    *effect = Effect::TemporaryHp(amount);
+                }
+                Ok(op)
+            }
+            _ => Err(Rejection::InvalidInput.into()),
+        }
+    }
+
     /// R165: damage several linked tokens boxed on the map, each with its own amount. Goes
     /// through the Damage several queue and is applied at once, so enemies lose HP, players get
     /// damage on their sheets and the log reads the same as from the dashboard.

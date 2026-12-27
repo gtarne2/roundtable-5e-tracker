@@ -1,5 +1,5 @@
 const partyInitiative = (() => {
-  let view, left = null;
+  let view, left = null, lastHeard = "";
   let sendEdit = null, refreshView = null;
   const clearing = new Set();
   // R167: the DM's Owlbear room in its own tab. A second click returns to that tab, so the map
@@ -208,6 +208,9 @@ const partyInitiative = (() => {
       // R110: a portrait that arrives or changes redraws the turn list.
       const portraits = portraitKey();
       if (portraits !== lastPortraits) { lastPortraits = portraits; document.dispatchEvent(new Event("preview-encounter-change")); }
+      // R240: something the DM's dashboard heard this player use.
+      const heard = JSON.stringify(state?.combat?.heard || []);
+      if (heard !== lastHeard) { lastHeard = heard; document.dispatchEvent(new Event("preview-encounter-change")); }
       panel.hidden = !state?.combat || state.ended;
       mapButton.hidden = !mapRoom();
       if (reconnecting() !== wasReconnecting) {
@@ -918,7 +921,13 @@ const partyInitiative = (() => {
     return nodes;
   }
   const isEnemy = row => row.key !== "owner" && !String(row.key).startsWith("companion:") && !row.member_id && !Array.isArray(row.shared) && row.stance !== "ally";
+  // R240: a cast the DM's dashboard already heard is that entry in the log, by this sheet's name for it.
+  const heardFirst = spell => {
+    const entry = (board().heard || []).find(entry => templates.heardAs(entry.name).trim().toLowerCase() === spell.trim().toLowerCase());
+    return entry ? {heard: entry.id} : {};
+  };
   const templates = {
+    heardAs: name => name,
     available: () => Boolean(board()?.joined),
     mapLinked: () => Boolean(board()?.map_linked),
     // Rows a cone or line can point at. Hidden enemies are left out.
@@ -943,7 +952,7 @@ const partyInitiative = (() => {
     // R216: Sap or Slow on an enemy, until this player's next turn starts.
     markEnemy: (target, mark) => templateEdit({kind:"mark_enemy", target, mark}),
     // Tells the fight log about a cast (R86). Only while the shared encounter is running.
-    logCast: spell => board()?.joined && board().running ? templateEdit({kind:"cast", spell}) : Promise.resolve(),
+    logCast: spell => board()?.joined && board().running ? templateEdit({kind:"cast", spell, ...heardFirst(spell)}) : Promise.resolve(),
     // HP changed on the sheet itself, for the fight recap (R94). The room credits whoever's turn it is.
     logHp: (healing, amount) => board()?.joined && board().running && Number.isInteger(amount) && amount > 0
       ? templateEdit({kind:"log_hp", healing, amount: Math.min(amount, 1000000)}).catch(() => {}) : Promise.resolve(),

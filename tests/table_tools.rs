@@ -433,6 +433,67 @@ fn the_fight_log_names_who_did_what_and_hides_unrevealed_enemies() {
     let _ = t.wren_member;
 }
 
+/// R240: an ability the DM's dashboard heard goes in the fight log with its targets, and comes out
+/// again. Neither moves the room's revision, so it never collides with the DM's next press.
+#[test]
+fn a_heard_ability_is_noted_and_dropped() {
+    let mut t = table();
+    let before = view(&t.service, t.room, HOST)["revision"].clone();
+    let id = Uuid::new_v4();
+    let note = json!({"kind":"note_ability","id":id,"by":t.lark,"name":"Web","to":[t.wolves[0]]});
+    assert!(try_edit(&mut t.service, t.room, PLAYER, note.clone()).is_err());
+    edit(&mut t.service, t.room, HOST, note);
+    let after = view(&t.service, t.room, HOST);
+    assert_eq!(after["revision"], before);
+    let entry = after["log"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(entry["spell"], "Web");
+    assert_eq!(entry["to"][0]["id"], t.wolves[0]);
+    let missing =
+        json!({"kind":"note_ability","id":Uuid::new_v4(),"by":Uuid::new_v4(),"name":"Web"});
+    assert!(try_edit(&mut t.service, t.room, HOST, missing).is_err());
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"drop_note","id":id}),
+    );
+    let log = view(&t.service, t.room, HOST)["log"].clone();
+    assert!(log.as_array().unwrap().iter().all(|e| e["kind"] != "spell"));
+}
+
+/// R240: the player whose spell was heard sees it on their sheet, and casting it there makes the
+/// DM's note the cast instead of adding a second one.
+#[test]
+fn a_heard_spell_becomes_the_players_cast() {
+    let mut t = table();
+    let id = Uuid::new_v4();
+    let note = json!({"kind":"note_ability","id":id,"by":t.lark,"name":"Web","to":[t.wolves[0]]});
+    edit(&mut t.service, t.room, HOST, note);
+    let seen = view(&t.service, t.room, PLAYER);
+    assert_eq!(seen["heard"][0]["name"], "Web");
+    assert!(view(&t.service, t.room, HOST)["heard"].is_null());
+    let cast = json!({"kind":"cast","spell":"web"});
+    edit(&mut t.service, t.room, PLAYER, cast.clone());
+    let spells = |t: &Table| {
+        let log = view(&t.service, t.room, HOST)["log"].clone();
+        let log = log.as_array().unwrap().clone();
+        log.iter().filter(|e| e["kind"] == "spell").count()
+    };
+    assert_eq!(spells(&t), 1);
+    let drop = json!({"kind":"drop_note","id":id});
+    assert!(try_edit(&mut t.service, t.room, HOST, drop).is_err());
+    assert!(view(&t.service, t.room, PLAYER)["heard"].is_null());
+    edit(&mut t.service, t.room, PLAYER, cast);
+    assert_eq!(spells(&t), 2);
+    // Half a name is still the same cast.
+    let id = Uuid::new_v4();
+    let note = json!({"kind":"note_ability","id":id,"by":t.lark,"name":"Spellbind Daggers"});
+    edit(&mut t.service, t.room, HOST, note);
+    let cast = json!({"kind":"cast","spell":"Spellbound Daggers","heard":id});
+    edit(&mut t.service, t.room, PLAYER, cast);
+    assert_eq!(spells(&t), 3);
+}
+
 /// R95: damage or healing from an Owlbear token. Enemies change HP with turn credit; players
 /// get an offer, and the DM's damage is logged against whoever's turn it is.
 #[test]
@@ -464,6 +525,8 @@ fn map_damage_reaches_enemies_and_players() {
     let op = t.service.map_hp(HOST, t.room, wolf_id, true, 50).unwrap();
     t.service.execute(HOST, &command(t.room, op)).unwrap();
     assert_eq!(hp(&view(&t.service, t.room, HOST)["rows"]), full);
+    // R240: the DM's temporary HP is for players' sheets only.
+    assert!(t.service.temporary_hp(HOST, t.room, wolf_id, 4).is_err());
     // A player row becomes a damage offer from the DM.
     let wren_row: Uuid = serde_json::from_value(
         view(&t.service, t.room, HOST)["rows"]
