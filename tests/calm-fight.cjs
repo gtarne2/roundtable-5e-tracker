@@ -126,6 +126,40 @@ async function main() {
   await sheet.locator("#undo-turn").click();
   await until("the slot is back", async () => await used() === slots);
 
+  // The DM's concentration reminder goes when the player answers, kept as well as lost, and a
+  // second save keeps the second reminder. The turn hasn't moved.
+  await sheet.evaluate(() => previewEncounter.transact(state => {
+    state.focus.active = {id: ++state.focus.sequence, name: "Fly", remaining: 600, label: "10 minutes"};
+    return "Fly";
+  }));
+  await until("the DM sees Fly", async () => (await hero("Lark")).concentration === "Fly");
+  const checks = dm.locator("#dm-concentration > li"), waiting = count => until(count + " to roll", async () => await checks.count() === count);
+  const hurt = async amount => {
+    await dm.bringToFront();
+    await row("Lark").locator("button.dm-turn-hp").click();
+    await dm.locator("#dm-row-hp input").first().fill(String(amount));
+    await dm.keyboard.press("Enter");
+  };
+  const answer = async name => { await sheet.bringToFront(); await sheet.locator("#concentration-reminder").getByRole("button", {name, exact: true}).click(); };
+  const {current} = (await state()).combat;
+  await hurt(2);
+  await waiting(1);
+  await sheet.locator("#concentration-reminder").waitFor();
+  await hurt(3);
+  await waiting(2);
+  await shot(dm, "2-checks");
+  await answer("Kept concentration");
+  await waiting(1);
+  await checks.getByText("Lark took 3 damage").waitFor();
+  await answer("Kept concentration");
+  await waiting(0);
+  assert.equal((await hero("Lark")).concentration, "Fly", "kept");
+  await hurt(1);
+  await waiting(1);
+  await answer("Lost concentration");
+  await waiting(0);
+  assert.equal((await state()).combat.current, current, "no turn went by");
+
   // A condition is one line with End, and an empty column still opens its windows.
   await sheet.locator("#rest-picker").evaluate(dialog => dialog.showModal());
   assert.equal(await sheet.locator("#rest-picker").isVisible(), true);

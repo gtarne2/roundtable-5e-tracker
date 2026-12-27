@@ -808,6 +808,6 @@ const playbook = (() => {
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return {isPrepared, featureUse, activateFeature, followups, followupReason, followupButton, optionTiming: (key) => optionTimings.get(key),
+  return {isPrepared, featureUse, activateFeature, recordFollowup, followups, followupReason, followupButton, optionTiming: (key) => optionTimings.get(key),
     hasPreparation: spells.size > 0};
 })();

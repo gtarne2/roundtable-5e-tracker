@@ -405,6 +405,9 @@ pub struct Vitals {
     pub initiative_bonus: Option<i32>,
     pub conditions: Vec<String>,
     pub concentration: Option<String>,
+    /// R243: Constitution saves the player still has to answer. Zero once they have, whichever way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub concentration_checks: Option<u32>,
     /// Death saves while the character is at 0 HP. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub death_saves: Option<DeathSaves>,

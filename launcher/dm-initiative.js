@@ -1207,6 +1207,131 @@ function setupDmInitiative(request, refresh) {
     box.append(amount, actions, typed, hint);
     return box;
   }
+  // R240: what the listener offers for a press. Damage goes the way the cards' own boxes send it.
+  const typedDamage = (row, parts) => parts.map(part => ({...part, taken: row.enemy ? monsterAssist.defense(row.enemy.template?.monster.stats.defenses, part.type || "", {magical:true, petrified:petrified(row)}).apply(part.amount) : part.amount}));
+  const auraOf = row => (room?.combat?.templates || []).find(area => area.spell === "Protector aura" && area.member_id === row.damage_recipient);
+  // Another change can still be on its way when Space is pressed. The press waits for it.
+  const ready = async () => { for (let i = 0; busy && i < 60; i++) await new Promise(resolve => setTimeout(resolve, 50)); };
+  const voice = window.setupTableVoice?.({
+    // Notes only reach the fight log, so they never hold up the DM's own presses.
+    async note(edit) {
+      try { await send(room, edit); } catch { return false; }
+      await refresh();
+      return true;
+    },
+    names: row => {
+      const details = room?.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.details;
+      const names = [...(row.actions?.rules || []), ...(details ? [...details.spells, ...details.features, ...details.attacks] : [])].map(item => item.name).filter(Boolean);
+      // An artificer says "my protector" or "my cannon".
+      const cannon = [...names, ...(row.enemy ? [] : room?.combat?.rows || []).filter(other => other.member_id && other.member_id === row.damage_recipient).map(other => other.name)].some(name => /eldritch cannon/i.test(name))
+        || Boolean(auraOf(row));
+      return cannon ? [...names, "Protector cannon", "Force Ballista cannon", "Flamethrower cannon"] : names;
+    },
+    // The rows inside this player's Protector aura on the map, or null while the map hasn't said.
+    inRange(row) {
+      const aura = auraOf(row);
+      return aura?.inside ? new Set(aura.inside) : null;
+    },
+    // Healing or temporary HP. Gives what `takeBack` needs, or null when nobody got it.
+    async heal(id, amount, temp) {
+      await ready();
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return null;
+      if (row.damage_recipient) { if (!await sendPlayerHp(row, amount, true, temp)) return null; }
+      else if (row.enemy?.hp == null) {
+        status.textContent = row.guest ? "Tell " + shownName(row) + ": " + amount + (temp ? " temporary HP." : " healing.") : shownName(row) + " has no HP yet. Type it and press Set HP.";
+        return row.guest ? {id, amount:0} : null;
+      } else {
+        const hp = await applyEnemyHp(row, amount);
+        if (hp == null) return null;
+        status.textContent = "Healed " + shownName(row) + " by " + amount + ". HP " + hp + (row.enemy.max_hp == null ? "" : " / " + row.enemy.max_hp) + ".";
+      }
+      return {id, amount, healed:true, temp, undo:room.combat.hp_undo?.id};
+    },
+    rules: async () => (await request("rules/db")).entries.filter(entry => entry.kind === "spell" || entry.kind === "feature" && / feature/.test(entry.sub || "") && entry.name.length > 5 && !/^(spellcasting|expertise|defense)$/i.test(entry.name)).map(entry => entry.name),
+    // Gives what `takeBack` needs, or null when nothing was dealt.
+    async deal(id, parts) {
+      await ready();
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return null;
+      const list = typedDamage(row, parts), raw = parts.reduce((sum, part) => sum + part.amount, 0), taken = list.reduce((sum, part) => sum + part.taken, 0);
+      if (!row.enemy) {
+        if (!await sendPlayerHp(row, raw, false)) return null;
+      } else if (row.enemy.hp == null) {
+        status.textContent = row.guest ? "Tell " + shownName(row) + ": " + raw + " damage." : shownName(row) + " has no HP yet. Type it and press Set HP.";
+        return row.guest ? {id, amount:0} : null;
+      } else {
+        const hp = await applyEnemyHp(row, -taken);
+        if (hp == null) return null;
+        tookDamage(id, list.filter(part => part.type && part.taken > 0).map(part => part.type), taken);
+        status.textContent = "Damaged " + shownName(row) + " by " + taken + (taken !== raw ? " (" + raw + " before its defenses)" : "") + ". HP " + hp + (row.enemy.max_hp == null ? "" : " / " + row.enemy.max_hp) + ".";
+      }
+      return {id, amount:row.enemy ? taken : raw, undo:room.combat.hp_undo?.id};
+    },
+    // Next Turn, or null while it can't be pressed.
+    nextTurn() {
+      const next = panel.querySelector(".dm-turn-controls [data-edit=next]");
+      return room?.combat?.running && !room.combat.rolling ? async () => { await ready(); next.click(); } : null;
+    },
+    // Whether a row has a condition, and whether it can be changed from here. A player clears their own.
+    condition(row, name) {
+      if (row.enemy) {
+        const has = allConditions(row).some(c => c.toLowerCase().startsWith(name.toLowerCase()));
+        return {has, can:true, immune:immunities(row).includes(name.toLowerCase())};
+      }
+      const hold = turnReminders.sentTo(room, row.damage_recipient).find(hold => hold.name === name && (hold.waiting || playerHas(row, name) !== false));
+      const has = Boolean(hold || playerHas(row, name));
+      return {has, can:Boolean(row.damage_recipient) && (!has || Boolean(hold))};
+    },
+    async setCondition(id, name, on) {
+      await ready();
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return false;
+      if (!row.enemy) {
+        const hold = turnReminders.sentTo(room, row.damage_recipient).find(hold => hold.name === name);
+        return on ? sendCondition(row, name) : !hold || endCondition(row, hold);
+      }
+      const done = on ? await addCondition(row, name) : await clearConditions(id, allConditions(row).filter(c => c.toLowerCase().startsWith(name.toLowerCase())));
+      if (done) status.textContent = shownName(row) + (on ? " is " : " is no longer ") + name + ".";
+      return done;
+    },
+    // Areas waiting for their saves, with whoever is still open under the name its card shows.
+    areas: () => (room?.combat?.areas || []).filter(area => !area.results).map(area => ({id:area.id, by:area.member_id, amounts:areaParts(area).map(part => part.amount),
+      targets:!area.save ? [] : [...areaLabels(area)].filter(([id]) => !area.settled?.some(done => done.row === id)).map(([id, name]) => ({id, name}))})),
+    // Fills in one save on the area's card. Each thing said counts once, so the DM can still change it.
+    setSave(area, id, outcome) {
+      const choice = areaChoices.get(area + "/" + id);
+      if (!choice || choice.heard === outcome || choice.outcome === "table") return;
+      Object.assign(choice, {heard:outcome, outcome, amount:null});
+      areasKey = null;
+      renderAreas();
+    },
+    // The latest change is undone. An earlier one is healed back.
+    async takeBack({id, amount, undo, healed, temp}) {
+      await ready();
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return false;
+      if (!amount) return true;
+      if (undo && room.combat.hp_undo?.id === undo) return Boolean(await change({kind:"undo_hp", id:undo}));
+      // Temporary HP doesn't add up, so a new amount replaces it by itself.
+      if (temp) return true;
+      return row.enemy ? await applyEnemyHp(row, healed ? -amount : amount) != null : sendPlayerHp(row, amount, !healed);
+    }
+  });
+  // The button Space presses: the first clear thing heard, a player's damage waiting for Apply, then the end of the turn.
+  setupSpaceKey([el("dm-heard"), el("dm-areas")], () => el("dm-heard").querySelector(".dm-heard-yes:not(.dm-heard-last)")
+    || el("dm-areas").querySelector(".dm-area .dm-primary:not(:disabled)") || el("dm-heard").querySelector(".dm-heard-last"));
+  async function sendPlayerHp(row, amount, healing, temp = false) {
+    busy = true; controls();
+    try {
+      await request("row_hp", {room_id:room.room_id, row:row.id, healing, temp, amount});
+      status.textContent = (temp ? "Gave " + shownName(row) + " " + amount + " temporary HP." : healing ? "Healed " + shownName(row) + " by " + amount + "." : "Sent " + shownName(row) + " " + amount + " damage.") + " It's on their sheet.";
+      return true;
+    } catch (error) {
+      status.textContent = error.message;
+      return false;
+    } finally { await refresh(); busy = false; controls(); }
+  }
   // R173: Undo for the DM's latest HP change, whoever it reached and wherever it was made: a
   // card, the turn list, Damage several, an area spell, a monster's attack or the map.
   const undoHp = el("dm-hp-undo"), undoTurn = el("dm-turn-undo");
@@ -1216,10 +1341,10 @@ function setupDmInitiative(request, refresh) {
     const count = rows.length + sent.length;
     const back = [...rows.map(step => step.told != null ? "tell " + step.name + " to take back " + step.told + " damage"
       : step.name + " goes back to " + (step.from == null ? "no HP" : step.from + " HP")),
-      ...sent.map(part => part.name + "'s sheet takes back " + part.amount + (part.healing ? " healing" : " damage"))];
+      ...sent.map(part => part.name + "'s sheet takes back " + part.amount + (part.temp ? " temporary HP" : part.healing ? " healing" : " damage"))];
     let label;
     if (count > 1) label = "Undo " + (last.what || "damage") + " on " + count + " creatures";
-    else if (sent.length) label = "Undo " + sent[0].amount + (sent[0].healing ? " healing on " : " damage to ") + sent[0].name;
+    else if (sent.length) label = "Undo " + sent[0].amount + (sent[0].temp ? " temporary HP on " : sent[0].healing ? " healing on " : " damage to ") + sent[0].name;
     else {
       const {name, from, to, told} = rows[0];
       label = told != null ? "Undo " + told + " damage to " + name : from == null || to == null ? "Undo the HP set for " + name
@@ -1696,7 +1821,7 @@ function setupDmInitiative(request, refresh) {
       const amount = [entry.amount,entry.temp ? "temporary HP" : entry.kind === "heal" ? "HP restored" : "damage"].join(" ");
       const what = {
         damage:[target,amount,entry.what], heal:[target,amount,entry.what], down:[entry.who?.name,"Down"],
-        spell:[entry.spell], reaction:["Reaction",entry.note], lair:["Lair",entry.action]
+        spell:[entry.spell, (entry.to?.map?.(one => one.name) || []).join(", ")], reaction:["Reaction",entry.note], lair:["Lair",entry.action]
       }[entry.kind] || [];
       return {round:entry.round,label:[source,...what].filter(Boolean).join(" · ")};
     });
@@ -2201,6 +2326,16 @@ function setupDmInitiative(request, refresh) {
   }
   const rollNow = new Set();
   document.addEventListener("dm-settings-change", () => { areasKey = null; if (room?.combat) renderAreas(); });
+  // Everyone in an area by row ID. Four wolves read as Wolf 1 to Wolf 4, in initiative order.
+  function areaLabels(area) {
+    const extra = areaExtra.get(area.id), seen = new Map();
+    const named = room.combat.rows.filter(r => area.targets.includes(r.id) || extra?.has(r.id) || area.settled?.some(done => done.row === r.id));
+    return new Map(named.map(row => {
+      const twins = named.filter(other => other.name === row.name).length, n = (seen.get(row.name) || 0) + 1;
+      seen.set(row.name, n);
+      return [row.id, twins > 1 ? row.name + " " + n : row.name];
+    }));
+  }
   function renderAreas() {
     const board = room.combat;
     const pending = (board.areas || []).filter(area => !area.results);
@@ -2228,17 +2363,8 @@ function setupDmInitiative(request, refresh) {
       const inputs = [];
       // R171: a player's own hit on one creature is a sentence and a number, not a table of saves.
       const hit = !area.dm && !area.save && !area.settled?.length && area.targets.length === 1 && areaExtra.get(area.id) === undefined;
-      // Four wolves read as Wolf 1 to Wolf 4, in initiative order.
-      const extra = areaExtra.get(area.id) || new Set();
-      const named = board.rows.filter(r => area.targets.includes(r.id) || extra.has(r.id) || area.settled?.some(done => done.row === r.id));
-      const seen = new Map();
-      const label = new Map(named.map(row => {
-        const twins = named.filter(other => other.name === row.name).length;
-        const n = (seen.get(row.name) || 0) + 1;
-        seen.set(row.name, n);
-        return [row.id, twins > 1 ? row.name + " " + n : row.name];
-      }));
-      for (const row of named) {
+      const extra = areaExtra.get(area.id) || new Set(), label = areaLabels(area);
+      for (const row of board.rows.filter(r => label.has(r.id))) {
         const target = row.id;
         const id = area.id + "/" + target;
         const companion = !row.enemy && !row.damage_recipient;
@@ -2290,6 +2416,7 @@ function setupDmInitiative(request, refresh) {
         const cell = make("td");
         cell.append(outcome);
         const note = defenseNote(row, area) || (companion ? "companion" : "");
+        if (choice.heard && choice.heard === choice.outcome) cell.append(make("span", " heard", "dm-area-note"));
         if (note) cell.append(make("span", " " + note, "dm-area-note"));
         if (area.save && !theirs && resistance(row)?.left && choice.outcome === "failed") {
           const instead = make("button", resistLabel(row), "dm-resist");
@@ -2427,7 +2554,7 @@ function setupDmInitiative(request, refresh) {
     const turn = room.combat.round + ":" + room.combat.current;
     for (const old of checks.filter(check => (check.ended || !check.enemy) && check.turn !== turn)) checks.splice(checks.indexOf(old), 1);
     for (const row of room.combat.rows) {
-      let hp, focus = "", name = shownName(row);
+      let hp, focus = "", waiting = null, name = shownName(row);
       if (row.enemy) {
         hp = row.enemy.hp;
         if (/concentrat/i.test(row.enemy.conditions || "") || (row.enemy.timers || []).some(t => t.remaining && /concentrat/i.test(t.name))) focus = "concentrating";
@@ -2435,6 +2562,7 @@ function setupDmInitiative(request, refresh) {
         const vitals = room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
         hp = vitals ? (vitals.current_hp ?? 0) + (vitals.temporary_hp || 0) : undefined;
         if (vitals?.concentration) focus = "concentrating on " + vitals.concentration;
+        waiting = vitals?.concentration_checks ?? null;
       }
       // R177: a creature that can't act, or is down, loses its spell without a save.
       if (row.enemy && focus) dropFocus(row, hp === 0 ? "at 0 HP" : incapacitated(row) || "");
@@ -2442,10 +2570,15 @@ function setupDmInitiative(request, refresh) {
       seen.add(row.id);
       // The spell a check was for has ended.
       for (const old of checks.filter(check => !check.ended && check.row === row.id && check.focus !== focus)) checks.splice(checks.indexOf(old), 1);
+      // R243: the player has answered, kept or lost, so what is still listed is still to be rolled.
+      if (waiting !== null) {
+        const listed = checks.filter(check => check.row === row.id);
+        for (const old of listed.slice(0, Math.max(0, listed.length - waiting))) checks.splice(checks.indexOf(old), 1);
+      }
       const before = lastHp.get(row.id);
       lastHp.set(row.id, hp);
       if (isFoe(row) && before > 0 && hp === 0) fell(row);
-      if (before == null || hp >= before || !focus || row.enemy && (hp === 0 || incapacitated(row))) continue;
+      if (before == null || hp >= before || !focus || waiting === 0 || row.enemy && (hp === 0 || incapacitated(row))) continue;
       const damage = before - hp, {dc, text: dcText} = monsterAssist.concentrationSave(damage, row.enemy?.template?.pack.edition);
       // R138: with the setting on, a monster's save is rolled here when its bonus is known.
       const bonus = isFoe(row) && hp > 0 && dmSettings.get("rollMonsterConcentration") ? saveBonus(row, "constitution") : null;
@@ -3129,6 +3262,7 @@ function setupDmInitiative(request, refresh) {
 
   return async state => {
     room = state;
+    voice?.(room);
     renderRest();
     panel.hidden = !room?.combat || room.ended;
     if (!panel.hidden) { watchConcentration(); watchTurns(); }

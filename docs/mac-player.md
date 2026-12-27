@@ -60,6 +60,11 @@ Closing the lid still puts it to sleep and disconnects the players.
 - **Next session:** choose **Resume last room** to get the same players and fights back. If the
   app says the Mac's address changed, send a fresh invitation.
 
+**Listen to the table** (dashboard **Settings → This screen**) hears the damage as people say it. The
+first time, it downloads about 600 MB. Allow the microphone when the browser asks. If macOS then says
+the browser has no access, turn it on in **System Settings → Privacy & Security → Microphone**. In
+Safari the microphone gets a small window of its own: leave it open while you play.
+
 5etools monsters are imported from the dashboard's **Monster library**, and stay there. Owlbear
 Rodeo pairs with the code on the dashboard, the same as on Windows. Use Chrome for Owlbear.
 

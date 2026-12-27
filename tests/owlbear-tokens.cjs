@@ -277,6 +277,8 @@ async function main() {
     assert(north.rotation === -90 && north.points[2].x === 3000 && north.points[2].y === 75, "100 by 5 ft line pointing north");
     const ball = tp.placement({ shape: "sphere", size: 20 }, at, { x: 900, y: 300 }, 150, 30);
     assert(ball.position.x === 900 && Math.round(ball.points[0].x) === 600 && ball.points.length === 48, "20 ft sphere centred on the aim");
+    const web = tp.placement({ shape: "cube", size: 20, centred: true }, at, { x: 900, y: 300 }, 150, 30);
+    assert(web.position.x === 900 && web.rotation === 0 && web.points[0].x === -300 && web.points[2].y === 300, "20 ft cube centred on the aim");
     const aura = tp.placement({ shape: "emanation", size: 15 }, at, null, 150, 30);
     assert(aura.attachedTo === caster.id && Math.round(aura.points[0].x) === 525, "emanation surrounds the caster's space and moves with it");
     assert(tp.pixelsPerFoot(150, { parsed: { multiplier: 10, unit: "ft" } }) === 15 && tp.pixelsPerFoot(150, null) === 30, "grid scale");

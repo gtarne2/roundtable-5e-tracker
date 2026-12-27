@@ -484,6 +484,8 @@ const concentrationControls = (() => {
   castForm.elements.freePool.onchange = renderCost;
   castForm.elements.situational.onchange = renderCost;
 
+  let farCube = false;
+  const centredAt = shape => shape === "sphere" || shape === "cylinder" || shape === "cube" && farCube;
   const SIZE_LABEL = {sphere: "Radius", cylinder: "Radius", emanation: "Radius", cone: "Length", line: "Length", cube: "Side"};
   function renderMap() {
     const form = castForm.elements;
@@ -495,7 +497,11 @@ const concentrationControls = (() => {
     byId("cast-target-field").hidden = !tracking() || (oneList && !byId("cast-save-field").hidden);
     byId("cast-map-size-label").textContent = SIZE_LABEL[shape];
     byId("cast-map-width").hidden = shape !== "line";
-    byId("cast-map-aim").hidden = !["cone", "line", "cube"].includes(shape);
+    // R240: an area cast at a distance sits on the creature it is centred on.
+    const centred = centredAt(shape);
+    byId("cast-map-aim").hidden = shape === "emanation";
+    byId("cast-map-aim").querySelector("span").textContent = centred ? "Centre on" : "Point at";
+    if (form.mapAim.options[0]) form.mapAim.options[0].textContent = centred ? "Next to me (drag to place)" : "North (drag to aim)";
     form.mapSize.required = form.mapPlace.checked;
     // A required size hidden in a closed section would block Confirm without saying why.
     if (form.mapPlace.checked && !form.mapSize.value) castForm.querySelector("#cast-map-field details").open = true;
@@ -507,7 +513,7 @@ const concentrationControls = (() => {
   castForm.elements.mapPlace.onchange = renderMap;
   castForm.elements.mapShape.onchange = renderMap;
 
-  function openMap(tools, focus, duration) {
+  function openMap(tools, focus, duration, range) {
     const field = byId("cast-map-field");
     const [shape, size, width] = (tools.dataset.spellArea || "").split(" ");
     // Only spells with an area (or a teleport's reach) offer a template, and only with a map to put it on.
@@ -519,6 +525,8 @@ const concentrationControls = (() => {
     form.mapShape.value = shape || "sphere";
     form.mapSize.value = size || "";
     form.mapWidth.value = width || "5";
+    // Web's cube is put down somewhere. Thunderwave's starts at the caster.
+    farCube = shape === "cube" && /^\d/.test(range || "");
     form.mapAim.replaceChildren(new Option("North (drag to aim)", ""),
       ...partyInitiative.templates.targets().filter((row) => !row.gone).map((row) => new Option(row.name, row.id)));
     const lasts = form.mapLasts;
@@ -535,7 +543,8 @@ const concentrationControls = (() => {
     const shape = form.mapShape.value;
     const map = {shape, size: form.mapSize.valueAsNumber, lasts: form.mapLasts.value};
     if (shape === "line") map.width = form.mapWidth.valueAsNumber || 5;
-    if (["cone", "line", "cube"].includes(shape) && form.mapAim.value) map.aim = form.mapAim.value;
+    if (shape !== "emanation" && form.mapAim.value) map.aim = form.mapAim.value;
+    if (shape === "cube" && farCube && map.aim) map.centred = true;
     return map;
   }
 
@@ -680,8 +689,8 @@ const concentrationControls = (() => {
       .filter((pool) => !/^(Spell slot|Pact Magic slot):/.test(pool.key) && (state.progress?.used[pool.key] || 0) < pool.capacity)
       .map((pool) => new Option(pool.name, pool.key)));
     openSave(proposal);
-    const duration = [...row.querySelectorAll(".option-facts dt")].find(term => term.textContent.trim() === "Duration");
-    openMap(tools, Boolean(focus), duration?.nextElementSibling?.textContent);
+    const fact = name => [...row.querySelectorAll(".option-facts dt")].find(term => term.textContent.trim() === name)?.nextElementSibling?.textContent.trim();
+    openMap(tools, Boolean(focus), fact("Duration"), fact("Range"));
     renderMap();
     if (aim) {
       // Sheet, room and map use different keys. Only select existing choices,
@@ -701,6 +710,27 @@ const concentrationControls = (() => {
     openSummon(proposal);
     renderCost();
     castDialog.showModal();
+  }
+
+  // R240: a spell heard at the table, on the creatures that were named (row IDs in the shared order).
+  // It is cast with the lowest slot, or the cast dialog stays open when something is still missing.
+  function castHeard(control, to) {
+    openCast(control, false, true);
+    if (!castDialog.open) return;
+    const slot = castForm.elements.slot;
+    if (directCast.level !== 0 && !slot.value) slot.value = availableSlots(previewEncounter.current(), directCast.level)[0]?.key || "";
+    const own = partyInitiative.board()?.rows.find(row => row.key === "owner")?.id;
+    const rows = to.map(id => id === own ? {id, key: "owner"} : partyInitiative.templates.targets().find(row => row.id === id)).filter(Boolean);
+    let ready = directCast.level === 0 || Boolean(slot.value);
+    if (tracking()) {
+      const boxes = [...byId("cast-targets").querySelectorAll("input")], keys = rows.map(row => row.key);
+      if (boxes.some(box => keys.includes(box.value))) for (const box of boxes) box.checked = keys.includes(box.value);
+      else if (to.length || !boxes.some(box => box.checked)) ready = Boolean(directCast.quarry && !to.length);
+    }
+    // Save targets and healing stay blank: the DM hears those amounts and deals them.
+    if (rows[0] && [...castForm.elements.mapAim.options].some(option => option.value === rows[0].id)) castForm.elements.mapAim.value = rows[0].id;
+    renderCost();
+    if (ready) castForm.requestSubmit();
   }
 
   document.addEventListener("click", (event) => {
@@ -1008,5 +1038,5 @@ const concentrationControls = (() => {
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return { availableSlots, quickCast, openCast, cast, applyDamage, interruptionReactions, applyInterruptionReaction };
+  return { availableSlots, quickCast, openCast, castHeard, cast, applyDamage, interruptionReactions, applyInterruptionReaction };
 })();

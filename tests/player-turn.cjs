@@ -111,7 +111,10 @@ async function main() {
   assert.equal(await hit.locator("table").count(), 0);
   await dm.bringToFront();
   await shot(dm, "3-dm");
-  await hit.getByRole("button", {name: "Apply", exact: true}).click();
+  // R240: Space presses the waiting Apply.
+  await hit.locator("[data-space]").waitFor();
+  await delay(600);
+  await dm.keyboard.press(" ");
   await until("The Ogre is hurt", async () => (await enemy("Ogre")).hp === 59);
   await sheet.bringToFront();
   await said("Ogre took 9.");

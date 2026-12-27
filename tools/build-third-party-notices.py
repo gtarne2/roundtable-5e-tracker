@@ -149,6 +149,25 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 """
 
+SPEECH = """================================================================================
+Speech recognition, downloaded when a DM turns on Listen to the table
+================================================================================
+None of this ships in the packages. The program fetches it from its makers' GitHub
+releases after the DM presses Download it.
+
+- NVIDIA Parakeet TDT 0.6B v2 by NVIDIA, converted to 8-bit ONNX by the sherpa-onnx
+  project. Creative Commons Attribution 4.0
+  (https://creativecommons.org/licenses/by/4.0/).
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+- sherpa-onnx 2.0.4 by the Next-gen Kaldi developers. Apache License 2.0.
+  https://github.com/k2-fsa/sherpa-onnx
+- ONNX Runtime by Microsoft, inside the sherpa-onnx download. MIT License.
+  https://github.com/microsoft/onnxruntime
+- VoxLock 1.2 by Arbaz Siddiqui. Apache License 2.0.
+  https://github.com/arbazsiddiqui/voxlock
+
+"""
+
 OWLBEAR = """================================================================================
 @owlbear-rodeo/sdk 3.1.0 (Owlbear Rodeo extension, MIT)
 ================================================================================
@@ -231,7 +250,7 @@ def render():
     groups = {}
     order = []
     missing = []
-    lines = [HEADER, ICONS, FONTS, OWLBEAR]
+    lines = [HEADER, ICONS, FONTS, OWLBEAR, SPEECH]
     lines.append("=" * 80 + "\nRust crates compiled into the programs\n" + "=" * 80)
     for p in packages:
         lic = p.get("license") or "see license file"

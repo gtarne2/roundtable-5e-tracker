@@ -347,7 +347,9 @@ impl Room {
                     }
                 }
                 // R173: the DM can take either back.
-                if let Effect::Damage(amount) | Effect::Healing(amount) = effect
+                if let Effect::Damage(amount)
+                | Effect::Healing(amount)
+                | Effect::TemporaryHp(amount) = effect
                     && principal == Principal::LocalHost
                     && self.mode == HostMode::Dm
                 {
@@ -355,7 +357,8 @@ impl Room {
                         member: *recipient,
                         offer: offer_id,
                         amount: amount.get(),
-                        healing: matches!(effect, Effect::Healing(_)),
+                        healing: !matches!(effect, Effect::Damage(_)),
+                        temp: matches!(effect, Effect::TemporaryHp(_)),
                     };
                     self.fight.keep_sent(sent, source, None);
                 }
@@ -502,6 +505,7 @@ impl Room {
                                     offer: offer_id,
                                     amount: amount.get(),
                                     healing: false,
+                                    temp: false,
                                 });
                             }
                         }
@@ -829,6 +833,7 @@ impl Room {
                         offer: offer_id,
                         amount,
                         healing: false,
+                        temp: false,
                     };
                     self.fight.keep_sent(sent, "", Some(strike_id));
                 }
