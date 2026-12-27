@@ -30,6 +30,30 @@ for (const [actor, text, want] of [
   ['Eggwig', 'I shoot the bugbear. 21? Hits. 6 plus 14 sneak attack.', '20 > Bugbear'],
   ['Eggwig', 'I attack Goblin 1. Hits. 8 damage. Then I heal Kharax for 9. Wait, 11.', '8 > Goblin 1'],
   ['Eggwig', 'Every ally in range gets 8 temp HP.', ''],
+  // The way people really talk: numbers and targets taken back, in one breath or several.
+  ['Eggwig', 'I attack Goblin 2. Does a 17 hit? Yep, that hits. 8 damage. Wait, no, 9.', '9 > Goblin 2'],
+  ['Eggwig', "I hit the bugbear. 19 to hit. Yeah. Okay so that's, uh, 7, no, 11 slashing damage.", '11 slashing > Bugbear'],
+  ['Goblin 2', 'Goblin 2 swings at Eggwig. Does a 15 hit? Yeah. You take six no sorry seven damage.', '7 > Eggwig'],
+  ['Eggwig', "I attack Goblin 3. 18. Hits. 12 damage. No, wait, that's the wrong die. 6.", '6 > Goblin 3'],
+  ['Kharax', 'I attack Goblin 3. Actually, no. Goblin 1. Okay, roll it. 16. Hits. 12 damage.', '12 > Goblin 1'],
+  ['Kharax', "I attack Goblin 1 or no Goblin 3. That's a 17. That'll hit. 10 slashing.", '10 slashing > Goblin 3'],
+  ['Eggwig', 'I shoot Goblin 1. Um, actually, no, the bugbear. 18 hits, 12 damage.', '12 > Bugbear'],
+  ['Eggwig', 'I attack Goblin 2. 16. Hits. 8 damage. Wait, no, Goblin 3.', '8 > Goblin 3'],
+  // The DM changes their mind about the hit.
+  ['Eggwig', 'I attack Goblin 2. Does a 13 hit? No. Oh wait, yes, it does. His armor class is 13. Sweet. 8 damage.', '8 > Goblin 2'],
+  ['Kharax', "I attack Goblin 3. Does a 15 hit? Yes. Oh, hold on, he's got a shield. No, it doesn't. I had 11 damage too.", ''],
+  ['Kharax', "I attack Goblin 2. 16. That hits how much? 9. 9 damage, okay.", '9 > Goblin 2'],
+  // Stutters, chatter, and words that ran together.
+  ['Eggwig', 'I, uh, I atta- I attack Goblin 2. Does a, does a 17 hit? Yeah. Okay, ei- eight sla- slashing damage.', '8 slashing > Goblin 2'],
+  ['Kharax', 'I swing at Goblin 1. Does a 19 hit? Hits. Oh, nice one! 15 damage.', '15 > Goblin 1'],
+  ['Eggwig', 'Does a 16-hit Goblin 2? Yes. Cool 9.', '9 > Goblin 2'],
+  ['Eggwig', "I've attacked the bugbear. Natural 20 damage eighteen eighteen damage.", '18 > Bugbear'],
+  ['Kharax', 'I attack Goblin 218 hits 13 damage.', '13 > Goblin 2'],
+  ['Bugbear', "The bugbear smashes Brynngar. That's a 22 bludgeoning damage.", ''],
+  ['Eggwig', 'I attack Goblin 1. 17 hits well damage.', '12 > Goblin 1'],
+  ['Eggwig', 'I attack Goblin 1. 17. Hits. He damaged. No, 7.', '7 > Goblin 1'],
+  ['Eggwig', "I attack Goblin 1. 17. Hits. What's the damage? Let's see on six.", '6 > Goblin 1'],
+  ['Eggwig', 'I attack Goblin 1. Hits. And damage? 8.', '8 > Goblin 1'],
 ]) assert.strictEqual(hits(actor, text), want, text);
 
 // Healing and temporary HP, for the one named, the speaker, or everyone.
@@ -61,6 +85,11 @@ for (const [actor, text, want] of [
   ['Eggwig', 'She has a temper. I tempt the guard and get a 12.', ''],
   ['Eggwig', 'I have 13 hit points left. Does anyone need healing? I still have 4 temp HP.', ''],
   ['Eggwig', "I'm at 20 HP. I attack Goblin 1. Hits. 8 damage.", ''],
+  ['Kharax', "I'm gonna heal Eggwig. Eight, wait, no, nine.", '9 > Eggwig'],
+  ['Kharax', "I'm gonna heal Eggwig eight weight no nine okay", '9 > Eggwig'],
+  ['Kharax', 'I cast healing word on Eggwig. Actually, no, on Brynngar. 7 hit points.', '7 > Brynngar'],
+  ['Kharax', 'I use healing word on ego. Um, 5 plus, no wait, 6 total.', '6 > ?'],
+  ['Eggwig', 'Everybody gets uh a temporary hit point.', '8 temp > Eggwig & Kharax & Brynngar'],
   ['Eggwig', 'I could heal you for 9. If I use a potion I get 7.', ''],
 ]) assert.strictEqual(mended(actor, text), want, text);
 

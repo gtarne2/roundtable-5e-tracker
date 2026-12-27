@@ -4,20 +4,28 @@ const tableTalk = (() => {
   const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
   const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
   const TYPES = 'acid bludgeoning cold fire force lightning necrotic piercing poison psychic radiant slashing thunder'.split(' ');
-  const SOUNDS = { well: 12, while: 12, hen: 10, hand: 10, ate: 8, eat: 8, levin: 11, leaven: 11, tin: 10, sex: 6, won: 1, too: 2, for: 4, and: 10, livin: 11, tevin: 7, kevin: 7, heaven: 7, fix: 6, sick: 6, sects: 6, aid: 8, nein: 9, fine: 9, find: 9, mine: 9, can: 10, tan: 10 };
+  const SOUNDS = { well: 12, while: 12, hen: 10, hand: 10, ate: 8, eat: 8, levin: 11, leaven: 11, tin: 10, sex: 6, won: 1, too: 2, for: 4, and: 10, livin: 11, tevin: 7, kevin: 7, heaven: 7, fix: 6, sick: 6, sects: 6, aid: 8, nein: 9, fine: 9, find: 9, mine: 9, can: 10, tan: 10, in: 10, pen: 10, none: 9, ticks: 6 };
+  // What a short number sounds like when "damage" is all that was clear.
+  const SHORT = { he: 8, hey: 8, a: 8, i: 9 };
+  // "8, no, 9": what comes after one of these takes the place of what came before.
+  const REPAIR = /^(wait|weight|no|sorry|actually|oops|correction)$/;
+  const HUM = /^(uh|uhh|um|umm|er|erm|ah|hmm|mm|m)$/;
   const MARK = /^(so|totals?|wait|weight|actually|sorry|oops|no|make|meant|correction)$/;
-  const FILLER = new Set("a an and is it that that's thats it's its for i got get have uh um okay ok so total totals at s wait no actually sorry oops oh make meant alright right well just of damage points then with my roll rolled natural dirty".split(' '));
+  const FILLER = new Set("a an and is it that that's thats it's its for i got get have uh um okay ok so total totals at s wait no actually sorry oops oh make meant alright right well just of damage points then with my roll rolled natural dirty cool sweet nice awesome great perfect yes some about let me see i'd say i'm let's".split(' '));
 
   function words(clause) {
-    const raw = clause.toLowerCase().replace(/[’]/g, "'").replace(/-/g, ' ').replace(/\+/g, ' plus ').match(/[a-z']+|\d+/g) || [];
+    const raw = clause.toLowerCase().replace(/[’]/g, "'").replace(/\b[a-z]+-(?=\s)/g, ' ').replace(/-/g, ' ').replace(/\+/g, ' plus ').match(/[a-z']+|\d+/g) || [];
     const out = [];
     for (const w of raw) {
+      if (HUM.test(w)) continue;
       const n = /^\d+$/.test(w) ? +w : ONES.includes(w) ? ONES.indexOf(w) : TENS[w];
       const last = out.at(-1);
-      if (n === undefined) {
+      // "Nice one!" isn't a number.
+      if (n === undefined || w === 'one' && /^(nice|good|great|big|bad|this|that|which|the|first|second|last|next|another|no|any|every)$/.test(last)) {
         if (w === 'hundred' && typeof last === 'number' && last < 10) out[out.length - 1] = last * 100;
         else if (w === 'hundred' && last === 'a') out[out.length - 1] = 100;
-        else out.push(w);
+        // "No wait" comes out as "no way".
+        else out.push(w === 'way' && last === 'no' ? 'wait' : w);
       } else if (typeof last === 'number' && !/^\d+$/.test(w) && n < 10 && n && last % 10 === 0 && last >= 20 && last < 100) out[out.length - 1] = last + n;
       else out.push(n);
     }
@@ -29,12 +37,21 @@ const tableTalk = (() => {
       out.splice(i - 1, at - i + 2, Math.max(0, out[i - 1] + (out[i] === 'plus' ? out[at] : -out[at])));
       i--;
     }
+    // "8, wait, no, 9" in one breath is 9.
+    for (let i = 0; i < out.length; i++) {
+      if (typeof out[i] !== 'number') continue;
+      let to = i + 1, repaired = false;
+      while (typeof out[to] === 'string' && (REPAIR.test(out[to]) || /^(oh|i|mean|make|it|that|that's|it's|not|note|plus)$/.test(out[to]))) repaired = REPAIR.test(out[to++]) || repaired;
+      if (repaired && /^(none|nein)$/.test(out[to])) out[to] = 9;
+      if (repaired && typeof out[to] === 'number') out.splice(i--, to - i - 1);
+    }
     // "Hits" by itself is easily heard as "hints".
     return out.map(w => w === 'hints' ? 'hits' : w);
   }
   // A short pause inside "8, plus 7" doesn't end the sum, and "temp." is not the end of a sentence.
   const NUMBER = new RegExp('(\\d|\\b(?:' + [...ONES, ...Object.keys(TENS)].join('|') + '))\\s*[,;]\\s*(plus|minus)\\b', 'gi');
-  const joined = text => text.replace(NUMBER, '$1 $2').replace(/\btemp\. (?=h|hit|health)/gi, 'temp ');
+  const joined = text => text.replace(NUMBER, '$1 $2').replace(/\btemp\. (?=h|hit|health)/gi, 'temp ')
+    .replace(/\bwell, (?=damage\b)/gi, 'well ').replace(/\bsee on (?=\w+\W*$|\w+[.,?!;])/gi, 'see ');
 
   function distance(a, b) {
     let row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -79,6 +96,7 @@ const tableTalk = (() => {
 
   // Every enemy a clause could mean: "goblin 2" is one, "the goblin" is all of them.
   function mentioned(ws, enemies) {
+    const numbers = new Set(enemies.map(e => +(e.name.match(/ (\d+)$/) || [])[1]));
     let best = [], score = 0;
     for (const enemy of enemies) {
       const parts = enemy.name.toLowerCase().match(/[a-z']+|\d+/g) || [];
@@ -90,7 +108,10 @@ const tableTalk = (() => {
           const said = ws.slice(i, i + n);
           if (said.some(w => typeof w === 'number') || !alike(said.join(''), base)) continue;
           let after = ws[i + n];
+          if (after === 'wand' || after === 'won') after = 1;
           if (after === 'too' || (after === 'to' && i + n + 1 === ws.length)) after = 2;
+          // "Goblin 2, 18" can come out as "goblin 218".
+          if (typeof after === 'number' && after > 9 && number !== null && !numbers.has(after) && numbers.has(+String(after)[0])) after = +String(after)[0];
           s = Math.max(s, number === null ? 4 : after === number ? 5 : typeof after === 'number' && enemies.some(e => e.name.endsWith(' ' + after)) ? 0 : 2);
         }
         if (typeof ws[i] === 'string' && parts.length > 1 && parts.some(p => p.length > 3 && near(ws[i], p))) s = Math.max(s, 1);
@@ -98,6 +119,7 @@ const tableTalk = (() => {
       if (s > score) { score = s; best = [enemy]; } else if (s && s === score) best.push(enemy);
     }
     // "attack on or 2": the name was lost, but only one enemy is number 2.
+    if (!score && ws.at(-1) === 'too') ws = [...ws.slice(0, -1), 2];
     const n = ws.findIndex((w, i) => typeof w === 'number' && i > 1 && /^(on|at|the|shoot|attack|hit|to|\w+ing)$/.test(ws[i - 2]));
     if (!score && n > 0 && ws[n + 1] !== 'hit') {
       const same = enemies.filter(e => e.name.endsWith(' ' + ws[n]));
@@ -114,8 +136,10 @@ const tableTalk = (() => {
     const clauses = joined(text).match(/[^.,?!;]+[.,?!;]*/g) || [];
     const heroes = friends.map(p => p.toLowerCase());
     const others = enemyTurn ? [] : friends.filter(p => p !== actor).map(name => ({ name, hero: true }));
+    const named = [...foes.map(f => f.name), ...friends].flatMap(n => n.toLowerCase().match(/[a-z']+/g) || []);
+    const numbered = [...foes.map(f => f.name), ...friends].filter(n => /\d$/.test(n)).flatMap(n => n.toLowerCase().match(/[a-z']+/g) || []);
     const hits = [];
-    let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false, rolls = false;
+    let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false, rolls = false, thrown = false;
     clauses.forEach((clause, index) => {
       const ws = words(clause), line = ws.join(' ');
       if (!ws.length) return;
@@ -127,23 +151,38 @@ const tableTalk = (() => {
       // A player is only a target when someone says they attack them.
       const blow = ws.findIndex(w => /^(attack\w*|hit|hits|hitting|shoot\w*|stab\w*|strik\w*|punch\w*|target\w*|smack\w*)$/.test(w));
       if (!found.length && blow >= 0) found = mentioned(ws.slice(blow + 1), others);
+      // "Goblin 1 or, no, goblin 3" is goblin 3.
+      const mended = found.length > 1 ? ws.findLastIndex(w => REPAIR.test(w)) : -1;
+      if (mended > 0) { const after = mentioned(ws.slice(mended + 1), foes); if (after.length) found = after; }
       if (/\b(both|all the|each|everyone|every)\b/.test(line)) area = true;
       const takes = enemyTurn && /\b(take|takes|damage)\b/.test(line);
-      if (found.length && (strong || !firm || takes)) {
+      // "Goblin 3. Actually, no, goblin 1."
+      const instead = found.length && !question && state !== 'done' && (correcting || REPAIR.test(ws[0]) || ws[0] === 'or') && ws.length < 9;
+      // "8 damage. Wait, no, goblin 3" moves the hit.
+      if (found.length === 1 && last && state === 'done' && !question && (correcting || REPAIR.test(ws[0])) && blow < 0 && ws.every(w => typeof w === 'number' || FILLER.has(w) || REPAIR.test(w) || /^(on|to|the|against)$/.test(w) || named.some(n => near(w, n) || alike(w, n))) && !/\bdamage\b/.test(line)) {
+        last.targets = target = found; correcting = false; return;
+      }
+      if (found.length && (strong || !firm || takes || instead)) {
         target = found; firm = strong;
         if ((strong || takes) && found.length === 1 && !/\bboth\b/.test(line)) area = false;
       }
 
       // Harm to a player, healing, and talk about other times are not hits on an enemy.
-      const other = (enemyTurn ? /\b(we|i|i'm|i'll) (take|took|taking|only take)\b/ : /\b(you|he|she|they|we|i|i'm) (take|takes|took|taking)\b|\b(to|on) (you|me)\b/).test(line) || /\bheal\w*|\bback\b.*\bhp\b|hit points?|\bhp\b|\b(would|would've|could|last time|if)\b|\b(feet|foot|dc|ac|left)\b/.test(line)
+      const other = (enemyTurn ? /\b(we|i|i'm|i'll) (take|took|taking|only take)\b/ : /\b(you|he|she|they|we|i|i'm) (take|takes|took|taking)\b|\b(to|on) (you|me)\b/).test(line) || /\bheal\w*|\bback\b.*\bhp\b|hit points?|\bhp\b|\b(would|would've|could|last time|if)\b|\b(feet|foot|dc|ac|left|armou?r class)\b/.test(line)
         || !enemyTurn && heroes.some(h => new RegExp(`\\b${h}\\b.*\\b(take|takes|gets)\\b`).test(line));
 
       const damage = [];
       // "Does a 15 damage" is a roll to hit, misheard.
       if (!other && !/^does an? \d+ damages?$/.test(line)) ws.forEach((w, i) => {
         let guess = false;
-        if (typeof w !== 'number' && state === 'hit' && SOUNDS[w] && (i === 0 || ws.slice(0, i).every(x => FILLER.has(x)))) { guess = true; w = SOUNDS[w]; }
-        if (typeof w !== 'number' || !w) return;
+        // "That hits well damage" is 12.
+        const said = SOUNDS[w] || (state === 'hit' && ws.length === 2 && i === 0 ? SHORT[w] : 0);
+        const muddled = said && (i > 0 ? /^(hits?|barely)$/.test(ws[i - 1]) : SHORT[w]) && (/^damaged?s?$/.test(ws[i + 1]) || TYPES.includes(ws[i + 1])) && !question;
+        if (typeof w !== 'number' && (muddled || state === 'hit' && SOUNDS[w] && (i === 0 || ws.slice(0, i).every(x => FILLER.has(x))))) { guess = true; w = said; }
+        // "Natural 20" is always the roll.
+        if (typeof w !== 'number' || !w || /^(natural|nat|dirty)$/.test(ws[i - 1])) return;
+        // "That's a 22 bludgeoning damage" is a roll that ran into the damage, whose number was lost.
+        if (state !== 'hit' && state !== 'done' && /^an?$/.test(ws[i - 1]) && /^(is|that's|it's|as|got)$/.test(ws[i - 2])) return;
         let j = i + 1;
         while (/^(points?|of|more|extra)$/.test(ws[j])) j++;
         const type = TYPES.find(t => ws[j] === t || (typeof ws[j] === 'string' && (t.length > 5 ? near(ws[j], t) : ws[j] === t + 'd')));
@@ -152,16 +191,17 @@ const tableTalk = (() => {
         // "6 plus 14 sneak attack" has been added up already.
         const bonus = damage.length > 0 ? /^(plus|and)$/.test(ws[i - 1]) && /^(sneak|smite|divine|hex|hexblade|rage|bonus|extra|from|for)$/.test(ws[i + 1])
           : /^(sneak|smite)$/.test(ws[i + 1]) && /\bplus\b|\+/i.test(clause);
-        if (type || bonus || (enemyTurn && /^takes?$/.test(ws[i - 1]) && j === ws.length) || (!guess && (muffled || /^damages?$/.test(ws[j])))) damage.push({ amount: w, type: type || null, at: i, guess, bonus });
+        if (type || bonus || (enemyTurn && /^takes?$/.test(ws[i - 1]) && j === ws.length) || ((!guess || muddled || !question && ws.length === 2 && ws[0] !== 'for') && (muffled || /^damages?$/.test(ws[j]) || muddled))) damage.push({ amount: w, type: type || null, at: i, guess, bonus });
       });
-      const named = [...foes.map(f => f.name), ...friends].flatMap(n => n.toLowerCase().match(/[a-z']+/g));
-      const numbers = ws.filter((w, i) => typeof w === 'number' && !(typeof ws[i - 1] === 'string' && named.some(n => near(ws[i - 1], n))));
-      const bare = !other && numbers.length === 1 && ws.every(w => typeof w === 'number' || FILLER.has(w));
-      const marked = correcting || ws.some(w => MARK.test(w));
+      const numbers = ws.filter((w, i) => typeof w === 'number' && !(typeof ws[i - 1] === 'string' && numbered.some(n => near(ws[i - 1], n))));
+      const bare = !other && new Set(numbers).size === 1 && ws.every(w => typeof w === 'number' || FILLER.has(w));
+      const marked = correcting || ws.some(w => MARK.test(w)), turned = marked;
       // A correction after healing is about the healing.
       if (HEALING.test(line) && numbers.length) { last = null; if (state === 'done') state = 'idle'; }
-      const fix = marked && last && state === 'done';
-      correcting = ws.every(w => MARK.test(w) || FILLER.has(w)) && !numbers.length && marked;
+      const fix = marked && last && state === 'done', waiting = correcting;
+      // "No, that's the wrong die. 6." and "7, no," wait for the right number too.
+      const refused = correcting;
+      correcting = !numbers.length && (marked && ws.every(w => MARK.test(w) || FILLER.has(w)) || /\b(wrong|twice|misread|miscounted|messed up)\b/.test(line)) || REPAIR.test(ws.at(-1));
 
       if (/^half\b/.test(line) && last && state === 'done') { hits.pop(); last = null; return; }
       if (damage.length) {
@@ -171,26 +211,35 @@ const tableTalk = (() => {
           const joined = d.at > 0 && /^(plus|and|another)$/.test(ws[d.at - 1]);
           // The same number again is an echo, unless it comes with a new attack or a new target.
           const again = found.length && (blow >= 0 || found.some(f => !last?.targets.includes(f)));
+          // A number that was only a guess gives way to one that was heard.
+          if (last?.guess && !rolls && !d.guess && !again) { last.parts = [part]; last.guess = false; state = 'done'; continue; }
           if (last && !rolls && !fix && !again && last.parts.some(p => p.amount === d.amount && (!d.type || !p.type || p.type === d.type))) continue;
           if (state === 'done' && last && fix) last.parts = [{ amount: d.amount, type: d.type || last.parts[0].type }];
           else if (state === 'done' && last && joined && (d.bonus || d.type) && last.parts.every(p => !d.type || p.type !== d.type)) last.parts.push(part);
-          else { last = { parts: [part], targets: target, sure: state === 'hit' && target.length === 1 && !d.guess }; hits.push(last); }
+          else { last = { parts: [part], targets: target, sure: state === 'hit' && target.length === 1 && !d.guess, guess: d.guess }; hits.push(last); }
           state = 'done'; rolls = false;
         }
         return;
       }
+      if (waiting && fix && ws.length === 1 && SOUNDS[ws[0]]) { last.parts = [{ amount: SOUNDS[ws[0]], type: last.parts[0].type }]; return; }
       if (bare && fix && !open) { last.parts = [{ amount: numbers[0], type: last.parts[0].type }]; return; }
       if (bare && state === 'hit' && !question && !open && !area) {
         last = { parts: [{ amount: numbers[0], type: null }], targets: target, sure: false }; hits.push(last); state = 'done'; rolls = false; return;
       }
 
       const rolled = /^does (a |an )?\w+ (hit|damages?)$/.test(line) || numbers.length && (/\bto (hit|head)\b/.test(line) || /\ba? ?\d+ hit$/.test(line) || (question && /\bhit\b/.test(line)) || /\bnatural|dirty\b/.test(line) || (bare && (question || state !== 'hit')));
-      if ((state === 'rolled' && /^no\b/.test(line)) || /\b(miss|misses|missed|nope)\b|(not|doesn't|don't|won't) (quite )?hit|natural 1$/.test(line)) state = 'miss';
+      const yes = /^(oh |uh )?(yes|yep|yeah|yup|sure|definitely|that'll|just|that does|it does|go ahead)\b|\bdo it\b|\bbarely\b/.test(line);
+      if (state === 'miss' && turned && yes) state = 'hit';
+      else if (state === 'rolled' && /\bhow much\b|\bwhat's the damage\b/.test(line)) state = 'hit';
+      else if ((state === 'rolled' && thrown && !refused && /^no\b/.test(line)) || /\b(miss|misses|missed|nope)\b|\bno it (doesn't|does not|didn't)\b|(not|doesn't|don't|won't) (quite )?hit|natural 1$/.test(line)) state = 'miss';
+      else if (state === 'hit' && refused && /^(it|he|she|that) (doesn't|does not|didn't)$/.test(line)) state = 'miss';
       else if (rolled && !other) state = 'rolled';
       else if (/\bhits?\b/.test(line) && !/\bhit points?|to hit\b/.test(line) && !question && !strongAttack(line) && !(found.length && /\band hit\b|\bhitting\b/.test(line))) state = 'hit';
       else if (/\broll (your |the |for )?damage\b|\bfails?\b/.test(line)) state = 'hit';
-      else if (state === 'rolled' && /^(oh |uh )?(yes|yep|yeah|yup|sure|definitely|that'll|just|that does|it does|go ahead)\b|\bdo it\b|\bbarely\b/.test(line)) state = 'hit';
+      else if (state === 'rolled' && yes) state = 'hit';
       else if (!found.length ? /\b(second|another|again|next) (attack|swing|shot)\b|\bagain$|\bi(?:'ll|'m gonna)? (then )?(shoot|attack|swing|stab|cast)\b/.test(line) : /\b(attack|swing|shoot|shot|cast|stab|on|at)\b/.test(line)) state = 'rolled';
+      if (rolled && !other) thrown = true;
+      else if (state !== 'rolled') thrown = false;
       if (state === 'rolled') rolls = true;
     });
     return hits;
@@ -199,7 +248,7 @@ const tableTalk = (() => {
   // ---- Healing and temporary HP ----
   // "Temp HP" comes out of the recognizer as "tempo p" or "tempy", which only counts beside a number.
   const HEALING = /\bheal(s|ed|ing)?\b|\bcures?\b|\b(re)?gain(s|ed)?\b|\bgets? back\b|\brestores?\b|\b(temps?|temporar(y|ily))\b/;
-  const MENDS = /\bheal(s|ed|ing)?\b|\bcure wounds?\b|\bhealing words?\b|\blay(ing)? on hands\b|\bgoodberr(y|ies)\b|\bpotions?\b|\bsecond wind\b/;
+  const MENDS = /\bheal(s|ed|ing)?\b|\bcure wounds?\b|\bhealing words?\b|\blay(ing)? (on|our|my) hands\b|\bgoodberr(y|ies)\b|\bpotions?\b|\bsecond wind\b/;
   const SHIELDS = /\b(temps?|temporar(y|ily))\b|\bfalse life\b|\bprotector\b|\bcannon\b/;
   // What was healed or given in `text`. creatures: everyone it can reach, as [{ name }]. side: the
   // names on the actor's own side, for "everyone". Gives [{ amount, temp, targets, range }]: no
@@ -224,7 +273,7 @@ const tableTalk = (() => {
       // "Eggwig heals Kharax": whoever comes after the healing gets it.
       const at = ws.findIndex(w => typeof w === 'string' && MENDS.test(w) || w === 'cure' || w === 'gives' || w === 'give');
       const after = at < 0 ? [] : mentioned(ws.slice(at + 1), creatures), named = after.length ? after : mentioned(ws, creatures);
-      const self = /\b(myself|on me|to me|my own)\b|\bi (get|gain|regain|drink|take|use|pop|got) /.test(line) || /\bi(?:'ll|'m gonna)? heal (for |back )?\d/.test(line) && !target.length;
+      const self = /\b(myself|on me|to me|my own)\b|\bi (get|gain|regain|drink|take|use|pop|got) /.test(line) && !/ on (?!me\b|myself\b)/.test(line) || /\bi(?:'ll|'m gonna)? heal (for |back )?\d/.test(line) && !target.length;
       const who = all ? party : named.length ? named : self && !/\b(can|let me)\b/.test(line) ? own : [];
       const about = verb || temp || regains || SHIELDS.test(line);
 
@@ -236,10 +285,13 @@ const tableTalk = (() => {
       if (who.length && (about || topic || all)) { target = who.all || all ? Object.assign([...who], { all: true }) : [...who]; range = all && within; }
       if (all && !topic && within) topic = 'any';
 
-      const owners = creatures.flatMap(c => c.name.toLowerCase().match(/[a-z']+/g));
+      // The 2 in "goblin 2" is part of a name. The 9 in "heal Eggwig 9" isn't.
+      const owners = creatures.filter(c => /\d$/.test(c.name)).flatMap(c => c.name.toLowerCase().match(/[a-z']+/g) || []);
       // "Gets eight temp" sounds like "gets a temp".
       const eight = temp && !ws.some(w => typeof w === 'number') ? ws.findIndex((w, i) => w === 'a' && /^(gets?|gives?)$/.test(ws[i - 1])) : -1;
       if (eight >= 0) ws[eight] = 8;
+      // "Eight healing" comes out as "he healing".
+      if (ws.length < 5 && ws.at(-1) === 'healing' && /^(he|hey|ate|aid|a)$/.test(ws.at(-2))) ws[ws.length - 2] = 8;
       let amounts = ws.filter((w, i) => typeof w === 'number' && w > 0 && !(typeof ws[i - 1] === 'string' && owners.some(n => near(ws[i - 1], n)))
         && !/^(feet|foot|ft|d|st|nd|rd|th|level|charges?|slots?|minutes?|hours?|rounds?|allies|people|creatures)$/.test(ws[i + 1]) && !/^(level|d|dc|ac|roll(ed)?)$/.test(ws[i - 1]));
       // "8 temp HP" can come out as "8 temp 30".
@@ -248,7 +300,7 @@ const tableTalk = (() => {
       const bare = ws.every(w => typeof w === 'number' || FILLER.has(w) || /^(hit|points?|hp|health|back|each|heal(ing)?|temp|temporary|you|get|gets|they|he|she|of|to|everyone)$/.test(w));
       const marked = correcting || ws.some(w => MARK.test(w));
       correcting = marked && !amounts.length && ws.every(w => MARK.test(w) || FILLER.has(w));
-      if (correcting) return;
+      if (correcting) { idle--; return; }
       // Another healing without a name isn't for the last one's target.
       if (verb && !who.length && last && fresh && !marked && amounts[0] !== last.amount) target = [];
       if (amounts.length === 1 && !talk && !hurts && (about || topic === 'temp' && all && /\bgets?\b/.test(line) || (bare && topic && topic !== 'any' || bare && last && marked && fresh) ) && !(open && bare && !about)) {
@@ -544,7 +596,7 @@ const tableTalk = (() => {
     const flat = text.replace(/[.,?!;]/g, ' ').replace(/\s+/g, ' ');
     return TEACH.map(line => plain(flat.match(line)?.[1] || '')).filter(heard => heard.length > 2 && heard.length < 25 && !TAKEN.has(heard));
   }
-  const BEFORE = /^(hits?|hitting|attacks?|attacking|heals?|healing|on|okay)$/;
+  const BEFORE = /^(hits?|hitting|attacks?|attacking|shoots?|stabs?|smash(es)?|swings?|bites?|slash(es)?|heals?|healing|on|at|to|okay)$/;
   const AFTERWARDS = /^(takes?|gets?|is|stands?|fails?|saves?|falls?|breaks?|you're|casts?|uses?|attacks?|heals?)\b/;
   // Puts taught names back into the timed words. book: [{ name, heard: [spelling] }]. A name can
   // come out as several words, and with a full stop inside it. others: the names of everyone else,

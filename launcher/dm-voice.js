@@ -390,8 +390,9 @@ function setupTableVoice(fight) {
   const base = name => name.replace(/\s+\d+$/, "");
   const called = () => [...new Set([...(room?.combat?.rows || [])].filter(row => !row.lair).sort((a, b) => isEnemy(a) - isEnemy(b)).map(row => base(row.name)))];
   function spelled(words) {
-    const here = called(), book = here.filter(name => spoken[name]).map(name => ({name, heard: spoken[name]}));
-    return book.length ? tableTalk.respell(words, book, here) : words;
+    // A name also counts the way it is written, so "Edwig" beside "hits" is Eggwig without teaching.
+    const here = called(), book = here.map(name => ({name, heard: [...spoken[name] || [], name.toLowerCase().replace(/[^a-z]/g, "")]}));
+    return tableTalk.respell(words, book, here);
   }
   // The recognizer leans towards the names in this fight and what the current creature can do.
   async function hearNames() {
