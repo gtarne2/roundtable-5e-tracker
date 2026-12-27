@@ -38,7 +38,7 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   const role = page => page.getByLabel("Share with this DM");
   const closeParty = page => page.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
   const showParty = async page => {
-    await page.getByRole("button",{name:"Session",exact:true}).click();
+    await page.locator(".settings-trigger").click(); await page.getByRole("button", {name: "Session", exact: true}).click();
     const details = page.locator("#party-controls details").first();
     if (!await details.evaluate(el=>el.open)) await details.locator("summary").click();
   };
@@ -96,7 +96,7 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
   await hpForm.locator("button[type=submit], button:not([type])").last().click();
   await fact("HP","11 / 25");
   await fact("Temp HP",4);
-  await guestPage.getByRole("button",{name:"Layout",exact:true}).click();
+  await guestPage.locator(".settings-trigger").click(); await guestPage.getByRole("button", {name: "Layout", exact: true}).click();
   const stats = guestPage.locator("#stat-settings");
   await stats.locator("[name=ac]").fill("19");
   await stats.locator("[name=dex]").fill("+8");

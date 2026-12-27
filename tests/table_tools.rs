@@ -1529,6 +1529,8 @@ fn damage_tells_the_player_who_hit_them() {
     let offer = typed(&mut t);
     assert_eq!(offer["from"], "a Grey hound");
     assert_eq!((offer.get("by"), offer.get("types")), (None, None));
+    // R243: but it is told what a hound's stat block can deal, so it offers no other resistance.
+    assert_eq!(offer["could"], json!(["piercing"]));
     let offer = bite(&mut t, &hounds[0]);
     assert_eq!(offer["hit"], "Grey hound 1's Bite hits you");
     assert_eq!(
@@ -1611,4 +1613,22 @@ fn damage_tells_the_player_who_hit_them() {
         json!({"kind":"enemy","id":hounds[0],"score":9,"enemy":enemy}),
     );
     assert_eq!(typed(&mut t)["from"], "the Giggling goblin");
+}
+
+/// R243: a rest nobody answered is no use in a fight, so starting one takes it back.
+#[test]
+fn starting_a_fight_takes_back_an_unanswered_rest() {
+    let mut t = table();
+    edit(&mut t.service, t.room, HOST, json!({"kind":"end"}));
+    let rest = Send {
+        action_id: Uuid::new_v4(),
+        recipient: serde_json::from_value(t.wren_member.clone()).unwrap(),
+        source: "Short rest".into(),
+        effect: Effect::Rest(RestKind::Short),
+    };
+    t.service.execute(HOST, &command(t.room, rest)).unwrap();
+    let last = |t: &Table| wren_offers(t).pop().unwrap()["status"].clone();
+    assert_eq!(last(&t), "pending");
+    edit(&mut t.service, t.room, HOST, json!({"kind":"start"}));
+    assert_eq!(last(&t), "withdrawn");
 }

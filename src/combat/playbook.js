@@ -556,6 +556,7 @@ const playbook = (() => {
       else sessionView.restoreDisclosure(details);
     }
     list.replaceChildren();
+    byId("playbook").classList.toggle("playbook-empty", !tracked.length && !knownInfusions.length && byId("arcane-firearm").hidden);
     if (!tracked.length) list.append(make("p", "Nothing tracked."));
     const activeInfusions = state.progress?.infusions || [];
     byId("known-infusion-heading").textContent = `Artificer infusions · ${knownInfusions.filter(([id]) => activeInfusions.includes(id)).length} active`;

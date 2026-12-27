@@ -254,7 +254,7 @@ const concentrationControls = (() => {
           if (spellSend.damage_type && Number.isInteger(extraAmount)) spellSend.extra = {amount: Math.min(100000, extraAmount), damage_type: extra.type};
         }
       }
-      if (!proposal.focus) status.textContent = `Cast ${proposal.name}.`;
+      if (!proposal.focus) status.textContent = `Cast ${proposal.name}${method === "slot" ? ` with a level ${slotLevel(proposal, method, pool)} slot` : ""}.`;
       if (proposal.advantageSelected) status.textContent += " Advantage on this attack.";
       if (proposal.firearm && (!proposal.focus || result)) status.textContent += " " + attackModifiers.firearmHint + ".";
       return result;
@@ -520,7 +520,7 @@ const concentrationControls = (() => {
     form.mapSize.value = size || "";
     form.mapWidth.value = width || "5";
     form.mapAim.replaceChildren(new Option("North (drag to aim)", ""),
-      ...partyInitiative.templates.targets().map((row) => new Option(row.name, row.id)));
+      ...partyInitiative.templates.targets().filter((row) => !row.gone).map((row) => new Option(row.name, row.id)));
     const lasts = form.mapLasts;
     lasts.querySelector("[value=concentration]").disabled = !focus;
     // Grease and other spells that last without concentration stay on the map until removed.
@@ -544,7 +544,7 @@ const concentrationControls = (() => {
   let saveReady = false, oneList = false, saveKeys = new Map();
   function openSave(proposal) {
     const [ability, branch] = (proposal.spellSave || "").split(" ");
-    const targets = partyInitiative.templates.available() ? partyInitiative.templates.targets() : [];
+    const targets = partyInitiative.templates.available() ? partyInitiative.templates.targets().filter(row => !row.gone) : [];
     const unseen = partyInitiative.templates.available() && !targets.some(row => row.enemy) && partyInitiative.templates.hiddenEnemies();
     saveReady = Boolean(ability && proposal.dc && proposal.damage && (targets.length || unseen));
     byId("cast-save-field").hidden = !saveReady;
@@ -572,7 +572,30 @@ const concentrationControls = (() => {
       {className: "hint", textContent: "Hidden enemies aren't listed. Tell the DM your damage."}));
   }
 
-  function openCast(control, fromReaction = false) {
+  // R243: a spell with nothing to ask but the slot is cast at once, with the lowest slot that
+  // fits. Undo takes it back, and the arrow beside Cast opens the window for another slot.
+  // Returns "cantrip", the slot pool to use, or null when the window has something to ask.
+  function quickCast(control, state = previewEncounter.current()) {
+    const row = control.closest("article"), tools = control.closest(".option-execute");
+    if (!row || !tools) return null;
+    const level = control.hasAttribute("data-cast-level") ? Number(control.dataset.castLevel) : null;
+    if (level === null || !playbook.isPrepared(row.dataset.pin, state)) return null;
+    const {dataset} = tools, {available, mapLinked, targets, hiddenEnemies} = partyInitiative.templates;
+    const focus = row.querySelector("[data-focus-spell]");
+    if (focus && state.focus.active && !(focus.hasAttribute("data-guidance") && state.progress?.guidanceWithoutConcentration)) return null;
+    if (tools.hasAttribute("data-healing-cast") || dataset.spellBuff || dataset.spellSummon || dataset.conditionalAdvantage) return null;
+    if (["bless", "moonbeam"].includes(dataset.spellEffect) || focus && buffReminders.quarry(spellName(row))) return null;
+    if (available() && dataset.spellArea && mapLinked()) return null;
+    if (available() && dataset.spellSave && dataset.saveDc && dataset.baseDamage && (targets().some(row => !row.gone) || hiddenEnemies())) return null;
+    if (level === 0) return "cantrip";
+    if (dataset.materialNotice || tools.hasAttribute("data-firearm-eligible")) return null;
+    // Between fights there is time for the ritual, which costs no slot.
+    if (control.hasAttribute("data-ritual-cast") && document.body.dataset.fight !== "on") return null;
+    const slotOf = (pool) => Number(pool.key.split(":")[1]);
+    return [...availableSlots(state, level)].sort((a, b) => slotOf(a) - slotOf(b))[0]?.key || null;
+  }
+
+  function openCast(control, fromReaction = false, ask = false) {
     if (!control || (!fromReaction && control.disabled)) return;
     const row = control.closest("article");
     const source = row.querySelector("[data-focus-spell]");
@@ -605,9 +628,10 @@ const concentrationControls = (() => {
     if (aim && tools.dataset.baseAttack) proposal.attackTarget = aim.name;
     proposal.healing = tools.hasAttribute("data-healing-cast");
     const mapReady = partyInitiative.templates.available() && Boolean(tools.dataset.spellArea);
-    const saveSpell = partyInitiative.templates.available() && Boolean(proposal.spellSave && proposal.dc && proposal.damage);
-    if (level === 0 && !proposal.healing && !proposal.buff && !proposal.summon && !active && !ritualOnly && !proposal.advantage && !mapReady && !saveSpell) {
-      finishCast(proposal, "cantrip");
+    // In a 3D scene the letter stays, because there is no arrow beside the spell.
+    const quick = ask || ritualOnly ? null : quickCast(control, state);
+    if (quick === "cantrip" || quick && !window.roundtableScenes?.showing?.()) {
+      finishCast(proposal, quick === "cantrip" ? "cantrip" : "slot", quick === "cantrip" ? "" : quick);
       return;
     }
     directCast = proposal;
@@ -682,6 +706,8 @@ const concentrationControls = (() => {
   document.addEventListener("click", (event) => {
     const control = event.target.closest("[data-cast-spell]");
     if (control) openCast(control);
+    const more = event.target.closest("[data-cast-options]");
+    if (more) openCast(more.closest(".option-execute").querySelector("[data-cast-spell]"), false, true);
   });
   castForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -982,5 +1008,5 @@ const concentrationControls = (() => {
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return { availableSlots, openCast, cast, applyDamage, interruptionReactions, applyInterruptionReaction };
+  return { availableSlots, quickCast, openCast, cast, applyDamage, interruptionReactions, applyInterruptionReaction };
 })();

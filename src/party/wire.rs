@@ -320,6 +320,10 @@ pub struct Offer {
     /// The damage by type, for the player's own resistances (R200). Empty when nobody said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub types: Vec<DamageShare>,
+    /// Types the damage may have had, when the DM only typed a number: what the attacker's stat
+    /// block can deal (R243). Empty when the room can't tell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub could: Vec<String>,
 }
 
 /// One damage type of an offer. The amount is absent when only the total is known.
@@ -338,6 +342,7 @@ pub(super) struct Credit {
     pub by: Option<Uuid>,
     pub melee: Option<bool>,
     pub types: Vec<DamageShare>,
+    pub could: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

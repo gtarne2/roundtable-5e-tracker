@@ -145,6 +145,7 @@ async function main() {
 
   // R235: more goblins act with the goblins, unless the table says otherwise.
   const pick = async () => {
+    await dm.locator("#dm-add-open").click();
     await dm.locator("#dm-open-library").click();
     await dm.locator("#monster-search").fill("Goblin Warrior");
     await dm.locator("#monster-joins").getByText("Joins the Goblin Warrior group at 12.").waitFor();

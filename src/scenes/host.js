@@ -245,5 +245,7 @@ window.roundtableScenes = (() => {
     update(false);
     return {update};
   }
-  return {connect, invoke, aimFor:control => aims.get(control), registerOptions(update) { refreshOption = update; }};
+  return {connect, invoke, aimFor:control => aims.get(control), registerOptions(update) { refreshOption = update; },
+    // Whether a scene covers the page now, so a cast keeps its letter (R243).
+    showing:() => Boolean(document.querySelector("#combat-scene[open]"))};
 })();

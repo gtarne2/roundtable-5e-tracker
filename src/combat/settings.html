@@ -1,6 +1,7 @@
 <dialog id="sheet-settings" aria-labelledby="sheet-settings-title">
   <div class="dialog-heading"><h2 id="sheet-settings-title">Settings</h2><form method="dialog"><button>Close</button></form></div>
-  <p class="settings-note">Saved in this browser for every character. <button type="button" class="quiet-button" data-dialog="sheet-shortcuts" aria-keyshortcuts="Shift+?">Keyboard shortcuts <kbd>?</kbd></button></p>
+  <div class="settings-links"><button type="button" data-dialog="session-files" data-session-files title="Party, backups and refreshing the character">Session</button><button type="button" class="layout-trigger" data-dialog="layout-dialog">Layout</button><button type="button" class="quiet-button" data-dialog="sheet-shortcuts" aria-keyshortcuts="Shift+?">Keyboard shortcuts <kbd>?</kbd></button></div>
+  <p class="settings-note">Saved in this browser for every character.</p>
   <div class="settings-tabs" role="tablist" aria-label="Settings pages">
     <button type="button" role="tab" id="sheet-settings-tab-rules" data-settings-page="rules" aria-controls="sheet-settings-rules">Table rules</button>
     <button type="button" role="tab" id="sheet-settings-tab-rolls" data-settings-page="rolls" aria-controls="sheet-settings-rolls">Who rolls</button>

@@ -82,7 +82,7 @@ async function main() {
     await includes("- Radiant Smite · roll 3d6 fire");
 
     // The 2014 kind is cast first and waits. It lands once, at the slot it was cast with.
-    await page.locator('#action-groups article:has(.option-title:text-is("Waiting Smite")) [data-cast-spell]').first().click();
+    await page.locator('#action-groups article:has(.option-title:text-is("Waiting Smite")) [data-cast-options]').first().click();
     await page.locator("#cast-form select[name=slot]").selectOption("Spell slot:4");
     await page.locator("#cast-form button:not([type=button])").last().click();
     await settles(() => page.evaluate(() => previewEncounter.current().focus.active?.nextHit), hit => assert.equal(hit?.roll, "4d6 thunder"));

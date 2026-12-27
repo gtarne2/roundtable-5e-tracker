@@ -24,7 +24,7 @@ and `.\launcher\build.cmd`, then open the launcher in `target\release`.
 
 To see how it plays first, click **Try a practice fight**. It opens the DM dashboard on a ready-made party and fight, with no files or other players needed. The Mac app has the same choice.
 
-For multiplayer, use the buttons at the top of the launcher. Choose **Host as DM** for a lobby without a save, or **Host as a player** with a character. Select the host's Wi-Fi adapter. In **Session → Party** (or the DM lobby), click **Copy invite**. Each player clicks **Join a party**, picks their character if they haven't yet, and pastes the invitation. Use **Rejoin last party** or **Resume DM room** after restarting the launcher.
+For multiplayer, use the buttons at the top of the launcher. Choose **Host as DM** for a lobby without a save, or **Host as a player** with a character. Select the host's Wi-Fi adapter. In **Party** (or the DM lobby), click **Copy invite**. Each player clicks **Join a party**, picks their character if they haven't yet, and pastes the invitation. Use **Rejoin last party** or **Resume DM room** after restarting the launcher.
 
 A player who prefers paper can join from a phone or tablet on the same Wi-Fi. The DM opens **Room → Phones and tablets**, turns it on, and the player scans the QR code. Their phone shows the turn order, keeps their HP and sends their damage to the DM. Adding the page to the phone's Home Screen gives it a Roundtable 5e icon.
 
@@ -34,7 +34,7 @@ Use the same current package on every computer. For an **Incompatible party vers
 
 In **Host as DM**, open **Monster library** to search the bundled SRD packs offline. The library opens on **2014 (SRD 5.1)**. Choose **2024 (SRD 5.2.1)** from Pack to use the newer rules in the same encounter. Select a creature to preview its rules and add it to initiative. **Pack credits** shows the source and license. [2014 notices](content/monster-packs/SRD-5.1-NOTICES.txt) · [2024 notices](content/monster-packs/SRD-5.2.1-NOTICES.txt)
 
-Players submit their turn order in **Combat → Initiative**. In **Session → Party**, they choose **Party name only**, **Vitals** (the default), or **Character details** and can answer DM questions and accept or decline offers at any sharing level. The DM screen follows the fight: set-up shows Start encounter and the enemy tools, a fight shows Next Turn with anything waiting on the DM right under it, and after a fight a strip offers Clear the field and party rests (Settings can switch back to the classic screen). The DM can give a player Inspiration with **★ Inspire** on their card; the player's **Character** page tracks Inspiration, Exhaustion and Hit Dice (spent in the short rest dialog) and shows abilities with their saves first. The DM starts and advances the encounter, sends damage or healing to a player from the HP box on their card, can turn on **Quick hit** in Settings to send an enemy attack's printed average in one click, records strikes under **Monster actions**, and uses **Recorded actions** to ask about a strike or confirm final damage. **Manual** is the default. **Assist** offers optional rolls, comparisons and damage suggestions from available rules and defenses. Game time, rosters and encounter files are under **Files** in the dashboard header. **Save current roster** saves the DM's roster and position in the same room. **Export encounter** saves the order, enemies with their stat blocks and counters, round and turn pointer to a JSON file without player identities or recorded strikes. To continue in another room, end the current encounter, choose **Import encounter**, pair each exported player seat with a player who has joined (or leave it out), then **Start encounter**.
+Players submit their turn order in **Combat → Initiative**. In **Party**, they choose **Party name only**, **Vitals** (the default), or **Character details** and can answer DM questions and accept or decline offers at any sharing level. The DM screen follows the fight: set-up shows Start encounter and the enemy tools, a fight shows Next Turn with anything waiting on the DM right under it, and after a fight a strip offers Clear the field and party rests (Settings can switch back to the classic screen). The DM can give a player Inspiration with **★ Inspire** on their card; the player's **Character** page tracks Inspiration, Exhaustion and Hit Dice (spent in the short rest dialog) and shows abilities with their saves first. The DM starts and advances the encounter, sends damage or healing to a player from the HP box on their card, can turn on **Quick hit** in Settings to send an enemy attack's printed average in one click, records strikes under **Monster actions**, and uses **Recorded actions** to ask about a strike or confirm final damage. **Manual** is the default. **Assist** offers optional rolls, comparisons and damage suggestions from available rules and defenses. Game time, rosters and encounter files are under **Files** in the dashboard header. **Save current roster** saves the DM's roster and position in the same room. **Export encounter** saves the order, enemies with their stat blocks and counters, round and turn pointer to a JSON file without player identities or recorded strikes. To continue in another room, end the current encounter, choose **Import encounter**, pair each exported player seat with a player who has joined (or leave it out), then **Start encounter**.
 
 To bring in more monsters, choose **Import 5etools files** or **Import 5etools folder** in the Monster library and select bestiary JSON such as `data/bestiary/bestiary-mm.json`. Each file becomes a pack named after its book and edition. To load the same books every time, add the files or folders to **5etools bestiary JSON** on the launcher's first screen; a DM room loads them when it starts.
 
@@ -60,7 +60,7 @@ The official 2014 fillable character sheet PDF works too. The tracker reads only
 
 Numbers come from the file, or are worked out from it when the app does not store them. Look the sheet over once before you play. Rules text comes from the file as well, and from the free SRD when the file has none; a spell or feature from another book then shows only its name and numbers. Companions and pets are not in these files in a usable form, so add them under **Companions**.
 
-After levelling up, export again, save it over the old file with the same name, and use **Session → Refresh character**. A file with another name opens as a new character with its own HP and notes.
+After levelling up, export again, save it over the old file with the same name, and use **⚙ → Session → Refresh character**. A file with another name opens as a new character with its own HP and notes.
 
 ### Characters without a file
 
@@ -68,7 +68,7 @@ If you only have a paper sheet, click **New character...** in the launcher (**Ty
 
 The free SRD rules of 2014 or 2024 fill in the rest: saving throws, spell slots, class and species features, weapon numbers, and rules texts. The numbers they work out are grey, and you can type over any of them. Names from other books work too, but only show what you type, so look their text up in your book.
 
-The character is saved in `Documents\Roundtable Characters` (`Roundtable Characters` in your home folder on a Mac). To level up or fix something, use **Session → Edit character** on the sheet or **Edit...** in the launcher. Your open sheet takes the change when you go back to it.
+The character is saved in `Documents\Roundtable Characters` (`Roundtable Characters` in your home folder on a Mac). To level up or fix something, use **⚙ → Session → Edit character** on the sheet or **Edit...** in the launcher. Your open sheet takes the change when you go back to it.
 
 ### Owlbear Rodeo
 
@@ -79,7 +79,7 @@ preview supported damage, healing, or projectile counts. Class features can use 
 and shared pools such as Ki or Sorcery Points.
 
 The launcher remembers your file selections and stays in the Windows notification area. After editing
-the character in its own app, open **Session → Refresh character** and review the changes before applying
+the character in its own app, open **⚙ → Session → Refresh character** and review the changes before applying
 them. Use the launcher to edit the content file list. **Session** also exports and restores tracker
 backups. To move an existing tracker session to another character file, open that copy and restore the backup there.
 

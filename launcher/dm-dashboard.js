@@ -421,7 +421,7 @@ const renderDmParty = (() => {
         foot.append(button);
       } else {
         const tag = node("span", "Name only", "dm-tag dm-private");
-        tag.title = "Sharing only their name. Players choose what to share in Session → Party.";
+        tag.title = "Sharing only their name. Players choose what to share in Party.";
         foot.append(tag);
       }
       if (!vitals) card.append(foot);
@@ -560,7 +560,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     panel.hidden = false;
     code.textContent = link.code;
     const linked = link.sessions > 0 && link.last_seen != null && link.last_seen < 15;
-    state.dataset.linked = String(linked);
+    // Paired but silent is worth showing in the middle of a fight, so it isn't put away (R243).
+    state.dataset.linked = linked ? "true" : link.sessions > 0 ? "lost" : "false";
     state.textContent = linked ? "Linked" : link.sessions > 0 ? "Paired, bridge window closed" : "Not linked";
     // A pairing is remembered on this PC (R93), so a code is only needed the first time.
     if (link.sessions > 0) help.textContent = "Owlbear stays paired on this PC. If it isn't linked, open the Roundtable extension in Owlbear and click Open bridge window. The code is only for pairing another browser.";

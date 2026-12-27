@@ -105,10 +105,6 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .temp-hp { color: #bbd8ff; font-size: 13px; font-weight: 650; white-space: nowrap; }
 .health-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .health-actions button { padding: 2px 6px; }
-/* R118: Undo for the last HP change, right under the HP buttons. */
-.hp-undo { display: block; margin-top: 4px; padding: 1px 8px; font-size: 12px; color: var(--gold); border-color: #806739; background: #2a2318; }
-.hp-undo:hover:not(:disabled) { border-color: var(--gold); }
-.hp-undo[hidden] { display: none; }
 .quick-temp-hp { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .quick-temp-hp label { font-size: 12px; color: var(--muted); }
 .quick-temp-hp input { width: 4em; }
@@ -273,7 +269,10 @@ article { min-width: 0; overflow-wrap: anywhere; }
 .overview-undo {
   grid-area: undo; justify-self: end; align-self: start; display: grid; justify-items: end; gap: 2px; min-width: 0; max-width: 220px;
 }
-#undo-turn { min-width: 64px; justify-content: center; }
+#undo-turn { min-width: 64px; justify-content: center; white-space: nowrap; }
+/* It grows into the empty end of the bar, and stays one word where there is none. */
+#undo-turn > span { white-space: pre; }
+@media (max-width: 1599px) { #undo-turn > span { display: none; } }
 /* What Undo would undo is in its tooltip; the old rail line would crowd the ability tiles. */
 .overview-undo #undo-label { display: none; }
 
@@ -806,7 +805,7 @@ body:not([data-session-page="combat"]) #encounter { display: none; }
   .companions-collapsed #companion-roster-home h2 { display: block; }
 }
 
-/* Party: header chip, Session → Party panel, offers and DM questions */
+/* Party: header chip, Party panel, offers and DM questions */
 .icon { width: 1.1em; height: 1.1em; flex: none; fill: currentColor; }
 .party-chip { display: inline-flex; align-items: center; gap: 6px; }
 .party-chip .icon { color: var(--gold); width: 18px; height: 18px; }
@@ -1178,18 +1177,17 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-call > button { padding-block: 0; }
 .party-call > button:not([type=button]) { color: #20190e; background: var(--gold); border-color: var(--gold); font-weight: 700; }
 .party-call > button:not([type=button]):hover:not(:disabled) { background: #ffdb92; }
-.party-recap { border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px; margin: 6px 0; }
-.party-recap h3 { margin: 0 0 4px; font-size: .95em; }
-.party-recap p { margin: 2px 0; font-size: .9em; }
-.party-recap p:first-child { font-weight: 600; }
+.party-recap { margin: 6px 0; }
 /* Party offers on the encounter rail: incoming HP changes with a preview, and short notices. */
+/* R243: the latest news, between the round and Initiative. The row has room for three lines all
+   through a fight, so nothing below it moves. */
+.party-notice { flex: 1; min-width: 0; font-size: 13px; line-height: 17px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.party-encounter-active[data-fight="on"] .initiative-current { min-height: 51px; align-items: center; flex-wrap: nowrap; }
+.party-encounter-active[data-fight="on"] #round-number { flex: none; }
 .party-offer-rail { display: grid; gap: 6px; margin: 6px 0; }
 .party-offer-rail[hidden] { display: none; }
 .party-offer-card { background: var(--surface); box-shadow: 0 0 0 1px #efc57655; }
 .party-offer-card > p { font-size: .9em; opacity: .9; }
-.party-offer-notice { margin: 0; font-size: .85em; color: var(--muted, #b7b1a6); display: flex; align-items: center; gap: 4px; }
-.party-offer-notice > span { flex: 1; min-width: 0; }
-.party-offer-notice button { padding: 1px 8px; min-height: 0; }
 .party-card[data-earlier] { opacity: .7; }
 /* R200: what a player can still do about the hit they just took. */
 .hit-reminders { display: grid; gap: 4px; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); }
@@ -1485,8 +1483,6 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] [data-stat="hp"] { color: var(--green); }
 :root[data-palette="light"] .hp-card { border-color: #6a988e; background-color: #eae9e7; }
 :root[data-palette="light"] .temp-hp { color: #4e6b90; }
-:root[data-palette="light"] .hp-undo { color: var(--gold); border-color: #9e824e; background-color: #ebe7e1; }
-:root[data-palette="light"] .hp-undo:hover:not(:disabled) { border-color: var(--gold); }
 :root[data-palette="light"] .quick-temp-hp label { color: var(--muted); }
 :root[data-palette="light"] .option-roll-adjustment { color: var(--teal); }
 :root[data-palette="light"] .option-roll-extra { color: var(--teal); }
@@ -1812,9 +1808,8 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .save-notes [data-notes="hurts"] b { color: #9b4f4e; }
 :root[data-palette="light"] .party-call > button:not([type=button]) { color: #f4f0ea; background-color: var(--gold); border-color: var(--gold); }
 :root[data-palette="light"] .party-call > button:not([type=button]):hover:not(:disabled) { background-color: #856308; }
-:root[data-palette="light"] .party-recap { border-color: var(--line); }
+:root[data-palette="light"] .party-notice { color: var(--muted); }
 :root[data-palette="light"] .party-offer-card { background-color: var(--surface); box-shadow: 0 0 0 1px #86620e55; }
-:root[data-palette="light"] .party-offer-notice { color: var(--muted, #474239); }
 :root[data-palette="light"] .hit-reminders { border-color: var(--line); background-color: var(--surface); }
 :root[data-palette="light"] #shape-panel { border-color: var(--teal); background-color: var(--surface); }
 :root[data-palette="light"] .shape-heading small, :root[data-palette="light"] #shape-panel dl { color: var(--muted); }
@@ -2096,4 +2091,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .rule-line { border-top-color: var(--line); }
 :root[data-palette="light"] .rule-value { color: var(--muted); }
 :root[data-palette="light"] .rule-tag { border-color: var(--line-hover); color: var(--muted); }
+:root[data-palette="light"] .effect-line > p { color: var(--muted); }
+:root[data-palette="light"] .party-encounter-active .sidebar-reference:not(:has(> section:not(.effects-empty, .playbook-empty))) { border-color: currentcolor; background: none; }
+:root[data-palette="light"] .option-execute .cast-more::before { border-color: currentcolor; }
 /* light-palette:end */

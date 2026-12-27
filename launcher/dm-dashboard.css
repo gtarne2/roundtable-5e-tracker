@@ -172,13 +172,14 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-status:empty { display: none; }
 .dm-status { color: var(--amber); margin: 8px 0; }
 #dm-initiative-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; height: 3em; line-height: 1.5em; margin: 0; overflow: hidden; }
-/* R173: Undo for the DM's latest HP change, beside what it says about it. */
 .dm-status-row { display: flex; align-items: flex-start; gap: 8px; min-height: 3em; margin: 4px 0; }
 .dm-status-row > .dm-status { flex: 1; min-width: 0; }
 #dm-initiative-status:empty { display: none; }
-.dm-hp-undo { flex: 0 1 auto; margin-left: auto; max-width: 60%; min-width: 0; font-size: 13px; text-align: left; overflow-wrap: anywhere; }
-.dm-hp-undo[hidden] { display: none; }
-#dm-turn-undo:not([hidden]) + .dm-hp-undo { margin-left: 0; }
+/* R243: the one Undo, always beside the round, so nothing moves when it comes and goes. */
+.dm-tracker > .panel-heading { flex-wrap: nowrap; min-height: 34px; }
+.dm-undo { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
+.dm-undo > button { min-height: 0; max-width: 100%; padding: 3px 9px; font-size: 13px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-undo > [hidden] { display: none; }
 .dm-condition-pick.dm-immune { opacity: .5; }
 .dm-resist { margin-top: 4px; padding: 2px 8px; min-height: 0; font-size: 13px; }
 .dm-resist-pips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
@@ -251,8 +252,16 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 
 /* Encounter: tracker column and focus column */
 .dm-encounter { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1000px) { .dm-encounter { grid-template-columns: minmax(330px, 420px) minmax(0, 1fr); } }
-.dm-tracker, .dm-focus { min-width: 0; }
+@media (min-width: 1000px) {
+  .dm-encounter { grid-template: "tracker now" auto "tracker focus" 1fr / minmax(330px, 420px) minmax(0, 1fr); gap: 0 18px; }
+  .dm-tracker { grid-area: tracker; }
+  .dm-now { grid-area: now; border-left: 1px solid var(--line-soft); padding-left: 18px; }
+  .dm-focus { grid-area: focus; }
+}
+.dm-tracker, .dm-now, .dm-focus { min-width: 0; }
+.dm-now:not(:has(> :not([hidden]))) { display: none; }
+.dm-now > :not([hidden]) { margin: 0 0 12px; }
+@media (max-width: 999px) { .dm-now { order: -1; } }
 .dm-focus { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 @media (min-width: 1000px) { .dm-focus { border-left: 1px solid var(--line-soft); padding-left: 18px; } }
 .dm-round {
@@ -650,9 +659,30 @@ button.dm-pill:hover:not(:disabled) { filter: brightness(1.25); }
 ul.dm-concentration { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
 .dm-concentration-check { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #8d6f45; border-radius: 3px; background: #2a2318; }
 .dm-concentration-check > span { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.dm-reminder { flex-wrap: wrap; }
-.dm-reminder > span { flex: 1 0 100%; }
-.dm-reminder-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* R243: one line each, with the rule text under the title while it is pointed at. */
+.dm-now .dm-concentration-check { padding: 5px 10px; }
+.dm-now .dm-concentration-check > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.dm-now .dm-concentration-check button { padding: 3px 10px; min-height: 0; }
+.dm-reminder { position: relative; }
+.dm-reminder:hover, .dm-reminder:focus-within { z-index: 3; }
+.dm-reminder-rule {
+  position: absolute; top: calc(100% + 2px); left: 0; max-width: min(100%, 620px); padding: 8px 12px; pointer-events: none;
+  border: 1px solid var(--line-hover); border-radius: var(--round); background: var(--raised); box-shadow: 0 8px 24px rgb(0 0 0 / .45);
+}
+.dm-reminder > span:has(> .dm-reminder-rule:not(:empty)) { cursor: help; }
+.dm-reminder > span:not(:hover, :focus-visible) > .dm-reminder-rule, .dm-reminder-rule:empty { display: none; }
+.dm-reminder-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 70%; }
+/* A fight's screen: one Add button, and what it rarely needs in the Room menu. */
+.dm-add, .dm-add-list { display: contents; }
+#dm-add-open, .dm-fight-only { display: none; }
+body[data-fight-view] #dm-add-open { display: inline-flex; }
+body[data-fight-view] .dm-add { display: inline-block; position: relative; }
+body[data-fight-view] .dm-add-list { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 20; display: grid; gap: 4px; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: var(--round); background: var(--panel); box-shadow: 0 12px 32px rgb(0 0 0 / .45); }
+body[data-fight-view] .dm-add:not([data-open]) .dm-add-list { display: none; }
+body[data-fight-view] .dm-add-list button { justify-content: flex-start; }
+body[data-fight-view] .dm-fight-only { display: flex; }
+body[data-fight-view]:has(.dm-fight-only) :is(#dm-screen-open, #dm-files-open, #party-controls .party-actions > [data-invite], #dm-rest) { display: none; }
+body[data-fight-view]:has(.dm-fight-only):not([data-owlbear-shown]) #dm-owlbear:not(:has([data-linked="lost"])) { display: none; }
 #dm-initiative .dm-reminder-mute { border-color: transparent; background: none; color: var(--faint); }
 .dm-concentration-check strong { color: var(--gold); }
 .dm-concentration-check small { color: var(--muted); overflow-wrap: anywhere; }
@@ -749,11 +779,10 @@ h1, h2, h3, h4 { text-wrap: balance; }
 #dm-initiative[data-focused] .dm-tracker { display: flex; flex-direction: column; }
 #dm-initiative[data-focused] .dm-tracker > * { order: 2; }
 #dm-initiative[data-focused] .dm-turn-controls { display: contents; }
-#dm-initiative[data-focused] .dm-tracker > :is(.panel-heading, .dm-start-check, #dm-reminders, #dm-concentration, #dm-calls, #dm-zones, #dm-areas, .dm-status-row),
+#dm-initiative[data-focused] .dm-tracker > :is(.panel-heading, .dm-start-check, .dm-status-row),
 #dm-initiative[data-focused] .dm-turn-controls > :is([data-edit=next], [data-edit=start]) { order: 1; }
 #dm-initiative[data-focused] .dm-turn-controls > button { margin: 12px 0 4px; }
 #dm-initiative[data-focused] .dm-turn-controls > [data-edit=end] { order: 3; margin: 14px 0 0; align-self: flex-start; padding: 6px 12px; }
-#dm-initiative[data-focused] .dm-tracker > #dm-areas, #dm-initiative[data-focused] .dm-tracker > #dm-calls, #dm-initiative[data-focused] .dm-tracker > #dm-zones { margin: 4px 0 8px; }
 #dm-initiative[data-focused] .dm-cannot, #dm-initiative[data-focused] .dm-order-picker { display: none; }
 /* No bare "Fix order" heading over buttons that are all hidden. */
 #dm-initiative[data-focused] .dm-fixes:not(:has(button:not(.dm-cannot))) { display: none; }
@@ -761,7 +790,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 #dm-initiative[data-focused][data-phase=setup] .dm-turn-controls > [data-edit=start] { padding: 11px 12px; font-size: 16px; }
 #dm-initiative[data-focused][data-phase=fight] #dm-difficulty,
 #dm-initiative[data-focused][data-phase=after] :is(.dm-toolbar, #dm-difficulty, #dm-more-enemy, [data-edit=start]) { display: none; }
-#dm-initiative[data-focused][data-phase=after] .dm-tracker > #dm-recap { order: 1; }
+#dm-initiative[data-focused][data-phase=after] .dm-tracker > #dm-recap { order: 1; margin: 4px 0 10px; }
 #dm-initiative[data-focused][data-phase=after] #dm-monster-actions { display: none; }
 /* R134: before the fight the actions can be read, but there is no turn to spend them on yet. */
 #dm-initiative[data-focused][data-phase=setup] #dm-monster-actions > :is(.dm-actor, .dm-budget, #dm-quick-strike, #dm-quick-status, .dm-controls, #dm-action-history),
@@ -946,10 +975,11 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .dm-turn-tick input { width: 17px; height: 17px; margin: 0; cursor: pointer; accent-color: var(--gold); opacity: .45; }
 .dm-turn:hover .dm-turn-tick input, .dm-turn-tick input:checked { opacity: 1; }
 .dm-turn[data-ticked=true] { border-color: #efc57699; }
-.dm-ticked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: 3px; border: 1px solid #efc57666; background: #2a2316; }
+.dm-ticked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding: 8px 10px; border-radius: 3px; border: 1px solid #efc57666; background: #2a2316; }
 .dm-ticked[hidden] { display: none; }
 .dm-ticked span { margin-right: auto; font-weight: 650; color: var(--gold); }
-.dm-ticked button { padding: 6px 12px; font-size: 13px; }
+.dm-ticked button { padding: 6px 10px; font-size: 13px; }
+.dm-ticked input { width: 74px; }
 #dm-group { width: min(640px, calc(100vw - 32px)); }
 #dm-group-form { display: grid; gap: 12px; padding: 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #dm-group-form > :not(label) { grid-column: 1 / -1; }
@@ -1272,6 +1302,9 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-private { color: var(--faint); }
 :root[data-palette="light"] .dm-member-note { color: var(--faint); }
 @media (min-width: 1000px) {
+  :root[data-palette="light"] .dm-now { border-left-color: var(--line-soft); }
+}
+@media (min-width: 1000px) {
   :root[data-palette="light"] .dm-focus { border-left-color: var(--line-soft); }
 }
 :root[data-palette="light"] .dm-round { border-color: #9f814d; color: var(--gold); background-color: #efece7; }
@@ -1422,6 +1455,8 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .dm-settings-group { border-color: var(--line); }
 :root[data-palette="light"] #dm-settings .settings-hint { color: var(--muted); }
 :root[data-palette="light"] .dm-concentration-check { border-color: #9c7a4b; background-color: #ebe7e1; }
+:root[data-palette="light"] .dm-reminder-rule { border-color: var(--line-hover); background-color: var(--raised); box-shadow: 0 8px 24px #0000002e; }
+:root[data-palette="light"] body[data-fight-view] .dm-add-list { border-color: var(--line); background-color: var(--panel); box-shadow: 0 12px 32px #0000002e; }
 :root[data-palette="light"] #dm-initiative .dm-reminder-mute { border-color: transparent; background: none; color: var(--faint); }
 :root[data-palette="light"] .dm-concentration-check strong { color: var(--gold); }
 :root[data-palette="light"] .dm-concentration-check small { color: var(--muted); }
@@ -1668,4 +1703,7 @@ button.dm-turn-hp { padding: 4px 6px; margin: -4px -6px; width: 90px; background
 :root[data-palette="light"] .rule-line { border-top-color: var(--line); }
 :root[data-palette="light"] .rule-value { color: var(--muted); }
 :root[data-palette="light"] .rule-tag { border-color: var(--line-hover); color: var(--muted); }
+:root[data-palette="light"] .effect-line > p { color: var(--muted); }
+:root[data-palette="light"] .party-encounter-active .sidebar-reference:not(:has(> section:not(.effects-empty, .playbook-empty))) { border-color: currentcolor; background: none; }
+:root[data-palette="light"] .option-execute .cast-more::before { border-color: currentcolor; }
 /* light-palette:end */

@@ -265,7 +265,7 @@ async function main() {
     await page.locator("#encounter-activity").getByRole("button", {name: "Close"}).click();
 
     const backup = path.join(directory, "backup.json");
-    await page.getByRole("button", {name: "Session", exact: true}).click();
+    await page.locator(".settings-trigger").click(); await page.getByRole("button", {name: "Session", exact: true}).click();
     const download = page.waitForEvent("download");
     await page.getByRole("button", {name: "Export tracker backup"}).click();
     await (await download).saveAs(backup);
@@ -273,7 +273,7 @@ async function main() {
     fs.copyFileSync(save, moved);
     const fresh = await newProfile(path.join(directory, "fresh-chrome-profile"));
     await fresh.goto(generate(moved, xml));
-    await fresh.getByRole("button", {name: "Session", exact: true}).click();
+    await fresh.locator(".settings-trigger").click(); await fresh.getByRole("button", {name: "Session", exact: true}).click();
     await fresh.locator("#import-session").setInputFiles({name: "broken.json", mimeType: "application/json", buffer: Buffer.from('{"version":42}')});
     await expectText(fresh.locator("#session-file-status"), "not a valid version 1 tracker backup");
     await fresh.locator("#import-session").setInputFiles(backup);
@@ -355,7 +355,7 @@ async function main() {
     await row(progression, "Static Arc").locator(".option-roll .ri[data-icon=lightning][aria-label=lightning]").waitFor();
     await expectText(row(progression, "Cobalt Rays").locator(".option-roll"), "3 beams · 1d10  per beam");
     await row(progression, "Cobalt Rays").locator(".option-roll .ri[data-icon=cold]").waitFor();
-    await row(progression, "Lantern Burst").locator("[data-cast-spell]").click();
+    await row(progression, "Lantern Burst").locator("[data-cast-options]").click();
     const slot = progression.locator("#cast-form [name=slot]");
     await expectText(progression.locator("#cast-roll-preview"), "Damage: 6d6 radiant");
     await slot.selectOption("Spell slot:4");
@@ -475,7 +475,6 @@ async function main() {
     await tactics.getByRole("button", {name: "Record damage"}).click();
     await tactics.getByLabel("Incoming event").selectOption("attack");
     await tactics.locator("#reaction-reminders").getByRole("button", {name: "Cast Sudden Ward"}).click();
-    await tactics.locator("#cast-form").getByRole("button", {name: "Confirm cast"}).click();
     await tactics.locator("#damage-dialog").getByRole("button", {name: "Cancel"}).click();
     await expectText(tactics.locator("#effect-list"), "+5 AC");
     await tactics.locator("#option-search").fill("Sudden Ward");
@@ -569,12 +568,12 @@ async function main() {
 
     const reportPage = await newProfile();
     await reportPage.goto(generate(fixture("versioned.dnd5e")));
-    await reportPage.getByRole("button", {name: "Session", exact: true}).click();
+    await reportPage.locator(".settings-trigger").click(); await reportPage.getByRole("button", {name: "Session", exact: true}).click();
     await reportPage.getByRole("button", {name: "Import report", exact: true}).click();
     await expectText(reportPage.locator("#import-sources-summary"), "0 definition sources");
     await expectText(reportPage.locator("#import-missing-summary"), /[1-9]\d* unresolved definitions/);
     await reportPage.goto(generate(fixture("versioned.dnd5e"), fixture("versioned-base.xml"), fixture("versioned-custom.xml")));
-    await reportPage.getByRole("button", {name: "Session", exact: true}).click();
+    await reportPage.locator(".settings-trigger").click(); await reportPage.getByRole("button", {name: "Session", exact: true}).click();
     await reportPage.getByRole("button", {name: "Import report", exact: true}).click();
     await reportPage.locator("#import-sources-summary").click();
     await expectText(reportPage.locator("#import-sources li"), "versioned-custom.xml · version 2.1");
@@ -594,7 +593,7 @@ async function main() {
       assert.match(xmlBefore, /Synthetic Test Content/);
       const launched = await newProfile();
       const session = launched.locator("#session-files");
-      const openSession = () => launched.getByRole("button", {name: "Session", exact: true}).click();
+      const openSession = async () => { await launched.locator(".settings-trigger").click(); await launched.getByRole("button", {name: "Session", exact: true}).click(); };
       try {
         await launched.goto(pathToFileURL(preview).href);
         await launched.locator("#next-turn").click();
@@ -685,10 +684,10 @@ async function main() {
     await compact.locator("#undo-turn").click();
     await compact.locator("#last-attack").filter({hasText: "Signal Bow"}).waitFor({state: "hidden"});
     const headerTools = await compact.locator(".command-tools").boundingBox();
-    const layoutButton = await compact.getByRole("button", {name: "Layout", exact: true}).boundingBox();
-    // Find, Session, the Settings gear and Layout fit in a narrow group at the right.
+    const gear = await compact.locator(".settings-trigger").boundingBox();
+    // Find and the Settings gear fit in a narrow group at the right.
     assert.ok(headerTools.x > 1000 && headerTools.width < 340);
-    assert.equal(headerTools.x + headerTools.width, layoutButton.x + layoutButton.width);
+    assert.equal(headerTools.x + headerTools.width, gear.x + gear.width);
     const height = await compact.locator("#all-options").evaluate((list) => list.clientHeight);
     assert.ok(height > 203, `Expected more than 203px of actions, saw ${height}px`);
     await compact.screenshot({path: path.join(directory, "compact-1536x745.png")});
@@ -782,11 +781,11 @@ async function main() {
         await rowan.goto(rowanUrl);
         const hp = rowan.locator("#key-stats [data-stat=hp]");
         const amount = rowan.locator("#key-stats [data-hp-amount]");
-        const hpUndo = rowan.locator("#key-stats [data-hp-undo]");
+        const hpUndo = rowan.locator("#undo-turn");
         await expectText(hp, "27 / 27");
         for (const pageName of ["journal", "inventory"]) {
           await rowan.locator(`.command-nav [data-session-nav=${pageName}]`).click();
-          assert.equal(await hpUndo.isHidden(), true);
+          assert.equal(await hpUndo.isDisabled(), true);
           // Keyboard only: type 4, Tab to Damage, Enter; then Tab to the named Undo, Enter.
           await amount.focus();
           await rowan.keyboard.type("4");
@@ -799,7 +798,7 @@ async function main() {
           await hpUndo.focus();
           await rowan.keyboard.press("Enter");
           await expectText(hp, "27 / 27");
-          await hpUndo.waitFor({state: "hidden"});
+          await expectText(hpUndo, /^Undo$/);
           assert.equal(await rowan.evaluate(() => document.body.dataset.sessionPage), pageName);
           assert.equal(await rowan.evaluate(() => document.activeElement.matches("[data-hp-amount]")), true);
         }
@@ -839,12 +838,12 @@ async function main() {
         await hpUndo.click();
         await expectText(hp, "23 / 27");
         assert.equal(await rowan.evaluate(() => previewEncounter.current().focus.pending.length), 0);
-        // A change that isn't HP becomes the latest, so the HP Undo steps aside.
+        // A change that isn't HP becomes the latest, so Undo stops naming the HP.
         await rowan.locator("#key-stats [data-hp-op=heal]").focus();
         await rowan.evaluate(() => previewEncounter.transact((state) => { state.progress.round += 1; return "advancing the round"; }));
-        await hpUndo.waitFor({state: "hidden"});
+        await expectText(hpUndo, /^Undo$/);
         await other.close();
-        console.log("HP Undo beside the change, keyboard use from Journal and Inventory, and the superseding-tab race passed.");
+        console.log("One Undo that names the HP, keyboard use from Journal and Inventory, and the superseding-tab race passed.");
       } finally { await context.close(); }
     }
 

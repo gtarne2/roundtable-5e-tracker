@@ -442,12 +442,7 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
   }
 
   // Fight recap (R86), once the encounter has ended.
-  let recapKey, recapText = "";
-  el("dm-recap-copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(recapText); status.textContent = "Copied the recap."; }
-    catch { status.textContent = "Copying isn't available here. Select the recap text instead."; }
-  };
-  el("dm-recap-clear").onclick = () => change({kind: "clear_log"});
+  let recapText = "";
   // The pop-up (R101) opens by itself once, when a fight this page watched ends.
   let recap = null, sawRunning = false;
   const popup = celebrate => recapPopup.show(recap, {celebrate, actions: [{label: "Copy recap", run: async button => {
@@ -465,12 +460,9 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
       sawRunning = false;
     }
     if (!recap) recapPopup.close();
-    const key = JSON.stringify([board.running, board.log?.length, recap?.text]);
-    if (key === recapKey) return;
-    recapKey = key;
+    // R243: the pop-up has the words and Copy recap, so the column keeps only its button.
     el("dm-recap").hidden = !recap;
     recapText = recap?.text || "";
-    el("dm-recap-body").replaceChildren(...(recap?.lines || []).map((text, i) => make("p", text, i ? "dm-recap-line" : "dm-recap-head")));
   }
 
   return {

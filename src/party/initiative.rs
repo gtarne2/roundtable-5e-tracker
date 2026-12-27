@@ -3143,7 +3143,7 @@ impl Fight {
             parts.extend(damage_type.clone());
             match save {
                 Some("succeeded") => parts.push("saved".into()),
-                Some("failed") => parts.push("failed save".into()),
+                Some("failed") if area.save.is_some() => parts.push("failed save".into()),
                 _ => {}
             }
             if parts.is_empty() {
@@ -3399,17 +3399,26 @@ impl Fight {
         let Some(by) = self.typed_damage_source(recipient) else {
             return Credit::default();
         };
+        let could = self
+            .position
+            .rows
+            .iter()
+            .find(|row| row.id == by.id)
+            .and_then(|row| Some((row, row.foe()?.template.as_deref())))
+            .map_or(vec![], |(row, block)| row.actions.possible_types(block));
         // R220: one of a group, and nobody said which, so there is no one row to answer.
         if let Some(stem) = by.group {
             let vowel = stem.starts_with(|c: char| "aeiou".contains(c.to_ascii_lowercase()));
             return Credit {
                 from: Some(format!("{} {stem}", if vowel { "an" } else { "a" })),
+                could,
                 ..Credit::default()
             };
         }
         Credit {
             from: spoken(&self.position.rows, by.id),
             by: Some(by.id).filter(|by| shown_foe(&self.position.rows, *by)),
+            could,
             ..Credit::default()
         }
     }

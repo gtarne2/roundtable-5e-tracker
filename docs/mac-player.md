@@ -87,7 +87,7 @@ Next session, open the app and choose **Rejoin last party** to return to the sam
 a new invitation. **Play solo** opens the sheet without a party.
 
 To pick up changes to your character, copy the new file over the old one, then use
-**Session → Refresh character** on the sheet. A character you typed in has **Session → Edit
+**⚙ → Session → Refresh character** on the sheet. A character you typed in has **⚙ → Session → Edit
 character** instead.
 
 ## If something goes wrong
