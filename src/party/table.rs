@@ -279,6 +279,9 @@ pub(super) struct HpSent {
     pub amount: u32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub healing: bool,
+    /// R240: temporary HP, which is also `healing`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub temp: bool,
 }
 
 /// HP changes the DM can step back through.
@@ -307,7 +310,7 @@ impl HpChange {
             "rows": self.steps.iter().map(|s| json!({"row": s.row, "from": s.from, "to": s.to,
                 "told": s.told})).collect::<Vec<_>>(),
             "sent": self.sent.iter().map(|s| json!({"member_id": s.member, "amount": s.amount,
-                "healing": s.healing})).collect::<Vec<_>>()})
+                "healing": s.healing, "temp": s.temp})).collect::<Vec<_>>()})
     }
 }
 

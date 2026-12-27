@@ -1187,6 +1187,7 @@ function setupDmInitiative(request, refresh) {
   }
   // R240: what the listener offers for a press. Damage goes the way the cards' own boxes send it.
   const typedDamage = (row, parts) => parts.map(part => ({...part, taken: row.enemy ? monsterAssist.defense(row.enemy.template?.monster.stats.defenses, part.type || "", {magical:true, petrified:petrified(row)}).apply(part.amount) : part.amount}));
+  const auraOf = row => (room?.combat?.templates || []).find(area => area.spell === "Protector aura" && area.member_id === row.damage_recipient);
   const voice = window.setupTableVoice?.({
     // Notes only reach the fight log, so they never hold up the DM's own presses.
     async note(edit) {
@@ -1196,7 +1197,31 @@ function setupDmInitiative(request, refresh) {
     },
     names: row => {
       const details = room?.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.details;
-      return [...(row.actions?.rules || []), ...(details ? [...details.spells, ...details.features, ...details.attacks] : [])].map(item => item.name).filter(Boolean);
+      const names = [...(row.actions?.rules || []), ...(details ? [...details.spells, ...details.features, ...details.attacks] : [])].map(item => item.name).filter(Boolean);
+      // An artificer says "my protector" or "my cannon".
+      const cannon = [...names, ...(row.enemy ? [] : room?.combat?.rows || []).filter(other => other.member_id && other.member_id === row.damage_recipient).map(other => other.name)].some(name => /eldritch cannon/i.test(name))
+        || Boolean(auraOf(row));
+      return cannon ? [...names, "Protector cannon", "Force Ballista cannon", "Flamethrower cannon"] : names;
+    },
+    // The rows inside this player's Protector aura on the map, or null while the map hasn't said.
+    inRange(row) {
+      const aura = auraOf(row);
+      return aura?.inside ? new Set(aura.inside) : null;
+    },
+    // Healing or temporary HP. Gives what `takeBack` needs, or null when nobody got it.
+    async heal(id, amount, temp) {
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return null;
+      if (row.damage_recipient) { if (!await sendPlayerHp(row, amount, true, temp)) return null; }
+      else if (row.enemy?.hp == null) {
+        status.textContent = row.guest ? "Tell " + shownName(row) + ": " + amount + (temp ? " temporary HP." : " healing.") : shownName(row) + " has no HP yet. Type it and press Set HP.";
+        return row.guest ? {id, amount:0} : null;
+      } else {
+        const hp = await applyEnemyHp(row, amount);
+        if (hp == null) return null;
+        status.textContent = "Healed " + shownName(row) + " by " + amount + ". HP " + hp + (row.enemy.max_hp == null ? "" : " / " + row.enemy.max_hp) + ".";
+      }
+      return {id, amount, healed:true, temp, undo:room.combat.hp_undo?.id};
     },
     rules: async () => (await request("rules/db")).entries.filter(entry => entry.kind === "spell" || entry.kind === "feature" && / feature/.test(entry.sub || "") && entry.name.length > 5 && !/^(spellcasting|expertise|defense)$/i.test(entry.name)).map(entry => entry.name),
     // Gives what `takeBack` needs, or null when nothing was dealt.
@@ -1218,19 +1243,23 @@ function setupDmInitiative(request, refresh) {
       return {id, amount:row.enemy ? taken : raw, undo:room.combat.hp_undo?.id};
     },
     // The latest change is undone. An earlier one is healed back.
-    async takeBack({id, amount, undo}) {
+    async takeBack({id, amount, undo, healed, temp}) {
       const row = room?.combat?.rows.find(r => r.id === id);
       if (!row || busy) return false;
       if (!amount) return true;
       if (undo && room.combat.hp_undo?.id === undo) return Boolean(await change({kind:"undo_hp", id:undo}));
-      return row.enemy ? await applyEnemyHp(row, amount) != null : sendPlayerHp(row, amount, true);
+      // Temporary HP doesn't add up, so a new amount replaces it by itself.
+      if (temp) return true;
+      return row.enemy ? await applyEnemyHp(row, healed ? -amount : amount) != null : sendPlayerHp(row, amount, !healed);
     }
   });
-  async function sendPlayerHp(row, amount, healing) {
+  // The button Space presses: the first clear thing heard, or a player's damage waiting for Apply.
+  setupSpaceKey([el("dm-heard"), el("dm-areas")], () => el("dm-heard").querySelector(".dm-heard-yes") || el("dm-areas").querySelector(".dm-area .dm-primary:not(:disabled)"));
+  async function sendPlayerHp(row, amount, healing, temp = false) {
     busy = true; controls();
     try {
-      await request("row_hp", {room_id:room.room_id, row:row.id, healing, amount});
-      status.textContent = (healing ? "Healed " + shownName(row) + " by " + amount + "." : "Sent " + shownName(row) + " " + amount + " damage.") + " It's on their sheet.";
+      await request("row_hp", {room_id:room.room_id, row:row.id, healing, temp, amount});
+      status.textContent = (temp ? "Gave " + shownName(row) + " " + amount + " temporary HP." : healing ? "Healed " + shownName(row) + " by " + amount + "." : "Sent " + shownName(row) + " " + amount + " damage.") + " It's on their sheet.";
       return true;
     } catch (error) {
       status.textContent = error.message;
@@ -1246,10 +1275,10 @@ function setupDmInitiative(request, refresh) {
     const count = rows.length + sent.length;
     const back = [...rows.map(step => step.told != null ? "tell " + step.name + " to take back " + step.told + " damage"
       : step.name + " goes back to " + (step.from == null ? "no HP" : step.from + " HP")),
-      ...sent.map(part => part.name + "'s sheet takes back " + part.amount + (part.healing ? " healing" : " damage"))];
+      ...sent.map(part => part.name + "'s sheet takes back " + part.amount + (part.temp ? " temporary HP" : part.healing ? " healing" : " damage"))];
     let label;
     if (count > 1) label = "Undo " + (last.what || "damage") + " on " + count + " creatures";
-    else if (sent.length) label = "Undo " + sent[0].amount + (sent[0].healing ? " healing on " : " damage to ") + sent[0].name;
+    else if (sent.length) label = "Undo " + sent[0].amount + (sent[0].temp ? " temporary HP on " : sent[0].healing ? " healing on " : " damage to ") + sent[0].name;
     else {
       const {name, from, to, told} = rows[0];
       label = told != null ? "Undo " + told + " damage to " + name : from == null || to == null ? "Undo the HP set for " + name

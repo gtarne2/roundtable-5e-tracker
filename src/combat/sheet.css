@@ -1227,6 +1227,8 @@ body[data-shaped] #action-groups .option-row:has([data-attack-kind]) { opacity: 
 #buff-reminders .hit-reminder-actions { flex: 1; }
 .party-offers-more { justify-self: start; }
 .party-offer-accept { font-weight: 700; }
+/* R240: the button Space presses. */
+[data-space]::after { content: "Space"; content: "Space" / ""; margin-left: 8px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font-size: 11px; font-weight: 600; opacity: .75; }
 
 /* R89: death saves on the HP card while at 0 HP */
 .death-saves { margin-top: 6px; padding: 6px 7px; border: 1px solid #6b3a3a; border-radius: 3px; background: #241a1f; }
@@ -1822,6 +1824,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] #shape-own-hp { color: var(--teal); }
 :root[data-palette="light"] .ability-tile.in-shape strong { color: var(--teal); }
 :root[data-palette="light"] #shape-list span { color: var(--muted); }
+:root[data-palette="light"] [data-space]::after { border-color: currentColor; }
 :root[data-palette="light"] .death-saves { border-color: #daafae; background-color: #f2ecef; }
 :root[data-palette="light"] .death-saves[data-state=stable] { border-color: #55976f; background-color: #e4ece8; }
 :root[data-palette="light"] .death-saves[data-state=dead] { border-color: #aeaeae; background-color: var(--panel); }

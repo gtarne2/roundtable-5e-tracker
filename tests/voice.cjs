@@ -91,13 +91,13 @@ async function main() {
   assert.equal(keep, "@DM", "only the DM speaks for a monster");
   assert.ok(phrases.includes("Brannoc") && phrases.includes("Scimitar"));
 
-  // A monster's hit: the guess waits for a press, and Y presses it.
+  // A monster's hit: the guess waits for a press, and Space presses it.
   say("I swing at Brannoc. Does a 19 hit? Yes. You take 11 slashing damage.");
   await card("11 slashing to Brannoc?").waitFor();
   assert.equal((await log("damage")).length, 0, "nothing is dealt by itself");
   await shot("3-guess");
-  await delay(300);
-  await dm.keyboard.press("y");
+  await delay(600);
+  await dm.keyboard.press(" ");
   await until("the hit lands", async () => (await log("damage")).length === 1);
   await until("the guess goes", async () => !await card("Brannoc?").count());
   // A correction replaces it instead of adding to it.
@@ -133,6 +133,71 @@ async function main() {
   await press("Thunder Leap", "Log it");
   await until("the new name is logged", async () => (await log("spell"))[0]?.spell === "Thunder Leap");
 
+  // Lark's own sheet shows what was heard, and Space uses it there: the action, the slot and the
+  // concentration go, and the DM's note becomes the cast. The map is linked for this sheet.
+  await context.route("**/state", async route => {
+    const response = await route.fetch(), body = await response.json();
+    if (body.role === "guest" && body.combat) body.combat.map_linked = true;
+    // For the dashboard Lark has a Protector, whose cannon on the map has Rowan in its range.
+    const row = name => body.combat.rows.find(row => row.name === name), lark = body.members?.find(member => member.name === "Lark");
+    if (body.role === "dm" && lark) {
+      (body.combat.templates ||= []).push({id: "aura", spell: "Protector aura", shape: "emanation", size: 10, member_id: lark.member_id, inside: [row("Lark").id, row("Rowan").id]});
+    }
+    return route.fulfill({response, json: body});
+  });
+  const [sheet] = await Promise.all([context.waitForEvent("page"), dm.locator("#dm-practice-sheet").click()]);
+  sheet.on("pageerror", error => errors.push("sheet: " + error.message));
+  await sheet.waitForURL(/practice-sheet\.html$/);
+  await sheet.bringToFront();
+  const own = text => sheet.locator("#party-heard article").filter({hasText: text});
+  await own("Heard: Thunder Leap on Ogre").getByText("Logged for the DM.").waitFor();
+  await own("Thunder Leap").getByRole("button", {name: "OK", exact: true}).click();
+  const sheetState = () => sheet.evaluate(() => { const state = previewEncounter.current(); return {focus: state.focus.active?.name, used: state.progress.used, spent: Boolean(actionEconomy.reason(state, "owner", "action"))}; });
+  // Two spells from the rules this practice sheet lacks: a buff on someone else, and Web's cube.
+  await sheet.evaluate(() => {
+    const tools = name => [...document.querySelectorAll("article[data-pin]")].find(card => card.querySelector(".option-title")?.textContent.trim() === name).querySelector(".option-execute");
+    tools("Fly").dataset.spellBuff = "speed=10";
+    tools("Fireball").dataset.spellArea = "cube 20";
+  });
+  assert.equal(await sheet.evaluate(() => tableTalk.fit(["arcane", "recover"], "Arcane Recovery") > 0.75), true);
+  say("I cast fly on Brannoc.");
+  await own("Heard: Fly on Brannoc").getByText("Action · ").waitFor();
+  if (shots) await sheet.screenshot({path: path.join(shots, "5-sheet.png")});
+  await delay(600);
+  await sheet.keyboard.press(" ");
+  await until("Fly is cast", async () => (await sheetState()).focus === "Fly");
+  const flown = await sheetState();
+  assert.ok(flown.spent && Object.entries(flown.used).some(([key, used]) => /^Spell slot:3/.test(key) && used === 1), "the action and a level 3 slot are spent");
+  await until("Brannoc has the effect", () => sheet.evaluate(() => effectControls.entries(previewEncounter.current()).some(effect => effectControls.active(effect) && effect.linkedFocus && effect.target !== "owner")));
+  await until("the note became the cast", async () => { const spells = (await log("spell")).filter(entry => entry.spell === "Fly"); return spells.length === 1 && !spells[0].change && spells[0].to[0].name === "Brannoc"; });
+  assert.equal(await own("Fly").count(), 0);
+  // With the action gone it says so. With it back, an area goes on the creature that was named.
+  say("And I cast fireball centered on the Ogre.");
+  await own("Fireball on Ogre").getByText("Action already used.").waitFor();
+  await sheet.evaluate(() => previewEncounter.transact(state => { delete state.progress.economyUsed.owner.action; return "an Action Surge"; }));
+  await own("Fireball on Ogre").locator("[data-space]").waitFor();
+  await delay(600);
+  await sheet.keyboard.press(" ");
+  const placed = await (async () => { let found; await until("the area is on the map", async () => found = (await state()).combat.templates?.find(area => area.spell === "Fireball")); return found; })();
+  const where = (await state()).combat.rows.find(row => row.name === "Ogre");
+  assert.deepEqual([placed.spell, placed.aim, placed.centred], ["Fireball", where.id, true]);
+  assert.equal(await sheet.locator("dialog[open]:modal").count(), 0);
+  // The cannon's bonus action. Its temporary HP is said out loud.
+  await sheet.evaluate(() => previewEncounter.transact(state => {
+    companionControls.conjure(state, {name: "Eldritch Cannon: Protector", kind: "", armor: "18", maxHp: 25, currentHp: 25, temporary: 0, speed: "", stats: "", attacks: "", abilities: "", command: "", duration: "", timerUnit: "seconds", remaining: 3600, initiative: null, turn: "owner", zeroHp: "vanish"}, null);
+    return "a cannon";
+  }));
+  say("I'm gonna activate my protector. Every ally in range gets 8 temp HP.");
+  await card("8 temp HP each?").getByText("In the cannon's range on the map").waitFor();
+  assert.deepEqual(await card("8 temp HP each?").locator(".dm-heard-one").allTextContents(), ["Lark", "Rowan"]);
+  await delay(300);
+  await press("8 temp HP each?", "No");
+  await own("Protector cannon").getByText("Bonus action").waitFor();
+  await own("Protector cannon").getByRole("button", {name: "Use it", exact: true}).click();
+  await until("the bonus action is spent", () => sheet.evaluate(() => Boolean(actionEconomy.reason(previewEncounter.current(), "owner", "bonus-action"))));
+  await sheet.close();
+  await dm.bringToFront();
+
   // Damage the DM typed first makes its guess go away.
   await dm.locator("[data-edit=next]").click();
   await until("Brannoc's turn", () => keep === "@DM/Brannoc");
@@ -144,6 +209,33 @@ async function main() {
   await dm.keyboard.press("Enter");
   await until("the typed hit answers the guess", async () => !await card("9 to Ogre?").count());
   assert.equal((await state()).combat.rows.find(row => row.name === "Ogre").enemy.hp, ogre.enemy.hp - 9);
+  // Addition, then healing for the one who is hurt. Space answers one question at a time.
+  say("I attack the Ogre again. Hits. 3 plus 4 damage.");
+  await card("7 to Ogre?").locator("[data-space]").waitFor();
+  await delay(600);
+  await dm.keyboard.press(" ");
+  await until("the sum lands", async () => (await state()).combat.rows.find(row => row.name === "Ogre").enemy.hp === ogre.enemy.hp - 16);
+  const hurt = (await state()).members.find(member => member.name === "Brannoc").inspection.vitals;
+  say("Then I heal Brannoc for 5.");
+  await card("5 healing to Brannoc?").waitFor();
+  await shot("6-heal");
+  await delay(600);
+  await dm.keyboard.press(" ");
+  await until("the healing lands", async () => (await state()).members.find(member => member.name === "Brannoc").inspection.vitals.current_hp === hurt.current_hp + 5);
+  // Everyone in range, except the one the DM leaves out.
+  say("Every ally in range gets 8 temp HP.");
+  await card("8 temp HP each?").waitFor();
+  const names = await card("8 temp HP each?").locator(".dm-heard-one").allTextContents();
+  assert.ok(names.includes("Lark") && names.includes("Brannoc"));
+  await press("8 temp HP each?", "Lark");
+  await shot("7-temp");
+  await delay(600);
+  await dm.keyboard.press(" ");
+  const temp = async name => (await state()).members.find(member => member.name === name).inspection.vitals.temporary_hp || 0;
+  await until("the others get it", async () => await temp("Brannoc") === 8);
+  assert.equal(await temp("Lark"), 0);
+  assert.ok((await log("heal")).some(entry => entry.temp && entry.amount === 8));
+  await dm.locator("#dm-hp-undo").getByText(/temporary HP on/).waitFor();
   await listen.click();
   await listen.getByText("Listen", {exact: true}).waitFor();
   assert.equal(step, "off", "pressing it again stops the recognizer");
@@ -155,7 +247,7 @@ async function main() {
   small.on("pageerror", error => errors.push("microphone: " + error.message));
   await small.getByText("Roundtable is listening").waitFor();
   await until("audio arrives from the window", () => heard > 1);
-  if (shots) await small.screenshot({path: path.join(shots, "6-window.png")});
+  if (shots) await small.screenshot({path: path.join(shots, "8-window.png")});
   await small.close();
   await listen.getByText("Listen", {exact: true}).waitFor();
   assert.deepEqual(errors, []);

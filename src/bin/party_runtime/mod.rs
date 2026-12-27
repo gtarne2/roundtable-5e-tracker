@@ -161,6 +161,9 @@ struct LocalRowHp {
     room_id: Uuid,
     row: Uuid,
     healing: bool,
+    /// Temporary HP instead of healing (R240).
+    #[serde(default)]
+    temp: bool,
     amount: u32,
 }
 
@@ -274,13 +277,17 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
         return match &s.side {
             Side::Host(host) => {
                 let mut host = host.lock().await;
-                let op = host.service.map_hp(
-                    Principal::LocalHost,
-                    s.room,
-                    hp.row,
-                    hp.healing,
-                    hp.amount,
-                )?;
+                let op = if hp.temp {
+                    (host.service).temporary_hp(Principal::LocalHost, s.room, hp.row, hp.amount)?
+                } else {
+                    host.service.map_hp(
+                        Principal::LocalHost,
+                        s.room,
+                        hp.row,
+                        hp.healing,
+                        hp.amount,
+                    )?
+                };
                 Ok(json!(host.command(
                     Principal::LocalHost,
                     Uuid::new_v4(),

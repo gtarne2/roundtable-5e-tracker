@@ -23,7 +23,40 @@ for (const [actor, text, want] of [
   ['Goblin 2', 'Goblin 2 swings at Eggwig. Does a 15 hit? Yes. You take 5 slashing damage. I have 13 hit points left.', '5 slashing > Eggwig'],
   ['Goblin 2', 'Goblin 2 is gonna hit Eggwig, does a fifteen damage? Yes. 12 damage.', '12 > Eggwig'],
   ['Goblin 2', 'Goblin 2 targets Kharax. Does a ten hit? No.', ''],
+  ['Eggwig', 'I hit the bugbear for 8 plus 7 damage.', '15 > Bugbear'],
+  ['Eggwig', 'I shoot the bugbear. 12 plus 5 to hit. Hits. 8, plus 7 slashing damage.', '15 slashing > Bugbear'],
+  ['Eggwig', 'I shoot the bugbear. 12 + 5? Hits. 8 plus 7 plus 3.', '18 > Bugbear'],
+  ['Eggwig', 'I hit the bugbear with 2d6 plus 3. So 11 damage.', '11 > Bugbear'],
+  ['Eggwig', 'I shoot the bugbear. 21? Hits. 6 plus 14 sneak attack.', '20 > Bugbear'],
+  ['Eggwig', 'I attack Goblin 1. Hits. 8 damage. Then I heal Kharax for 9. Wait, 11.', '8 > Goblin 1'],
+  ['Eggwig', 'Every ally in range gets 8 temp HP.', ''],
 ]) assert.strictEqual(hits(actor, text), want, text);
+
+// Healing and temporary HP, for the one named, the speaker, or everyone.
+const mended = (actor, text) => {
+  const enemyTurn = !party.includes(actor);
+  return talk.mends(text, { creatures: rows([...party, ...foes]), side: enemyTurn ? foes : party, actor, settled: true })
+    .map(m => m.amount + (m.temp ? ' temp' : '') + ' > ' + (m.targets.map(t => t.name).join(m.targets.all ? ' & ' : ' / ') || '?') + (m.range ? ' in range' : '')).join(', ');
+};
+for (const [actor, text, want] of [
+  ['Kharax', 'I heal Eggwig for 9.', '9 > Eggwig'],
+  ['Kharax', 'I cast cure wounds on Brengar. That is 4 plus 3 healing.', '7 > Brynngar'],
+  ['Kharax', 'Healing word on Eggwig. 7. Oh wait, 8.', '8 > Eggwig'],
+  ['Kharax', 'Healing word on Eggwig at level 2. You regain 9 hit points. Nice, 9 healing.', '9 > Eggwig'],
+  ['Eggwig', 'I drink a potion. I heal 7.', '7 > Eggwig'],
+  ['Eggwig', 'I drink a healing potion and get 7 hit points back.', '7 > Eggwig'],
+  ['Kharax', "That's 9 healing.", '9 > ?'],
+  ['Kharax', "That's 9 healing. To Eggwig.", '9 > Eggwig'],
+  ['Kharax', 'I heal Eggwig for 9 and that is it. Then I heal Brynngar for 5.', '9 > Eggwig, 5 > Brynngar'],
+  ['Eggwig', "I'm gonna activate my protector. Everyone in range gets 8 temp HP.", '8 temp > Eggwig & Kharax & Brynngar in range'],
+  ['Eggwig', 'I activate my cannon. So every ally within 10 feet gets, uh, 8 temporary hit points.', '8 temp > Eggwig & Kharax & Brynngar in range'],
+  ['Eggwig', 'Kharax gets 10 temp. HP.', '10 temp > Kharax'],
+  ['Eggwig', 'Kharax and Brynngar get 5 plus 4 temp HP.', '9 temp > Kharax & Brynngar'],
+  ['Goblin 2', 'Goblin 2 heals the bugbear for 6.', '6 > Bugbear'],
+  ['Eggwig', 'I have 13 hit points left. Does anyone need healing? I still have 4 temp HP.', ''],
+  ['Eggwig', "I'm at 20 HP. I attack Goblin 1. Hits. 8 damage.", ''],
+  ['Eggwig', 'I could heal you for 9. If I use a potion I get 7.', ''],
+]) assert.strictEqual(mended(actor, text), want, text);
 
 for (const [heard, names, want] of [['hitting cobbled too with my axe', kobolds, 'Kobold 2'], ['step over to cobble one', kobolds, 'Kobold 1'], ['hopkoplin one shoots', ['Hobgoblin 1', 'Goblin 1'], 'Hobgoblin 1'], ['a couple of them', ['Goblin 1', 'Kobold 1'], '']])
   assert.strictEqual(talk.mentioned(talk.words(heard), rows(names)).map(k => k.name).join(), want, heard);

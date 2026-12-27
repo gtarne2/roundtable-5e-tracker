@@ -403,6 +403,9 @@ pub struct AreaTemplate {
     /// Protector cannon's aura. None centres it on the caster.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<u32>,
+    /// R240: a cube that sits on its aim, such as Web, instead of starting at the caster.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub centred: bool,
 }
 
 /// A stable map ID for a companion that acts on its owner's turn and so has no row of its
@@ -736,6 +739,9 @@ pub enum Edit {
     /// A player tells the fight log they cast a spell (R86).
     Cast {
         spell: String,
+        /// The DM's note this cast was heard as (R240), when its name came out differently.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        heard: Option<Uuid>,
     },
     /// A player tells the fight log about HP they changed on their own sheet: damage taken or
     /// healing received at the table (R94). It is credited to whoever's turn it is.
@@ -2466,6 +2472,31 @@ impl Fight {
                 .map(|c| c.view(viewer, dm, source_name(c.call.source)))
                 .collect::<Vec<_>>()
         );
+        // R240: what the DM's dashboard heard this player use, for their sheet to do.
+        if !dm
+            && self.running
+            && let Some(own) = player_row(rows, viewer)
+        {
+            let hidden = |id: Uuid| {
+                (rows.iter())
+                    .any(|r| r.id == id && matches!(&r.actor, Participant::Enemy(e) if !e.revealed))
+            };
+            let heard: Vec<Value> = (self.log.iter())
+                .filter(|entry| entry.round + 1 >= self.position.round)
+                .filter_map(|entry| match (&entry.event, entry.change) {
+                    (LogEvent::Spell { by, spell, to }, Some(id)) if by.id == own => {
+                        let to: Vec<Uuid> = (to.iter().map(|t| t.id))
+                            .filter(|id| !hidden(*id))
+                            .collect();
+                        Some(json!({"id": id, "name": spell, "to": to}))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !heard.is_empty() {
+                view["heard"] = json!(heard);
+            }
+        }
         // The DM follows the log live; players get the recap once the fight has ended.
         if dm || !self.running {
             let revealed = |id: Uuid| match rows.iter().find(|r| r.id == id).map(|r| &r.actor) {
@@ -2758,6 +2789,9 @@ impl Fight {
                 }
                 if let Some(look) = &template.look {
                     view["look"] = json!(look);
+                }
+                if template.centred {
+                    view["centred"] = json!(true);
                 }
                 Some(view)
             })
@@ -4144,22 +4178,47 @@ impl Fight {
                     return Err(Rejection::InvalidInput);
                 }
             }
-            Edit::Cast { spell } if self.running => {
+            Edit::Cast { spell, heard } if self.running => {
                 if !label(spell) || spell.chars().count() > 80 {
                     return Err(Rejection::InvalidInput);
                 }
                 let by = player_row(rows, actor)
                     .and_then(|row| named(rows, row))
                     .ok_or(Rejection::InvalidInput)?;
-                push_log(
-                    &mut self.log,
-                    self.position.round,
-                    LogEvent::Spell {
-                        by,
-                        spell: spell.trim().to_string(),
-                        to: vec![],
-                    },
-                );
+                // R240: the DM's dashboard may have heard it first. Then it is that entry.
+                let round = self.position.round;
+                let noted = self
+                    .log
+                    .iter_mut()
+                    .find_map(|entry| match &mut entry.event {
+                        LogEvent::Spell {
+                            by: who,
+                            spell: name,
+                            ..
+                        } if who.id == by.id
+                            && entry.change.is_some()
+                            && entry.round + 1 >= round
+                            && (entry.change == *heard
+                                || name.eq_ignore_ascii_case(spell.trim())) =>
+                        {
+                            Some((name, &mut entry.change))
+                        }
+                        _ => None,
+                    });
+                if let Some((name, change)) = noted {
+                    *name = spell.trim().to_string();
+                    *change = None;
+                } else {
+                    push_log(
+                        &mut self.log,
+                        round,
+                        LogEvent::Spell {
+                            by,
+                            spell: spell.trim().to_string(),
+                            to: vec![],
+                        },
+                    );
+                }
             }
             Edit::NoteAbility { id, by, name, to } if self.running => {
                 if !label(name) || name.chars().count() > 80 || to.len() > 40 {
@@ -4173,9 +4232,16 @@ impl Fight {
                 };
                 push_change(&mut self.log, self.position.round, Some(*id), event);
             }
-            Edit::DropNote { id } => self.log.retain(|entry| {
-                entry.change != Some(*id) || !matches!(entry.event, LogEvent::Spell { .. })
-            }),
+            // Not once the player has cast it on their own sheet.
+            Edit::DropNote { id } => {
+                let noted = |entry: &LogEntry| {
+                    entry.change == Some(*id) && matches!(entry.event, LogEvent::Spell { .. })
+                };
+                if !self.log.iter().any(noted) {
+                    return Err(Rejection::InvalidInput);
+                }
+                self.log.retain(|entry| !noted(entry));
+            }
             Edit::LogHp { healing, amount } if self.running => {
                 if !(1..=1_000_000).contains(amount) {
                     return Err(Rejection::InvalidInput);

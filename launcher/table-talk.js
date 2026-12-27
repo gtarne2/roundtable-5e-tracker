@@ -9,7 +9,7 @@ const tableTalk = (() => {
   const FILLER = new Set("a an and is it that that's thats it's its for i got get have uh um okay ok so total totals at s wait no actually sorry oops oh make meant alright right well just of damage points then with my roll rolled natural dirty".split(' '));
 
   function words(clause) {
-    const raw = clause.toLowerCase().replace(/[’]/g, "'").replace(/-/g, ' ').match(/[a-z']+|\d+/g) || [];
+    const raw = clause.toLowerCase().replace(/[’]/g, "'").replace(/-/g, ' ').replace(/\+/g, ' plus ').match(/[a-z']+|\d+/g) || [];
     const out = [];
     for (const w of raw) {
       const n = /^\d+$/.test(w) ? +w : ONES.includes(w) ? ONES.indexOf(w) : TENS[w];
@@ -21,9 +21,20 @@ const tableTalk = (() => {
       } else if (typeof last === 'number' && !/^\d+$/.test(w) && n < 10 && n && last % 10 === 0 && last >= 20 && last < 100) out[out.length - 1] = last + n;
       else out.push(n);
     }
+    // "8 plus 7" is 15, for damage and for rolls. "2d6 plus 3" still needs its dice.
+    for (let i = 1; i < out.length; i++) {
+      if (!/^(plus|minus)$/.test(out[i]) || typeof out[i - 1] !== 'number' || out[i - 2] === 'd') continue;
+      const at = /^(a|an|my|another)$/.test(out[i + 1]) ? i + 2 : i + 1;
+      if (typeof out[at] !== 'number' || out[at + 1] === 'd') continue;
+      out.splice(i - 1, at - i + 2, Math.max(0, out[i - 1] + (out[i] === 'plus' ? out[at] : -out[at])));
+      i--;
+    }
     // "Hits" by itself is easily heard as "hints".
     return out.map(w => w === 'hints' ? 'hits' : w);
   }
+  // A short pause inside "8, plus 7" doesn't end the sum, and "temp." is not the end of a sentence.
+  const NUMBER = new RegExp('(\\d|\\b(?:' + [...ONES, ...Object.keys(TENS)].join('|') + '))\\s*[,;]\\s*(plus|minus)\\b', 'gi');
+  const joined = text => text.replace(NUMBER, '$1 $2').replace(/\btemp\. (?=h|hit|health)/gi, 'temp ');
 
   function distance(a, b) {
     let row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -87,7 +98,7 @@ const tableTalk = (() => {
   // foes: who this creature normally hits, as [{ name }]. friends: the names on its own side.
   // enemyTurn: the DM speaks for the attacker, so "you take 5" is a hit and not talk about something else.
   function read(text, foes, friends = [], { settled = false, actor = '', enemyTurn = false } = {}) {
-    const clauses = text.match(/[^.,?!;]+[.,?!;]*/g) || [];
+    const clauses = joined(text).match(/[^.,?!;]+[.,?!;]*/g) || [];
     const heroes = friends.map(p => p.toLowerCase());
     const others = enemyTurn ? [] : friends.filter(p => p !== actor).map(name => ({ name, hero: true }));
     const hits = [];
@@ -125,13 +136,17 @@ const tableTalk = (() => {
         const type = TYPES.find(t => ws[j] === t || (typeof ws[j] === 'string' && (t.length > 5 ? near(ws[j], t) : ws[j] === t + 'd')));
         const muffled = typeof ws[j] === 'string' && /^damages?$/.test(ws[j + 1]) && !FILLER.has(ws[j]);
         // "6 piercing plus 14 sneak attack" is one hit.
-        const bonus = damage.length > 0 && /^(plus|and)$/.test(ws[i - 1]) && /^(sneak|smite|divine|hex|hexblade|rage|bonus|extra|from|for)$/.test(ws[i + 1]);
+        // "6 plus 14 sneak attack" has been added up already.
+        const bonus = damage.length > 0 ? /^(plus|and)$/.test(ws[i - 1]) && /^(sneak|smite|divine|hex|hexblade|rage|bonus|extra|from|for)$/.test(ws[i + 1])
+          : /^(sneak|smite)$/.test(ws[i + 1]) && /\bplus\b|\+/i.test(clause);
         if (type || bonus || (enemyTurn && /^takes?$/.test(ws[i - 1]) && j === ws.length) || (!guess && (muffled || /^damages?$/.test(ws[j])))) damage.push({ amount: w, type: type || null, at: i, guess, bonus });
       });
       const named = [...foes.map(f => f.name), ...friends].flatMap(n => n.toLowerCase().match(/[a-z']+/g));
       const numbers = ws.filter((w, i) => typeof w === 'number' && !(typeof ws[i - 1] === 'string' && named.some(n => near(ws[i - 1], n))));
       const bare = !other && numbers.length === 1 && ws.every(w => typeof w === 'number' || FILLER.has(w));
       const marked = correcting || ws.some(w => MARK.test(w));
+      // A correction after healing is about the healing.
+      if (HEALING.test(line) && numbers.length) { last = null; if (state === 'done') state = 'idle'; }
       const fix = marked && last && state === 'done';
       correcting = ws.every(w => MARK.test(w) || FILLER.has(w)) && !numbers.length && marked;
 
@@ -167,6 +182,76 @@ const tableTalk = (() => {
     });
     return hits;
   }
+
+  // ---- Healing and temporary HP ----
+  const HEALING = /\bheal(s|ed|ing)?\b|\bcures?\b|\b(re)?gain(s|ed)?\b|\bgets? back\b|\brestores?\b|\b(temp|temps|tempt|temporary|temporarily)\b/;
+  const MENDS = /\bheal(s|ed|ing)?\b|\bcure wounds?\b|\bhealing words?\b|\blay(ing)? on hands\b|\bgoodberr(y|ies)\b|\bpotions?\b|\bsecond wind\b/;
+  const SHIELDS = /\b(temp|temps|tempt|temporary|temporarily)\b|\bfalse life\b|\bprotector\b|\bcannon\b/;
+  // What was healed or given in `text`. creatures: everyone it can reach, as [{ name }]. side: the
+  // names on the actor's own side, for "everyone". Gives [{ amount, temp, targets, range }]: no
+  // targets when nobody was named, and `range` for "everyone in range", which the map can narrow.
+  function mends(text, { creatures = [], side = [], actor = '', settled = false } = {}) {
+    const out = [];
+    const clauses = joined(text).match(/[^.,?!;]+[.,?!;]*/g) || [];
+    const own = creatures.filter(c => c.name === actor), party = creatures.filter(c => side.includes(c.name));
+    let topic = null, target = [], range = false, last = null, fresh = false, correcting = false, idle = 0;
+    clauses.forEach((clause, index) => {
+      const ws = words(clause), line = ws.join(' ');
+      if (!ws.length) return;
+      const open = index === clauses.length - 1 && !/[.,?!;]\s*$/.test(clause) && !settled;
+      const hurts = /\b(damages?|attack\w*|to hit|hits?|miss(es)?)\b/.test(line.replace(/hit points?/g, '').replace(/\bhit (?=p\b)/g, ''));
+      const temp = /\b(temp|temps|tempt|temporary|temporarily)\b/.test(line), verb = MENDS.test(line);
+      const regains = /\b(re)?gains?\b|\bgets?\b.*\bback\b|\brestores?\b/.test(line) && /\bhit points?\b|\bhp\b|\bhealth\b|\bback\b/.test(line);
+      // Someone's total, a question or a maybe gives nobody anything.
+      const talk = /\?/.test(clause) || /\b(left|still|already|would|could|should|can't|cannot|don't|didn't|won't|if|last time|max|maximum|need|needs)\b/.test(line) || (!verb && !temp && /\b(i'm|i am|he's|she's|i have|down|at)\b/.test(line));
+
+      const all = /\b(every(one|body)?|everybody|all of (you|us|them)|you all|all (the )?(allies|friends|players)|each (ally|of|friend|creature)|the (whole )?party|y'all)\b/.test(line);
+      const within = /\b(in|within|inside)\b.*\b(range|feet|foot|it|aura|area|reach)\b|\bnear (it|the|my)\b/.test(line);
+      // "Eggwig heals Kharax": whoever comes after the healing gets it.
+      const at = ws.findIndex(w => typeof w === 'string' && MENDS.test(w) || w === 'cure' || w === 'gives' || w === 'give');
+      const after = at < 0 ? [] : mentioned(ws.slice(at + 1), creatures), named = after.length ? after : mentioned(ws, creatures);
+      const self = /\b(myself|on me|to me|my own)\b|\bi (get|gain|regain|drink|take|use|pop|got) /.test(line) || /\bi(?:'ll|'m gonna)? heal (for |back )?\d/.test(line) && !target.length;
+      const who = all ? party : named.length ? named : self && !/\b(can|let me)\b/.test(line) ? own : [];
+      const about = verb || temp || regains || SHIELDS.test(line);
+
+      if (hurts && !about) { topic = null; target = []; last = null; return; }
+      if (about) {
+        if (!topic || !fresh || who.length || temp) topic = temp || !verb && !regains && SHIELDS.test(line) ? 'temp' : 'heal';
+        idle = 0;
+      } else if (++idle > 3) topic = null;
+      if (who.length && (about || topic || all)) { target = who.all || all ? Object.assign([...who], { all: true }) : [...who]; range = all && within; }
+      if (all && !topic && within) topic = 'any';
+
+      const owners = creatures.flatMap(c => c.name.toLowerCase().match(/[a-z']+/g));
+      const amounts = ws.filter((w, i) => typeof w === 'number' && w > 0 && !(typeof ws[i - 1] === 'string' && owners.some(n => near(ws[i - 1], n)))
+        && !/^(feet|foot|ft|d|st|nd|rd|th|level|charges?|slots?|minutes?|hours?|rounds?|allies|people|creatures)$/.test(ws[i + 1]) && !/^(level|d|dc|ac|roll(ed)?)$/.test(ws[i - 1]));
+      const bare = ws.every(w => typeof w === 'number' || FILLER.has(w) || /^(hit|points?|hp|health|back|each|heal(ing)?|temp|temporary|you|get|gets|they|he|she|of|to|everyone)$/.test(w));
+      const marked = correcting || ws.some(w => MARK.test(w));
+      correcting = marked && !amounts.length && ws.every(w => MARK.test(w) || FILLER.has(w));
+      if (correcting) return;
+      // Another healing without a name isn't for the last one's target.
+      if (verb && !who.length && last && fresh && !marked && amounts[0] !== last.amount) target = [];
+      if (amounts.length === 1 && !talk && !hurts && (about || (bare && topic && topic !== 'any' || bare && last && marked && fresh) ) && !(open && bare && !about)) {
+        const amount = amounts[0], isTemp = temp || !verb && !regains && topic === 'temp';
+        if (last && fresh && (marked || last.amount === amount) && (!who.length || !last.targets.length || same(who, last.targets))) {
+          last.amount = amount;
+          if (target.length && !last.targets.length) Object.assign(last, { targets: target, range });
+          if (temp) last.temp = true;
+        } else {
+          last = { amount, temp: isTemp, targets: target, range };
+          out.push(last);
+        }
+        fresh = true;
+        return;
+      }
+      // "9 healing. That's for Eggwig."
+      if (last && fresh && !last.targets.length && who.length && ws.length < 6 && !amounts.length) { Object.assign(last, { targets: target, range }); return; }
+      if (verb || SHIELDS.test(line)) fresh = false;
+    });
+    return out;
+  }
+  const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+
   const strongAttack = line => /\b(i|i'll|i'm|gonna|to|then|wants to|tries to) (\w+ )?hit\b|\bhit (it|him|her|them)\b/.test(line);
 
   // ---- Spells and abilities ----
@@ -237,6 +322,6 @@ const tableTalk = (() => {
     }
     return found;
   }
-  return { read, words, mentioned, abilities };
+  return { read, mends, words, mentioned, abilities, fit };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;

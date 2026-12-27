@@ -91,7 +91,7 @@ A smart TV can open the same screen in its own web browser, with no cable. Press
 
 ### Listen to the table
 
-The DM dashboard can hear the damage as people say it. Turn on **Settings → This screen → Listen to the table** and press **Download it** once (about 600 MB, free). Then press **Listen** and play the way you always do: “I attack Goblin 2.” “Does a 17 hit?” “It hits.” “8 damage.” About a second later **8 to Goblin 2?** shows above the turn order, and **Deal it** or `Y` applies it. A monster's hit on a player works the same way. Spells and abilities go in the fight log by themselves, even when the name isn't quite right, with an Undo.
+The DM dashboard can hear the damage as people say it. Turn on **Settings → This screen → Listen to the table** and press **Download it** once (about 600 MB, free). Then press **Listen** and play the way you always do: “I attack Goblin 2.” “Does a 17 hit?” “It hits.” “8 damage.” About a second later **8 to Goblin 2?** shows above the turn order, and **Deal it** or the space bar applies it. A monster's hit on a player, healing (“I heal Eggwig for 9”) and temporary HP (“everyone in range gets 8 temp HP”) work the same way, and “8 plus 7 damage” is added up. Spells and abilities go in the fight log by themselves, even when the name isn't quite right, with an Undo. The player sees theirs on their own sheet, where the space bar casts it: the action, the slot and the area on the map.
 
 Everything runs on the DM's computer. Nothing said is saved or sent anywhere. If people chat during turns, press **Teach** for the DM and each player: once it knows both voices, it hears only the DM and the player whose turn it is. A voice sample stays on that computer until **Forget**.
 

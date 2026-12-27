@@ -4,7 +4,8 @@
 // table-talk.js finds the damage and abilities in them, and this shows each hit as a guess above
 // the turn order. Nothing is dealt until the DM presses it.
 //
-// `fight` is what the turn order offers: note(edit), deal(row, parts), takeBack(dealt), names(row), rules().
+// `fight` is what the turn order offers: note(edit), deal(row, parts),
+// heal(row, amount, temp), takeBack(dealt), names(row), inRange(row), rules().
 function setupTableVoice(fight) {
   const url = document.body.dataset.partyUrl;
   const el = id => document.getElementById(id);
@@ -38,7 +39,7 @@ function setupTableVoice(fight) {
     // Next Turn pressed and undone goes on with the same turn.
     const back = key && turns.at(-2)?.key === key ? turns.at(-2) : null;
     if (back) { turns.pop(); back.to = Infinity; return; }
-    turns.push({key, row: now?.current, from: at, to: Infinity, choices: [], waiting: new Map(), noted: new Map()});
+    turns.push({key, row: now?.current, from: at, to: Infinity, choices: [], healed: [], stood: {}, waiting: new Map(), noted: new Map()});
     turns = turns.slice(-4);
   }
   function said(turn) {
@@ -58,7 +59,7 @@ function setupTableVoice(fight) {
   const amounts = parts => parts.map(part => part.amount + (part.type ? " " + part.type : "")).join(" and ");
   const list = items => items.length < 3 ? items.join(" and ") : items.slice(0, -1).join(", ") + " and " + items.at(-1);
   // Damage the DM typed for this turn, so a guess for it goes away by itself.
-  const typed = (turn, amount, ids) => (room.combat.log || []).filter(entry => entry.kind === "damage" && entry.round === +turn.key.split("/")[1]
+  const typed = (turn, amount, ids, heal) => (room.combat.log || []).filter(entry => entry.kind === (heal ? "heal" : "damage") && (!heal || Boolean(entry.temp) === heal.temp) && entry.round === +turn.key.split("/")[1]
     && entry.by?.id === turn.row && entry.amount === amount && (!ids.length || ids.includes(entry.to?.id) || ids.includes(rowFor(entry.to)?.id))).length;
   const rowFor = named => named && room.combat.rows.find(row => row.id === named.id || row.damage_recipient && row.damage_recipient === named.member_id);
 
@@ -80,52 +81,64 @@ function setupTableVoice(fight) {
         const rows = hit.targets.map(target => room.combat.rows.find(row => row.name === target.name)).filter(Boolean);
         return {parts: hit.parts, rows, each: hit.targets.all || rows.length === 1};
       });
-      steady(turn, hits);
-      // Pair what the DM already answered with the hits still heard. A changed amount is a correction.
-      const left = [...hits], answered = [];
-      for (const choice of turn.choices) {
-        const same = left.findIndex(hit => sum(hit.parts) === choice.amount);
-        if (same >= 0) left.splice(same, 1); else answered.push(choice);
-      }
-      for (const hit of left) {
-        const order = hits.indexOf(hit), was = answered.find(choice => choice.order === order && choice.dealt), amount = sum(hit.parts);
-        if (!was && typed(turn, amount, hit.rows.map(row => row.id)) > turn.choices.filter(choice => choice.amount === amount).length) {
-          turn.choices.push({order, amount});
-          continue;
+      const common = {turn, actor, foes, others: friends.filter(row => row !== actor)};
+      const answer = (list, choices, kind) => {
+        steady(turn, kind, list);
+        // Pair what the DM already answered with the hits still heard. A changed amount is a correction.
+        const left = [...list], answered = [];
+        for (const choice of choices) {
+          const same = left.findIndex(hit => sum(hit.parts) === choice.amount);
+          if (same >= 0) left.splice(same, 1); else answered.push(choice);
         }
-        out.push({turn, actor, hit, order, was, foes, others: friends.filter(row => row !== actor)});
-      }
+        for (const hit of left) {
+          const order = list.indexOf(hit), was = answered.find(choice => choice.order === order && choice.dealt), amount = sum(hit.parts);
+          if (!was && typed(turn, amount, hit.rows.map(row => row.id), kind === "heal" && hit) > choices.filter(choice => choice.amount === amount).reduce((n, choice) => n + Math.max(1, choice.dealt?.length || 0), 0)) {
+            choices.push({order, amount});
+            continue;
+          }
+          out.push({...common, kind, choices, hit, order, was});
+        }
+      };
+      answer(hits, turn.choices, "hit");
+      // Healing reaches anyone. Only a player's sheet and the DM's own word keep temporary HP.
+      const able = temp => room.combat.rows.filter(row => !row.lair && (row.damage_recipient || row.guest || row.enemy && !temp));
+      const mends = tableTalk.mends(text, {creatures: named(able(false)), side: friends.map(row => row.name), actor: actor.name, settled}).map(mend => {
+        const near = mend.range && fight.inRange(actor);
+        const rows = able(mend.temp).filter(row => mend.targets.some(target => target.name === row.name) && (!near?.size || near.has(row.id)));
+        return {parts: [{amount: mend.amount}], temp: mend.temp, rows, near: Boolean(near?.size), range: mend.range, each: mend.targets.all || rows.length === 1, named: mend.targets.length > 0};
+      }).filter(mend => mend.rows.length || !mend.named);
+      answer(mends, turn.healed, "heal");
     }
     return out;
   }
 
   // The latest words are reread and can come out differently for a moment. A hit that has stood for
   // a few reads stays until something else takes its place, so its button doesn't slip away.
-  function steady(turn, hits) {
-    turn.stood ||= [];
+  function steady(turn, kind, hits) {
+    const stood = turn.stood[kind] ||= [];
     hits.forEach((hit, i) => {
-      const shape = JSON.stringify([hit.parts, hit.rows.map(row => row.id)]), was = turn.stood[i];
+      const shape = JSON.stringify([hit.parts, hit.temp, hit.rows.map(row => row.id)]), was = stood[i];
       if (was?.shape === shape) { was.hit = hit; if (was.heard !== view.heard) { was.heard = view.heard; was.reads++; } }
-      else turn.stood[i] = {shape, hit, heard: view.heard, reads: 1};
+      else stood[i] = {shape, hit, heard: view.heard, reads: 1};
     });
-    for (let i = hits.length; turn.stood[i]?.reads > 2; i++) hits.push(turn.stood[i].hit);
+    for (let i = hits.length; stood[i]?.reads > 2; i++) hits.push(stood[i].hit);
   }
 
   async function deal(guess, rows) {
-    const {turn, hit, order, was} = guess, amount = sum(hit.parts), choice = {order, amount, dealt: []};
+    const {choices, hit, order, was} = guess, amount = sum(hit.parts), choice = {order, amount, dealt: []};
     // Answered before it is sent, so a second press can't deal it twice.
-    turn.choices.push(choice);
+    const drop = one => { const at = choices.indexOf(one); if (at >= 0) choices.splice(at, 1); draw(true); };
+    choices.push(choice);
     draw(true);
-    for (const row of was && was.dealt ? [...was.dealt].reverse() : []) if (!await fight.takeBack(row)) { drop(turn, choice); return; }
-    if (was) turn.choices = turn.choices.filter(other => other !== was);
+    for (const row of was && was.dealt ? [...was.dealt].reverse() : []) if (!await fight.takeBack(row)) { drop(choice); return; }
+    if (was) drop(was);
     for (const row of rows) {
-      const done = await fight.deal(row.id, hit.parts);
+      const done = await (guess.kind === "heal" ? fight.heal(row.id, amount, hit.temp) : fight.deal(row.id, hit.parts));
       if (done) choice.dealt.push(done);
     }
-    if (!choice.dealt.length) drop(turn, choice);
+    if (!choice.dealt.length) drop(choice);
     draw(true);
   }
-  const drop = (turn, choice) => { turn.choices = turn.choices.filter(other => other !== choice); draw(true); };
 
   // ---- Spells and abilities ----
   const loggedAlready = (by, name, round) => (room.combat.log || []).filter(entry => entry.kind === "spell" && entry.round === round && entry.by?.id === by && entry.spell.toLowerCase() === name.toLowerCase()).length;
@@ -175,42 +188,63 @@ function setupTableVoice(fight) {
   }
 
   // ---- What the DM sees ----
+  // Healing or temporary HP: a guess like a hit's, where anyone in a group can be left out.
+  function healing(guess, press, yes) {
+    const {hit, was, actor, foes, others} = guess, amount = sum(hit.parts), what = hit.temp ? amount + " temp HP" : amount + " healing";
+    const lead = was ? "Make that " : "", tools = make("div", {className: "dm-heard-tools"});
+    let say = lead + what + " to who?", note = actor.name + "'s turn";
+    if (hit.each && hit.rows.length === 1) {
+      say = lead + what + " to " + hit.rows[0].name + "?";
+      tools.append(yes(was ? "Change it" : hit.temp ? "Give it" : "Heal", () => deal(guess, hit.rows), say));
+    } else if (hit.each && hit.rows.length) {
+      say = lead + what + " each?";
+      note = hit.near ? "In the cannon's range on the map" : hit.range ? "Press anyone who is out of range" : "Press anyone to leave out";
+      const out = guess.turn.out ||= new Set(), key = row => guess.order + "/" + row.id;
+      const go = yes(was ? "Change it" : hit.temp ? "Give it" : "Heal", () => deal(guess, hit.rows.filter(row => !out.has(key(row)))), say);
+      const check = () => { go.disabled = hit.rows.every(row => out.has(key(row))); };
+      for (const row of hit.rows) {
+        const one = button(row.name, () => { if (!out.delete(key(row))) out.add(key(row)); one.setAttribute("aria-pressed", String(!out.has(key(row)))); check(); }, "dm-heard-one");
+        one.setAttribute("aria-pressed", String(!out.has(key(row))));
+        tools.append(one);
+      }
+      check();
+      tools.append(go);
+    } else for (const row of hit.rows.length ? hit.rows : [actor, ...others, ...hit.temp ? [] : foes].filter(row => row.damage_recipient || row.guest || row.enemy && !hit.temp)) tools.append(button(row.name, press(() => deal(guess, [row]))));
+    tools.append(button("No", press(() => { guess.choices.push({order: guess.order, amount}); draw(true); }), "dm-heard-no"));
+    return make("li", {className: "dm-heard-hit dm-heard-heal"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: note})), tools);
+  }
   function draw(force) {
     const hits = guesses(), asks = abilities();
-    const notes = turns.slice(-2).flatMap(turn => [...turn.noted.values()]).filter(note => note.id && performance.now() - note.at < 20000);
-    const shape = JSON.stringify([hits.map(g => [g.turn.key, g.order, g.hit.parts, g.hit.rows.map(row => row.id), g.hit.each, Boolean(g.was)]), asks.map(a => [a.key, a.to]), notes.map(n => [n.id, n.to])]);
+    const notes = turns.slice(-2).flatMap(turn => [...turn.noted.values()]).filter(note => note.id && performance.now() - note.at < 20000).slice(-2);
+    const shape = JSON.stringify([hits.map(g => [g.turn.key, g.kind, g.order, g.hit.parts, g.hit.temp, g.hit.range, g.hit.near, g.hit.rows.map(row => row.id), g.hit.each, Boolean(g.was)]), asks.map(a => [a.key, a.to]), notes.map(n => [n.id, n.to])]);
     if (!force && shape === drawn) return;
     drawn = shape;
     touched = performance.now();
     // A guess that changed under the pointer waits a moment before it can be pressed.
     const press = act => () => { if (performance.now() - touched > 250) act(); };
+    const yes = (text, act, asked) => { const node = button(text, press(act), "dm-primary dm-heard-yes"); node.dataset.asked = asked; return node; };
     const lines = hits.map(guess => {
+      if (guess.kind === "heal") return healing(guess, press, yes);
       const {hit, was, actor, foes, others} = guess, sure = hit.each && hit.rows.length > 0;
       const say = sure ? (was ? "Make that " : "") + amounts(hit.parts) + (hit.rows.length > 1 ? " each" : "") + " to " + list(hit.rows.map(row => row.name)) + "?"
         : (was ? "Make that " : "") + amounts(hit.parts) + " to who?";
       const tools = make("div", {className: "dm-heard-tools"});
-      if (sure) tools.append(Object.assign(button(was ? "Change it" : "Deal it", press(() => deal(guess, hit.rows)), "dm-primary"), {title: "Press Y"}));
+      if (sure) tools.append(yes(was ? "Change it" : "Deal it", () => deal(guess, hit.rows), say));
       else {
         for (const row of hit.rows.length ? hit.rows : foes) tools.append(button(row.name, press(() => deal(guess, [row]))));
         const more = button("Someone else…", press(() => more.replaceWith(...[...foes, ...others].filter(row => !hit.rows.includes(row)).map(row => button(row.name, () => deal(guess, [row]))))));
         if (hit.rows.length) tools.append(more);
       }
-      tools.append(button("No", press(() => { guess.turn.choices.push({order: guess.order, amount: sum(hit.parts)}); draw(true); }), "dm-heard-no"));
+      tools.append(button("No", press(() => { guess.choices.push({order: guess.order, amount: sum(hit.parts)}); draw(true); }), "dm-heard-no"));
       return make("li", {className: "dm-heard-hit"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: actor.name + "'s turn"})), tools);
     });
     const target = to => to.length ? " on " + list(to.map(id => rowOf(id)?.name || "?")) : "";
     for (const ask of asks) lines.push(make("li", {}, make("span", {}, make("strong", {textContent: "Log “" + ask.name + "”" + target(ask.to) + " for " + ask.by.name + "?"})),
-      make("div", {className: "dm-heard-tools"}, button("Log it", press(() => log(ask.turn, ask.key, ask.by.id, ask.name, ask.to))), button("No", press(() => { ask.turn.noted.set(ask.key, {to: ask.to}); draw(true); }), "dm-heard-no"))));
+      make("div", {className: "dm-heard-tools"}, yes("Log it", () => log(ask.turn, ask.key, ask.by.id, ask.name, ask.to), ask.key), button("No", press(() => { ask.turn.noted.set(ask.key, {to: ask.to}); draw(true); }), "dm-heard-no"))));
     for (const note of notes) lines.push(make("li", {className: "dm-heard-note"}, make("span", {}, (rowOf(note.by)?.name || "?") + ": " + note.name + target(note.to) + ". Logged."), button("Undo", () => unlog(note))));
     heard.replaceChildren(...lines);
     heard.hidden = !lines.length;
   }
-  document.addEventListener("keydown", event => {
-    if (event.key.toLowerCase() !== "y" || event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
-    const first = heard.querySelector(".dm-heard-hit .dm-primary");
-    if (first) { event.preventDefault(); first.click(); }
-  });
 
   // ---- Listening ----
   // Safari keeps the microphone from a page opened from a file, so a small window from the helper has it.
