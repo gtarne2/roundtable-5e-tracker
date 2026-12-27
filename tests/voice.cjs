@@ -59,6 +59,8 @@ async function main() {
   });
   const say = text => { let at = Math.max(heard, words.at(-1)?.[1] || 0) + .05; for (const word of text.split(" ")) { words.push([at, at + .05, word]); at += .06; } };
 
+  // The microphone's own clock, to stop it the way a busy computer does.
+  await context.addInitScript(() => { const Real = window.AudioContext; window.AudioContext = class extends Real { constructor(...options) { super(...options); window.microphoneClock = this; } }; });
   const dm = await context.newPage();
   dm.on("pageerror", error => errors.push(error.message));
   await dm.goto(pathToFileURL(JSON.parse(ready).sheet).href);
@@ -206,7 +208,12 @@ async function main() {
   await dm.bringToFront();
 
   // Damage the DM typed first makes its guess go away.
+  // The microphone stops for a moment while the turn changes, and the first words still count.
+  await dm.evaluate(() => microphoneClock.suspend());
+  await delay(1500);
   await dm.locator("[data-edit=next]").click();
+  await dm.locator("#dm-turns .current, #dm-turns [aria-current]").filter({hasText: "Brannoc"}).first().waitFor();
+  await dm.evaluate(() => microphoneClock.resume());
   await until("Brannoc's turn", () => keep === "@DM/Brannoc");
   say("I hit the Ogre. 9 damage.");
   await card("9 to Ogre?").waitFor();

@@ -34,7 +34,10 @@ function setupTableVoice(fight) {
   const isEnemy = row => Boolean((row?.enemy && !row.guest || row?.lair) && row.stance !== "ally");
   const owner = row => room?.members?.find(member => member.member_id === (row?.damage_recipient || row?.member_id))?.name || row?.name;
   const standing = row => !["fled", "surrendered"].includes(row.stance) && !row.lair && !(isEnemy(row) && row.enemy.hp === 0);
-  const clock = () => view ? view.clock + (view.arrived ? (performance.now() - view.arrived) / 1000 : 0) : 0;
+  // Counted in audio, not in time gone by: a busy computer can stop the microphone for a moment, and
+  // a turn that began ahead of the recording would lose its first words.
+  let captured = 0, pieceAt = 0;
+  const clock = () => view ? view.clock + (captured - (view.captured || 0)) / 16000 + Math.min(.2, (performance.now() - pieceAt) / 1000) : 0;
   function follow() {
     const now = board(), key = now ? now.id + "/" + now.round + "/" + now.current : "", last = turns.at(-1);
     if (last?.key === key) return;
@@ -368,18 +371,20 @@ function setupTableVoice(fight) {
     else open.style.setProperty("--level", Math.min(1, peak * 1.6).toFixed(1));
     if (teaching) { teaching(samples, peak); return; }
     queue.push(samples);
+    captured += samples.length;
+    pieceAt = performance.now();
     pass();
   }
   async function pass() {
     if (sending || !queue.length || !microphone) return;
     sending = true;
-    const pieces = queue.splice(0), audio = new Int16Array(pieces.reduce((size, piece) => size + piece.length, 0));
+    const upTo = captured, pieces = queue.splice(0), audio = new Int16Array(pieces.reduce((size, piece) => size + piece.length, 0));
     pieces.reduce((at, piece) => { audio.set(piece, at); return at + piece.length; }, 0);
     const actor = rowOf(board()?.current), keep = !actor || naming ? [] : isEnemy(actor) ? [DM] : [DM, owner(actor)];
     try {
       const next = await call("audio", audio, {since: Math.max(0, turns.at(-3)?.from || 0), keep: keep.join("/")});
       if (!microphone) return;
-      if (next.step === "listening") { view = {...next, raw: next.words, words: spelled(next.words), arrived: performance.now()}; helper.step = next.step; }
+      if (next.step === "listening") { view = {...next, raw: next.words, words: spelled(next.words), captured: upTo}; helper.step = next.step; }
       else if (next.step === "off") { names = ""; await hearNames(); }
       else if (next.step === "failed") { stop(next.error); return; }
       update();
@@ -414,7 +419,7 @@ function setupTableVoice(fight) {
       if (microphone !== waiting) { started.stop(); return; }
       microphone = started;
       showDevices(started.devices);
-      view = null; turns = []; hushed = []; names = ""; queue = []; loud = performance.now();
+      view = null; turns = []; hushed = []; names = ""; queue = []; captured = 0; loud = performance.now();
       if (!rules.length) fight.rules().then(found => { rules = found; }).catch(() => {});
       follow();
       await hearNames();
