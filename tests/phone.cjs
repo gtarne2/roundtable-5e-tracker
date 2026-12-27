@@ -292,6 +292,14 @@ async function main() {
     return tab;
   };
   const hp = tab => tab.locator("#me-hp b");
+  // R241: a phone that dies before its browser wrote the last change to disk still opens with it.
+  await delay(300);
+  await mira.evaluate(() => {
+    const old = JSON.parse(localStorage.getItem("roundtable-phone-v1"));
+    localStorage.setItem("roundtable-phone-v1", JSON.stringify({...old, hp: 3, savedAt: old.savedAt - 60000}));
+  });
+  await mira.reload();
+  await until("the newer copy opens", async () => await hp(mira).textContent() === "30");
   const saved = mira.url();
   assert.ok(saved.startsWith(door.link + "~"), "the address carries the character");
   await mira.getByText("add to Home Screen").waitFor({state: "hidden"});

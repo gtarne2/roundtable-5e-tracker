@@ -13,14 +13,26 @@
   });
 })();
 
+// The DM's computer didn't answer, so the request may or may not have arrived.
+const lostTouch = error => /^(Host unreachable|Resume required|Invalid host response)$/.test(error.message);
+
 function initiativeWriter(request) {
   let retry;
   return async (state, edit) => {
     const command = {encounter_id:state.combat.id, expected_revision:state.combat.revision, edit};
-    const signature = JSON.stringify([state.room_id, command.encounter_id, edit]);
+    // End Turn reads the same every round, so the round tells a retry from the next one.
+    const signature = JSON.stringify([state.room_id, command.encounter_id, edit, edit.kind === "end_turn" ? state.combat.round : null]);
     if (retry?.signature !== signature) retry = {signature, body:{room_id:state.room_id,command_id:crypto.randomUUID(),command}};
+    const {body} = retry;
     try {
-      await request("initiative", retry.body);
+      // R241: short drops are ridden out. The room answers a repeated ID without doing it twice.
+      for (const limit = Date.now() + 20_000; ; ) {
+        try { await request("initiative", body); break; }
+        catch (error) {
+          if (!lostTouch(error) || Date.now() > limit) throw error;
+          await new Promise(resolve => setTimeout(resolve, 700));
+        }
+      }
       retry = null;
     } catch (error) {
       // The room keeps a refused command's answer, so sending the same ID again repeats the refusal.
@@ -194,6 +206,7 @@ function initiativeWriter(request) {
       if (choice === "apply" && !grant && !buff && !inspiration && !time && !encounterTracker.hp(previewEncounter.current())) {
         throw new Error("Set your HP on the combat sheet before accepting this offer.");
       }
+      previewEncounter.claim(offer_id);
       await writeOffer(room, {kind: "claim", offer_id});
       const before = previewEncounter.undoEntry()?.id;
       const saved = previewEncounter.receive(offer_id, (draft) => {
@@ -272,6 +285,10 @@ function initiativeWriter(request) {
   const answered = new Map();
   const notices = [];
   const autoFailed = new Set();
+  // R241: what applies itself carries on after a drop, also when only the claim got through.
+  const unfinished = offer => offer.status === "pending" || offer.status === "claimed" && previewEncounter.claimed(offer.offer_id);
+  const appliesItself = offer => HP_KINDS.includes(offer.effect.kind) && unfinished(offer) && !autoFailed.has(offer.offer_id)
+    && Boolean(sheetSettings.get("autoAcceptOffers") || ownSave(offer));
   let showEarlier = false;
   let railKey;
   // Offer ID to the history entry that applied it and the HP it moved, so a take-back can use
@@ -434,7 +451,7 @@ function initiativeWriter(request) {
     }
     const incoming = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && HP_KINDS.includes(offer.effect.kind) && ["pending", "claimed"].includes(offer.status)
-      && !((sheetSettings.get("autoAcceptOffers") || ownSave(offer)) && offer.status === "pending" && !autoFailed.has(offer.offer_id)));
+      && !appliesItself(offer));
     const rests = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && offer.effect.kind === "rest" && ["pending", "claimed"].includes(offer.status));
     const reversals = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
@@ -646,13 +663,11 @@ function initiativeWriter(request) {
         && previewEncounter.received(offer.offer_id));
       // A buff from another player applies itself: there is nothing to choose (R79).
       const buff = !saved && !state.ended && addressed.find(offer => offer.recipient === state.self_id
-        && ["buff", "inspiration", "time"].includes(offer.effect.kind) && offer.status === "pending");
+        && ["buff", "inspiration", "time"].includes(offer.effect.kind) && unfinished(offer));
       // R105: damage from a save the player answered on this sheet applies itself too.
       const automatic = !saved && !buff && !state.ended
         && encounterTracker.hp(previewEncounter.current())
-        && addressed.find(offer => offer.recipient === state.self_id && offer.status === "pending"
-          && HP_KINDS.includes(offer.effect.kind) && !autoFailed.has(offer.offer_id)
-          && (sheetSettings.get("autoAcceptOffers") || ownSave(offer)));
+        && addressed.find(offer => offer.recipient === state.self_id && appliesItself(offer));
       const back = !saved && !buff && !automatic && !state.ended && addressed.find(offer => offer.recipient === state.self_id
         && offer.reversal_requested && offer.status === "accepted" && HP_KINDS.includes(offer.effect.kind)
         && !takenBack.includes(offer.offer_id) && returnsItself(offer, state));
@@ -693,7 +708,7 @@ function initiativeWriter(request) {
             notice((damage ? "" : "Applied automatically · ") + text + (outcome ? " · " + outcome : ""),
               previewEncounter.current(), damage ? () => takenBack.includes(automatic.offer_id) || turnEnded() : turnEnded);
           })
-          .catch(error => { autoFailed.add(automatic.offer_id); feedback.textContent = error.message; })
+          .catch(error => { if (!lostTouch(error)) autoFailed.add(automatic.offer_id); feedback.textContent = error.message; })
           .finally(() => { setBusy(false); renderRail(view, view.offers || [], view.members || []); });
       } else if (saved) {
         setBusy(true);
@@ -806,7 +821,8 @@ function initiativeWriter(request) {
         document.dispatchEvent(new CustomEvent("dm-room", {detail: state}));
       }
       if (hasSheet) partyActions.setRoom(state);
-      status.textContent = state.state + (state.role === "dm" ? " as DM" : "");
+      status.textContent = state.state + (state.role === "dm" ? " as DM" : "")
+        + (/^Reconnecting.*Host unreachable/.test(state.state) ? ". If the DM is hosting again and this stays, ask them for a new invitation." : "");
       roster.replaceChildren(...(state.members || []).map(member => {
         const item = document.createElement("li");
         item.textContent = member.name + (member.member_id === state.self_id ? " (you)" : "") + (member.online ? "" : " · Offline");

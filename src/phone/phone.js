@@ -38,7 +38,33 @@ function load() {
 }
 function save() {
   keepLink();
-  try { localStorage.setItem(STORE, JSON.stringify(me)); return true; } catch { return false; }
+  me.savedAt = Math.max(Date.now(), (me.savedAt || 0) + 1);
+  try { localStorage.setItem(STORE, JSON.stringify(me)); } catch { return false; }
+  void keepCopy();
+  return true;
+}
+// R241: browsers put localStorage on disk up to a minute late, so a phone that dies could forget
+// its last hits. IndexedDB is on disk at once, and the newer of the two opens next time.
+const copies = work => new Promise((resolve, reject) => {
+  const opening = indexedDB.open("roundtable-phone-copy", 1);
+  opening.onupgradeneeded = () => opening.result.createObjectStore("copies");
+  opening.onerror = () => reject(opening.error);
+  opening.onsuccess = () => {
+    const db = opening.result, tx = db.transaction("copies", "readwrite", {durability: "strict"});
+    const request = work(tx.objectStore("copies"));
+    tx.oncomplete = () => { db.close(); resolve(request.result); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
+  };
+});
+async function keepCopy() {
+  const now = structuredClone(me);
+  try { await copies(store => store.put(now, STORE)); } catch {}
+}
+async function newerCopy() {
+  try {
+    const copy = await Promise.race([copies(store => store.get(STORE)), new Promise(done => setTimeout(done, 3000))]);
+    if (copy?.savedAt > (me.savedAt || 0)) me = {...EMPTY, ...copy};
+  } catch {}
 }
 
 // The page's address is #CODE, and #CODE~character once joined. An iPhone gives a page saved to
@@ -892,6 +918,7 @@ async function moveToName() {
   finally { clearTimeout(patience); $("finding").hidden = true; }
 }
 (async () => {
+  await newerCopy();
   if (homeScreen && link.character && !me.credential && !me.name) Object.assign(me, link.character);
   me.copy ||= uuid();
   save();

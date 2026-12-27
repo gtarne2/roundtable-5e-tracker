@@ -214,7 +214,7 @@ const encounterTracker = (() => {
     const rows = watching ? sharedBoard.rows.map((row) => ({...row, rank: 3})) : turns(state);
     const undoLabel = previewEncounter.undoLabel();
     const pinnedResources = layoutPreferences.pinnedResources();
-    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, sharedBoard.rolling, partyInitiative.players()], byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
+    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, sharedBoard.rolling, partyInitiative.players()], partyInitiative.reconnecting(), byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
     paintKeyHp(progress);
     paintHpUndo();
     if (signature === lastRender) return;
@@ -269,7 +269,9 @@ const encounterTracker = (() => {
       // The last fight's roll is no use for the next one.
       if (join.hidden) join.elements.score.value = "";
       const note = byId("party-encounter-note");
-      if (!note.dataset.error) note.textContent = !joined ? "Roll initiative to join. The DM can also add you."
+      if (!note.dataset.error) note.textContent = partyInitiative.reconnecting()
+        ? "Can't reach the DM's computer. Trying again. Your sheet still works, and it catches up by itself."
+        : !joined ? "Roll initiative to join. The DM can also add you."
         : !running ? "You're in. The DM starts the encounter."
         : rolling ? (rolling.length ? `Roll initiative for round ${round + 1}.` : `Round ${round + 1} starts once everyone has rolled.`)
         : mine(active) && active.key === "owner" && (progress.hp || initialHp())?.current === 0

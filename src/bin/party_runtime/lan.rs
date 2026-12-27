@@ -322,7 +322,22 @@ pub async fn start(
     new: bool,
     bind: std::net::Ipv4Addr,
 ) -> Result<Shared, Error> {
-    let listener = std::net::TcpListener::bind((bind, saved.invite.endpoint.port()))?;
+    let listener = std::net::TcpListener::bind((bind, saved.invite.endpoint.port())).map_err(
+        |error| -> Error {
+            match error.kind() {
+                std::io::ErrorKind::AddrNotAvailable => format!(
+                    "This computer is no longer at {bind}, the network address the room used. \
+                     Resume again and pick its current network, then send your players the new \
+                     invitation."
+                )
+                .into(),
+                std::io::ErrorKind::AddrInUse => {
+                    "This room is already open on this computer.".into()
+                }
+                _ => error.into(),
+            }
+        },
+    )?;
     listener.set_nonblocking(true)?;
     saved.invite.endpoint = listener.local_addr()?;
     saved.invite.version = VERSION;

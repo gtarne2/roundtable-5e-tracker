@@ -334,6 +334,7 @@ const combatTools = (() => {
       focusHit = latestStrike(previewEncounter.current())?.sequence || 0;
   }, true);
 
+  let unsent = null;
   hitForm.onsubmit = async (event) => {
     event.preventDefault();
     const amount = hitAmount.valueAsNumber;
@@ -341,13 +342,17 @@ const combatTools = (() => {
     const target = hitTarget.value;
     if (!hit || !target || !Number.isInteger(amount) || hitSend.disabled) return;
     const {strike, types, sent} = hit;
-    const request = {id: crypto.randomUUID(), spell: Array.from(strike.name).slice(0, 80).join(""), amount, targets: [target]};
+    // R241: a hit whose answer was lost keeps its ID, so sending it again can't count twice.
+    const same = JSON.stringify([strike.sequence, amount, extra, target]);
+    if (unsent?.same !== same) unsent = {same, id: crypto.randomUUID()};
+    const request = {id: unsent.id, spell: Array.from(strike.name).slice(0, 80).join(""), amount, targets: [target]};
     if (types[0]) request.damage_type = types[0];
     if (extra) request.extra = {amount: extra, damage_type: types[1]};
     const foe = hitTarget.selectedOptions[0].textContent;
     hitSend.disabled = true;
     try {
-      await partyInitiative.templates.sendSpell(request);
+      if (!partyInitiative.templates.sent(request.id)) await partyInitiative.templates.sendSpell(request);
+      unsent = null;
       lastFoe = target;
       sentHits.set(strike.sequence, {id: request.id, amount: amount + (extra || 0), target, foe,
         added: strike.added?.length || 0, count: (sent?.count || 0) + 1});

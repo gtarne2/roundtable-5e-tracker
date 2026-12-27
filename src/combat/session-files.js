@@ -99,6 +99,7 @@
     function portableSnapshot(snapshot) {
       const copy = {...snapshot};
       delete copy.partyDelivery;
+      delete copy.savedAt;
       if (copy.progress) {
         copy.progress = {...copy.progress};
         if (copy.progress.partyClock) {
