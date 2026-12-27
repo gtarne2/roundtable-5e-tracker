@@ -193,4 +193,12 @@ for (const [text, want] of [
   ['Centaur takes 5 damage.', 'Centaur takes 5 damage.'],
   ['I will. Run and hit him for 8.', 'I will. Run and hit him for 8.'],
 ]) assert.strictEqual(respelled(text), want, text);
+
+// A long turn is read again several times a second, so a repeat must cost next to nothing.
+const turn = 'Okay, I swing at the bugbear. Does a 17 hit? It hits. 8 slashing damage. Then I cast healing word on Kharax for 7. Did anyone want more chips? '.repeat(8);
+const many = Array.from({ length: 500 }, (_, i) => `Spell of Number ${i}`), reread = () => talk.abilities(turn, { own: sheets.Eggwig, rules: many, creatures: rows([...foes, ...party]), actor: 'Eggwig' });
+reread();
+const from = performance.now();
+for (let i = 0; i < 5; i++) reread();
+assert.ok(performance.now() - from < 200, 'five rereads of a long turn are quick');
 console.log('ok');

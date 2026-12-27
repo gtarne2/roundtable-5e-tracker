@@ -58,11 +58,24 @@ const tableTalk = (() => {
     const x = bones(a), y = bones(b);
     return (y.length > 3 && x === y) || (x.length > 2 && y.length === x.length + 1 && y.startsWith(x)) || (y.length > 4 && blunt(x) === blunt(y));
   }
-  function alike(a, b) {
+  // A turn is read again several times a second, so what was compared once is remembered.
+  function remember(work, most = 20000) {
+    const known = new Map();
+    return (a, b) => {
+      const key = a + '|' + b;
+      let answer = known.get(key);
+      if (answer === undefined) {
+        if (known.size >= most) known.clear();
+        known.set(key, answer = work(a, b));
+      }
+      return answer;
+    };
+  }
+  const alike = remember((a, b) => {
     if (near(a, b) || boned(a, b)) return true;
     const x = sound(a), y = sound(b);
     return b.length > 4 && x[0] === y[0] && (x === y || (y.length > 5 && Math.abs(x.length - y.length) < 2 && distance(x, y) < 2));
-  }
+  });
 
   // Every enemy a clause could mean: "goblin 2" is one, "the goblin" is all of them.
   function mentioned(ws, enemies) {
@@ -282,6 +295,8 @@ const tableTalk = (() => {
     return Math.max(whole, long.length > 1 && heard.length ? 0.55 + 0.35 * heard.join('').length / long.join('').length : 0);
   }
 
+  // The best name for some words, by the list of names it came from.
+  const picked = new Map();
   // What was cast or used in `text`. own: names on the creature's own sheet. rules: other names from
   // the rules. creatures: everyone in the fight, as [{ name }].
   // Gives [{ name, sure, by, targets }]. `sure` is false when the name was heard but isn't known.
@@ -300,6 +315,10 @@ const tableTalk = (() => {
         for (let j = at; j < ws.length && rest.length < 6 && !USE.test(ws[j]); j++) rest.push(ws[j]);
         if (!rest.length) return;
         const best = (names, floor) => {
+          const list = names.join('|'), key = floor + rest.join(' ');
+          if (!picked.has(list)) { if (picked.size > 40) picked.clear(); picked.set(list, new Map()); }
+          const before = picked.get(list);
+          if (before.has(key)) return before.get(key);
           let top = null;
           for (const name of names) {
             const size = name.split(/[\s/-]+/).length;
@@ -308,6 +327,8 @@ const tableTalk = (() => {
               if (score >= floor && (!top || score > top.score || (score === top.score && name.length > top.name.length))) top = { name, score, n };
             }
           }
+          if (before.size > 2000) before.clear();
+          before.set(key, top);
           return top;
         };
         const mine = best(own, 0.68), any = best(rules, 0.84);

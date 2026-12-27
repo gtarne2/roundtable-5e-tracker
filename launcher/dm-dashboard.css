@@ -1200,6 +1200,8 @@ ul.dm-heard[hidden] { display: none; }
 .dm-heard-tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .dm-heard > .dm-heard-note { padding: 4px 10px; border-color: var(--line); background: none; color: var(--muted); font-size: 14px; }
 #dm-voice { width: min(600px, 92vw); }
+/* The page behind it keeps changing while it listens, and blurring that again each time is slow. */
+#dm-voice::backdrop { backdrop-filter: none; }
 .dm-voice-body > p { margin: 4px 0 12px; }
 #dm-voice-fetch { margin: 4px 0 14px; }
 .dm-voice-body h3 { margin: 16px 0 4px; }

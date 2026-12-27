@@ -363,8 +363,9 @@ function setupTableVoice(fight) {
   let queue = [], sending = false;
   function hear(samples, peak) {
     if (peak > 0.02) loud = performance.now();
-    open.style.setProperty("--level", Math.min(1, peak * 1.6).toFixed(2));
-    el("dm-voice-level").value = Math.min(1, peak * 1.4);
+    // Only the one in view moves.
+    if (dialog.open) el("dm-voice-level").value = Math.min(1, peak * 1.4);
+    else open.style.setProperty("--level", Math.min(1, peak * 1.6).toFixed(1));
     if (teaching) { teaching(samples, peak); return; }
     queue.push(samples);
     pass();
@@ -442,35 +443,38 @@ function setupTableVoice(fight) {
   const people = () => [DM, ...new Set((room?.combat?.rows || []).filter(row => !isEnemy(row) && !row.lair && (row.damage_recipient || row.guest)).map(owner)
     .concat((room?.members || []).filter(member => member.member_id !== room.self_id).map(member => member.name)))];
   let peopleDrawn = "";
+  // Several times a second, so what already says the right thing is left alone.
+  const tell = (id, text) => { const node = typeof id === "string" ? el(id) : id; if (node.textContent !== text) node.textContent = text; };
   function render() {
     const on = Boolean(microphone), ready = ["off", "starting", "listening", "failed"].includes(helper.step) && !(helper.step === "failed" && helper.bytes);
     const silence = on ? performance.now() - loud : 0, quiet = silence > 8000;
     open.hidden = !dmSettings.get("listen") || !room?.combat || room.ended;
-    open.setAttribute("aria-pressed", String(on));
-    open.textContent = !on ? "Listen" : helper.step === "listening" ? "Listening" : "Starting…";
-    open.title = on ? "Stop listening" : "Hear damage and abilities said at the table";
-    open.dataset.problem = String(Boolean(problem) || silence > 60000);
+    if (open.getAttribute("aria-pressed") !== String(on)) open.setAttribute("aria-pressed", String(on));
+    tell(open, !on ? "Listen" : helper.step === "listening" ? "Listening" : "Starting…");
+    const title = on ? "Stop listening" : "Hear damage and abilities said at the table", trouble = String(Boolean(problem) || silence > 60000);
+    if (open.title !== title) open.title = title;
+    if (open.dataset.problem !== trouble) open.dataset.problem = trouble;
     el("dm-voice-missed").hidden = open.hidden || !on || helper.step !== "listening";
     if (!dialog.open) return;
     const fetching = helper.step === "fetching" || helper.step === "unpacking";
     el("dm-voice-setup").hidden = ready;
     el("dm-voice-ready").hidden = !ready;
     el("dm-voice-fetch").hidden = fetching || helper.step === "unavailable";
-    el("dm-voice-fetch").textContent = helper.step === "failed" ? "Try again" : "Download it";
+    tell("dm-voice-fetch", helper.step === "failed" ? "Try again" : "Download it");
     el("dm-voice-progress").hidden = !fetching;
     if (helper.step === "fetching") el("dm-voice-progress").value = helper.done / helper.bytes; else el("dm-voice-progress").removeAttribute("value");
-    el("dm-voice-setup-note").textContent = helper.step === "unavailable" ? "Listening isn't available on this kind of computer."
+    tell("dm-voice-setup-note", helper.step === "unavailable" ? "Listening isn't available on this kind of computer."
       : helper.step === "fetching" ? megabytes(helper.done) + " of " + megabytes(helper.bytes) + " MB" : helper.step === "unpacking" ? "Unpacking. This can take a minute."
-      : "It needs a free speech recognizer that runs on this computer: a one-time download of about " + megabytes(helper.bytes || 0) + " MB.";
-    el("dm-voice-toggle").textContent = on ? "Stop listening" : "Start listening";
+      : "It needs a free speech recognizer that runs on this computer: a one-time download of about " + megabytes(helper.bytes || 0) + " MB.");
+    tell("dm-voice-toggle", on ? "Stop listening" : "Start listening");
     el("dm-voice-toggle").hidden = !ready;
     el("dm-voice-toggle").disabled = Boolean(teaching || naming);
     renderNames();
     el("dm-voice-kept").hidden = !missed.length;
-    el("dm-voice-kept-count").textContent = missed.length + (missed.length === 1 ? " missed moment" : " missed moments") + " kept, as words only.";
-    el("dm-voice-said").textContent = !on ? "" : quiet ? "It's very quiet. Move the microphone closer, or pick another one."
-      : (view?.slow ? "This computer is too busy to tell voices apart, so it hears everyone. " : "") + (view?.words?.length ? "Heard: " + view.words.slice(-14).map(word => word[2]).join(" ") : "Say something to check it.");
-    el("dm-voice-problem").textContent = problem || (helper.step === "failed" ? helper.error : "");
+    tell("dm-voice-kept-count", missed.length + (missed.length === 1 ? " missed moment" : " missed moments") + " kept, as words only.");
+    tell("dm-voice-said", !on ? "" : quiet ? "It's very quiet. Move the microphone closer, or pick another one."
+      : (view?.slow ? "This computer is too busy to tell voices apart, so it hears everyone. " : "") + (view?.words?.length ? "Heard: " + view.words.slice(-14).map(word => word[2]).join(" ") : "Say something to check it."));
+    tell("dm-voice-problem", problem || (helper.step === "failed" ? helper.error : ""));
     const known = helper.people || [], key = JSON.stringify([people(), known, Boolean(teaching || naming)]);
     if (key === peopleDrawn) return;
     peopleDrawn = key;
