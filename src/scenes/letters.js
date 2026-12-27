@@ -8,10 +8,15 @@
 // such a scene is up is kept open but hidden ("ghosted"), so the modal scene
 // stays on top and the letter stands in for it.
 // `plain` names parts of a form a letter leaves out (settings, rules text, rarely used
-// fields): the letter keeps only what a turn needs, and the form keeps its defaults.
+// fields): the letter keeps only what a turn needs, and the form keeps its defaults. A left-out
+// part with `data-brief` still says that one short line.
+// A source reads one kind of card: `title` replaces its heading (or works one out from the card),
+// `also` adds the lines of nodes kept elsewhere, and `lines` marks a card with nothing to press,
+// which the reader can set aside until the sheet takes it down.
 function sceneLetters({sources, plain = "", active, changed}) {
   const ghosts = new Set();
   const read = new Map();
+  const aside = new Set();
   let driving = 0, timer = 0;
   const hash = text => {
     let h = 2166136261;
@@ -39,10 +44,11 @@ function sceneLetters({sources, plain = "", active, changed}) {
     return clean(control.getAttribute("aria-label") || control.placeholder || control.title || control.name || "");
   }
   // One letter: its title and items in reading order, with each control under a key.
-  function describe(root, kind, id, named = "") {
+  function describe(root, kind, id, {title:given = "", also = [], lines = false} = {}) {
+    const named = typeof given === "function" ? given(root) : given;
     const items = [], nodes = new Map();
     let title = named, line = null, count = 0;
-    const heading = named ? null : root.matches("dialog") ? root.querySelector("h1,h2,h3") : root.querySelector(":scope > strong, :scope > h2, :scope > h3, :scope > h4, :scope > p > strong, :scope > .dm-area-head");
+    const heading = named ? null : root.matches("dialog") ? root.querySelector("h1,h2,h3") : root.querySelector(":scope > strong, :scope > h2, :scope > h3, :scope > h4, :scope > p > strong, :scope > span > strong, :scope > .dm-area-head");
     if (heading && shown(heading, root)) title = clean(heading.textContent);
     const put = (item, node) => { const key = item.t[0] + count++; item.k = key; nodes.set(key, node); items.push(item); line = null; };
     const text = (value, block) => {
@@ -58,9 +64,11 @@ function sceneLetters({sources, plain = "", active, changed}) {
       for (const child of node.childNodes) {
         if (child.nodeType === 3) { if (!named) text(child.textContent, false); continue; }
         if (child.nodeType !== 1 || child === heading || !shown(child, root) || child.matches("script,template,style,svg,datalist,option")) continue;
-        if (plain && child.matches(plain)) continue;
+        if (plain && child.matches(plain)) { text(child.dataset.brief, true); continue; }
         const tag = child.tagName;
-        if (tag === "BUTTON") {
+        if (tag === "DT") text(child.textContent + ": " + (child.nextElementSibling?.textContent || ""), true);
+        else if (tag === "DD") continue;
+        else if (tag === "BUTTON") {
           put({t:"press", x:clean(child.textContent) || label(child), off:child.disabled, main:child.type === "submit" || /primary|accept/.test(child.className)}, child);
         } else if (tag === "SELECT") {
           put({t:"pick", x:label(child), v:child.value, off:child.disabled,
@@ -81,34 +89,48 @@ function sceneLetters({sources, plain = "", active, changed}) {
         } else if (child.matches("[role=img][aria-label]")) {
           text(child.getAttribute("aria-label"), true);
         } else if (!child.querySelector(CONTROL + ",[role=img][aria-label]")) {
-          if (named || heading && child.contains(heading) && clean(child.textContent) === title) continue;
+          if (named) continue;
+          if (heading && child.contains(heading)) { walk(child); continue; }
           const inline = /^(SPAN|STRONG|B|I|EM|SMALL|A|ABBR|CODE|OUTPUT|DATA|TIME)$/.test(tag);
           if (tag === "LABEL") continue;
           text(child.textContent, !inline);
         } else walk(child);
       }
     };
+    for (const node of also.map(selector => document.querySelector(selector)))
+      if (node && !node.hidden) for (const part of node.childElementCount ? node.children : [node]) {
+        const word = part.querySelector(":scope > b");
+        text(word ? word.textContent + " · " + part.textContent.slice(word.textContent.length) : part.textContent, true);
+      }
     walk(root);
+    if (lines) {
+      const shut = document.createElement("button");
+      shut.onclick = () => aside.add(id);
+      put({t:"press", x:"×", off:false, main:false}, shut);
+    }
     const body = {id, kind, title, items};
     return {letter:{...body, sig:hash(JSON.stringify(body))}, nodes, root};
   }
   // Prompt cards keep their identity across re-renders: the room's own ID if the
   // card carries one, otherwise the host and its heading.
   function prompts() {
-    const found = [], used = new Map();
-    for (const {selector, kind, title, open} of sources()) {
+    const found = [], used = new Map(), up = new Set();
+    for (const {selector, kind, open, ...source} of sources()) {
       for (const card of document.querySelectorAll(selector)) {
         // A card with nothing left to press (a settled death save, say) is not a letter. An `open`
         // source also needs a button that still works: once its last choice is spent, the letter goes.
         if (!shown(card, card) || card.closest("[hidden]")
-          || ![...card.querySelectorAll("button")].some(button => shown(button, card) && !(open && button.disabled))) continue;
+          || !source.lines && ![...card.querySelectorAll("button")].some(button => shown(button, card) && !(open && button.disabled))) continue;
         const own = card.dataset.offerId || card.dataset.id || card.dataset.call;
         const base = own || (card.parentElement?.id || selector) + ":" + hash(clean(card.querySelector("strong,h2,h3,h4,p")?.textContent || card.textContent).slice(0, 80));
         const n = (used.get(base) || 0) + 1;
         used.set(base, n);
-        found.push(describe(card, kind, "p:" + base + (n > 1 ? ":" + n : ""), title));
+        const id = "p:" + base + (n > 1 ? ":" + n : "");
+        up.add(id);
+        if (!aside.has(id)) found.push(describe(card, kind, id, source));
       }
     }
+    for (const id of aside) if (!up.has(id)) aside.delete(id);
     return found;
   }
   function project() {

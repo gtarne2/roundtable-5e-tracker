@@ -243,7 +243,8 @@ window.roundtableScenes = (() => {
     dialog.oncancel = event => { event.preventDefault(); pause(); };
     group.querySelector("button").onclick = shortcut.onclick = open;
     update(false);
-    return {update};
+    // `reading`: a scene that draws letters is up, so a form opened now should aim where it aims.
+    return {update, reading:reads, target};
   }
   return {connect, invoke, aimFor:control => aims.get(control), registerOptions(update) { refreshOption = update; }};
 })();

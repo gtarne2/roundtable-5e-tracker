@@ -67,7 +67,7 @@ function fitName(x, name, width) {
   return base.trimEnd() + "…" + tail;
 }
 function tagStatus(o, status) {
-  const marks = [o.id === rtView?.acting && "Acting", o.id === scene.target && "Target", o.id === rtView?.next && o.id !== rtView?.acting && "Next",
+  const marks = [(o.id === rtView?.acting || o.acts) && "Acting", o.id === scene.target && "Target", o.id === rtView?.next && o.id !== rtView?.acting && "Next",
     o.row?.revealed === false && "Hidden", o.row?.skipped && o.side === "lair" && "Skipped"].filter(Boolean);
   // The owner's tag speaks for a companion's vial.
   for (const r of rtRiderRows(o)) {
@@ -85,12 +85,12 @@ function downWord(o) {
 }
 function tagInk(o, mine) {
   if (o.id === scene.target) return "#8a4a00";
-  if (o.id === rtView?.acting) return "#2c4c86";
+  if (o.id === rtView?.acting || o.acts) return "#2c4c86";
   return mine ? "#8a3a10" : "#5a4228";
 }
 
 function rtSync(o, row) {
-  o.row = row; o.n = row.name; o.masked = Boolean(row.masked); o.mine = rtMine(row);
+  o.row = row; o.n = row.name; o.masked = Boolean(row.masked); o.acts = Boolean(row.acts); o.mine = rtMine(row);
   o.known = row.hp != null && row.max > 0;
   // Death saves reach only the DM and the player whose saves they are; the seals show what they share.
   o.ds = row.deathSaves ? [Math.min(3, row.deathSaves.successes || 0), Math.min(3, row.deathSaves.failures || 0)] : [0, 0];
@@ -106,7 +106,7 @@ function rtSync(o, row) {
   else if (o.lab && o.tmp != null && tmp > o.tmp && o.hp > 0) { o.hl = 1; o.sl = Math.max(o.sl || 0, .7); sfx("warm"); burst(topOf(o), 0xffd890, 40, true, 1.6); }
   o.tmp = tmp;
   const conditions = rtConditions(row);
-  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, o.tmp, rtRiderRows(o).map(r => [r.name, r.id === rtView.acting, r.id === rtView.next, r.id === scene.target]), conditions, row.revealed, row.skipped, row.deathSaves, o.id === rtView?.acting, o.id === scene.target, o.id === rtView?.next]);
+  const sign = JSON.stringify([o.n, o.known, o.hp, o.max, o.tmp, rtRiderRows(o).map(r => [r.name, r.id === rtView.acting, r.id === rtView.next, r.id === scene.target]), conditions, row.revealed, row.skipped, row.deathSaves, o.id === rtView?.acting, o.acts, o.id === scene.target, o.id === rtView?.next]);
   if (o.lab && sign !== o.sign) { o.c = conditions; label(o); buildBugs(o); }
   o.c = conditions; o.sign = sign;
   // A hidden DM turn shows only its tag ("DM turn") on the sill.
@@ -394,6 +394,8 @@ function requestTurn() {
   if (!rtView) return false;
   if (rtView.role === "dm" && rtView.phase !== "fight") return requestStart();
   if (!sceneCanEndTurn(rtView)) { rtNotify(rtView.role === "player" ? "The bell rings for your turn only." : "Start the fight in Classic first."); return false; }
+  // The last enemy is down: the bell ends the fight.
+  if (sceneWon(rtView) && rtView.role === "dm") return rtRequest("end");
   // A player's turn is theirs to end: the DM's bell stays still (Classic can still move a stuck turn on).
   const acting = rtRow(rtView.acting);
   if (rtView.role === "dm" && acting?.kind === "Player" && !acting.guest) { rtNotify(shortName({n:acting.name, side:"ally"}) + " rings the bell to end their own turn."); return false; }
@@ -711,7 +713,7 @@ function drawLeft(c, o, i) {
   let nf = 58; x.font = nf + 'px "IM Fell English SC", serif';
   while (x.measureText(o.n).width > BPX - 170 && nf > 34) { nf -= 2; x.font = nf + 'px "IM Fell English SC", serif'; }
   bookInk(x, o.n, L, 122, nf + 'px "IM Fell English SC", serif', "#2a1708");
-  const marks = [row.kind, row.ac != null && "AC " + row.ac, o.id === rtView.acting && "acting", o.id === scene.target && "target",
+  const marks = [row.kind, row.ac != null && "AC " + row.ac, (o.id === rtView.acting || o.acts) && "acting", o.id === scene.target && "target",
     o.id === rtView.next && o.id !== rtView.acting && "next", row.revealed === false && "hidden from players", row.skipped && o.side === "lair" && "skipped"].filter(Boolean);
   bookInk(x, marks.join(" · "), L + 2, 164, 'italic 27px "IM Fell English", serif', "#6a4a28");
   x.strokeStyle = o.side === "foe" ? "rgba(150,40,30,.6)" : o.side === "lair" ? "rgba(40,90,140,.6)" : "rgba(40,110,60,.6)";
@@ -808,11 +810,11 @@ function drawRight(c, o, i) {
   const at = Math.max(0, Math.min(rows.length - room, rows.findIndex(r => r.id === o?.id) - Math.floor(room / 2)));
   for (const r of rows.slice(at, at + room)) {
     const fo = rtById.get(r.id), open = r.id === o?.id;
-    const mark = r.id === rtView.acting ? "☾ " : r.id === scene.target ? "◎ " : "";
+    const mark = r.id === rtView.acting || r.acts ? "☾ " : r.id === scene.target ? "◎ " : "";
     x.globalAlpha = r.masked ? .5 : 1;
     inkT(x, String(r.score ?? ""), 78, y, '24px "Alegreya Sans", sans-serif', "#6a4a28");
     if (r.rides) { bookInk(x, "and " + mark + r.name, 150, y, 'italic 26px "IM Fell English", serif', "#5a3a1a"); }
-    else bookInk(x, mark + r.name, 122, y, (open ? "600 " : "") + '30px "Alegreya Sans", sans-serif', r.id === rtView.acting ? "#2c4c86" : r.id === scene.target ? "#8a4a00" : "#2a1708");
+    else bookInk(x, mark + r.name, 122, y, (open ? "600 " : "") + '30px "Alegreya Sans", sans-serif', r.id === rtView.acting || r.acts ? "#2c4c86" : r.id === scene.target ? "#8a4a00" : "#2a1708");
     const nx = r.rides ? 150 : 122;
     if (open) { x.strokeStyle = "rgba(40,20,8,.5)"; x.lineWidth = 2; x.beginPath(); x.moveTo(nx, y + 7); x.lineTo(nx + x.measureText((r.rides ? "and " : "") + mark + r.name).width, y + 8); x.stroke(); }
     x.globalAlpha = 1;
@@ -827,9 +829,9 @@ function drawRight(c, o, i) {
 }
 
 function rtEntry(row) {
-  const marks = [row.id === rtView.acting && "Acting", row.id === rtView.next && "Next", row.id === scene.target && "Target",
+  const marks = [(row.id === rtView.acting || row.acts) && "Acting", row.id === rtView.next && "Next", row.id === scene.target && "Target",
     row.skipped && "Skipped", row.revealed === false && "Hidden"].filter(Boolean);
-  const cls = [row.id === rtView.acting && "is-acting", row.id === scene.target && "is-target", "side-" + rtSide(row)].filter(Boolean).join(" ");
+  const cls = [(row.id === rtView.acting || row.acts) && "is-acting", row.id === scene.target && "is-target", "side-" + rtSide(row)].filter(Boolean).join(" ");
   return `<button type="button" class="rt-entry ${cls}" data-rt="entry" data-id="${rtEsc(row.id)}" ${row.masked ? "disabled" : ""}
     ${row.id === rtView.acting ? 'aria-current="step"' : ""}><span class="rt-score">${row.score ?? ""}</span>
     <span class="rt-name">${rtEsc(row.name)}</span><small>${marks.join(" · ") || rtEsc(row.kind || "")}</small></button>`;
@@ -1278,7 +1280,8 @@ function ltChoose(L, i) {
 }
 function rtAnswer(L, key, value, press) {
   if (!L.rid) return;
-  if (press) { L.pressed = key; L.choice = 0; ltDraw(L); sfx("scratch"); }
+  // A choice that opens a form (a reminder's legendary action) gets it straight to hand.
+  if (press) { rtUsing = performance.now(); L.pressed = key; L.choice = 0; ltDraw(L); sfx("scratch"); }
   rtOps.push({id:L.rid, key, value, L});
   rtOpPump();
 }

@@ -167,7 +167,7 @@ const hitReminders = (() => {
       kept.undone = true;
       settle(draft, kept.raw);
       return "taking the full damage";
-    }, {title: "If the resistance doesn't apply here."});
+    }, {quiet: true, title: "If the resistance doesn't apply here."});
     else if (hit.why?.length) { /* Already halved, and a reaction followed. */ }
     else if (hit.part) found.push({form: "How much of it was " + list([...new Set(hit.part.types)]) + "?", label: hit.part.factor ? "Halve that part" : "Ignore that part", max: hit.raw, saves: true, run: (draft, amount) => {
       const kept = draft.progress.hit;
@@ -252,7 +252,7 @@ const hitReminders = (() => {
           act("Relentless Rage · passed DC " + dc + " Con save · " + hp + " HP", (draft) => {
             draft.progress.relentlessRage = (draft.progress.relentlessRage || 0) + 1;
             return stay(draft, "Relentless Rage", hp);
-          }, {saves: true, primary: true, title: "Roll a Constitution save, DC " + dc + ". The DC goes up by 5 each time until you rest."});
+          }, {saves: true, primary: true, key: entry.key, title: "Roll a Constitution save, DC " + dc + ". The DC goes up by 5 each time until you rest."});
         } else {
           if (playbook.featureUse(entry.key, state)?.reason || state.progress.staysUsed?.includes(entry.key)) continue;
           act(entry.name + " · stay at 1 HP", (draft) => {
@@ -260,7 +260,7 @@ const hitReminders = (() => {
             if (use?.resourceKey) { if (!spendFeature(draft, entry)) return false; }
             else draft.progress.staysUsed = [...draft.progress.staysUsed || [], entry.key];
             return stay(draft, entry.name);
-          }, {saves: true, primary: true});
+          }, {saves: true, primary: true, key: entry.key});
         }
       }
     }
@@ -342,6 +342,9 @@ const hitReminders = (() => {
     panel.replaceChildren();
     if (!offered.length) return;
     const {id} = hit;
+    // For the 3D scenes: one letter per hit, and none for a resistance that was already counted.
+    panel.dataset.id = "hit:" + id;
+    panel.toggleAttribute("data-quiet", offered.every((option) => option.quiet));
     // The line above the panel already says so for damage that came from the room.
     if (hit.why?.length && !hit.offer) panel.append(make("p", list(hit.why) + ": took " + hit.taken + " of " + hit.raw + (typeWords(hit.types) ? " " + typeWords(hit.types) : "") + ".", "hit-reminder-note"));
     else if (offered.some((option) => option.primary)) panel.append(make("p", "You're at 0 HP. You can still stay up:", "hit-reminder-note"));
@@ -366,6 +369,7 @@ const hitReminders = (() => {
       }
       const node = button(option.label, option.title, option.open || (() => change(id, option.run)));
       if (option.primary) node.className = "party-offer-accept";
+      if (option.key) node.dataset.stays = option.key;
       row.append(node);
     }
     if (hit.held) row.append(button("Go down", "Drop to 0 HP. Your concentration ends.", () => change(id, (draft) => {

@@ -12,6 +12,8 @@ function projectPlayerScene(board, ready, busy, attention, ownStats, companions)
     const masked = row.score == null;
     // R135/R141: what the player's own turn list already shows about others, never a number.
     const shown = masked ? {} : {...(row.stance || row.conditions?.length ? {conditions:[{fled:"Fled", surrendered:"Surrendered", ally:"On your side"}[row.stance], ...(row.conditions || [])].filter(Boolean).join(", ")} : {}),
+      // R242: the rest of a group that shares the turn lights up with it.
+      ...(board.running && row.with && row.with === board.current ? {acts:true} : {}),
       ...(row.down ? {down:true} : {}), ...(row.bloodied && !row.down ? {bloodied:true} : {})};
     return {...base, masked, kind:masked ? "DM turn" : "Combatant", ...shown};
   });
@@ -135,7 +137,11 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
       {selector:"#party-heard > article", kind:"offer"},
       {selector:".party-questions > div > *", kind:"attack"}, {selector:"#party-calls > *", kind:"attack"},
       {selector:"#party-saves > *", kind:"save"}, {selector:"#party-templates > *", kind:"save"},
-      {selector:"#concentration-save", kind:"conc"},
+      {selector:"#concentration-save", kind:"conc", also:["#concentration-reminder-bonus", "#concentration-reminder-helps"]},
+      // R242: what the sheet reminds a player of. A hit that is only "Take all" is no news.
+      {selector:"#hit-reminders:not([data-quiet])", kind:"offer", title:card => card.querySelector(".party-offer-accept") ? "Stay on your feet?" : "About that hit"},
+      {selector:"#buff-reminders > .buff-reminder", kind:"offer", title:card => card.dataset.id === "rage" ? "Your Rage" : "Your spell can move"},
+      {selector:"#up-next-notes", kind:"note", title:"You’re up next", lines:true},
       // At 0 HP the sheet's death-save box is a letter: the d20 they rolled, or Success / Failure.
       {selector:"[data-death-saves]", kind:"save", title:"Death saves"},
       // After an attack, hit riders (Sneak Attack, maneuvers) come as one short letter; it goes once
@@ -249,6 +255,9 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
       const found = sceneAbilityCards().find(item => item.id === ability);
       if (!found) return "That is not available right now.";
       refreshOption?.(found.card, previewEncounter.current());
+      // At 0 HP, what keeps the character up is spent by the button that also keeps them up.
+      const stay = [...document.querySelectorAll("#hit-reminders [data-stays]")].find(button => button.dataset.stays === ability);
+      if (stay) { stay.click(); return true; }
       if (found.control.hidden || found.control.disabled) return "That is not available right now.";
       const picked = target(), row = picked && order.rows.find(item => item.id === picked.id);
       window.roundtableScenes.invoke(found.control, row && row.score != null ? {...row, name:picked.name} : null);
