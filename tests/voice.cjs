@@ -320,8 +320,20 @@ async function main() {
   await setup();
   await dm.locator("#dm-voice-kept").getByText("1 missed moment kept").waitFor();
   await shot("13-kept");
-  const [file] = await Promise.all([dm.waitForEvent("download"), dm.locator("#dm-voice-kept-save").click()]);
-  const [moment] = JSON.parse(fs.readFileSync(await file.path(), "utf8")).moments;
+  // On GitHub's Mac an automated Chrome locks up on any download, even a plain link's. There the
+  // file is read as the page hands it over, and everything but Chrome's own saving is still checked.
+  let saved;
+  if (process.platform === "darwin") {
+    await dm.evaluate(() => { HTMLAnchorElement.prototype.click = function () { window.handedOver = fetch(this.href).then(async file => [this.download, await file.text()]); }; });
+    await dm.locator("#dm-voice-kept-save").click();
+    const [name, text] = await dm.evaluate(() => window.handedOver);
+    assert.match(name, /^roundtable-missed-.*\.json$/);
+    saved = text;
+  } else {
+    const [file] = await Promise.all([dm.waitForEvent("download"), dm.locator("#dm-voice-kept-save").click()]);
+    saved = fs.readFileSync(await file.path(), "utf8");
+  }
+  const [moment] = JSON.parse(saved).moments;
   assert.ok(moment.words.some(word => word[2] === "Brain.") && moment.taught.Brannoc.includes("brainawk") && moment.creatures.some(one => one.name === "Ogre" && one.enemy));
   await dm.locator("#dm-voice-kept-clear").click();
   await dm.locator("#dm-voice-kept").waitFor({state: "hidden"});
