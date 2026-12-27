@@ -139,6 +139,8 @@ function body(html) {
   // Roundtable owns state: the sample card, view selector and HP buttons go.
   edit("function hud(){", "function hudDemo(){");
   edit("$('dmg').onclick=()=>setHP(F[sel],-amt());\n$('heal').onclick=()=>setHP(F[sel],amt());\n$('next').onclick=nextTurn;\n", "");
+  // R242: the rest of a group that shares the turn glows with it.
+  edit("const isA=i==active,", "const isA=i==active||o.acts,");
   edit("VIEW=1;fillView();$('view').onchange=e=>{VIEW=+e.target.value;F.forEach(o=>label(o));hud()};\n", "");
   edit("\nsel=1;hud();\n// what the glass", "\n// what the glass");
   edit("function dsUI(){", "function dsUI(){return;");

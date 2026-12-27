@@ -399,6 +399,7 @@ function moonRiver(s){
       const [x,z,r]=slots[i];
       const base=V(x,0,z);
       const acting=node.classList.contains("active"),aimed=node.classList.contains("aimed");
+      const together=node.classList.contains("together");
       const size=r;
       const prior=old.find(e=>e.id===id);
       const berth=base.clone();
@@ -411,7 +412,7 @@ function moonRiver(s){
       const wrap=shift===1&&prior===old[0]&&i===nodes.length-1&&nodes.length<=8&&!!prior;
       const keep=!shift&&prior?.berth.equals(berth);
       const start=keep?prior.start:clock.value,origin=keep?prior.origin:base.clone();
-      return {node,id,phase,base,berth,origin,start,size,acting,aimed,point:V(),top:V(),
+      return {node,id,phase,base,berth,origin,start,size,acting,together,aimed,point:V(),top:V(),
         wrap:keep?prior.wrap:wrap,span:keep?prior.span:shift?1.55:.76};
     });
   }
@@ -443,7 +444,7 @@ function moonRiver(s){
       boat.visible=!!entry;sources[i].w=0;
       if(!entry)for(const puff of lamps[i].smoke)puff.visible=false;
       if(!entry)return;
-      const {node,id,phase,base,size,acting,aimed}=entry;
+      const {node,id,phase,base,size,acting,together,aimed}=entry;
       const lamp=lamps[i];
       if(lamp.id!==id){
         if(lamp.id!==undefined)lamp.lit=t+i*.039;
@@ -466,8 +467,8 @@ function moonRiver(s){
       node.style.opacity=ferry<1?ferry.toFixed(2):"";
       const motion=lamp.motion(t,dt,base,lamp.size,ripples);
       const {side}=node.dataset,veiled="veiled" in node.dataset;
-      const lanternColor=wall>.49?"#ff9a38":acting?"#91ffef":aimed?side==="friend"?"#3fe58c":"#ff442b":side==="foe"?"#c56bff":"#ffbb63";
-      const tint=colors[i].setRGB(...s.blend(0xff922c,parseInt(lanternColor.slice(1),16),(acting || aimed && side==="friend") && wall<.49 ? .93 : .63));
+      const lanternColor=wall>.49?"#ff9a38":acting||together?"#91ffef":aimed?side==="friend"?"#3fe58c":"#ff442b":side==="foe"?"#c56bff":"#ffbb63";
+      const tint=colors[i].setRGB(...s.blend(0xff922c,parseInt(lanternColor.slice(1),16),(acting || together || aimed && side==="friend") && wall<.49 ? .93 : .63));
       const down=node.classList.contains("down")&&wall<.49;
       const ember=phase+3.1*t+.56*sin(5.73*t-phase);
       const fire=.053*sin(ember)+.032*cos(2.38*ember+phase)+.012*sin(11.52*t+id);

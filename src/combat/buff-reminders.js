@@ -122,11 +122,14 @@ const buffReminders = (() => {
   // With the player's other options, because the answer is something they do.
   byId("all-options")?.prepend(panel);
   const button = (label, run, title) => Object.assign(document.createElement("button"), {type: "button", textContent: label, onclick: run, ...(title ? {title} : {})});
-  function block(text, controls) {
+  function block(id, text, controls) {
+    const box = Object.assign(document.createElement("div"), {className: "buff-reminder"});
+    box.dataset.id = id;
     const note = Object.assign(document.createElement("p"), {className: "hit-reminder-note", textContent: text});
     const row = Object.assign(document.createElement("div"), {className: "hit-reminder-actions"});
     row.append(...controls);
-    return controls.length ? [note, row] : [note];
+    box.append(note, row);
+    return box;
   }
   function move(id, target) {
     previewEncounter.transact((state) => {
@@ -150,7 +153,7 @@ const buffReminders = (() => {
     signature = next;
     const shown = mine && hidden !== down.effect.id ? down : null;
     const nodes = [];
-    if (ask) nodes.push(...block(modern(state) ? "You didn't attack or use a bonus action to extend your Rage. Does it end?" : "No attack and no damage taken since your last turn. Does your Rage end?", [
+    if (ask) nodes.push(block("rage", modern(state) ? "You didn't attack or use a bonus action to extend your Rage. Does it end?" : "No attack and no damage taken since your last turn. Does your Rage end?", [
       button("Rage ends", () => previewEncounter.transact((draft) => { endRage(draft); previewEncounter.log(draft, "effect", "Rage ended"); return "ending Rage"; })),
       button("Keep raging", () => previewEncounter.transact((draft) => { delete draft.progress.rageAsk; return "keeping Rage"; })),
     ]));
@@ -158,7 +161,7 @@ const buffReminders = (() => {
       const close = button("×", () => { hidden = shown.effect.id; render(); });
       close.className = "quiet-button hit-reminder-close";
       close.setAttribute("aria-label", "Dismiss");
-      nodes.push(...block(shown.spell.name + ": its target is down. " + (shown.foes.length ? "Move it with a bonus action:" : "You can move it with a bonus action when there is a new target."),
+      nodes.push(block("quarry:" + shown.effect.id, shown.spell.name + ": its target is down. " + (shown.foes.length ? "Move it with a bonus action:" : "You can move it with a bonus action when there is a new target."),
         [...shown.foes.slice(0, 8).map((foe) => button(foe.name, () => move(shown.spell.id, foe.key))), close]));
     }
     panel.replaceChildren(...nodes);

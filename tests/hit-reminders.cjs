@@ -136,6 +136,7 @@ async function main() {
     now = await state();
     assert.deepEqual([now.hp, now.held, now.focus], [0, true, "Held Thought"]);
     assert.equal(await panel.locator(".hit-reminder-note").textContent(), "You're at 0 HP. You can still stay up:");
+    assert.ok(await panel.evaluate(node => !node.hasAttribute("data-quiet") && document.querySelector("[data-pin=\"" + node.querySelector("[data-stays]").dataset.stays + "\"]")));
     await press("Relentless Endurance · stay at 1 HP");
     now = await state();
     assert.deepEqual([now.hp, now.held, now.focus, now.dc, now.used], [1, false, "Held Thought", [10], {"Feature:ID_TEST_FEATURE_ENDURANCE": 1}]);
@@ -185,6 +186,8 @@ async function main() {
     await fresh();
     await hit(10, typed("fire", 10));
     assert.deepEqual([(await state()).hp, await offers()], [45, ["Take all 10"]]);
+    // The 3D scenes send no letter for a resistance alone.
+    assert.ok(await panel.evaluate(node => node.hasAttribute("data-quiet") && node.dataset.id.startsWith("hit:")));
     assert.deepEqual(errors, []);
     console.log("Hit reminders passed.");
   } finally {

@@ -492,12 +492,20 @@ async function archwayDm({page, scene, board, state, writes, hpWrites, errors, s
   assert.deepEqual(await archwayApi(scene, "shelf()"), [player.id, "001", "1", "lair"]);
   // R127: the fight ends. The parchment tells the tale from the room's own log (Classic's recap
   // pop-up stays closed under the scene), and a held candle calls the party's long rest.
+  // R242: with every enemy down, the DM's bell ends the fight, on a player's turn too.
   step("tale");
-  Object.assign(board, {running:false, revision:board.revision + 1, log:[
+  board.rows[2].enemy.hp = 0;
+  Object.assign(board, {revision:board.revision + 1, log:[
     {kind:"damage", round:5, by:{name:"Aster", member_id:"guest"}, to:{name:"Ogre", id:"1", enemy:true}, amount:12, what:"Longsword"},
     {kind:"heal", round:5, temp:true, by:{name:"Aster", member_id:"guest"}, to:{name:"Aster", member_id:"guest"}, amount:5},
     {kind:"down", round:5, who:{name:"Ogre"}, by:{name:"Aster", member_id:"guest"}}]});
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  await archwayApi(scene, "bell()");
   await until(scene, () => window.__archway.tale().on && !window.__archway.tale().rolling, "tale on the parchment");
+  assert.equal(writes.at(-1).edit.kind, "end");
+  board.rows[2].enemy.hp = 28;
+  board.revision++;
+  await new Promise(resolve => setTimeout(resolve, 3000));
   const tale = await archwayApi(scene, "tale(true)");
   assert.equal(tale.lines[0], "Defeated: Ogre");
   assert.match(tale.lines[1], /^Heaviest blows: Aster, 12 damage all told · best 12 \(Longsword\)/);
@@ -768,10 +776,21 @@ async function skywellDm({page, scene, board, state, writes, offerWrites, errors
   assert.equal(next(), 0);
   // The turn moves on: the target goes with it, and the monster's rules hang on the maple.
   board.rows[2].actions = {action:true, bonus:true, reaction:true, history:[], rules:[{id:"test", name:"Thunder",
-    text:"Melee Attack Roll: +5, reach 5 ft. Hit: 9 (2d6 + 2) Thunder damage.", strikes:["test"], policy:{cost:"action", uses:null}, counter:{remaining:null}}]};
+    text:"Melee Attack Roll: +5, reach 5 ft. Hit: 9 (2d6 + 2) Thunder damage.", strikes:["test"], policy:{cost:"action", uses:null}, counter:{remaining:null}},
+    {id:"breath", name:"Cold Breath", text:"Constitution Saving Throw: DC 19, each creature in a 60-foot Cone. Failure: 54 (12d8) Cold damage. Success: Half damage.",
+      strikes:["breath"], policy:{cost:"action", uses:null}, counter:{remaining:null}}]};
+  // R242: the first Ogre shares this turn.
+  board.rows[1].with = "1";
   Object.assign(board, {current:"1", next:player.id, round:4, revision:board.revision + 1});
   await scene.locator('.float.active[aria-label^="Ogre · 2"]').waitFor({state:"attached"});
   assert.equal(await scene.locator(".float.aimed").count(), 0, "the last turn's target is cleared");
+  assert.deepEqual(await scene.locator(".float.together").evaluateAll(list => list.map(node => node.querySelector(".actor-mark") && node.getAttribute("aria-label").slice(0, 8))), ["Ogre · 1"]);
+  // The breath's note says its save, without the rules text.
+  await scene.locator(".slip").filter({hasText:"Cold Breath"}).click();
+  await note.getByText("DC 19 Constitution save, half if they save", {exact:true}).waitFor();
+  assert.equal(await note.getByText("60-foot").count(), 0);
+  await note.getByRole("button", {name:"Cancel"}).click();
+  await note.waitFor({state:"hidden"});
   await scene.locator(".slip").filter({hasText:"Thunder"}).click();
   await note.filter({hasText:"Thunder"}).waitFor();
   assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
@@ -794,6 +813,18 @@ async function skywellDm({page, scene, board, state, writes, offerWrites, errors
   await note.getByRole("button", {name:"Noted"}).click();
   await scene.locator("#note-spot").waitFor({state:"hidden"});
   assert.equal(await page.locator("#dm-calls").evaluate(node => node.hidden), true);
+  // R242: a turn reminder is a note as well, without Classic's Stop reminding.
+  await page.evaluate(() => {
+    const list = document.getElementById("dm-reminders");
+    list.innerHTML = '<li class="dm-concentration-check dm-reminder" data-id="regen/1"><span><strong>Troll: Regeneration</strong><small>It regains 15 HP.</small></span><div class="dm-reminder-actions"><button type="button" onclick="this.closest(\'li\').remove()">Regain 15</button><button type="button" class="dm-reminder-mute">Stop reminding</button></div></li>';
+    list.hidden = false;
+  });
+  await scene.locator("#note-spot").filter({hasText:"Troll: Regeneration"}).waitFor();
+  await tap(scene.locator("#note-spot"));
+  await note.getByText("It regains 15 HP.", {exact:true}).waitFor();
+  assert.equal(await note.getByText("Stop reminding").count(), 0);
+  await note.getByRole("button", {name:"Regain 15"}).click();
+  await scene.locator("#note-spot").waitFor({state:"hidden"});
   // Turn order and history share the scroll.
   await tap(scene.locator("#round"));
   assert.equal(await scene.locator(".entry").count(), 4);
@@ -822,6 +853,69 @@ async function skywellDm({page, scene, board, state, writes, offerWrites, errors
   await page.locator("#combat-scene").waitFor({state:"hidden"});
   assert.deepEqual(errors, []);
   console.log("Skywell DM table passed. Marks, plaque damage and reveal, bell, cleared target, slips, notes, scroll, tale and rest.");
+}
+// R242: what Classic reminds a player of arrives as notes, each with only its own words.
+async function skywellReminders(page, scene, note) {
+  const read = async title => {
+    const spot = scene.locator("#note-spot").filter({hasText:title});
+    await spot.waitFor();
+    await tap(spot);
+    await note.filter({hasText:title}).waitFor();
+  };
+  const gone = () => scene.locator("#note-spot").waitFor({state:"hidden"});
+  // A line with nothing to press can be set aside, and comes back another turn.
+  const upNext = lines => page.evaluate(lines => {
+    const host = document.getElementById("up-next-notes");
+    host.replaceChildren(...lines.flatMap(([label, text]) => [Object.assign(document.createElement("dt"), {textContent:label}), Object.assign(document.createElement("dd"), {textContent:text})]));
+    host.hidden = !lines.length;
+    document.getElementById("party-encounter").hidden = false;
+    adapter.sync();
+  }, lines);
+  await upNext([["Rage", "attack to keep it"]]);
+  await read("You’re up next");
+  await note.getByText("Rage: attack to keep it", {exact:true}).waitFor();
+  await note.getByRole("button", {name:"Let it drift away"}).click();
+  await gone();
+  await upNext([]);
+  await upNext([["Bonus action", "Misty Step"]]);
+  await scene.locator("#note-spot").filter({hasText:"You’re up next"}).waitFor();
+  await upNext([]);
+  await gone();
+  // At 0 HP with a way to stay up. A resistance that was already counted sends no note.
+  await page.evaluate(() => {
+    const panel = Object.assign(document.createElement("div"), {id:"hit-reminders", className:"hit-reminders"});
+    panel.dataset.id = "hit:1";
+    panel.dataset.quiet = "";
+    panel.innerHTML = '<div class="hit-reminder-actions"><button type="button">Take all 20</button></div>';
+    document.getElementById("party-offer-rail").after(panel);
+    adapter.sync();
+  });
+  await scene.locator("body").evaluate(() => new Promise(resolve => setTimeout(resolve, 500)));
+  assert.equal(await scene.locator("body").evaluate(() => view.letters.some(letter => letter.id.startsWith("p:hit"))), false);
+  await page.locator("#hit-reminders").evaluate(panel => {
+    panel.dataset.id = "hit:2";
+    panel.removeAttribute("data-quiet");
+    panel.innerHTML = '<p class="hit-reminder-note">You can still stay up:</p><div class="hit-reminder-actions"><button type="button" class="party-offer-accept" onclick="window.stayed=true;this.closest(\'#hit-reminders\').hidden=true">Death Ward · stay at 1 HP</button></div>';
+    adapter.sync();
+  });
+  await read("Stay on your feet?");
+  await note.getByRole("button", {name:"Death Ward · stay at 1 HP"}).click();
+  await page.waitForFunction(() => window.stayed === true);
+  await gone();
+  // What helps a concentration check is on its note.
+  await page.evaluate(() => {
+    document.getElementById("concentration-save-prompt").textContent = "Constitution save DC 10 · 9 damage";
+    document.getElementById("concentration-reminder-bonus").textContent = "Your Constitution save: +1";
+    const helps = document.getElementById("concentration-reminder-helps");
+    helps.innerHTML = '<span data-notes="helps"><b>Helps</b> Bless: +1d4</span>';
+    helps.hidden = document.getElementById("concentration-save").hidden = false;
+    adapter.sync();
+  });
+  await read("Constitution save DC 10");
+  await note.getByText("Your Constitution save: +1", {exact:true}).waitFor();
+  await note.getByText("Helps · Bless: +1d4", {exact:true}).waitFor();
+  await page.evaluate(() => { document.getElementById("concentration-save").hidden = true; adapter.sync(); });
+  await gone();
 }
 async function skywellPlayer(page, errors) {
   const scene = page.frameLocator("#combat-scene iframe"), note = scene.locator("#note"), plaque = scene.locator("#plaque");
@@ -881,6 +975,7 @@ async function skywellPlayer(page, errors) {
   await spot.waitFor({state:"hidden"});
   assert.equal(await page.locator("#party-saves").evaluate(node => node.hidden), true);
   assert.equal(await page.locator("#scene-folio").evaluate(node => node.open), false);
+  await skywellReminders(page, scene, note);
   const seen = await scene.locator("body").evaluate(() => view);
   assert.doesNotMatch(JSON.stringify(seen), /Private Ogre|private-member|private-notes|"hp":51|"hp":59/);
   // Their own ability text travels only on the pages a scene can read (R143).
