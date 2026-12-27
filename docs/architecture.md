@@ -63,6 +63,17 @@ A host binds TLS to one selected IPv4 address. An invitation carries the endpoin
 
 The Windows user’s DPAPI key protects host keys, invitations and peer credentials in the launcher’s separate `party-bindings.sqlite3`. Bindings are scoped by local character path (or the DM profile) and room. Pending admissions retain the identity needed to retry. Explicit resume uses the last active binding. Retired bindings remain local for future receipt reconciliation. The host reuses its certificate and port on resume. A guest helper maintains a cursor-based long poll until the launcher stops it. The host marks guests offline after ten seconds without renewal. The helper cursor tracks roster display within its process. Each sheet also persists its own cursor for mechanical clock deliveries.
 
+### Dropped connections and crashes
+
+The room is on disk before the DM's click is answered, so a restarted DM helper carries on from the last change. R241 closes the gaps on the player's side.
+
+- **A laptop that dies.** Browsers write `localStorage` to disk late, up to about a minute apart when a page saves often. `safeCopy` in `encounter.js` also puts every save in IndexedDB with strict durability. The first writer lock on a page compares the two by `savedAt` and keeps the newer. Storage without `savedAt` is a restored backup or an older version's, and always wins. The phone page does the same with its own state.
+- **A lost answer to a claim.** The sheet notes the offer in `partyDelivery.claiming` before it claims it. An offer that applies itself carries on when the room shows it as claimed, this sheet claimed it and it has no receipt. Offers the player answers by hand still ask.
+- **A lost edit.** `initiativeWriter` resends the same command ID for up to 20 seconds while the DM's computer is unreachable; the room replays the first answer. End Turn is told apart by round. `templateEdit` also waits for the encounter to come back.
+- **Players back before the DM.** `resume` opens the sheet with **Reconnecting** and takes its seat once the room answers. `join` with a new invitation still fails when nobody answers, because that invitation may be wrong.
+
+A DM whose network address changed picks the new network when resuming and sends a new invitation; players who paste it keep their seat. Damage a player sends during a drop longer than 20 seconds is not queued: the sheet says to tell the DM.
+
 ### Phone companion
 
 A DM room can open a second listener for phones and tablets (R152). It uses plain HTTP because a browser would warn about the room's self-signed certificate, so anyone who can read traffic on that Wi-Fi could see or change a phone player's HP. It carries nothing the DM hides. `phone::Door` binds the room's own adapter on port 47832, or an ephemeral port when that is taken. The fixed port lets a phone find its saved character again.

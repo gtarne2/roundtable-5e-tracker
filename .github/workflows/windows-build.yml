@@ -79,6 +79,8 @@ jobs:
           $env:AURORA_PARTY = (Resolve-Path 'target/release/aurora-party.exe').Path
           node tests/phone.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/dropouts.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/character-form.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/smart-tv.cjs

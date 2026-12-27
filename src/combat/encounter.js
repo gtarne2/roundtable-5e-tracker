@@ -21,6 +21,63 @@ const previewEncounter = (() => {
   let history = [];
   let writerReady = false;
   let delivery = {receipts: {}};
+  let savedAt = 0;
+
+  // R241: browsers put localStorage on disk only now and then, up to about a minute apart while
+  // a fight writes often. A laptop that dies would lose that minute of HP, turns and effects,
+  // so every save is also kept in IndexedDB, which is on disk before the next one starts.
+  const safeCopy = (() => {
+    const usable = Boolean(key) && typeof indexedDB !== "undefined";
+    let opened, waiting = null, writing = false, checked;
+    const open = () => opened ||= new Promise((resolve, reject) => {
+      const request = indexedDB.open("roundtable-encounter-copy", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("copies");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const done = (tx) => new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    async function keep(copy) {
+      if (!usable) return;
+      waiting = copy;
+      if (writing) return;
+      writing = true;
+      try {
+        const db = await open();
+        while (waiting) {
+          const next = waiting;
+          waiting = null;
+          const tx = db.transaction("copies", "readwrite", {durability: "strict"});
+          tx.objectStore("copies").put(next, key);
+          await done(tx);
+        }
+      } catch { waiting = null; } // localStorage still has it.
+      finally { writing = false; }
+    }
+    async function newest() {
+      const db = await open();
+      const tx = db.transaction("copies");
+      const request = tx.objectStore("copies").get(key);
+      await done(tx);
+      return request.result;
+    }
+    // Runs once per page, under the writer lock and before its first change. Storage without a
+    // time comes from a restored backup or an older version, and is never replaced.
+    async function check() {
+      if (!usable) return;
+      const late = new Promise((resolve) => setTimeout(resolve, 3000));
+      const copy = await Promise.race([newest(), late]).catch(() => null);
+      if (!copy) return;
+      try {
+        const saved = localStorage.getItem(key);
+        const at = saved === null ? 0 : JSON.parse(saved)?.savedAt;
+        if (integer(at) && copy.at > at) localStorage.setItem(key, copy.text);
+      } catch {}
+    }
+    return {keep, check: () => checked ||= check()};
+  })();
 
   function log(state, kind, label, source = "") {
     const progress = state.progress ||= emptyProgress();
@@ -75,6 +132,7 @@ const previewEncounter = (() => {
         : JSON.parse(saved);
       state = snapshot(value);
       delivery = value?.partyDelivery || {receipts: {}};
+      savedAt = integer(value?.savedAt) ? value.savedAt : 0;
       history = Array.isArray(value?.undo) ? value.undo.slice(-32).map((entry) => ({
         before: snapshot(entry?.before ?? entry),
         label: typeof entry?.label === "string" ? entry.label : "",
@@ -129,7 +187,11 @@ const previewEncounter = (() => {
     while (persisted) {
       try {
         const undo = retained.map(({before, label, id, hp}) => ({...before, label, undoId: id, ...(hp ? {undoHp: hp} : {})}));
-        localStorage.setItem(key, JSON.stringify({...draft, partyDelivery: ledger, undo}));
+        const at = Math.max(Date.now(), savedAt + 1);
+        const text = JSON.stringify({...draft, partyDelivery: ledger, undo, savedAt: at});
+        localStorage.setItem(key, text);
+        savedAt = at;
+        void safeCopy.keep({at, text});
         return retained;
       } catch (error) {
         if (error?.name === "QuotaExceededError" && retained.length) retained.shift();
@@ -175,6 +237,7 @@ const previewEncounter = (() => {
 
   async function locked(run, durable = false) {
     const refreshAndRun = async (serialized) => {
+      await safeCopy.check();
       const loaded = read();
       if (durable && !loaded) throw new Error("Could not read browser storage. Try again.");
       writerReady = loaded && serialized;
@@ -293,6 +356,8 @@ const previewEncounter = (() => {
     }
   });
   read();
+  // Bring back what a crash left out of localStorage, once the rest of the sheet is ready.
+  if (key) window.addEventListener("load", () => { void locked(() => {}).catch(() => {}); });
   return { transact, undo, log, emptyProgress, current: () => state, isPersisted: () => persisted,
     withWriter: locked,
     delivery: () => delivery,
@@ -312,6 +377,17 @@ const previewEncounter = (() => {
       if (commit(update, {clock:{key,cursor,mechanical},undo:false}) !== "durable") throw new Error("Could not save the DM clock. Retrying.");
     }, true),
     restoreEpoch: () => delivery.restoreEpoch,
+    // R241: the offers this sheet asked to claim. If the answer is lost, or the laptop dies
+    // before the change is saved, the claim is still this sheet's own. Needs the writer lock.
+    claim: (id) => {
+      if (delivery.claiming?.includes(id)) return;
+      const next = {...delivery, claiming: [...(delivery.claiming || []), id].slice(-50)};
+      const retained = write(state, history, next);
+      if (!retained) return; // Saving the offer itself reports the problem.
+      history = retained;
+      delivery = next;
+    },
+    claimed: (id) => Boolean(delivery.claiming?.includes(id)) && !Object.hasOwn(delivery.receipts, id),
     received: (id) => Object.hasOwn(delivery.receipts, id),
     receive: (id, update, options) => commit(update, {...options, receipt: id}),
     finishWindowReply: (id, stale) => locked(() => {
