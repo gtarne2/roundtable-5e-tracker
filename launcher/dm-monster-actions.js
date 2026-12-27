@@ -1196,6 +1196,8 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests, cast
       }
       const rules = make("p", power.text);
       rules.className = "dm-rule-text";
+      // The 3D scenes leave the rules text out and say just this.
+      if (main.save && /\bDC\s*\d/.test(power.text)) rules.dataset.brief = saveLine(main.save) + (main.save.on_success === "half" ? ", half if they save" : "");
       box.append(rules);
       // "Uses Spellcasting to cast Fear" prints no DC of its own.
       if (main.save && !/\bDC\s*\d/.test(power.text)) box.append(make("p", saveLine(main.save)));

@@ -73,12 +73,14 @@ function lantern(row, index, count) {
     : intent === "clear" ? "Clear target" : intent === "target" ? "Set target" : "";
   const title = escapeText(row.name) + (hint ? " · " + hint : "");
   const depth = count === 1 ? .5 : Math.sin(Math.PI * index / (count - 1));
-  return `<button class="float ${acting ? "active" : ""} ${aimed ? "aimed" : ""} ${(sky ? sky.fallen(row) : row.skipped) ? "down" : ""} ${row.concentration ? "focused" : ""}"
+  // The rest of a group that shares the turn (R242).
+  const together = Boolean(sky && row.acts);
+  return `<button class="float ${acting ? "active" : ""} ${together ? "together" : ""} ${aimed ? "aimed" : ""} ${(sky ? sky.fallen(row) : row.skipped) ? "down" : ""} ${row.concentration ? "focused" : ""}"
     data-action="select" ${row.masked ? "disabled" : ""} data-id="${row.token}" data-crest="${row.mark}" ${sky ? sky.attributes(row) : ""} aria-label="${title}"
     style="--tint:${row.angle}deg;--glow:${row.glow};--depth:${depth};--delay:-${row.token * .73}s">
     <span class="raft"><span class="case"><span class="side left"></span><span class="side right"></span>
     <span class="lid"></span><span class="lamp">${icon(row.mark)}</span></span></span>
-    <span class="caption">${turnMark(acting, aimed)}${escapeText(row.short)}</span>${sky ? sky.tag(row) : ""}</button>`;
+    <span class="caption">${turnMark(acting || together, aimed)}${escapeText(row.short)}</span>${sky ? sky.tag(row) : ""}</button>`;
 }
 
 function hp(row) {
@@ -102,7 +104,7 @@ function drawOrder() {
   page = count <= capacity ? skywell ? lineStart(view.acting) : 0 : (page + count) % count;
   const {near, far} = poolOrder(view.rows, page, capacity, view.acting, scene.target);
   const lights = near.map((row, i) => lantern(row, i, near.length)).join("") + far.map(({row}) =>
-    `<button class="waiting ${row.id === view.acting ? "active" : ""} ${row.id === scene.target ? "aimed" : ""}"
+    `<button class="waiting ${row.id === view.acting ? "active" : ""} ${sky && row.acts ? "together" : ""} ${row.id === scene.target ? "aimed" : ""}"
       data-id="${row.token}" data-action="find" tabindex="-1" aria-label="Show ${escapeText(row.name)}" style="--glow:${row.glow}"></button>`).join("");
   if (lastLanterns !== lights) {
     const focus = document.activeElement.closest("#lanterns button")?.dataset.id;
@@ -136,8 +138,8 @@ function drawOrder() {
 function roster() {
   const entries = view.rows.map(row => `<button class="entry" ${row.id === view.acting ? 'aria-current="step"' : ""} data-action="inspect" ${row.masked ? "disabled" : ""} data-id="${row.token}">
     <span>${row.score ?? ""}</span>${icon(row.mark)}<span>${escapeText(row.name)}</span>
-    <small>${living() && row.hp != null ? `<b class="life ${row.hp === 0 ? "out" : ""}">${row.hp}${row.max == null ? "" : "/" + row.max}</b>` : ""}${turnMark(row.id === view.acting, row.id === scene.target)}
-      ${row.id === view.acting ? "Acting" : row.id === view.next ? "Next" : living() && sky.fallen(row) ? "Down" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : row.id === scene.target ? "Target" : ""}</small></button>`);
+    <small>${living() && row.hp != null ? `<b class="life ${row.hp === 0 ? "out" : ""}">${row.hp}${row.max == null ? "" : "/" + row.max}</b>` : ""}${turnMark(row.id === view.acting || Boolean(sky && row.acts), row.id === scene.target)}
+      ${row.id === view.acting || sky && row.acts ? "Acting" : row.id === view.next ? "Next" : living() && sky.fallen(row) ? "Down" : row.skipped ? "Skipped" : row.revealed === false ? "Hidden" : row.id === scene.target ? "Target" : ""}</small></button>`);
   if (living()) return sky.scroll((view.rows.length > size() || query ? '<input id="find-order" type="search" placeholder="Find in order" aria-label="Find in order" autocomplete="off">' : "")
     + '<p id="empty-order" hidden>No matches</p>' + (entries.join("") || "<p>Add combatants in Classic to light the pool.</p>"));
   return `<div class="roster-head"><h1>Turn order</h1><button data-action="history">${view.role === "player" ? "My activity" : "History"}</button></div>

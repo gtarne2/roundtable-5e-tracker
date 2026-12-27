@@ -75,7 +75,7 @@ const skywellTable = document.body.classList.contains("skywell") ? (() => {
   }
   function hint(row, aimed) {
     if (row.masked) return "";
-    if (dm() || mine(row)) return row.id === view.acting ? "Acting · Open" : aimed ? "Target · Open" : dm() ? "Target and open" : "Open";
+    if (dm() || mine(row)) return row.id === view.acting || row.acts ? "Acting · Open" : aimed ? "Target · Open" : dm() ? "Target and open" : "Open";
     return aimed ? "Clear target" : "Set target";
   }
 
