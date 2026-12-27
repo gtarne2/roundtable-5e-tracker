@@ -62,7 +62,13 @@ async function main() {
   const dm = await context.newPage();
   dm.on("pageerror", error => errors.push(error.message));
   await dm.goto(pathToFileURL(JSON.parse(ready).sheet).href);
-  const shot = name => shots && dm.screenshot({path: path.join(shots, name + ".png")});
+  // Each step's time and how long the page takes for ten frames, which tells a slow computer from a stuck page.
+  const began = Date.now(), pace = () => dm.evaluate(() => new Promise(done => { const from = performance.now(); let left = 10; const next = () => left-- ? requestAnimationFrame(next) : done(Math.round(performance.now() - from)); next(); }));
+  const shot = async name => {
+    if (!shots) return;
+    await dm.screenshot({path: path.join(shots, name + ".png")});
+    console.log(((Date.now() - began) / 1000).toFixed(1) + " s: " + name + ", ten frames in " + await pace() + " ms");
+  };
   const state = () => dm.evaluate(async () => (await fetch(document.body.dataset.partyUrl + "/state", {method: "POST"})).json());
   const log = async kind => (await state()).combat.log.filter(entry => entry.kind === kind);
   const card = text => dm.locator("#dm-heard li").filter({hasText: text});
@@ -313,6 +319,7 @@ async function main() {
   await dm.locator("#dm-voice-missed").getByText("Kept").waitFor();
   await setup();
   await dm.locator("#dm-voice-kept").getByText("1 missed moment kept").waitFor();
+  await shot("13-kept");
   const [file] = await Promise.all([dm.waitForEvent("download"), dm.locator("#dm-voice-kept-save").click()]);
   const [moment] = JSON.parse(fs.readFileSync(await file.path(), "utf8")).moments;
   assert.ok(moment.words.some(word => word[2] === "Brain.") && moment.taught.Brannoc.includes("brainawk") && moment.creatures.some(one => one.name === "Ogre" && one.enemy));
@@ -342,7 +349,7 @@ async function main() {
 
 main().catch(async error => {
   console.error(error);
-  if (shots) await browser?.contexts()[0]?.pages()[0]?.screenshot({path: path.join(shots, "failed.png")});
+  if (shots) await browser?.contexts()[0]?.pages()[0]?.screenshot({path: path.join(shots, "failed.png")}).catch(() => console.error("The page no longer answers."));
   process.exitCode = 1;
 }).finally(async () => {
   await browser?.close();
