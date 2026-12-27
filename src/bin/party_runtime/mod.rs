@@ -492,13 +492,32 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
     Ok(status.clone())
 }
 
+/// Takes this player's seat again, or the one whose first acknowledgment was lost.
+async fn rejoin(peer: &lan::Peer, saved: &Saved) -> Result<(), String> {
+    match peer.call(Uuid::new_v4(), lan::Request::Resume).await {
+        Err(e) if e == "Membership unavailable" => {
+            let request = lan::Request::Join {
+                invite: saved.invite.secret.to_string(),
+                name: saved.name.clone(),
+            };
+            peer.call(saved.join_id, request).await?;
+        }
+        result => {
+            result?;
+        }
+    }
+    Ok(())
+}
+
 async fn guest(
     saved: Saved,
     vault: &Vault,
     new: bool,
+    resuming: bool,
     status: Arc<tokio::sync::Mutex<Value>>,
 ) -> Result<Side, Error> {
     let peer = Arc::new(lan::Peer::new(saved.clone())?);
+    let mut seated = true;
     // Persist the identity before admission so a lost first acknowledgment is retryable.
     if new {
         vault.pending(&saved)?;
@@ -510,22 +529,22 @@ async fn guest(
             },
         )
         .await?;
-    } else if let Err(e) = peer.call(Uuid::new_v4(), lan::Request::Resume).await {
-        if e == "Room closed" {
-            *status.lock().await = json!({"state":e,"ended":true,"room_id":saved.invite.room});
-            return Ok(Side::Guest(peer));
+    } else {
+        match rejoin(&peer, &saved).await {
+            Ok(()) => {}
+            Err(e) if e == "Room closed" => {
+                *status.lock().await = json!({"state":e,"ended":true,"room_id":saved.invite.room});
+                return Ok(Side::Guest(peer));
+            }
+            // R241: after a power cut the players may be back before the DM. The sheet opens and
+            // keeps trying. A pasted invitation is different: that one may simply be wrong.
+            Err(e) if resuming && e == "Host unreachable" => {
+                seated = false;
+                *status.lock().await =
+                    json!({"state":format!("Reconnecting · {e}"),"role":"guest"});
+            }
+            Err(e) => return Err(e.into()),
         }
-        if e != "Membership unavailable" {
-            return Err(e.into());
-        }
-        peer.call(
-            saved.join_id,
-            lan::Request::Join {
-                invite: saved.invite.secret.to_string(),
-                name: saved.name.clone(),
-            },
-        )
-        .await?;
     }
     vault.save(&saved)?;
     let binding_vault = vault.clone();
@@ -535,6 +554,16 @@ async fn guest(
         // R110: portraits by member, refetched only when a poll shows a different tag.
         let mut portraits: HashMap<Uuid, (String, String)> = HashMap::new();
         loop {
+            // The room only takes this helper's sharing updates after a resume of its own.
+            if !seated {
+                match rejoin(&client, &saved).await {
+                    Err(e) if e == "Host unreachable" => {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        continue;
+                    }
+                    _ => seated = true, // The poll below reports anything else.
+                }
+            }
             let result = client
                 .call(Uuid::new_v4(), lan::Request::Poll { cursor })
                 .await
@@ -655,6 +684,7 @@ async fn start(
         None => crate::app_data()?,
     };
     let mode = if practising { "dm".into() } else { cfg.mode };
+    let resuming = mode == "resume";
     // Nobody joins a practice fight from another computer.
     let bind = if practising {
         Some(Ipv4Addr::LOCALHOST)
@@ -752,7 +782,7 @@ async fn start(
             .await?,
         )
     } else {
-        guest(saved, &vault, new, status.clone()).await?
+        guest(saved, &vault, new, resuming, status.clone()).await?
     };
     let owlbear = match &side {
         Side::Host(host) if role == "dm" => {

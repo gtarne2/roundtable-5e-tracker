@@ -131,7 +131,8 @@ const partyInitiative = (() => {
         // Leaving returns this sheet to solo turns for this encounter; submitting again rejoins.
         left = edit.kind === "leave" ? view.room_id + "/" + view.combat.id : null;
         status.textContent = edit.kind === "leave" ? "Left the shared encounter." : "Initiative submitted.";
-      } catch (error) { status.textContent = error.message; railError(error.message); }
+        return true; // Settled: sending it again would change nothing.
+      } catch (error) { status.textContent = error.message; railError(error.message); return !lostTouch(error); }
       finally { busy = false; await refresh(); }
     }
     const submit = score => {
@@ -200,6 +201,7 @@ const partyInitiative = (() => {
     }
     endTurn.onclick = () => endTurnFor(endTurn.dataset.row);
     const scene = window.connectPlayerScene?.({board, turnReady, endTurnFor, aligned:() => !busy && aligned(), busy:() => busy});
+    let wasReconnecting = false;
     const sync = async state => {
       const hadBoard = Boolean(board());
       view = state;
@@ -208,6 +210,10 @@ const partyInitiative = (() => {
       if (portraits !== lastPortraits) { lastPortraits = portraits; document.dispatchEvent(new Event("preview-encounter-change")); }
       panel.hidden = !state?.combat || state.ended;
       mapButton.hidden = !mapRoom();
+      if (reconnecting() !== wasReconnecting) {
+        wasReconnecting = reconnecting();
+        document.dispatchEvent(new Event("preview-encounter-change"));
+      }
       if (hadBoard && !board()) { order = ""; document.dispatchEvent(new Event("preview-encounter-change")); }
       if (!state?.room_id || !state.self_id || state.role === "host") return;
       const key = state.room_id + "/" + state.self_id;
@@ -274,7 +280,8 @@ const partyInitiative = (() => {
         const have = (mine.companions || []).map(c => c.local_id).sort((a, b) => a - b).join();
         if (want !== have && !state.combat.rolling?.length && companionSync !== want + "/" + have) {
           companionSync = want + "/" + have;
-          submit(mine.score);
+          // R241: not awaited, because it ends with a refresh of its own. A lost one is sent again.
+          submit(mine.score).then(settled => { if (!settled) companionSync = ""; });
         }
       }
       syncAuras(state, mine, cards);
@@ -605,12 +612,20 @@ const partyInitiative = (() => {
   // Owlbear spell templates. The room keeps them; the DM's Owlbear extension draws them.
   const SHAPES = {sphere:"sphere", cylinder:"cylinder", cone:"cone", cube:"cube", line:"line", emanation:"aura around you"};
   const LASTS = {turn:"This turn", concentration:"While you concentrate", removed:"Until you remove it"};
-  async function templateEdit(edit) {
+  // R241: a short drop hides the encounter. Wait for it before calling the edit lost.
+  const reconnecting = () => /^Reconnecting/.test(view?.state || "");
+  async function backInTouch(limit) {
+    while (reconnecting() && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 300));
+    if (reconnecting()) throw new Error("The DM's computer can't be reached. Tell the DM instead.");
     if (!sendEdit || !board()?.joined) throw new Error("Join the party encounter to place templates.");
+  }
+  async function templateEdit(edit) {
+    const limit = Date.now() + 20_000;
     // The player's own outline colour from Settings (R103) goes on every template they place.
     const outline = sheetSettings.choice("templateOutline");
     if (edit.kind === "place_template" && /^#[0-9a-f]{6}$/i.test(outline)) edit = {...edit, template: {...edit.template, outline}};
     for (let attempt = 1; ; attempt++) {
+      await backInTouch(limit);
       try { await sendEdit(view, edit); break; }
       catch (error) {
         // Another edit landed first. A joined sheet's view of the room can lag by a couple of
@@ -960,5 +975,5 @@ const partyInitiative = (() => {
   window.portraitToken?.onChange(() => document.dispatchEvent(new Event("preview-encounter-change")));
   const portraitKey = () => JSON.stringify([(view?.members || []).map(member => [member.member_id, member.look?.class, member.look?.portrait?.length]),
     window.portraitToken?.url?.()?.length]);
-  return {rows, setup, release, remember, board, players: companionsAtTable, templates, isEnemy, ownSave, lookFor, portraitKey, untilMyTurnEnds};
+  return {rows, setup, release, remember, board, reconnecting, players: companionsAtTable, templates, isEnemy, ownSave, lookFor, portraitKey, untilMyTurnEnds};
 })();
