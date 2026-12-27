@@ -196,6 +196,7 @@ async function main() {
   await own("Protector cannon").getByRole("button", {name: "Use it", exact: true}).click();
   await until("the bonus action is spent", () => sheet.evaluate(() => Boolean(actionEconomy.reason(previewEncounter.current(), "owner", "bonus-action"))));
   await sheet.close();
+  await context.unroute("**/state");
   await dm.bringToFront();
 
   // Damage the DM typed first makes its guess go away.
@@ -251,6 +252,7 @@ async function main() {
   await small.close();
   await listen.getByText("Listen", {exact: true}).waitFor();
   assert.deepEqual(errors, []);
+  await context.unrouteAll({behavior: "ignoreErrors"});
   console.log("voice: ok");
 }
 
