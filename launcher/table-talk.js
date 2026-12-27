@@ -329,6 +329,187 @@ const tableTalk = (() => {
     }
     return found;
   }
-  return { read, mends, words, mentioned, abilities, fit };
+  // ---- Ending a turn ----
+  const DONE = [
+    /^(i'm|i am|and|i think i'm|he's|she's|they're|it's|(the )?\w+( \d+)? is) (all )?done( (with|for) (my|his|her|their|this|the) turn| for now| now| then| here| i think)?$/,
+    /\b(that's|that is|that'll be|that will be|that was|that ends|ends|ending|end|finish|pass) (all for |it for )?(the end of )?(my|his|her|their|its) turn( there| here| then| now)?$/,
+    /\b(that's|that is|that'll be|that'll do) (it|all) (for|from) (me|him|her|them|my turn|this turn)\b/,
+    /\bthat's (all|everything) (i|he|she|they)( can| have|'ve)? (got|do|have)\b/,
+    /^(i'll |i'm gonna |we )?(end|ending|pass|finish) (the |my |his |her |their )?turn( there| here)?$/, /^(i |i'll )?pass$/,
+    /^end of (my |his |her |their |the )?turn$/, /^(who's |whose |on to the )?next( up| turn| one| person| player| in line)?$/,
+  ];
+  const LEAD = /^((okay|ok|alright|all right|and|so|then|now|yeah|yep|cool|well|um|uh|but|nope|no|great|nice) )+/;
+  const ASKS_DONE = /\b(done|your turn|(that|this) (it|all)|finished)$/, ASKS_MORE = /\b(anything|something) else\b/;
+  // How often `text` says that this turn is over, or 0 when the creature went on after it.
+  function ends(text, { creatures = [], actor = '', settled = false } = {}) {
+    let count = 0, over = false, asked = '';
+    const clauses = text.match(/[^.,?!;]+[.,?!;]*/g) || [];
+    clauses.forEach((clause, index) => {
+      const whole = words(clause).join(' '), line = whole.replace(LEAD, '');
+      if (!whole || index === clauses.length - 1 && !/[.,?!;]\s*$/.test(clause) && !settled) return;
+      const was = asked;
+      asked = '';
+      if (/\?/.test(clause) && !/^(who|whose|next)/.test(line)) {
+        asked = ASKS_MORE.test(line) ? 'more' : ASKS_DONE.test(line) ? 'done' : '';
+        return;
+      }
+      const short = whole.split(' ').length < 5;
+      const answered = was && short && (/\b(that's (it|all)|i'm (good|done|finished)|all done)\b/.test(whole) || (was === 'more' ? /^(no|nope|nah)\b/ : /^(yes|yeah|yep|yup)\b/).test(whole));
+      // "Kharax, you're up" and "It's Goblin 2's turn" end the turn of whoever is still going.
+      const call = /\b(you're up|you are up|your turn|is up)\b|'s turn$/.test(line) && !/\b(after|before|then|until|till|when|on|at|if|not)\b/.test(line);
+      const near = call ? mentioned(words((clauses[index - 1] || '').split(' ').length < 5 ? (clauses[index - 1] || '') + clause + (clauses[index + 1] || '') : clause).map(w => typeof w === 'string' ? w.replace(/'s$/, '') : w), creatures) : [];
+      const called = near.length > 0 && !near.some(c => c.name === actor);
+      if (answered || called || !/\bnot\b|n't\b/.test(line) && DONE.some(end => end.test(line))) { if (!over) count++; over = true; return; }
+      // Whoever still does something isn't done.
+      if (over && /\b(wait|hold on|actually|one more|bonus action|not done|i (also|still|forgot)|before (i|that))\b/.test(whole)) { over = false; }
+    });
+    return over ? count : 0;
+  }
+
+  // ---- Conditions ----
+  const STATES = [['Prone', /^prone$/], ['Grappled', /^grappled$/], ['Restrained', /^restrained$/], ['Stunned', /^stunned$/], ['Poisoned', /^poisoned$/], ['Frightened', /^frightened$/],
+    ['Charmed', /^charmed$/], ['Blinded', /^blind(ed)?$/], ['Deafened', /^deaf(ened)?$/], ['Paralyzed', /^paraly[sz]ed$/], ['Petrified', /^petrified$/], ['Invisible', /^invisible$/],
+    ['Incapacitated', /^incapacitated$/], ['Unconscious', /^(unconscious|asleep)$/]];
+  // What puts a condition on whoever is named after it.
+  const PUTS = /^(knock(s|ed|ing)?|push(es|ed)?|shov(e|es|ed)|trip(s|ped)?|make|makes|made|have|has|got|get|gets|keep|keeps|leaves?|puts?|render(s|ed)?|bash(es|ed)?|throw(s)?|threw|sweeps?|swept)$/;
+  // "Goblin 2 is prone", "you're grappled", "he stands up". creatures: everyone it can be, as
+  // [{ name }]. Gives [{ on, names, targets, nth }], the last word for each creature: `names` are the
+  // conditions, of which an ending takes off the ones that are there.
+  function conditions(text, { creatures = [], actor = '', settled = false } = {}) {
+    const out = [], seen = new Map();
+    let topic = [];
+    const clauses = text.match(/[^.,?!;]+[.,?!;]*/g) || [];
+    // Who the talk is about: whoever the actor does something to, or else the actor.
+    const about = (ws, heard) => {
+      const rest = mentioned(ws, creatures.filter(c => c.name !== actor));
+      return !rest.length || rest.length > 1 && !rest.all && heard.some(c => c.name === actor) ? heard.filter(c => heard.length === 1 || c.name === actor) : rest;
+    };
+    clauses.forEach((clause, index) => {
+      // "You're poisoned" can come out as "you're poison".
+      const ws = words(clause.replace(/\b(are|is|you're|he's|she's|i'm) poison\b(?=\W*$)/i, '$1 poisoned')), line = ws.join(' ');
+      if (!ws.length) return;
+      const open = index === clauses.length - 1 && !/[.,?!;]\s*$/.test(clause) && !settled;
+      const heard = mentioned(ws, creatures);
+      const state = STATES.map(([name, word]) => ({ name, at: ws.findIndex((w, i) => typeof w === 'string' && word.test(w) && (w !== 'blind' || i === ws.length - 1)) })).filter(s => s.at >= 0);
+      const talk = open || /\?/.test(clause) || /^(does|do|did|is|are|can|could|how|what|who|will|would|should)\b/.test(line)
+        || /\b(if|when|while|until|unless|or|would|could|should|can|might|may|try|tries|trying|want|wants|immune|immunity|against|condition|conditions|save|saves|saving|dc|target|creatures?|anyone|last time|used to)\b/.test(line);
+      const ended = /\b(no longer|not|isn't|aren't|ain't|stops being|stopped being|anymore|wears off|wore off|ends|ended|goes away|is over|is gone)\b/.test(line);
+      let names = [], on = true, rise = null;
+      if (state.length) { names = state.map(s => s.name); on = !ended; }
+      else if (/\b(knock(s|ed)?|push(es|ed)?|shov(es|ed)) .*\b(over|to the ground|to the floor|on (his|her|their|its) (back|ass|butt))$|\bfalls? (over|to the ground|flat)\b/.test(line)) names = ['Prone'];
+      else if (rise = /\b(stand|stands|standing|stood|get|gets|getting|got|jumps?) (right |straight )?(back )?up\b|\bback on (his|her|their|my|its) feet\b/.exec(line)) { names = ['Prone']; on = false; }
+      else if (rise = /\b(breaks?|broke|breaking|gets?|got|wriggles?|slips?) (free|loose|out of (the|his|her|their|my|your|it))\b|\bbreaks? out\b|\bescapes? (the|his|her|their|my|your) (grapple|grip|web|net|vines?)\b|\blets? (go of|\w+ go)\b/.exec(line)) { names = ['Grappled', 'Restrained']; on = false; }
+      else if (rise = /\b(wakes?|woke) (back )?up\b/.exec(line)) { names = ['Unconscious']; on = false; }
+      if (!names.length || talk || /\b(don't|doesn't|didn't|never)\b/.test(line)) { if (heard.length) topic = about(ws, heard); return; }
+
+      const at = state.length ? state[0].at : rise ? line.slice(0, rise.index).split(' ').length - 1 : ws.length;
+      const verb = ws.findIndex((w, i) => i < at && typeof w === 'string' && PUTS.test(w));
+      const me = /\b(i'm|i am|i get|i got|i fall|i stand|i jump|i break|i wake|i go|i'll (stand|get|break)|i'm gonna (stand|get|break)|i use .* (stand|get) up|me)\b/.test(line);
+      let who = verb >= 0 && on ? mentioned(ws.slice(verb + 1), creatures) : [];
+      const before = mentioned(ws.slice(0, at), creatures);
+      const object = verb >= 0 && on && /^(him|her|it|them|that|you|this)$/.test(ws[verb + 1]);
+      if (!who.length && !object) who = before.length || rise ? before : mentioned(ws.slice(at + 1), creatures);
+      if (!who.length && !object && me) who = creatures.filter(c => c.name === actor);
+      if (object) who = mentioned(ws.slice(0, verb), creatures.filter(c => c.name !== actor));
+      if (!who.length) who = topic;
+      if (!who.length && !on && /\b(he|she|it|they)\b/.test(line)) who = creatures.filter(c => c.name === actor);
+      if (heard.length) topic = about(ws, heard);
+      for (const targets of who.all ? who.map(one => [one]) : [[...who]]) {
+        const key = on + names.join('/'), nth = (seen.get(key) || 0) + 1;
+        seen.set(key, nth);
+        // The last word about a creature counts: down and up again is up.
+        for (let i = out.length - 1; i >= 0; i--) if (out[i].names.some(n => names.includes(n)) && out[i].targets.length === targets.length && out[i].targets.every((t, n) => t.name === targets[n].name)) out.splice(i, 1);
+        out.push({ on, names, targets, nth });
+      }
+    });
+    return out;
+  }
+
+  // ---- Saves against an area ----
+  const NOUN = /^(a|the|an|dex|dexterity|con|constitution|wis|wisdom|str|strength|int|intelligence|cha|charisma|your|their|his|her|its|my|dc|death|to|that|roll|rolls|need|needs|spell|another|first|must|please)$/;
+  // "Goblin 1 fails, 2 and 3 save, everyone else fails." creatures: who the area caught, as
+  // [{ name }]. Gives a Map of name to "failed" or "succeeded".
+  function saves(text, { creatures = [], settled = false } = {}) {
+    const out = new Map();
+    const parts = new Map(creatures.map(c => { const all = c.name.toLowerCase().match(/[a-z']+|\d+/g) || []; return [c, { number: /^\d+$/.test(all.at(-1)) ? +all.pop() : null, base: all.join('') }]; }));
+    // "Goblin 1", "goblins 1 and 3", "the bugbear", and in a list also a bare "3".
+    const naming = ws => {
+      const got = new Set();
+      let bases = null;
+      for (let i = 0; i < ws.length; i++) {
+        if (typeof ws[i] === 'number') {
+          const listed = i === 0 || /^(and|number)$/.test(ws[i - 1]) || typeof ws[i - 1] === 'number';
+          const which = creatures.filter(c => parts.get(c).number === ws[i] && (!bases || bases.has(parts.get(c).base)));
+          if (listed && new Set(which.map(c => parts.get(c).base)).size === 1) got.add(which[0]);
+          continue;
+        }
+        for (let n = 3; n > 0; n--) {
+          const said = ws.slice(i, i + n);
+          if (said.length < n || said.some(w => typeof w === 'number')) continue;
+          const word = said.join(''), match = creatures.filter(c => alike(word, parts.get(c).base) || alike(word.replace(/s$/, ''), parts.get(c).base) || n === 1 && word.length > 3 && c.name.toLowerCase().split(/[\s-]+/).some(p => p.length > 3 && near(word.replace(/s$/, ''), p)));
+          if (!match.length) continue;
+          bases = new Set(match.map(c => parts.get(c).base));
+          const next = ws[i + n] === 'too' || ws[i + n] === 'to' ? 2 : ws[i + n];
+          const one = typeof next === 'number' ? match.filter(c => parts.get(c).number === next) : [];
+          if (one.length === 1) { got.add(one[0]); ws[i + n] = '-'; }
+          else if (match.length === 1 || /s$/.test(word) && !/s$/.test(parts.get(match[0]).base) && typeof next !== 'number') match.forEach(c => got.add(c));
+          i += n - 1;
+          break;
+        }
+      }
+      return [...got];
+    };
+    let carry = [], last = [];
+    const clauses = text.match(/[^.,?!;]+[.,?!;]*/g) || [];
+    clauses.forEach((clause, index) => {
+      const ws = words(clause);
+      if (!ws.length || index === clauses.length - 1 && !/[.,?!;]\s*$/.test(clause) && !settled) return;
+      const line = ws.join(' '), talk = /\?/.test(clause) || /\b(if|would|could|should|might|need|needs|have to|has to|make|roll|death|on a)\b.*\b(sav\w+|fail\w*)\b/.test(line) && !/\bmakes? (it|the|his|her|their|its)\b/.test(line);
+      // Each outcome with the words in front of it.
+      let from = 0, any = false;
+      const marks = [];
+      for (let i = 0; i < ws.length; i++) {
+        const w = String(ws[i]), prev = String(ws[i - 1] ?? ''), next = String(ws[i + 1] ?? '');
+        let result = null;
+        const not = /^(doesn't|didn't|don't|not)$/.test(prev);
+        if (/^(fail|fails|failed|failure)$/.test(w)) result = 'failed';
+        else if (/^(saves|saved|save|safe|succeeds?|succeeded|success|passes|passed)$/.test(w) && !(/^sav|^safe/.test(w) && w !== 'saved' && (w === 'saves' ? /^(the|their|your|my|roll|death|dex|dexterity|con|wis|wisdom|str|strength)$/ : NOUN).test(prev)) && !(/^sa/.test(w) && /^(throws?|dc|for|or|against|half)$/.test(next))) result = 'succeeded';
+        // "Goblin 2 saves" can come out as "Goblin 2 says".
+        else if (w === 'says' && !next && typeof ws[i - 1] === 'number') result = 'succeeded';
+        else if (/^(makes?|made)$/.test(w) && /^(it|the|his|her|their|its)$/.test(next) && (next === 'it' && i + 2 >= ws.length || /^sav/.test(String(ws[i + 2] ?? '')))) result = 'succeeded';
+        else if (/^takes?$/.test(w) && /^(half|full|all)$/.test(next)) result = next === 'half' ? 'succeeded' : 'failed';
+        if (!result) continue;
+        if (w === 'pass' || not) result = result === 'failed' ? 'succeeded' : 'failed';
+        marks.push({ i, result });
+      }
+      for (const [n, { i, result }] of marks.entries()) {
+        const before = ws.slice(from, i), said = before.join(' ');
+        from = i + 1;
+        if (talk) continue;
+        any = true;
+        const nobody = /\b(nobody|no one|none|neither)\b/.test(said), flip = nobody ? (result === 'failed' ? 'succeeded' : 'failed') : result;
+        const after = ws.slice(i + 1, marks[n + 1]?.i ?? ws.length), but = after.findIndex(w => /^(except|but)$/.test(w));
+        let who = naming(before);
+        const set = (list, value) => { for (const c of list) out.set(c.name, value); if (list.length) last = list; };
+        const except = before.findIndex(w => /^(except|but)$/.test(w));
+        if (nobody || /\b(every(one|body|thing)?|all|both|they|rest|others?)\b/.test(said) && !(who.length && except < 0 && !/\b(rest|others?|every\w*)\b/.test(said))) {
+          const rest = /\b(else|rest|others?)\b/.test(said), spared = except >= 0 ? naming(before.slice(except)) : [];
+          const all = rest ? creatures.filter(c => !out.has(c.name)) : /\bthey\b/.test(said) && !/\b(all|both)\b/.test(said) && (carry.length || last.length) ? (carry.length ? carry : last) : creatures.filter(c => !spared.includes(c));
+          set(all, flip);
+          set(spared, flip === 'failed' ? 'succeeded' : 'failed');
+          if (but >= 0) set(naming(after.slice(but)), flip === 'failed' ? 'succeeded' : 'failed');
+        } else {
+          if (carry.length && (who.length ? /^(and|\d+|-)/.test(said) || clauses[index - 1] && !/[.?!;]\s*$/.test(clauses[index - 1]) : true)) who = [...new Set([...carry, ...who])];
+          if (!who.length && (n === marks.length - 1 || after[0] === 'for')) { who = naming(after); if (who.length) from = marks[n + 1]?.i ?? ws.length; }
+          if (!who.length && /\b(he|she|it|that|that's|also|too)\b/.test(said + ' ' + after.join(' '))) who = last;
+          set(who, flip);
+        }
+        carry = [];
+      }
+      if (!any) { const named = naming(ws); if (named.length) carry = /\?/.test(clause) || !carry.length || /[.?!;]\s*$/.test(clauses[index - 1] || '') ? named : [...carry, ...named]; }
+    });
+    return out;
+  }
+  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;

@@ -259,6 +259,8 @@ The speech library is loaded at run time (`libloading`) from files `fetch_parts`
 
 A player's view carries their own noted abilities as `heard`, without hidden targets. `heard.js` matches the name to the sheet (also by half a name, since a sheet that shares only vitals hasn't told the DM its names) and `concentrationControls.castHeard` fills in and submits the normal cast dialog. The sheet's `cast` edit then takes over the DM's entry instead of adding one, and `drop_note` refuses it from there on. Save targets and healing stay blank in that cast, because the DM's dashboard hears those amounts. `space-key.js` runs on both pages: each names one waiting button, and only that one answers Space.
 
+`ends`, `conditions` and `saves` in `table-talk.js` read the other things said in a turn. A condition is answered by its place among the same statements in the turn, not by its target, because "the goblin" means someone else once a goblin drops. Conditions go through the same edits as the DM's own buttons. Saves are read from the words since the previous area was applied, and `setSave` takes each outcome once, so a pick the DM makes afterwards stays.
+
 An `AreaTemplate` with `centred` is a cube that sits on its aim (Web), where other cubes start at the caster (Thunderwave). The cast dialog sets it for cubes whose range is a distance.
 
 A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.

@@ -237,6 +237,61 @@ async function main() {
   assert.equal(await temp("Lark"), 0);
   assert.ok((await log("heal")).some(entry => entry.temp && entry.amount === 8));
   await dm.locator("#dm-hp-undo").getByText(/temporary HP on/).waitFor();
+  // Conditions go on an enemy's card and a player's sheet, and come off again.
+  const row = async name => (await state()).combat.rows.find(row => row.name === name);
+  const answer = async (text, shotName) => { await card(text).locator("[data-space]").waitFor(); if (shotName) await shot(shotName); await delay(600); await dm.keyboard.press(" "); await card(text).waitFor({state: "detached"}); };
+  say("I knock the Ogre prone.");
+  await answer("Ogre is Prone?", "8-prone");
+  await until("the ogre is prone", async () => (await row("Ogre")).enemy.conditions === "Prone");
+  say("The ogre stands back up.");
+  await answer("Ogre is no longer Prone?");
+  await until("the ogre is up", async () => !(await row("Ogre")).enemy.conditions);
+  say("And Lark is grappled.");
+  await answer("Lark is Grappled?");
+  await until("it is on its way to Lark's sheet", () => dm.evaluate(async () => {
+    const room = await (await fetch(document.body.dataset.partyUrl + "/state", {method: "POST"})).json();
+    return turnReminders.sentTo(room, room.members.find(member => member.name === "Lark").member_id).some(hold => hold.name === "Grappled");
+  }));
+  say("The goblin warrior is stunned.");
+  await card("Who is Stunned?").waitFor();
+  await delay(300);
+  await press("Who is Stunned?", "Goblin Warrior 1");
+  await until("the picked goblin is stunned", async () => (await row("Goblin Warrior 1")).enemy.conditions === "Stunned");
+  await dm.waitForTimeout(500);
+  assert.equal(await dm.locator("#dm-heard .dm-heard-hit").count(), 0);
+
+  // The saves against an area fill in its card. What the DM picks by hand stays.
+  await dm.locator("#dm-group-open").click();
+  const group = dm.locator("#dm-group-form");
+  await group.locator("#dm-group-enemies").click();
+  await dm.evaluate(() => { document.getElementById("dm-group-details").open = true; });
+  await group.locator("[name=label]").fill("Fireball");
+  await group.locator("[name=amount]").fill("10");
+  await group.locator("[name=ability]").selectOption("dexterity");
+  await group.locator("[name=dc]").fill("15");
+  await group.getByRole("button", {name: "Send"}).click();
+  const outcome = name => dm.getByLabel("Outcome for " + name, {exact: true});
+  await outcome("Ogre").waitFor();
+  say("That's 10 fire damage. Goblin 1 fails, goblin 2 saves. The Ogre saves.");
+  await until("the saves are filled in", async () => await outcome("Goblin Warrior 1").inputValue() === "failed" && await outcome("Goblin Warrior 2").inputValue() === "succeeded" && await outcome("Ogre").inputValue() === "succeeded");
+  await outcome("Goblin Warrior 2").selectOption("failed");
+  say("Everyone else fails.");
+  await until("the boss is filled in", async () => await outcome("Goblin Boss").inputValue() === "failed");
+  assert.equal(await outcome("Goblin Warrior 2").inputValue(), "failed", "the DM's own pick stays");
+  assert.equal(await card("10 fire").count(), 0, "the area's damage isn't offered twice");
+  await shot("9-saves");
+
+  // The end of the turn waits until the damage is dealt.
+  const before = (await row("Ogre")).enemy.hp;
+  say("Okay, I'm done.");
+  await card("End Brannoc's turn?").waitFor();
+  assert.equal(await card("End Brannoc's turn?").locator("[data-space]").count(), 0);
+  await delay(600);
+  await dm.keyboard.press(" ");
+  await until("the area is dealt", async () => (await row("Ogre")).enemy.hp === before - 5);
+  const turn = (await state()).combat.current;
+  await answer("End Brannoc's turn?", "10-end");
+  await until("the next turn begins", async () => (await state()).combat.current !== turn);
   await listen.click();
   await listen.getByText("Listen", {exact: true}).waitFor();
   assert.equal(step, "off", "pressing it again stops the recognizer");

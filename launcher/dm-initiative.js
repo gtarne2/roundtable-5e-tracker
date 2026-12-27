@@ -1246,6 +1246,44 @@ function setupDmInitiative(request, refresh) {
       }
       return {id, amount:row.enemy ? taken : raw, undo:room.combat.hp_undo?.id};
     },
+    // Next Turn, or null while it can't be pressed.
+    nextTurn() {
+      const next = panel.querySelector(".dm-turn-controls [data-edit=next]");
+      return room?.combat?.running && !room.combat.rolling ? async () => { await ready(); next.click(); } : null;
+    },
+    // Whether a row has a condition, and whether it can be changed from here. A player clears their own.
+    condition(row, name) {
+      if (row.enemy) {
+        const has = allConditions(row).some(c => c.toLowerCase().startsWith(name.toLowerCase()));
+        return {has, can:true, immune:immunities(row).includes(name.toLowerCase())};
+      }
+      const hold = turnReminders.sentTo(room, row.damage_recipient).find(hold => hold.name === name && (hold.waiting || playerHas(row, name) !== false));
+      const has = Boolean(hold || playerHas(row, name));
+      return {has, can:Boolean(row.damage_recipient) && (!has || Boolean(hold))};
+    },
+    async setCondition(id, name, on) {
+      await ready();
+      const row = room?.combat?.rows.find(r => r.id === id);
+      if (!row || busy) return false;
+      if (!row.enemy) {
+        const hold = turnReminders.sentTo(room, row.damage_recipient).find(hold => hold.name === name);
+        return on ? sendCondition(row, name) : !hold || endCondition(row, hold);
+      }
+      const done = on ? await addCondition(row, name) : await clearConditions(id, allConditions(row).filter(c => c.toLowerCase().startsWith(name.toLowerCase())));
+      if (done) status.textContent = shownName(row) + (on ? " is " : " is no longer ") + name + ".";
+      return done;
+    },
+    // Areas waiting for their saves, with whoever is still open under the name its card shows.
+    areas: () => (room?.combat?.areas || []).filter(area => !area.results).map(area => ({id:area.id, by:area.member_id, amounts:areaParts(area).map(part => part.amount),
+      targets:!area.save ? [] : [...areaLabels(area)].filter(([id]) => !area.settled?.some(done => done.row === id)).map(([id, name]) => ({id, name}))})),
+    // Fills in one save on the area's card. Each thing said counts once, so the DM can still change it.
+    setSave(area, id, outcome) {
+      const choice = areaChoices.get(area + "/" + id);
+      if (!choice || choice.heard === outcome || choice.outcome === "table") return;
+      Object.assign(choice, {heard:outcome, outcome, amount:null});
+      areasKey = null;
+      renderAreas();
+    },
     // The latest change is undone. An earlier one is healed back.
     async takeBack({id, amount, undo, healed, temp}) {
       await ready();
@@ -1258,8 +1296,9 @@ function setupDmInitiative(request, refresh) {
       return row.enemy ? await applyEnemyHp(row, healed ? -amount : amount) != null : sendPlayerHp(row, amount, !healed);
     }
   });
-  // The button Space presses: the first clear thing heard, or a player's damage waiting for Apply.
-  setupSpaceKey([el("dm-heard"), el("dm-areas")], () => el("dm-heard").querySelector(".dm-heard-yes") || el("dm-areas").querySelector(".dm-area .dm-primary:not(:disabled)"));
+  // The button Space presses: the first clear thing heard, a player's damage waiting for Apply, then the end of the turn.
+  setupSpaceKey([el("dm-heard"), el("dm-areas")], () => el("dm-heard").querySelector(".dm-heard-yes:not(.dm-heard-last)")
+    || el("dm-areas").querySelector(".dm-area .dm-primary:not(:disabled)") || el("dm-heard").querySelector(".dm-heard-last"));
   async function sendPlayerHp(row, amount, healing, temp = false) {
     busy = true; controls();
     try {
@@ -2243,6 +2282,16 @@ function setupDmInitiative(request, refresh) {
   }
   const rollNow = new Set();
   document.addEventListener("dm-settings-change", () => { areasKey = null; if (room?.combat) renderAreas(); });
+  // Everyone in an area by row ID. Four wolves read as Wolf 1 to Wolf 4, in initiative order.
+  function areaLabels(area) {
+    const extra = areaExtra.get(area.id), seen = new Map();
+    const named = room.combat.rows.filter(r => area.targets.includes(r.id) || extra?.has(r.id) || area.settled?.some(done => done.row === r.id));
+    return new Map(named.map(row => {
+      const twins = named.filter(other => other.name === row.name).length, n = (seen.get(row.name) || 0) + 1;
+      seen.set(row.name, n);
+      return [row.id, twins > 1 ? row.name + " " + n : row.name];
+    }));
+  }
   function renderAreas() {
     const board = room.combat;
     const pending = (board.areas || []).filter(area => !area.results);
@@ -2270,17 +2319,8 @@ function setupDmInitiative(request, refresh) {
       const inputs = [];
       // R171: a player's own hit on one creature is a sentence and a number, not a table of saves.
       const hit = !area.dm && !area.save && !area.settled?.length && area.targets.length === 1 && areaExtra.get(area.id) === undefined;
-      // Four wolves read as Wolf 1 to Wolf 4, in initiative order.
-      const extra = areaExtra.get(area.id) || new Set();
-      const named = board.rows.filter(r => area.targets.includes(r.id) || extra.has(r.id) || area.settled?.some(done => done.row === r.id));
-      const seen = new Map();
-      const label = new Map(named.map(row => {
-        const twins = named.filter(other => other.name === row.name).length;
-        const n = (seen.get(row.name) || 0) + 1;
-        seen.set(row.name, n);
-        return [row.id, twins > 1 ? row.name + " " + n : row.name];
-      }));
-      for (const row of named) {
+      const extra = areaExtra.get(area.id) || new Set(), label = areaLabels(area);
+      for (const row of board.rows.filter(r => label.has(r.id))) {
         const target = row.id;
         const id = area.id + "/" + target;
         const companion = !row.enemy && !row.damage_recipient;
@@ -2332,6 +2372,7 @@ function setupDmInitiative(request, refresh) {
         const cell = make("td");
         cell.append(outcome);
         const note = defenseNote(row, area) || (companion ? "companion" : "");
+        if (choice.heard && choice.heard === choice.outcome) cell.append(make("span", " heard", "dm-area-note"));
         if (note) cell.append(make("span", " " + note, "dm-area-note"));
         if (area.save && !theirs && resistance(row)?.left && choice.outcome === "failed") {
           const instead = make("button", resistLabel(row), "dm-resist");

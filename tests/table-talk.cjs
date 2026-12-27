@@ -87,4 +87,93 @@ for (const [actor, text, want] of [
   ['Eggwig', 'I use my action to attack Goblin 2. Then I use the door.', ''],
   ['Eggwig', 'Can you use your phone for that. We used it last week.', ''],
 ]) assert.strictEqual(used(actor, text), want, text);
+
+// The end of a turn, unless there is more to come.
+for (const [actor, text, want] of [
+  ['Eggwig', "8 damage. Okay, I'm done.", 1],
+  ['Eggwig', "And that's my turn.", 1],
+  ['Eggwig', "That's it for me.", 1],
+  ['Eggwig', "I'll end my turn there.", 1],
+  ['Eggwig', 'I move back behind the pillar and end my turn.', 1],
+  ['Eggwig', 'Anything else? Nope.', 1],
+  ['Eggwig', 'Is that your turn? Yeah.', 1],
+  ['Eggwig', "You good? Are you done? Yep, that's it.", 1],
+  ['Eggwig', "Alright, Kharax, you're up.", 1],
+  ['Eggwig', "Okay, it's Goblin 2's turn.", 1],
+  ['Eggwig', 'Next up.', 1],
+  ['Goblin 2', "That's his turn.", 1],
+  ['Goblin 2', 'The goblin is done.', 1],
+  ['Goblin 2', "Carax, it's your turn.", 1],
+  ['Eggwig', "I'm done. Wait, I still have my bonus action.", 0],
+  ['Eggwig', "I'm done. Wait, one more thing. I drink a potion. Now I'm done.", 2],
+  ['Eggwig', "I'm not done yet. Are you done?", 0],
+  ['Eggwig', "I'm done with him. That's it, right in the face.", 0],
+  ['Eggwig', "At the end of my turn I save again. On my next turn I'll run.", 0],
+  ['Eggwig', "Eggwig, you're up.", 0],
+  ['Eggwig', "Is it my turn? Yes. After that it's Kharax's turn.", 0],
+  ['Eggwig', 'Are you done with that pizza? Yeah, take it.', 0],
+  ['Eggwig', "Until the end of my turn. He's done for.", 0],
+]) assert.strictEqual(talk.ends(text, { creatures: rows([...foes, ...party]), actor, settled: true }), want, text);
+
+// Conditions that come and go.
+const changed = (actor, text) => talk.conditions(text, { creatures: rows([...foes, ...party]), actor, settled: true })
+  .map(c => (c.on ? '+' : '-') + c.names.join('/') + ' ' + (c.targets.map(t => t.name).join(' / ') || '?')).join(', ');
+for (const [actor, text, want] of [
+  ['Eggwig', 'Goblin 2 is prone.', '+Prone Goblin 2'],
+  ['Eggwig', 'I attack Goblin 2. Hits. 8 damage. And he falls prone.', '+Prone Goblin 2'],
+  ['Eggwig', 'Eggwig knocks the bugbear prone.', '+Prone Bugbear'],
+  ['Eggwig', 'I shove Goblin 3. He gets knocked prone.', '+Prone Goblin 3'],
+  ['Eggwig', 'I trip the bugbear. He fails, so I knock him prone.', '+Prone Bugbear'],
+  ['Eggwig', 'So Goblin 1 and Goblin 3 are restrained.', '+Restrained Goblin 1, +Restrained Goblin 3'],
+  ['Eggwig', 'The goblin is stunned.', '+Stunned Goblin 1 / Goblin 2 / Goblin 3'],
+  ['Goblin 2', 'Goblin 2 bites Carax. Hits. 5 piercing. You are poisoned.', '+Poisoned Kharax'],
+  ['Bugbear', 'Kharax is grappled.', '+Grappled Kharax'],
+  ['Bugbear', 'The bugbear grabs Kharax. You fail, so you are grappled and restrained.', '+Grappled/Restrained Kharax'],
+  ['Eggwig', 'I attack Goblin 2. hits 8 damage and he falls prone.', '+Prone Goblin 2'],
+  ['Eggwig', 'I knocked the Bud Bear prone.', '+Prone Bugbear'],
+  ['Eggwig', 'The Bud Bear is restrained.', '+Restrained Bugbear'],
+  ['Bugbear', "Horax is grappled. I bite Kharax. You're poison.", '+Grappled ?, +Poisoned Kharax'],
+  ['Kharax', 'I stand up and attack the bugbear.', '-Prone Kharax'],
+  ['Kharax', "I'm no longer poisoned.", '-Poisoned Kharax'],
+  ['Kharax', 'I break free of the web.', '-Grappled/Restrained Kharax'],
+  ['Goblin 2', 'He stands up and runs.', '-Prone Goblin 2'],
+  ['Goblin 2', 'Goblin 2 is prone. He gets back up.', '-Prone Goblin 2'],
+  ['Goblin 2', "The bugbear isn't frightened anymore.", '-Frightened Bugbear'],
+  ['Eggwig', 'Is he prone? Can I knock him prone? If he fails he is prone.', ''],
+  ['Eggwig', 'Make a con save or be poisoned. Goblin 2 is immune to poisoned.', ''],
+  ['Eggwig', "He never gets knocked prone. He doesn't fall prone.", ''],
+  ['Eggwig', "I attack Goblin 2. Wait, he's not prone.", '-Prone Goblin 2'],
+  ['Eggwig', 'I attack Goblin 2. Hits. You knock him over.', '+Prone Goblin 2'],
+  ['Goblin 2', 'The goblin attacks Eggwig and knocks you prone.', '+Prone Eggwig'],
+  ['Kharax', "I'm gonna use half my movement to stand up. Then I attack Goblin 1.", '-Prone Kharax'],
+  ['Eggwig', '6 poison damage to Goblin 2. I stand by the door.', ''],
+]) assert.strictEqual(changed(actor, text), want, text);
+
+// Who failed and who saved against an area.
+const caught = ['Goblin 1', 'Goblin 2', 'Goblin 3', 'Bugbear'];
+const saved = (text, names = caught) => { const got = talk.saves(text, { creatures: rows(names), settled: true }); return names.map(name => ({ failed: 'F', succeeded: 'S' })[got.get(name)] || '-').join(''); };
+for (const [text, want] of [
+  ['Goblin 1 fails, Goblin 2 saves.', 'FS--'],
+  ['Goblins 1 and 3 fail, Goblin 2 saves and the bugbear saves.', 'FSFS'],
+  ['Goblin 1 fails. 2 saves. 3 fails.', 'FSF-'],
+  ['Goblin 1 fails, 2 saves, 3 fails.', 'FSF-'],
+  ['Goblins 1 and 3 fail the Bud Bear saves.', 'F-FS'],
+  ['Goblin 1 fails, Goblin 2 says.', 'FS--'],
+  ['1, 2 and 3 fail.', 'FFF-'],
+  ['Goblin 1, Goblin 2 and Goblin 3 all fail. The bugbear makes it.', 'FFFS'],
+  ['Goblin 2 makes the save. Everyone else fails.', 'FSFF'],
+  ['Everyone fails except Goblin 3.', 'FFSF'],
+  ['Everyone but the bugbear fails.', 'FFFS'],
+  ['They all save.', 'SSSS'],
+  ['Nobody saves.', 'FFFF'],
+  ['Goblin 1 got a 3, fails. Goblin 2 rolled a 17, that saves.', 'FS--'],
+  ["The bugbear? 12. That's a fail.", '---F'],
+  ["Goblin 2 doesn't save. Goblin 3 takes half.", '-FS-'],
+  ['That is a fail for Goblin 1 and a success for Goblin 2.', 'FS--'],
+  ['Goblin 1 fails. Wait, no, Goblin 1 saves.', 'S---'],
+  ['The goblins fail, the bugbear saves.', 'FFFS'],
+  ['Everybody make a dex save, DC 15. Half on a save. Does Goblin 1 save?', '----'],
+  ['Goblin 1 needs to make a saving throw. If Goblin 2 fails he takes 20.', '----'],
+]) assert.strictEqual(saved(text), want, text);
+assert.strictEqual(saved('Kharax saves, Eggwig fails.', ['Kharax', 'Eggwig']), 'SF');
 console.log('ok');

@@ -291,6 +291,13 @@ fn phrases() -> String {
             "{spoken} temp HP\n{spoken} temporary hit points\n"
         ));
     }
+    out.push_str("I'm done\nthat's my turn\nend my turn\nstands up\nbreaks free\n");
+    for condition in
+        "prone grappled restrained stunned poisoned frightened charmed blinded paralyzed".split(' ')
+    {
+        out.push_str(&format!("is {condition}\n"));
+    }
+    out.push_str("knocked prone\nfalls prone\nfails\nsaves\neveryone else fails\n");
     out
 }
 

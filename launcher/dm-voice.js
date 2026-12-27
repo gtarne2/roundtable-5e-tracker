@@ -5,7 +5,8 @@
 // the turn order. Nothing is dealt until the DM presses it.
 //
 // `fight` is what the turn order offers: note(edit), deal(row, parts),
-// heal(row, amount, temp), takeBack(dealt), names(row), inRange(row), rules().
+// heal(row, amount, temp), takeBack(dealt), names(row), inRange(row), rules(), nextTurn(),
+// condition(row, name), setCondition(row, name, on), areas(), setSave(area, row, outcome).
 function setupTableVoice(fight) {
   const url = document.body.dataset.partyUrl;
   const el = id => document.getElementById(id);
@@ -39,13 +40,13 @@ function setupTableVoice(fight) {
     // Next Turn pressed and undone goes on with the same turn.
     const back = key && turns.at(-2)?.key === key ? turns.at(-2) : null;
     if (back) { turns.pop(); back.to = Infinity; return; }
-    turns.push({key, row: now?.current, from: at, to: Infinity, choices: [], healed: [], stood: {}, waiting: new Map(), noted: new Map()});
+    turns.push({key, row: now?.current, from: at, to: Infinity, choices: [], healed: [], stood: {}, waiting: new Map(), noted: new Map(), changed: new Set(), ended: 0, areas: new Map(), savesFrom: at});
     turns = turns.slice(-4);
   }
-  function said(turn) {
+  function said(turn, since = turn.from) {
     let text = "", last = null;
     for (const [from, to, word] of view?.words || []) {
-      if (from < turn.from || from >= turn.to) continue;
+      if (from < since || from >= turn.to) continue;
       // A pause ends a phrase, unless it falls inside "sixteen ... damage".
       if (last !== null) text += from - last > 1 && !/[.,?!]$/.test(text) && !/^damage/i.test(word) ? "; " : " ";
       text += word;
@@ -81,6 +82,8 @@ function setupTableVoice(fight) {
         const rows = hit.targets.map(target => room.combat.rows.find(row => row.name === target.name)).filter(Boolean);
         return {parts: hit.parts, rows, each: hit.targets.all || rows.length === 1};
       });
+      // An area's damage is dealt from its own card.
+      for (let i = hits.length - 1; i >= 0; i--) if (fromArea(turn, hits[i].parts)) hits.splice(i, 1);
       const common = {turn, actor, foes, others: friends.filter(row => row !== actor)};
       const answer = (list, choices, kind) => {
         steady(turn, kind, list);
@@ -110,6 +113,59 @@ function setupTableVoice(fight) {
       answer(mends, turn.healed, "heal");
     }
     return out;
+  }
+
+  // ---- Saves, conditions and the end of the turn ----
+  // The saves said since the area before it was applied fill in this one's card.
+  function hearSaves() {
+    const turn = turns.at(-1);
+    if (!turn?.key || !view) return;
+    const open = fight.areas();
+    for (const [id, area] of turn.areas) if (!area.done && !open.some(other => other.id === id)) { area.done = true; turn.savesFrom = view.words?.at(-1)?.[1] ?? turn.savesFrom; }
+    for (const area of open) if (!turn.areas.has(area.id)) {
+      const all = area.amounts.reduce((a, b) => a + b, 0);
+      turn.areas.set(area.id, {amounts: [all, ...area.amounts, ...area.targets.length ? [Math.floor(all / 2)] : []]});
+    }
+    const area = open.find(area => area.targets.length);
+    if (!area) return;
+    const {text, last} = said(turn, turn.savesFrom);
+    const outcomes = tableTalk.saves(text, {creatures: area.targets, settled: last !== null && view.heard - last > 1.1});
+    for (const target of area.targets) if (outcomes.has(target.name)) fight.setSave(area.id, target.id, outcomes.get(target.name));
+  }
+  const fromArea = (turn, parts) => [...turn.areas.values()].some(area => area.amounts.includes(sum(parts)));
+  function changes() {
+    const out = [];
+    if (!board() || !view) return out;
+    for (const turn of turns.slice(-2)) {
+      const actor = rowOf(turn.row), {text, last} = said(turn);
+      if (!actor || !text) continue;
+      // Read against everyone, so an answer still counts after somebody goes down.
+      const rows = room.combat.rows.filter(row => !row.lair && (row.enemy || row.damage_recipient));
+      for (const change of tableTalk.conditions(text, {creatures: rows.map(row => ({name: row.name})), actor: actor.name, settled: last !== null && view.heard - last > 1.1})) {
+        const key = JSON.stringify([change.on, change.names, change.nth]);
+        if (turn.changed.has(key)) continue;
+        const targets = change.targets.map(target => rows.find(row => row.name === target.name)).filter(row => row && standing(row));
+        const open = (change.targets.length || !change.on ? targets : rows.filter(row => row !== actor && standing(row))).map(row => ({row, names: change.names.filter(name => { const now = fight.condition(row, name); return now.has !== change.on && now.can; })})).filter(one => one.names.length);
+        // Already so: it was typed, or the sheet did it. Cleared by hand later, it isn't asked again.
+        if (!open.length) { turn.changed.add(key); continue; }
+        out.push({turn, key, actor, on: change.on, open, sure: targets.length === 1});
+      }
+    }
+    return out;
+  }
+  function ending() {
+    const turn = turns.at(-1), now = board(), press = now && view && fight.nextTurn();
+    if (!press || !turn?.key || turn.key !== now.id + "/" + now.round + "/" + now.current) return null;
+    const actor = rowOf(turn.row), {text, last} = said(turn);
+    if (!actor || !text) return null;
+    const count = tableTalk.ends(text, {creatures: room.combat.rows.filter(row => !row.lair).map(row => ({name: row.name})), actor: actor.name, settled: last !== null && view.heard - last > 1.1});
+    return count > turn.ended ? {turn, actor, count, press} : null;
+  }
+  async function alter({turn, key, on}, {row, names}) {
+    turn.changed.add(key);
+    draw(true);
+    for (const name of names) if (!await fight.setCondition(row.id, name, on)) { turn.changed.delete(key); break; }
+    draw(true);
   }
 
   // The latest words are reread and can come out differently for a moment. A hit that has stood for
@@ -214,9 +270,11 @@ function setupTableVoice(fight) {
     return make("li", {className: "dm-heard-hit dm-heard-heal"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: note})), tools);
   }
   function draw(force) {
-    const hits = guesses(), asks = abilities();
+    hearSaves();
+    const hits = guesses(), asks = abilities(), states = changes(), end = ending();
     const notes = turns.slice(-2).flatMap(turn => [...turn.noted.values()]).filter(note => note.id && performance.now() - note.at < 20000).slice(-2);
-    const shape = JSON.stringify([hits.map(g => [g.turn.key, g.kind, g.order, g.hit.parts, g.hit.temp, g.hit.range, g.hit.near, g.hit.rows.map(row => row.id), g.hit.each, Boolean(g.was)]), asks.map(a => [a.key, a.to]), notes.map(n => [n.id, n.to])]);
+    const shape = JSON.stringify([hits.map(g => [g.turn.key, g.kind, g.order, g.hit.parts, g.hit.temp, g.hit.range, g.hit.near, g.hit.rows.map(row => row.id), g.hit.each, Boolean(g.was)]), asks.map(a => [a.key, a.to]), notes.map(n => [n.id, n.to]),
+      states.map(s => [s.turn.key, s.key, s.open.map(one => [one.row.id, one.names])]), end && [end.turn.key, end.count]]);
     if (!force && shape === drawn) return;
     drawn = shape;
     // A guess that changed under the pointer waits a moment before it can be pressed. One that is
@@ -246,6 +304,24 @@ function setupTableVoice(fight) {
     const target = to => to.length ? " on " + list(to.map(id => rowOf(id)?.name || "?")) : "";
     for (const ask of asks) { about(ask.key + "/" + ask.to); lines.push(make("li", {}, make("span", {}, make("strong", {textContent: "Log “" + ask.name + "”" + target(ask.to) + " for " + ask.by.name + "?"})),
       make("div", {className: "dm-heard-tools"}, yes("Log it", () => log(ask.turn, ask.key, ask.by.id, ask.name, ask.to), ask.key), button("No", press(() => { ask.turn.noted.set(ask.key, {to: ask.to}); draw(true); }), "dm-heard-no")))); }
+    for (const state of states) {
+      about(state.turn.key + state.key);
+      const tools = make("div", {className: "dm-heard-tools"}), one = state.open[0], what = list(one.names);
+      const say = !state.sure ? (state.on ? "Who is " + what + "?" : "Who is no longer " + what + "?") : one.row.name + (state.on ? " is " : " is no longer ") + what + "?";
+      if (state.sure) tools.append(yes(state.on ? "Put it on" : "Take it off", () => alter(state, one), say));
+      else for (const one of state.open) tools.append(button(one.row.name, press(() => alter(state, one))));
+      tools.append(button("No", press(() => { state.turn.changed.add(state.key); draw(true); }), "dm-heard-no"));
+      const immune = state.on && state.sure && one.names.some(name => fight.condition(one.row, name).immune);
+      lines.push(make("li", {className: "dm-heard-hit"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: immune ? "Its stat block says it's immune" : state.actor.name + "'s turn"})), tools));
+    }
+    // Last, so Space deals what is still open before the turn goes on.
+    if (end) {
+      const key = end.turn.key + "/end/" + end.count, done = () => { end.turn.ended = end.count; draw(true); };
+      about(key);
+      const next = yes("Next Turn", () => { done(); end.press(); }, key);
+      next.classList.add("dm-heard-last");
+      lines.push(make("li", {className: "dm-heard-hit"}, make("span", {}, make("strong", {textContent: "End " + end.actor.name + "'s turn?"})), make("div", {className: "dm-heard-tools"}, next, button("No", press(done), "dm-heard-no"))));
+    }
     for (const note of notes) lines.push(make("li", {className: "dm-heard-note"}, make("span", {}, (rowOf(note.by)?.name || "?") + ": " + note.name + target(note.to) + ". Logged."), button("Undo", () => unlog(note))));
     heard.replaceChildren(...lines);
     heard.hidden = !lines.length;
