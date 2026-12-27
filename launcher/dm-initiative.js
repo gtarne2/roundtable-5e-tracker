@@ -1188,6 +1188,8 @@ function setupDmInitiative(request, refresh) {
   // R240: what the listener offers for a press. Damage goes the way the cards' own boxes send it.
   const typedDamage = (row, parts) => parts.map(part => ({...part, taken: row.enemy ? monsterAssist.defense(row.enemy.template?.monster.stats.defenses, part.type || "", {magical:true, petrified:petrified(row)}).apply(part.amount) : part.amount}));
   const auraOf = row => (room?.combat?.templates || []).find(area => area.spell === "Protector aura" && area.member_id === row.damage_recipient);
+  // Another change can still be on its way when Space is pressed. The press waits for it.
+  const ready = async () => { for (let i = 0; busy && i < 60; i++) await new Promise(resolve => setTimeout(resolve, 50)); };
   const voice = window.setupTableVoice?.({
     // Notes only reach the fight log, so they never hold up the DM's own presses.
     async note(edit) {
@@ -1210,6 +1212,7 @@ function setupDmInitiative(request, refresh) {
     },
     // Healing or temporary HP. Gives what `takeBack` needs, or null when nobody got it.
     async heal(id, amount, temp) {
+      await ready();
       const row = room?.combat?.rows.find(r => r.id === id);
       if (!row || busy) return null;
       if (row.damage_recipient) { if (!await sendPlayerHp(row, amount, true, temp)) return null; }
@@ -1226,6 +1229,7 @@ function setupDmInitiative(request, refresh) {
     rules: async () => (await request("rules/db")).entries.filter(entry => entry.kind === "spell" || entry.kind === "feature" && / feature/.test(entry.sub || "") && entry.name.length > 5 && !/^(spellcasting|expertise|defense)$/i.test(entry.name)).map(entry => entry.name),
     // Gives what `takeBack` needs, or null when nothing was dealt.
     async deal(id, parts) {
+      await ready();
       const row = room?.combat?.rows.find(r => r.id === id);
       if (!row || busy) return null;
       const list = typedDamage(row, parts), raw = parts.reduce((sum, part) => sum + part.amount, 0), taken = list.reduce((sum, part) => sum + part.taken, 0);
@@ -1244,6 +1248,7 @@ function setupDmInitiative(request, refresh) {
     },
     // The latest change is undone. An earlier one is healed back.
     async takeBack({id, amount, undo, healed, temp}) {
+      await ready();
       const row = room?.combat?.rows.find(r => r.id === id);
       if (!row || busy) return false;
       if (!amount) return true;

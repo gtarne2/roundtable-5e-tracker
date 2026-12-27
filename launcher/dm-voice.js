@@ -14,7 +14,7 @@ function setupTableVoice(fight) {
   const DM = "@DM", MICROPHONE = "roundtable-microphone";
   const SENTENCE = "I swing at the goblin by the door. Does a seventeen hit? Then that's twelve slashing damage, and I'll step back behind the big oak table.";
   const open = el("dm-voice-open"), dialog = el("dm-voice"), heard = el("dm-heard");
-  let room, helper = {step: "off", people: []}, view = null, microphone = null, turns = [], names = "", rules = [], drawn = "", touched = 0, loud = 0, teaching = null, polling = null, problem = "";
+  let room, helper = {step: "off", people: []}, view = null, microphone = null, turns = [], names = "", rules = [], drawn = "", asked = new Map(), loud = 0, teaching = null, polling = null, problem = "";
 
   async function call(action, body, query = {}) {
     const response = await fetch(url + "/voice/" + action + "?" + new URLSearchParams(query), {method: "POST", cache: "no-store", referrerPolicy: "no-referrer",
@@ -219,11 +219,16 @@ function setupTableVoice(fight) {
     const shape = JSON.stringify([hits.map(g => [g.turn.key, g.kind, g.order, g.hit.parts, g.hit.temp, g.hit.range, g.hit.near, g.hit.rows.map(row => row.id), g.hit.each, Boolean(g.was)]), asks.map(a => [a.key, a.to]), notes.map(n => [n.id, n.to])]);
     if (!force && shape === drawn) return;
     drawn = shape;
-    touched = performance.now();
-    // A guess that changed under the pointer waits a moment before it can be pressed.
-    const press = act => () => { if (performance.now() - touched > 250) act(); };
+    // A guess that changed under the pointer waits a moment before it can be pressed. One that is
+    // only drawn again beside something new doesn't.
+    const now = performance.now(), was = asked;
+    asked = new Map();
+    let since = now;
+    const about = question => { since = was.get(question) ?? now; asked.set(question, since); };
+    const press = act => { const from = since; return () => { if (performance.now() - from > 250) act(); }; };
     const yes = (text, act, asked) => { const node = button(text, press(act), "dm-primary dm-heard-yes"); node.dataset.asked = asked; return node; };
     const lines = hits.map(guess => {
+      about(JSON.stringify([guess.turn.key, guess.kind, guess.order, guess.hit.parts, guess.hit.rows.map(row => row.id), Boolean(guess.was)]));
       if (guess.kind === "heal") return healing(guess, press, yes);
       const {hit, was, actor, foes, others} = guess, sure = hit.each && hit.rows.length > 0;
       const say = sure ? (was ? "Make that " : "") + amounts(hit.parts) + (hit.rows.length > 1 ? " each" : "") + " to " + list(hit.rows.map(row => row.name)) + "?"
@@ -239,8 +244,8 @@ function setupTableVoice(fight) {
       return make("li", {className: "dm-heard-hit"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: actor.name + "'s turn"})), tools);
     });
     const target = to => to.length ? " on " + list(to.map(id => rowOf(id)?.name || "?")) : "";
-    for (const ask of asks) lines.push(make("li", {}, make("span", {}, make("strong", {textContent: "Log “" + ask.name + "”" + target(ask.to) + " for " + ask.by.name + "?"})),
-      make("div", {className: "dm-heard-tools"}, yes("Log it", () => log(ask.turn, ask.key, ask.by.id, ask.name, ask.to), ask.key), button("No", press(() => { ask.turn.noted.set(ask.key, {to: ask.to}); draw(true); }), "dm-heard-no"))));
+    for (const ask of asks) { about(ask.key + "/" + ask.to); lines.push(make("li", {}, make("span", {}, make("strong", {textContent: "Log “" + ask.name + "”" + target(ask.to) + " for " + ask.by.name + "?"})),
+      make("div", {className: "dm-heard-tools"}, yes("Log it", () => log(ask.turn, ask.key, ask.by.id, ask.name, ask.to), ask.key), button("No", press(() => { ask.turn.noted.set(ask.key, {to: ask.to}); draw(true); }), "dm-heard-no")))); }
     for (const note of notes) lines.push(make("li", {className: "dm-heard-note"}, make("span", {}, (rowOf(note.by)?.name || "?") + ": " + note.name + target(note.to) + ". Logged."), button("Undo", () => unlog(note))));
     heard.replaceChildren(...lines);
     heard.hidden = !lines.length;
