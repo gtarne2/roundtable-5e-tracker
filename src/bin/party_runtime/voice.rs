@@ -286,7 +286,10 @@ fn phrases() -> String {
                 out.push_str(&format!("{number} {kind}\n"));
             }
         }
-        out.push_str(&format!("{spoken} to hit\n"));
+        out.push_str(&format!("{spoken} to hit\n{spoken} healing\n"));
+        out.push_str(&format!(
+            "{spoken} temp HP\n{spoken} temporary hit points\n"
+        ));
     }
     out
 }

@@ -184,9 +184,10 @@ const tableTalk = (() => {
   }
 
   // ---- Healing and temporary HP ----
-  const HEALING = /\bheal(s|ed|ing)?\b|\bcures?\b|\b(re)?gain(s|ed)?\b|\bgets? back\b|\brestores?\b|\b(temp|temps|tempt|temporary|temporarily)\b/;
+  // "Temp HP" comes out of the recognizer as "tempo p" or "tempy", which only counts beside a number.
+  const HEALING = /\bheal(s|ed|ing)?\b|\bcures?\b|\b(re)?gain(s|ed)?\b|\bgets? back\b|\brestores?\b|\b(temps?|temporar(y|ily))\b/;
   const MENDS = /\bheal(s|ed|ing)?\b|\bcure wounds?\b|\bhealing words?\b|\blay(ing)? on hands\b|\bgoodberr(y|ies)\b|\bpotions?\b|\bsecond wind\b/;
-  const SHIELDS = /\b(temp|temps|tempt|temporary|temporarily)\b|\bfalse life\b|\bprotector\b|\bcannon\b/;
+  const SHIELDS = /\b(temps?|temporar(y|ily))\b|\bfalse life\b|\bprotector\b|\bcannon\b/;
   // What was healed or given in `text`. creatures: everyone it can reach, as [{ name }]. side: the
   // names on the actor's own side, for "everyone". Gives [{ amount, temp, targets, range }]: no
   // targets when nobody was named, and `range` for "everyone in range", which the map can narrow.
@@ -200,7 +201,7 @@ const tableTalk = (() => {
       if (!ws.length) return;
       const open = index === clauses.length - 1 && !/[.,?!;]\s*$/.test(clause) && !settled;
       const hurts = /\b(damages?|attack\w*|to hit|hits?|miss(es)?)\b/.test(line.replace(/hit points?/g, '').replace(/\bhit (?=p\b)/g, ''));
-      const temp = /\b(temp|temps|tempt|temporary|temporarily)\b/.test(line), verb = MENDS.test(line);
+      const temp = /\b(temps?|temporar(y|ily))\b|(\d|\ba) t[ae]mp\w*/.test(line), verb = MENDS.test(line);
       const regains = /\b(re)?gains?\b|\bgets?\b.*\bback\b|\brestores?\b/.test(line) && /\bhit points?\b|\bhp\b|\bhealth\b|\bback\b/.test(line);
       // Someone's total, a question or a maybe gives nobody anything.
       const talk = /\?/.test(clause) || /\b(left|still|already|would|could|should|can't|cannot|don't|didn't|won't|if|last time|max|maximum|need|needs)\b/.test(line) || (!verb && !temp && /\b(i'm|i am|he's|she's|i have|down|at)\b/.test(line));
@@ -223,15 +224,21 @@ const tableTalk = (() => {
       if (all && !topic && within) topic = 'any';
 
       const owners = creatures.flatMap(c => c.name.toLowerCase().match(/[a-z']+/g));
-      const amounts = ws.filter((w, i) => typeof w === 'number' && w > 0 && !(typeof ws[i - 1] === 'string' && owners.some(n => near(ws[i - 1], n)))
+      // "Gets eight temp" sounds like "gets a temp".
+      const eight = temp && !ws.some(w => typeof w === 'number') ? ws.findIndex((w, i) => w === 'a' && /^(gets?|gives?)$/.test(ws[i - 1])) : -1;
+      if (eight >= 0) ws[eight] = 8;
+      let amounts = ws.filter((w, i) => typeof w === 'number' && w > 0 && !(typeof ws[i - 1] === 'string' && owners.some(n => near(ws[i - 1], n)))
         && !/^(feet|foot|ft|d|st|nd|rd|th|level|charges?|slots?|minutes?|hours?|rounds?|allies|people|creatures)$/.test(ws[i + 1]) && !/^(level|d|dc|ac|roll(ed)?)$/.test(ws[i - 1]));
+      // "8 temp HP" can come out as "8 temp 30".
+      const just = ws.findIndex((w, i) => typeof w === 'number' && /^(t[ae]mp|temporar)/.test(ws[i + 1]));
+      if (just >= 0 && amounts.length > 1) amounts = [ws[just]];
       const bare = ws.every(w => typeof w === 'number' || FILLER.has(w) || /^(hit|points?|hp|health|back|each|heal(ing)?|temp|temporary|you|get|gets|they|he|she|of|to|everyone)$/.test(w));
       const marked = correcting || ws.some(w => MARK.test(w));
       correcting = marked && !amounts.length && ws.every(w => MARK.test(w) || FILLER.has(w));
       if (correcting) return;
       // Another healing without a name isn't for the last one's target.
       if (verb && !who.length && last && fresh && !marked && amounts[0] !== last.amount) target = [];
-      if (amounts.length === 1 && !talk && !hurts && (about || (bare && topic && topic !== 'any' || bare && last && marked && fresh) ) && !(open && bare && !about)) {
+      if (amounts.length === 1 && !talk && !hurts && (about || topic === 'temp' && all && /\bgets?\b/.test(line) || (bare && topic && topic !== 'any' || bare && last && marked && fresh) ) && !(open && bare && !about)) {
         const amount = amounts[0], isTemp = temp || !verb && !regains && topic === 'temp';
         if (last && fresh && (marked || last.amount === amount) && (!who.length || !last.targets.length || same(who, last.targets))) {
           last.amount = amount;
