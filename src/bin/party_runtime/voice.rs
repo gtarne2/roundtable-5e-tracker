@@ -202,11 +202,14 @@ impl Ear {
         // If reading fell behind (a slow computer), carry on from what is recent.
         let start = (self.edge - 1.2).max(now - 14.0).max(seconds(self.offset));
         let from = sample(start).saturating_sub(self.offset);
-        Some((
-            start,
-            now,
-            self.audio[from.min(self.audio.len())..].to_vec(),
-        ))
+        let clip = &self.audio[from.min(self.audio.len())..];
+        // Reading silence takes as long as reading speech, which a slow computer can't spare.
+        let still = (clip.rchunks(RATE / 10))
+            .take_while(|piece| loudness(piece) < 0.0015)
+            .count();
+        let silence = (still * RATE / 10).saturating_sub(sample(0.6));
+        let end = clip.len().saturating_sub(silence).max(RATE.min(clip.len()));
+        Some((start, now, clip[..end].to_vec()))
     }
 
     /// Takes in what was read between `start` and `now`.
@@ -965,6 +968,15 @@ mod tests {
         ear.hear(&vec![0.0; 3 * RATE]);
         assert!(ear.next().is_none());
         assert_eq!(ear.heard_until, 3.0);
+    }
+
+    #[test]
+    fn silence_after_speech_is_left_out_of_a_clip() {
+        let mut ear = Ear::default();
+        ear.hear(&vec![0.1; 2 * RATE]);
+        ear.hear(&vec![0.0; 5 * RATE]);
+        let (start, now, clip) = ear.next().unwrap();
+        assert_eq!((start, now, clip.len()), (0.0, 7.0, sample(2.6)));
     }
 
     #[test]

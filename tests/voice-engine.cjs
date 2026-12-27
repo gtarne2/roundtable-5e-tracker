@@ -65,7 +65,8 @@ async function main() {
     await call("open", JSON.stringify(["Goblin 1", "Goblin 2", "Lark"]));
     state = await settle("starting");
     assert.equal(state.step, "listening", state.error);
-    const loaded = (Date.now() - began) / 1000, audio = Buffer.concat([Buffer.alloc(32000), speech, Buffer.alloc(12 * 32000)]);
+    const loaded = (Date.now() - began) / 1000, audio = Buffer.concat([Buffer.alloc(32000), speech, Buffer.alloc(40 * 32000)]);
+    // The silence is long enough for a computer that needs many seconds for each read. It stops at the hit.
     const spoken = 1 + speech.length / 32000, start = Date.now();
     let view, first;
     const hits = () => talk.read(view.words.map(word => word[2]).join(" "), [{name: "Goblin 1"}, {name: "Goblin 2"}], ["Lark"], {settled: true, actor: "Lark"});
