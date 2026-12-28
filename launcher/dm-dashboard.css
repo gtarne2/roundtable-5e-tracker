@@ -229,6 +229,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-ready li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .dm-ready li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
 p:has(+ #dm-encounter-seats:empty) { display: none; }
+body[data-room-ended] #dm-owlbear { display: none; }
 #dm-network { color: var(--text); font-weight: 600; }
 .dm-ready li > button { flex: none; justify-content: center; min-width: 72px; }
 .dm-owlbear-state[data-linked=true] { color: var(--green); }

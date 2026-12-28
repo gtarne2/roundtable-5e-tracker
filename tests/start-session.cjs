@@ -215,6 +215,9 @@ async function map(data, folder, browser) {
   await open();
   await page.getByText("This browser keeps Owlbear apart").waitFor();
   await page.locator("#dm-owlbear-code").waitFor();
+  // An ended room has no use for a map.
+  await dm.call("end");
+  await page.locator("#dm-owlbear").waitFor({state: "hidden"});
   assert.deepEqual(errors, []);
   await dm.stop();
 }

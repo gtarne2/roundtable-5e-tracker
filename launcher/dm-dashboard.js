@@ -313,6 +313,7 @@ const renderDmParty = (() => {
     signature = next;
     // R250: Start session asks nothing about the network, so what matters about it is said here.
     network.hidden = !state?.network || state.ended;
+    document.body.toggleAttribute("data-room-ended", Boolean(state?.ended));
     network.textContent = state?.network === "none"
       ? "This computer isn't on a network, so players can't join. Connect to Wi-Fi and start the session again."
       : "This computer's network address changed. Players' apps find you by themselves; if one can't, send them Copy invite.";
