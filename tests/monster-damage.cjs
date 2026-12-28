@@ -222,17 +222,17 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   await sheet.locator('#party-offer-rail [data-kind=reversal][data-offer-id="' + first + '"]').getByText(/wants to take back/).waitFor();
   await expect(sheet,[97,0],[[8,10]]);
   await sheet.locator("#session-files").getByRole("button",{name:"Close",exact:true}).click();
-  // R118: the accepted damage is the HP card's own Undo, named by the HP it took (3 HP + 5 temp).
-  const hpUndo = sheet.locator("#key-stats [data-hp-undo]");
+  // R118: the accepted damage is what Undo names, by the HP it took (3 HP + 5 temp).
+  const hpUndo = sheet.locator("#undo-turn");
   await hpUndo.getByText("Undo 8 damage",{exact:true}).waitFor();
   const accepted = await hpUndo.getAttribute("data-undo-id");
   await hpUndo.click();
   // Afterwards it names whatever HP change came before, if any, never the undone one again.
-  await sheet.waitForFunction(id=>document.querySelector("#key-stats [data-hp-undo]").dataset.undoId!==id,accepted);
+  await sheet.waitForFunction(id=>document.querySelector("#undo-turn").dataset.undoId!==id,accepted);
   const undone = await expect(sheet,[100,5],[]);
   assert.deepEqual(undone.receiptIds,[first]);
   assert.equal(undone.damageLogs,0);
-  await sheet.getByRole("button",{name:"Session",exact:true}).click();
+  await sheet.locator(".settings-trigger").click(); await sheet.getByRole("button", {name: "Session", exact: true}).click();
   await openOffers(sheet);
 
   async function openOffers(page) {
@@ -284,7 +284,7 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
   await hpForm.locator("[name=current]").fill("20");
   await hpForm.locator("[name=max]").fill("20");
   await hpForm.locator("button").click();
-  await other.getByRole("button",{name:"Session",exact:true}).click();
+  await other.locator(".settings-trigger").click(); await other.getByRole("button", {name: "Session", exact: true}).click();
   await openOffers(other);
   await act(other,unavailable,"Accept");
   await status(unavailable,"accepted");
@@ -335,7 +335,7 @@ module.exports = async function monsterDamage({launch,pageFor,open,api}) {
     sheet.getByRole("button",{name:"Replace current tracker session"}).click()
   ]);
   if (!await sheet.locator("#session-files").evaluate(el=>el.open)) {
-    await sheet.getByRole("button",{name:"Session",exact:true}).click();
+    await sheet.locator(".settings-trigger").click(); await sheet.getByRole("button", {name: "Session", exact: true}).click();
   }
   await openOffers(sheet);
   await sheet.locator("#party-controls").getByText(/Party detached/).waitFor();

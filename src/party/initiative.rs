@@ -698,8 +698,8 @@ pub enum Edit {
         /// What the player takes, after their own adjustments such as Evasion.
         amount: u32,
     },
-    /// R173: the DM takes back their latest HP change. `id` names it, so a button for one change
-    /// never reverses a later one.
+    /// R173: the DM takes back one of their HP changes, the latest or an older one (R243). `id`
+    /// names it, so a button for one change never reverses another.
     UndoHp {
         id: Uuid,
     },
@@ -815,6 +815,10 @@ pub enum Edit {
         /// Who caused an HP loss, for the fight log: usually the row whose turn it is.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<Uuid>,
+        /// The whole amount behind a new HP, damage above zero and healing below it, so Undo can
+        /// work out later hits again. Absent when the DM set the HP itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dealt: Option<i64>,
     },
     AddMonsters {
         template: Box<Snapshot>,
@@ -2166,17 +2170,24 @@ fn push_change(log: &mut Vec<LogEntry>, round: u32, change: Option<Uuid>, event:
 
 /// How one creature's HP moved, for Undo (R173). None when nothing did. `lost` is what a guest
 /// who keeps their own HP was told.
-fn hp_step(row: Uuid, was: &Enemy, now: &Enemy, lost: u32) -> Option<HpStep> {
+fn hp_step(row: Uuid, was: &Enemy, now: &Enemy, lost: u32, dealt: Option<i64>) -> Option<HpStep> {
     let told =
         (was.guest.is_some() && was.hp.is_none() && now.hp.is_none() && lost > 0).then_some(lost);
-    (was.hp != now.hp || told.is_some()).then(|| HpStep {
+    let step = HpStep {
         row,
         from: was.hp,
         to: now.hp,
         told,
+        dealt,
         max: (was.max_hp != now.max_hp).then_some((was.max_hp, now.max_hp)),
         conditions: (was.guest.is_some() && was.conditions != now.conditions)
             .then(|| (was.conditions.clone(), now.conditions.clone())),
+    };
+    // An amount that doesn't lead to this HP says nothing about it.
+    let fits = step.again(was.hp, now.max_hp) == now.hp;
+    (was.hp != now.hp || told.is_some()).then(|| HpStep {
+        dealt: dealt.filter(|_| fits),
+        ..step
     })
 }
 
@@ -2322,7 +2333,12 @@ impl Fight {
             // R155: guests waiting outside the order.
             view["guests"] = json!(&self.bench);
             view["turn_undo"] = json!(self.undoable_turn().map(|undo| undo.from));
-            view["hp_undo"] = json!(self.hp_changes.last().map(HpChange::view));
+            let changes: Vec<Value> = (self.hp_changes.iter().enumerate())
+                .map(|(at, change)| change.view(&|step| self.without(at, step).1))
+                .collect();
+            view["hp_undo"] = json!(changes.last());
+            // R243: everything the history can still take back, oldest first.
+            view["hp_changes"] = json!(changes);
             // R95: what each saved fight holds, for its summary and difficulty.
             view["save_details"] = json!(
                 self.saves
@@ -2834,7 +2850,7 @@ impl Fight {
             let was = enemy.clone();
             enemy.hurt(amount);
             let lost = was.hp.map_or(amount, |hp| hp.min(amount));
-            return hp_step(id, &was, enemy, lost);
+            return hp_step(id, &was, enemy, lost, Some(amount.into()));
         }
         None
     }
@@ -2884,19 +2900,133 @@ impl Fight {
         self.hp_changes.retain(|change| !change.is_empty());
     }
 
-    /// R173: take back the DM's latest HP change: the creatures' HP, its fight log entries (so
+    /// R243: a creature's HP had `step` of the change at `at` never happened: what each later
+    /// change to it would have gone from and to, and the HP it would have now.
+    #[allow(clippy::type_complexity)]
+    fn without(
+        &self,
+        at: usize,
+        step: &HpStep,
+    ) -> (Vec<(usize, Option<u32>, Option<u32>)>, Option<u32>) {
+        let later = || {
+            (self.hp_changes.iter().enumerate().skip(at + 1)).filter_map(|(i, change)| {
+                Some((i, change.steps.iter().find(|s| s.row == step.row)?))
+            })
+        };
+        let max = match step.max {
+            Some((from, _)) if later().all(|(_, s)| s.max.is_none()) => from,
+            _ => (self.position.rows.iter())
+                .find(|r| r.id == step.row)
+                .and_then(|r| match &r.actor {
+                    Participant::Enemy(enemy) => enemy.max_hp,
+                    _ => None,
+                }),
+        };
+        let mut hp = step.from;
+        let mut moved = vec![];
+        for (i, next) in later() {
+            let from = hp;
+            hp = next.again(from, max);
+            moved.push((i, from, hp));
+        }
+        (moved, hp.map(|hp| hp.min(max.unwrap_or(hp))))
+    }
+
+    /// R243: a change now takes a creature from and to another HP, because an earlier one was
+    /// undone. Its log entries say so: the amount, and whether the creature dropped.
+    fn relog(&mut self, change: Uuid, row: Uuid, from: Option<u32>, to: Option<u32>) {
+        let friend = (self.position.rows.iter())
+            .find(|r| r.id == row)
+            .is_some_and(|r| matches!(&r.actor, Participant::Enemy(e) if e.friend()));
+        self.log.retain(|entry| {
+            entry.change != Some(change)
+                || !matches!(&entry.event, LogEvent::Down { who, .. } if who.id == row)
+        });
+        let (Some(from), Some(to)) = (from, to) else {
+            return;
+        };
+        let Some(at) = self.log.iter().position(|entry| {
+            entry.change == Some(change)
+                && matches!(&entry.event,
+                    LogEvent::Damage { to, .. } | LogEvent::Heal { to, .. } if to.id == row)
+        }) else {
+            return;
+        };
+        let entry = &mut self.log[at];
+        let (LogEvent::Damage {
+            by, to: who, what, ..
+        }
+        | LogEvent::Heal {
+            by, to: who, what, ..
+        }) = entry.event.clone()
+        else {
+            return;
+        };
+        let round = entry.round;
+        let hurt = match &entry.event {
+            LogEvent::Damage { .. } => to <= from,
+            _ => to < from,
+        };
+        let amount = from.abs_diff(to);
+        entry.event = if hurt {
+            LogEvent::Damage {
+                by: by.clone(),
+                to: who.clone(),
+                amount,
+                what,
+            }
+        } else {
+            LogEvent::Heal {
+                by: by.clone(),
+                to: who.clone(),
+                amount,
+                what,
+                temp: false,
+            }
+        };
+        if to == 0 && from > 0 && !friend {
+            let down = LogEntry {
+                round,
+                change: Some(change),
+                event: LogEvent::Down { who, by },
+            };
+            self.log.insert(at + 1, down);
+        }
+    }
+
+    /// R173: take back one of the DM's HP changes: the creatures' HP, its fight log entries (so
     /// the recap and "Felled by" forget it), and the area it settled, which goes back to the
     /// queue unless it was plain damage with nothing to decide. The caller settles the offers.
+    /// R243: it need not be the latest. What happened to a creature since is worked out again as
+    /// if the change had never been made.
     pub(super) fn undo_hp(&mut self, cmd: &FightEdit, id: Uuid) -> Result<HpChange, Rejection> {
         // The change's ID already refuses a stale button, so a player's edit in between is fine.
         if self.id != cmd.encounter_id {
             return Err(Rejection::RevisionConflict);
         }
-        let change = self
-            .hp_changes
-            .pop_if(|change| change.id == id)
+        let at = (self.hp_changes.iter())
+            .position(|change| change.id == id)
             .ok_or(Rejection::RevisionConflict)?;
-        for step in &change.steps {
+        let change = self.hp_changes[at].clone();
+        let after: Vec<_> = (change.steps.iter())
+            .map(|step| self.without(at, step))
+            .collect();
+        for (step, (moved, hp)) in change.steps.iter().zip(after) {
+            let mut newer_max = false;
+            for (i, from, to) in moved {
+                let later = &mut self.hp_changes[i];
+                let changed = later.id;
+                for s in later.steps.iter_mut().filter(|s| s.row == step.row) {
+                    (s.from, s.to) = (from, to);
+                    if let (Some((from, _)), Some((max, _))) = (step.max, &mut s.max)
+                        && !newer_max
+                    {
+                        *max = from;
+                        newer_max = true;
+                    }
+                }
+                self.relog(changed, step.row, from, to);
+            }
             let Some(Participant::Enemy(enemy)) = self
                 .position
                 .rows
@@ -2908,19 +3038,18 @@ impl Fight {
             };
             if let Some((from, to)) = step.max
                 && enemy.max_hp == to
+                && !newer_max
             {
                 enemy.max_hp = from;
             }
-            enemy.hp = match (step.from, enemy.max_hp) {
-                (Some(hp), Some(max)) => Some(hp.min(max)),
-                (hp, _) => hp,
-            };
+            enemy.hp = hp;
             if let Some((from, to)) = &step.conditions
                 && enemy.conditions == *to
             {
                 enemy.conditions = from.clone();
             }
         }
+        self.hp_changes.remove(at);
         self.log.retain(|entry| entry.change != Some(id));
         if let Some((area, rows)) = &change.area
             && let Some(at) = self.areas.iter().position(|a| a.request.id == *area)
@@ -3189,7 +3318,7 @@ impl Fight {
             parts.extend(damage_type.clone());
             match save {
                 Some("succeeded") => parts.push("saved".into()),
-                Some("failed") => parts.push("failed save".into()),
+                Some("failed") if area.save.is_some() => parts.push("failed save".into()),
                 _ => {}
             }
             if parts.is_empty() {
@@ -3262,7 +3391,10 @@ impl Fight {
                         // They keep their own HP; the log still knows.
                         lost = result.amount;
                     }
-                    change.steps.extend(hp_step(result.row, &was, enemy, lost));
+                    let dealt = Some(result.amount.into());
+                    change
+                        .steps
+                        .extend(hp_step(result.row, &was, enemy, lost, dealt));
                 }
                 Participant::Player { member, .. } if result.amount > 0 => {
                     let from = from.clone().filter(|_| cast_by != Some(result.row));
@@ -3445,17 +3577,26 @@ impl Fight {
         let Some(by) = self.typed_damage_source(recipient) else {
             return Credit::default();
         };
+        let could = self
+            .position
+            .rows
+            .iter()
+            .find(|row| row.id == by.id)
+            .and_then(|row| Some((row, row.foe()?.template.as_deref())))
+            .map_or(vec![], |(row, block)| row.actions.possible_types(block));
         // R220: one of a group, and nobody said which, so there is no one row to answer.
         if let Some(stem) = by.group {
             let vowel = stem.starts_with(|c: char| "aeiou".contains(c.to_ascii_lowercase()));
             return Credit {
                 from: Some(format!("{} {stem}", if vowel { "an" } else { "a" })),
+                could,
                 ..Credit::default()
             };
         }
         Credit {
             from: spoken(&self.position.rows, by.id),
             by: Some(by.id).filter(|by| shown_foe(&self.position.rows, *by)),
+            could,
             ..Credit::default()
         }
     }
@@ -3506,6 +3647,7 @@ impl Fight {
                         score: found.score,
                         enemy: next,
                         source: None,
+                        dealt: Some(i64::from(amount) * if healing { -1 } else { 1 }),
                     },
                 }))
             }
@@ -4343,6 +4485,7 @@ impl Fight {
                 score,
                 enemy,
                 source,
+                ..
             } => {
                 if !valid_enemy(enemy) {
                     return Err(Rejection::InvalidInput);
@@ -5277,7 +5420,11 @@ impl Fight {
         }
         if let (Some(row), Some(was), Some(now)) = (touched, was, creature(&self.position.rows)) {
             let mut kept = HpChange::new(change, None);
-            kept.steps.extend(hp_step(row, &was, &now, 0));
+            let dealt = match &cmd.edit {
+                Edit::Enemy { dealt, .. } => *dealt,
+                _ => None,
+            };
+            kept.steps.extend(hp_step(row, &was, &now, 0, dealt));
             self.keep_change(kept);
         }
         self.prune_changes();

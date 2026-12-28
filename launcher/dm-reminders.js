@@ -351,11 +351,11 @@ const turnReminders = (() => {
       }
     }
     // What the enemies' presence does to a player or companion starting their turn, once for
-    // each kind of enemy.
+    // each kind of enemy. One the players can't see isn't beside them yet (R243).
     if (!enemy && edge === "start") {
       const seen = new Set();
       for (const other of board.rows) {
-        if (!other.enemy || other.guest || other.enemy.hp === 0 || other.stance) continue;
+        if (!other.enemy || other.guest || other.enemy.hp === 0 || other.stance || !other.enemy.revealed) continue;
         for (const rule of turnRules(other.enemy.template)) {
           const key = other.enemy.template.monster.name + "/" + rule.name;
           if (rule.on !== "others" || seen.has(key)) continue;

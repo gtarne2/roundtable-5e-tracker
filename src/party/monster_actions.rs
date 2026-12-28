@@ -500,6 +500,30 @@ impl Actions {
         };
         (types, melee)
     }
+    /// The damage types this creature's actions mention, for damage the DM typed without saying
+    /// what it was (R243). A spellcaster's list doesn't say, so it could be any magical type.
+    pub(super) fn possible_types(&self, snapshot: Option<&Snapshot>) -> Vec<String> {
+        const WEAPON: [&str; 3] = ["bludgeoning", "piercing", "slashing"];
+        let mut found = std::collections::BTreeSet::new();
+        for rule in self.rules(snapshot, &self.manual) {
+            let text = rule.text.to_ascii_lowercase();
+            let casts = rule.name.to_ascii_lowercase().contains("spellcasting");
+            let words: Vec<&str> = text.split(|c: char| !c.is_ascii_alphabetic()).collect();
+            found.extend(DAMAGE_TYPES.into_iter().filter(|kind| {
+                casts && !WEAPON.contains(kind)
+                    || words.contains(&"damage") && words.contains(kind)
+            }));
+            if let Some(action) = rule.mechanics {
+                found.extend(DAMAGE_TYPES.into_iter().filter(|kind| {
+                    action
+                        .damage
+                        .iter()
+                        .any(|damage| damage.damage_type.trim().eq_ignore_ascii_case(kind))
+                }));
+            }
+        }
+        found.into_iter().map(String::from).collect()
+    }
     pub(super) fn strike(
         &self,
         action: Uuid,

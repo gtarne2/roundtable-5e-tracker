@@ -558,6 +558,9 @@ impl Room {
                     cmd,
                     &players,
                 )?);
+                if matches!(cmd.edit, Edit::Start) {
+                    self.close_rests(id, &mut change);
+                }
                 self.stale_windows(
                     matches!(cmd.edit, Edit::End | Edit::New | Edit::Import { .. })
                         || (matches!(cmd.edit, Edit::Load { .. }) && !self.fight.running()),
@@ -599,6 +602,18 @@ impl Room {
             _ => return Err(Rejection::Forbidden),
         }
         Ok(change)
+    }
+
+    /// A rest nobody answered is over once a fight starts (R243).
+    fn close_rests(&mut self, dm: Uuid, change: &mut Change) {
+        for offer in self.offers.values_mut().filter(|offer| {
+            offer.sender == dm
+                && offer.status == Status::Pending
+                && matches!(offer.effect, Effect::Rest(_))
+        }) {
+            offer.status = Status::Withdrawn;
+            change.addressed(offer);
+        }
     }
 
     fn stale_windows(
@@ -887,6 +902,7 @@ impl Room {
             offer.by = credit.by;
             offer.melee = credit.melee;
             offer.types = credit.types;
+            offer.could = credit.could;
             // The events were written before these words were known.
             change.deliveries.retain(
                 |(_, event)| !matches!(event, Event::OfferChanged { offer } if offer.offer_id == offer_id),
@@ -954,6 +970,7 @@ impl Room {
             by: None,
             melee: None,
             types: vec![],
+            could: vec![],
         };
         let mut change = Change::new(Receipt::Offer { offer_id, status });
         change.addressed(&offer);

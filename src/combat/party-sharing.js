@@ -59,6 +59,8 @@ function setupPartySharing(panel, request) {
         ...(characterTrackers.exhaustion(state) ? ["Exhaustion " + characterTrackers.exhaustion(state)] : [])],
       concentration: state.focus.active?.name ?? null,
     };
+    // R243: how many of its saves wait for an answer, so the DM's reminder goes when the player answers.
+    if (state.focus.active) vitals.concentration_checks = state.focus.pending.length;
     // R117: Heroic Inspiration, so the DM sees who has it. Left out when the player has none.
     if (characterTrackers.inspired(state)) vitals.inspiration = true;
     vitals.saves = saves(state);

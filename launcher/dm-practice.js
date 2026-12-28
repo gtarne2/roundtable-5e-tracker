@@ -86,7 +86,7 @@
       if (row.actions && !row.actions.action) return {who: row.name, how: "Press Next Turn."};
       const opening = row === board.rows.find(entry => entry.enemy);
       return {who: row.name, how: board.round > 1 ? "Attack a hero, then Next Turn."
-        : (opening ? "You play the monsters. " : "") + "Press the gold Use button, pick a hero to hit, roll, and record it."};
+        : (opening ? "You play the monsters. " : "") + "Press the Use button, pick a hero to hit, roll, and record it."};
     }
     if (party.find(member => member.id === row.id)?.hp === 0) {
       return {who: row.name, how: "Down at 0 HP. Their death save is rolled for them. Press Next Turn."};

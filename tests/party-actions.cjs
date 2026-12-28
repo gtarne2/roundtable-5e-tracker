@@ -10,7 +10,7 @@ module.exports = async function reviewActions({host, hostPage, guest, guestPage,
   const remote = id => "party:" + room + ":" + id;
   const closeSession = page => page.locator("#session-files").getByRole("button", {name:"Close", exact:true}).click();
   const showSession = async page => {
-    await page.getByRole("button", {name:"Session", exact:true}).click();
+    await page.locator(".settings-trigger").click(); await page.getByRole("button", {name: "Session", exact: true}).click();
     if (!await page.locator("#party-controls details").first().evaluate(el => el.open)) await page.locator("#party-controls summary").click();
   };
   const offer = (page, source) => page.locator("#party-controls article").filter({hasText:source});

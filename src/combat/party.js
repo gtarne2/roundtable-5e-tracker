@@ -84,11 +84,11 @@ function initiativeWriter(request) {
     return;
   }
   panel.open = document.body.dataset.partyLobby === "true";
-  // The Party chip opens the same dialog on the party with the file tools folded away; the
-  // Session button opens it with them showing.
+  // The Party chip opens the same dialog on the party with the file tools folded away; Session in
+  // Settings opens it with them showing.
   const tools = document.getElementById("session-tools");
   document.getElementById("party-chip")?.addEventListener("click", () => { panel.open = true; if (tools) tools.open = false; });
-  document.querySelector('.command-tools [data-dialog="session-files"]:not(#party-chip)')?.addEventListener("click", () => { if (tools) tools.open = true; });
+  document.querySelector("[data-session-files]")?.addEventListener("click", () => { if (tools) tools.open = true; });
   const roster = document.createElement("ul");
   roster.className = "party-roster";
   roster.setAttribute("aria-label", "Party members");
@@ -278,17 +278,24 @@ function initiativeWriter(request) {
 
   // Offers on the encounter rail: incoming damage, healing and temporary HP with what accepting
   // would do to this sheet, short notices when an offer this sheet sent is answered, and the
-  // automatic accepts with Undo. Session -> Party keeps the full list and attack grants.
+  // automatic accepts. The Party panel keeps the full list and attack grants.
   const HP_KINDS = ["healing", "temporary_hp", "damage"];
   const ownSave = offer => typeof partyInitiative !== "undefined" && partyInitiative.ownSave?.(offer);
-  const rail = hasSheet ? document.getElementById("party-offer-rail") : null;
-  const answered = new Map();
-  const notices = [];
-  const autoFailed = new Set();
   // R241: what applies itself carries on after a drop, also when only the claim got through.
   const unfinished = offer => offer.status === "pending" || offer.status === "claimed" && previewEncounter.claimed(offer.offer_id);
   const appliesItself = offer => HP_KINDS.includes(offer.effect.kind) && unfinished(offer) && !autoFailed.has(offer.offer_id)
     && Boolean(sheetSettings.get("autoAcceptOffers") || ownSave(offer));
+  // R243: what lands on this sheet with nothing to answer, so no badge or card flashes for it.
+  let applying = null;
+  const landing = offer => offer.offer_id === applying || appliesItself(offer)
+    || offer.status === "pending" && ["buff", "inspiration", "time"].includes(offer.effect.kind);
+  const rail = hasSheet ? document.getElementById("party-offer-rail") : null;
+  const answered = new Map();
+  const noticeLine = hasSheet ? document.getElementById("party-notice") : null, NOTICE_MS = 60000;
+  let latest = null, noticeTimer;
+  // What was undone is no longer news.
+  document.addEventListener("preview-encounter-undo", () => { latest = null; renderNotice(); });
+  const autoFailed = new Set();
   let showEarlier = false;
   let railKey;
   // Offer ID to the history entry that applied it and the HP it moved, so a take-back can use
@@ -360,16 +367,32 @@ function initiativeWriter(request) {
       if (saved !== "durable") throw new Error("Could not take back " + amount + ".");
     }
     const now = encounterTracker.hp(previewEncounter.current());
-    notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : ""),
-      null, partyInitiative.untilMyTurnEnds());
+    notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : ""));
   }
   // R189: what a condition from the DM asks of the player.
   const fromDm = buff => buff.escape_dc ? "Escape DC " + buff.escape_dc + ": use your action for an Athletics or Acrobatics check" : "";
-  function notice(text, undoState = null, expired = null) {
-    // The Undo is bound to the history entry that was latest when the notice appeared (R118).
-    notices.push({id: crypto.randomUUID(), text, expired, undoState, undoId: undoState ? previewEncounter.undoEntry()?.id : null});
-    if (notices.length > 4) notices.shift();
-    railKey = null;
+  // R243: only the latest one shows, on a line that keeps its place, and it goes by itself:
+  // after this player's turn, or a minute later when there is no fight.
+  function notice(text, expired = null) {
+    const turnEnded = partyInitiative.untilMyTurnEnds(), at = Date.now();
+    latest = {text, expired: () => expired?.() || turnEnded() || !partyInitiative.board()?.running && Date.now() - at >= NOTICE_MS};
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(renderNotice, NOTICE_MS);
+    renderNotice();
+  }
+  function renderNotice() {
+    if (!noticeLine) return;
+    if (latest?.expired()) latest = null;
+    const text = latest?.text || "";
+    if (noticeLine.title !== text) {
+      noticeLine.title = text;
+      const said = document.createElement("span"), away = document.createElement("button");
+      said.textContent = text;
+      // Only the 3D scenes show this one: a letter needs a way to put it away.
+      Object.assign(away, {type: "button", textContent: "Put away", className: "scene-only", onclick: () => { latest = null; renderNotice(); }});
+      noticeLine.replaceChildren(said, away);
+    }
+    noticeLine.hidden = !text;
   }
   // R223: the DM's "1 hour" between fights, and what it ended on this sheet.
   let timePassed = "";
@@ -413,7 +436,7 @@ function initiativeWriter(request) {
     return amount <= temporary ? "You already have " + temporary + " temp HP, so it adds nothing" : "Temp HP " + temporary + " → " + amount;
   }
   // R90: the DM calls a rest. Take it opens this sheet's rest dialog; once the player confirms
-  // there, the offer is accepted. Skip declines it. A rest already taken counts as handled.
+  // there, the offer is accepted. No rest declines it.
   let calledRest = null;
   function restButtons(offer, state, add) {
     const kind = offer.effect.amount === "long" ? "long" : "short";
@@ -421,19 +444,15 @@ function initiativeWriter(request) {
       calledRest = {offer, room: state.room_id};
       document.querySelector('#rest-picker [data-rest="' + kind + '"]').click();
     }, true);
-    add("Already rested", () => decide(state.room_id, offer, "handled"));
-    if (offer.status === "pending") add("Skip", () => decide(state.room_id, offer, "decline"));
+    // R243: one No, whether they have rested already or don't want to. The DM's line moves on.
+    add("No rest", () => decide(state.room_id, offer, offer.status === "pending" ? "decline" : "handled"));
   }
   document.addEventListener("sheet-rest-taken", event => {
     const called = calledRest;
     calledRest = null;
     if (!called || called.offer.effect.amount !== event.detail.kind) return;
     perform(() => decide(called.room, called.offer, "handled").then(() => {
-        // Only the latest rest notice stays.
-        for (let i = notices.length - 1; i >= 0; i--) if (notices[i].rest) notices.splice(i, 1);
-        notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.",
-          null, partyInitiative.untilMyTurnEnds());
-        notices.at(-1).rest = true;
+        notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.");
       }));
   });
   function renderRail(state, addressed, members) {
@@ -444,21 +463,20 @@ function initiativeWriter(request) {
       if (before === "pending" && ["accepted", "declined"].includes(offer.status)) {
         const other = members.find(member => member.member_id === offer.recipient);
         notice((other ? partyActions.memberLabel(other) : "They") + " " + offer.status + " " + offer.source + " (" + offer.effect.amount + " "
-          + {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind] + ")",
-          null, offer.status === "accepted" ? partyInitiative.untilMyTurnEnds() : null);
+          + {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind] + ")");
       }
       answered.set(offer.offer_id, offer.status);
     }
     const incoming = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && HP_KINDS.includes(offer.effect.kind) && ["pending", "claimed"].includes(offer.status)
-      && !appliesItself(offer));
+      && !landing(offer));
     const rests = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && offer.effect.kind === "rest" && ["pending", "claimed"].includes(offer.status));
     const reversals = state.ended ? [] : addressed.filter(offer => offer.recipient === state.self_id
       && HP_KINDS.includes(offer.effect.kind) && offer.reversal_requested && !takenBack.includes(offer.offer_id) && !returnsItself(offer, state));
     const current = previewEncounter.current();
-    for (let i = notices.length - 1; i >= 0; i--) if (notices[i].expired?.()) notices.splice(i, 1);
-    const key = JSON.stringify([incoming, rests, reversals.map(offer => offer.offer_id), previewEncounter.undoEntry()?.id, notices.map(n => [n.id, n.undoState === current]), busy, current.progress?.hp, current.focus?.active?.id]);
+    renderNotice();
+    const key = JSON.stringify([incoming, rests, reversals.map(offer => offer.offer_id), previewEncounter.undoEntry()?.id, busy, current.progress?.hp, current.focus?.active?.id]);
     if (key === railKey) return;
     railKey = key;
     const cards = incoming.map(offer => {
@@ -535,29 +553,8 @@ function initiativeWriter(request) {
       card.append(button);
       cards.push(card);
     }
-    const lines = notices.map(item => {
-      const line = document.createElement("p");
-      line.className = "party-offer-notice";
-      line.append(Object.assign(document.createElement("span"), {textContent: item.text}));
-      if (item.undoState && item.undoState === current) {
-        const undo = document.createElement("button");
-        undo.type = "button";
-        undo.className = "quiet-button";
-        undo.textContent = "Undo";
-        undo.onclick = () => { item.undoState = null; item.text += " · Undone on this sheet"; railKey = null; previewEncounter.undo(item.undoId || undefined); };
-        line.append(" ", undo);
-      }
-      const dismiss = document.createElement("button");
-      dismiss.type = "button";
-      dismiss.className = "quiet-button";
-      dismiss.textContent = "×";
-      dismiss.setAttribute("aria-label", "Dismiss");
-      dismiss.onclick = () => { notices.splice(notices.indexOf(item), 1); railKey = null; renderRail(state, addressed, members); };
-      line.append(" ", dismiss);
-      return line;
-    });
-    rail.hidden = !cards.length && !lines.length;
-    rail.replaceChildren(...cards, ...lines);
+    rail.hidden = !cards.length;
+    rail.replaceChildren(...cards);
   }
   document.addEventListener("preview-encounter-change", () => { if (view) renderRail(view, view.offers || [], view.members || []); });
 
@@ -678,22 +675,24 @@ function initiativeWriter(request) {
           .finally(() => { setBusy(false); renderRail(view, view.offers || [], view.members || []); });
       } else if (buff) {
         setBusy(true);
+        applying = buff.offer_id;
         decide(state.room_id, buff, "apply")
           .then(() => {
             if (buff.effect.kind === "buff") {
               const name = buff.sender === state.dm_id && effectControls.conditionName(buff.effect.amount.condition);
-              if (name) notice("You are " + name + "." + (buff.effect.amount.escape_dc ? " " + fromDm(buff.effect.amount) + "." : ""), null, partyInitiative.untilMyTurnEnds());
+              if (name) notice("You are " + name + "." + (buff.effect.amount.escape_dc ? " " + fromDm(buff.effect.amount) + "." : ""));
               return;
             }
             if (!["inspiration", "time"].includes(buff.effect.kind)) return;
             const text = buff.effect.kind === "time" ? timePassed : "The DM gave you " + characterTrackers.inspirationName(previewEncounter.current()) + ".";
-            notice(text, null, partyInitiative.untilMyTurnEnds());
+            notice(text);
             document.getElementById("encounter-status").textContent = text;
           })
           .catch(error => { feedback.textContent = error.message; })
-          .finally(() => { setBusy(false); renderRail(view, view.offers || [], view.members || []); });
+          .finally(() => { applying = null; setBusy(false); renderRail(view, view.offers || [], view.members || []); });
       } else if (automatic) {
         setBusy(true);
+        applying = automatic.offer_id;
         let text = offerLine(automatic, members, state);
         let outcome = preview(automatic);
         const damage = automatic.effect.kind === "damage";
@@ -703,13 +702,12 @@ function initiativeWriter(request) {
         }
         decide(state.room_id, automatic, "apply")
           .then(() => {
-            const turnEnded = partyInitiative.untilMyTurnEnds();
             // Damage that has been taken back is no longer news.
             notice((damage ? "" : "Applied automatically · ") + text + (outcome ? " · " + outcome : ""),
-              previewEncounter.current(), damage ? () => takenBack.includes(automatic.offer_id) || turnEnded() : turnEnded);
+              damage ? () => takenBack.includes(automatic.offer_id) : null);
           })
           .catch(error => { if (!lostTouch(error)) autoFailed.add(automatic.offer_id); feedback.textContent = error.message; })
-          .finally(() => { setBusy(false); renderRail(view, view.offers || [], view.members || []); });
+          .finally(() => { applying = null; setBusy(false); renderRail(view, view.offers || [], view.members || []); });
       } else if (saved) {
         setBusy(true);
         decide(state.room_id, saved, "retry").catch(error => { feedback.textContent = error.message; })
@@ -771,6 +769,7 @@ function initiativeWriter(request) {
   function button(label, action, confirmText, parent = actions) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = label;
+    if (action === "invite") b.dataset.invite = "";
     parent.append(b);
     b.onclick = async () => {
       if (confirmText && !window.confirm(confirmText)) return;
@@ -832,7 +831,7 @@ function initiativeWriter(request) {
         return item;
       }));
       const waiting = (state.offers || []).filter(offer => offer.recipient === state.self_id
-        && (offer.status === "pending" || offer.status === "claimed")).length;
+        && (offer.status === "pending" || offer.status === "claimed") && !(hasSheet && landing(offer))).length;
       connection(state.state === "Left party" ? "left" : state.ended ? "closed" : /^(Connecting|Reconnecting)/.test(state.state) ? "pending" : "online", hasSheet ? waiting : 0);
       await initiative(state).catch(error => { feedback.textContent = error.message; });
       announcements.hidden = !state.announcements?.length;
@@ -855,6 +854,15 @@ function initiativeWriter(request) {
         if (state.open) button("Copy invite","invite");
         // The DM's header keeps one row (playtest 6): the rarer room controls fold into a Room menu.
         const menu = hasSheet ? actions : roomMenu();
+        // R243: what a fight rarely needs leaves the DM's screen until it ends, and waits here.
+        if (!hasSheet) for (const [label, press] of [["Copy invite", '#party-controls .party-actions > [data-invite]'], ["Table screen", "#dm-screen-open"], ["Files", "#dm-files-open"],
+          ["Short rest", "#dm-rest [data-party-rest=short]"], ["Long rest", "#dm-rest [data-party-rest=long]"], ["Owlbear pairing", ""]]) {
+          if (press && !document.querySelector(press)) continue;
+          const mirror = document.createElement("button");
+          mirror.type = "button"; mirror.textContent = label; mirror.className = "dm-fight-only";
+          mirror.onclick = () => press ? document.querySelector(press)?.click() : document.body.toggleAttribute("data-owlbear-shown");
+          menu.append(mirror);
+        }
         button(state.open ? "Replace invite" : "Open invitations","rotate",undefined,menu);
         if (state.open) button("Close invitations","seal",undefined,menu);
         // R152: players who keep paper sheets join from a browser on their phone.

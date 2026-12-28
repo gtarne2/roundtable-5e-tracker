@@ -534,7 +534,7 @@ const partyInitiative = (() => {
   // End-of-fight recap (R86): once the DM ends the encounter, the room's log summed up, with
   // a button to keep it in the Journal.
   // The pop-up (R101) opens by itself once, when a fight this sheet watched ends.
-  let recapKey, sawRunning = false;
+  let sawRunning = false;
   function renderRecap(state) {
     const host = document.getElementById("party-recap");
     if (!host) return;
@@ -549,16 +549,8 @@ const partyInitiative = (() => {
     else if (!board()) sawRunning = false;
     if (!recap) recapPopup.close();
     document.getElementById("party-recap-show").onclick = () => recap && popup(false);
-    const key = JSON.stringify([recap?.text]);
-    if (key === recapKey) return;
-    recapKey = key;
+    // R243: the pop-up has the words and Add to Journal, so the column keeps only its button.
     host.hidden = !recap;
-    document.getElementById("party-recap-body").replaceChildren(...(recap?.lines || []).map(text => {
-      const line = document.createElement("p");
-      line.textContent = text;
-      return line;
-    }));
-    document.getElementById("party-recap-journal").onclick = () => recap && journalControls.draft("Fight recap", recap.text);
   }
   function railError(message) {
     const note = document.getElementById("party-encounter-note");
@@ -935,7 +927,7 @@ const partyInitiative = (() => {
       .map(row => {
         // The sheet's own key for this creature: another player is listed by member, not by turn.
         const member = Array.isArray(row.shared) && partyActions.members().find(m => m.member_id === row.member_id);
-        return {id:row.id, key:member ? partyActions.memberKey(member) : row.key, name:row.name, enemy:isEnemy(row)};
+        return {id:row.id, key:member ? partyActions.memberKey(member) : row.key, name:row.name, enemy:isEnemy(row), gone:isEnemy(row) && Boolean(row.down)};
       }),
     // R171: who a hit can land on, once the fight is running.
     foes: () => (board()?.joined && board().running ? board().rows : [])

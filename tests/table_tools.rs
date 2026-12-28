@@ -1231,6 +1231,103 @@ fn undo(t: &mut Table) {
     );
 }
 
+fn undo_at(t: &mut Table, at: usize) {
+    let id = view(&t.service, t.room, HOST)["hp_changes"][at]["id"].clone();
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"undo_hp","id":id}),
+    );
+}
+
+/// The amounts and drops the fight log holds, in order.
+fn told(t: &Table) -> Vec<String> {
+    let board = view(&t.service, t.room, HOST);
+    (board["log"].as_array().unwrap().iter())
+        .map(|e| match e["kind"].as_str().unwrap() {
+            "down" => "down".into(),
+            kind => format!("{kind} {}", e["amount"]),
+        })
+        .collect()
+}
+
+/// R243: an older change goes back on its own. What came after it counts in full.
+#[test]
+fn the_dm_undoes_an_older_hp_change() {
+    let mut t = table();
+    let wolf = t.wolves[0].clone();
+    let full = wolf_hp(&t, 0);
+    assert!(full > 9, "{full}");
+    let left = full - 9;
+    // 6, then a hit bigger than what is left.
+    hurt(&mut t, &wolf, false, 6);
+    hurt(&mut t, &wolf, false, full as u32 - 3);
+    assert_eq!(wolf_hp(&t, 0), 0);
+    assert_eq!(
+        told(&t),
+        [
+            "damage 6".into(),
+            format!("damage {}", full - 6),
+            "down".to_string()
+        ]
+    );
+    let board = view(&t.service, t.room, HOST);
+    assert_eq!(board["hp_changes"][0]["rows"][0]["then"], 3);
+    assert_eq!(board["log"][0]["change"], board["hp_changes"][0]["id"]);
+    undo_at(&mut t, 0);
+    assert_eq!(wolf_hp(&t, 0), 3, "the whole second hit counts");
+    assert_eq!(told(&t), [format!("damage {}", full - 3)]);
+    undo_at(&mut t, 0);
+    assert_eq!(wolf_hp(&t, 0), full);
+
+    // Without the healing, the later hit is the one that drops it.
+    hurt(&mut t, &wolf, false, full as u32 - 2);
+    hurt(&mut t, &wolf, true, 5);
+    hurt(&mut t, &wolf, false, 4);
+    assert_eq!(wolf_hp(&t, 0), 3);
+    undo_at(&mut t, 1);
+    assert_eq!(wolf_hp(&t, 0), 0);
+    assert_eq!(told(&t).last().unwrap(), "down");
+    // Healing stops at the maximum again.
+    undo_at(&mut t, 1);
+    hurt(&mut t, &wolf, true, 1000);
+    undo_at(&mut t, 0);
+    assert_eq!(wolf_hp(&t, 0), full);
+    undo_at(&mut t, 0);
+    assert_eq!(wolf_hp(&t, 0), full);
+
+    // HP the DM set by hand is what they meant.
+    hurt(&mut t, &wolf, false, 2);
+    let rows = view(&t.service, t.room, HOST)["rows"].clone();
+    let row = (rows.as_array().unwrap().iter())
+        .find(|r| r["id"] == wolf)
+        .unwrap();
+    let mut enemy = json!({"hp": left});
+    for name in [
+        "name",
+        "alias",
+        "revealed",
+        "max_hp",
+        "ac",
+        "conditions",
+        "notes",
+    ] {
+        enemy[name] = row["enemy"][name].clone();
+    }
+    edit(
+        &mut t.service,
+        t.room,
+        HOST,
+        json!({"kind":"enemy","id":wolf,"score":row["score"],"enemy":enemy}),
+    );
+    hurt(&mut t, &wolf, false, 1);
+    undo_at(&mut t, 0);
+    assert_eq!(wolf_hp(&t, 0), left - 1);
+    undo_at(&mut t, 0);
+    assert_eq!(wolf_hp(&t, 0), full - 1);
+}
+
 /// R173: the DM steps back through their own HP changes, and the log forgets each one.
 #[test]
 fn the_dm_undoes_hp_changes_one_at_a_time() {
@@ -1592,6 +1689,8 @@ fn damage_tells_the_player_who_hit_them() {
     let offer = typed(&mut t);
     assert_eq!(offer["from"], "a Grey hound");
     assert_eq!((offer.get("by"), offer.get("types")), (None, None));
+    // R243: but it is told what a hound's stat block can deal, so it offers no other resistance.
+    assert_eq!(offer["could"], json!(["piercing"]));
     let offer = bite(&mut t, &hounds[0]);
     assert_eq!(offer["hit"], "Grey hound 1's Bite hits you");
     assert_eq!(
@@ -1674,4 +1773,22 @@ fn damage_tells_the_player_who_hit_them() {
         json!({"kind":"enemy","id":hounds[0],"score":9,"enemy":enemy}),
     );
     assert_eq!(typed(&mut t)["from"], "the Giggling goblin");
+}
+
+/// R243: a rest nobody answered is no use in a fight, so starting one takes it back.
+#[test]
+fn starting_a_fight_takes_back_an_unanswered_rest() {
+    let mut t = table();
+    edit(&mut t.service, t.room, HOST, json!({"kind":"end"}));
+    let rest = Send {
+        action_id: Uuid::new_v4(),
+        recipient: serde_json::from_value(t.wren_member.clone()).unwrap(),
+        source: "Short rest".into(),
+        effect: Effect::Rest(RestKind::Short),
+    };
+    t.service.execute(HOST, &command(t.room, rest)).unwrap();
+    let last = |t: &Table| wren_offers(t).pop().unwrap()["status"].clone();
+    assert_eq!(last(&t), "pending");
+    edit(&mut t.service, t.room, HOST, json!({"kind":"start"}));
+    assert_eq!(last(&t), "withdrawn");
 }

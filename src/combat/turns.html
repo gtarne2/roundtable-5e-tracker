@@ -1,6 +1,6 @@
 <section id="encounter" aria-labelledby="encounter-heading">
   <div class="initiative-heading"><h2 id="encounter-heading">Encounter</h2><button type="button" class="quiet-button danger-outline" data-dialog="end-encounter-dialog" id="end-encounter" aria-haspopup="dialog">End Encounter</button></div>
-  <div class="initiative-current"><strong id="round-number">Round 1</strong><p id="current-turn"></p><button type="button" class="quiet-button" data-dialog="encounter-settings" id="manage-initiative">Initiative</button></div>
+  <div class="initiative-current"><strong id="round-number">Round 1</strong><p id="current-turn"></p><p id="party-notice" class="party-notice" role="status" hidden></p><button type="button" class="quiet-button" data-dialog="encounter-settings" id="manage-initiative">Initiative</button></div>
   <div id="party-offer-rail" class="party-offer-rail" hidden aria-label="Offers for you" aria-live="polite"></div>
   <div id="party-heard" class="party-offer-rail" hidden aria-label="Heard at the table" aria-live="polite"></div>
   <div id="party-encounter" class="party-encounter" hidden>
@@ -16,12 +16,7 @@
   <div id="party-saves" class="party-calls party-saves" hidden aria-label="Saving throws to make" aria-live="polite"></div>
   <div id="party-calls" class="party-calls" hidden aria-label="Reaction calls from the DM" aria-live="polite"></div>
   <div id="party-templates" class="party-templates" hidden aria-label="Your spell templates and saves sent to the DM"></div>
-  <section id="party-recap" class="party-recap" hidden aria-labelledby="party-recap-title">
-    <h3 id="party-recap-title">Fight recap</h3>
-    <div id="party-recap-body"></div>
-    <button type="button" id="party-recap-show">Show recap</button>
-    <button type="button" id="party-recap-journal">Add to Journal</button>
-  </section>
+  <p id="party-recap" class="party-recap" hidden><button type="button" id="party-recap-show">Show recap</button></p>
   <ol id="combat-turn-order" aria-label="Initiative order"></ol>
 
   <div class="initiative-footer">
@@ -29,7 +24,7 @@
       <button type="button" id="next-turn">Next Turn</button>
       <button type="button" id="start-encounter" hidden>Start Encounter</button>
     </div>
-    <details class="encounter-extras"><summary>More</summary><div class="focus-form"><button type="button" data-dialog="encounter-library">Rosters and archive</button><button type="button" data-dialog="encounter-activity">Activity</button></div></details>
+    <details class="encounter-extras"><summary>More</summary><div class="focus-form"><button type="button" data-dialog="encounter-library">Rosters and archive</button><button type="button" data-dialog="encounter-activity">Activity</button><span class="encounter-adds"><button type="button" data-press="add-effect">Add effect</button> <button type="button" data-press="add-ability">Track an ability</button></span></div></details>
     <span id="encounter-storage"></span>
   </div>
   <p id="last-attack" hidden></p>

@@ -250,7 +250,9 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests, cast
     const strikes = power ? power.strikes.map(id => row.actions.rules.find(r => r.id === id)) : [];
     const show = Boolean(dmSettings.get("quickHit") && power && strikes.length && strikes.every(s => s && printedAverage(s) !== null) && players.length);
     quick.hidden = !show;
-    el("dm-preview-action").classList.toggle("dm-primary", !show);
+    // R243: a single blow is quicker typed into the turn list, so only what needs the form,
+    // several strikes or a save, gets the gold button.
+    el("dm-preview-action").classList.toggle("dm-primary", Boolean(!show && power && (strikes.length > 1 || monsterAssist.parseSave(power.text))));
     if (!show) { quickKey = null; return; }
     const key = JSON.stringify([row.id, power.id, strikes.map(printedAverage), available, busy, players.map(p => [p.id, p.name]), quickTarget.get(row.id)]);
     if (key === quickKey) return;

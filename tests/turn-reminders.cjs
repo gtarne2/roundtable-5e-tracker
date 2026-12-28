@@ -63,9 +63,10 @@ function reading() {
   const [aura] = ask(enemy("b", "5.2.1", "Balor"), "end");
   assert.deepEqual([aura.title, aura.damage], ["Balor: Fire Aura", {dice: "3d8", type: "fire"}]);
   assert.deepEqual(titles(ask(enemy("b", "5.1", "Balor"), "start")), ["Balor: Fire Aura"]);
-  const ghasts = [enemy("a", "5.1", "Ghast"), enemy("c", "5.1", "Ghast")];
+  const ghasts = [enemy("a", "5.1", "Ghast", {revealed: true}), enemy("c", "5.1", "Ghast", {revealed: true})];
+  assert.deepEqual(ask(player, "start", {others: [enemy("a", "5.1", "Ghast")]}), [], "nobody has seen it yet");
   assert.deepEqual(titles(ask(player, "start", {others: ghasts})), ["Wren: Ghast's Stench"]);
-  assert.deepEqual(ask(player, "start", {others: [enemy("a", "5.1", "Ghast", {hp: 0})]}), []);
+  assert.deepEqual(ask(player, "start", {others: [enemy("a", "5.1", "Ghast", {revealed: true, hp: 0})]}), []);
   assert.deepEqual(ask(ghouls[0], "start", {others: ghasts}), [], "monsters near monsters are the DM's business");
   const golem = hp => ask(enemy("g", "5.1", "Clay Golem", {hp, max_hp: 133}), "start");
   assert.deepEqual([golem(61).length, golem(60).length], [0, 1], "Berserk waits for 60 HP");

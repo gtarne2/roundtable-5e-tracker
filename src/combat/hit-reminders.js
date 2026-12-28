@@ -16,7 +16,7 @@ const hitReminders = (() => {
 
   /** What a damage offer from the room says about itself. */
   function fromOffer(offer) {
-    return {types: offer.types, by: offer.by, melee: offer.melee, offer: offer.offer_id,
+    return {types: offer.types, could: offer.could, by: offer.by, melee: offer.melee, offer: offer.offer_id,
       attack: offer.hit ? true : /^DM( damage)?$/.test(offer.source) ? null : false};
   }
 
@@ -177,7 +177,9 @@ const hitReminders = (() => {
       return "halving part of the damage";
     }});
     else if (!hit.undone && took > 0) {
-      const fits = [...defenses].filter(([type, defense]) => !known.length || !defense.sure && known.includes(type));
+      // R243: with no type given, only one the attacker can deal. When nobody can tell, a blow.
+      const possible = hit.could?.length ? hit.could : playerTraits.WEAPON;
+      const fits = [...defenses].filter(([type, defense]) => known.length ? !defense.sure && known.includes(type) : possible.includes(type));
       if (fits.length) {
         const why = [...new Set(fits.map(([, defense]) => defense.why))];
         const only = known.length ? [] : fits.map(([type]) => type);

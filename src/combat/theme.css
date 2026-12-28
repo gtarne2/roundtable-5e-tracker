@@ -314,3 +314,24 @@ input[type=file]::file-selector-button { margin-right: 8px; padding: 3px 10px; f
 :root:has(#combat-scene[open]) { zoom: 1 !important; }
 .reminder-list label { display: block; margin: 10px 0 0; }
 .reminder-list .settings-hint { margin: 2px 0 0 22px; }
+
+body:not(:has(#combat-scene[open])) .scene-only { display: none; }
+/* R243: a condition without a clock, on one line. */
+.effect-line { display: flex; align-items: center; gap: 4px 10px; }
+.effect-line > h3 { flex: none; margin: 0; }
+.effect-line > p { flex: 1; min-width: 0; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.effect-line > button { flex: none; }
+/* Boxes with nothing in them wait in the encounter's More. */
+.party-encounter-active .effects-empty:not(:has(#ended-effects[open]:not([hidden]))),
+.party-encounter-active .playbook-empty { display: none; }
+/* Their dialogs open from in here, so an empty column takes no room rather than going away. */
+.party-encounter-active .sidebar-reference:not(:has(> section:not(.effects-empty, .playbook-empty))) { flex: none; min-height: 0; margin: 0; padding: 0; border: 0; background: none; }
+body:not(.party-encounter-active) .encounter-adds { display: none; }
+/* Cast, and the arrow that asks which slot. */
+.option-execute .cast-more { min-width: 0; padding: 0; }
+.option-execute .cast-more::before { content: ""; display: inline-block; width: 7px; height: 7px; border: solid currentcolor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; translate: 0 -2px; }
+.option-row .option-execute:has(> .cast-more:not([hidden])) { grid-template-columns: minmax(0, 1fr) 24px; column-gap: 3px; }
+.option-row .option-execute > :not([data-cast-spell], .cast-more) { grid-column: 1 / -1; }
+.option-execute .cast-more[hidden] { display: none; }
+:not(.option-row) > .option-execute .cast-more { width: 28px; }
+.settings-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
