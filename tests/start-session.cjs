@@ -9,7 +9,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const {spawn} = require("node:child_process");
+const {execFileSync, spawn} = require("node:child_process");
 const {createInterface} = require("node:readline");
 const {once} = require("node:events");
 const {pathToFileURL} = require("node:url");
@@ -105,7 +105,12 @@ async function map(data, folder, browser) {
   // The projector's browser: a stand-in that writes down how it was started and stays open.
   const log = path.join(folder, "browser.txt"), stand = path.join(folder, "browser.sh");
   fs.writeFileSync(stand, `#!/bin/sh\nprintf '%s\\n' "$@" >> "${log}"\nexec sleep 30\n`, {mode: 0o755});
-  let dm = await session(data, ["127.0.0.1"], {AURORA_MAP_BROWSER: stand});
+  // Copying a link: for real on a Mac, and through a file elsewhere.
+  const clipboard = path.join(folder, "clipboard.txt");
+  const copy = text => process.platform === "darwin" ? execFileSync("pbcopy", {input: text}) : fs.writeFileSync(clipboard, text);
+  const env = {AURORA_MAP_BROWSER: stand, AURORA_CLIPBOARD: clipboard};
+  copy(OWLBEAR + "/room/copied-earlier/Old");
+  let dm = await session(data, ["127.0.0.1"], env);
   const context = await browser.newContext(shots ? {viewport: null} : {viewport: {width: 1440, height: 900}});
   context.setDefaultTimeout(10_000);
   const errors = [];
@@ -197,7 +202,7 @@ async function map(data, folder, browser) {
   await page.close();
   await tab.close();
   await dm.stop();
-  dm = await session(data, ["127.0.0.1"], {AURORA_MAP_BROWSER: stand});
+  dm = await session(data, ["127.0.0.1"], env);
   assert.equal((await dm.call("state")).room_id, room_id);
   assert.equal((await dm.call("state")).combat.map_room, "room-1_A", "players get their Map button at once");
   page = await context.newPage();
@@ -214,10 +219,26 @@ async function map(data, folder, browser) {
   await ready().waitFor({state: "hidden"});
   if (shots) await page.screenshot({path: path.join(shots, "3-loaded.png")});
 
-  // In another Owlbear room, the old link would send players to the wrong map.
-  await tab.frames().find(f => f.url().includes("background-test")).evaluate(() => { window.tag = "2"; });
+  // In another Owlbear room, the old link would send players to the wrong map. Copying the new
+  // room's link is enough, and what was copied before doesn't count.
+  const room = tag => tab.frames().find(f => f.url().includes("background-test")).evaluate(tag => { window.tag = tag; }, tag);
+  const known = async () => (await dm.call("owlbear")).map_room;
+  await room("2");
   await page.locator("#dm-map-link").waitFor();
-  assert.equal((await dm.call("owlbear")).map_room, null);
+  await delay(2500);
+  assert.equal(await known(), null);
+  copy("Meet at " + OWLBEAR + "/room/not-a-link");
+  await delay(1500);
+  assert.equal(await known(), null);
+  copy(OWLBEAR + "/room/room-2/Cellar");
+  await until("the copied link is picked up", async () => await known() === "room-2");
+  await page.locator("#dm-map-link").waitFor({state: "hidden"});
+  // Each room's link is needed only once.
+  await delay(1000);
+  await room("1077345926");
+  await until("the first room's link comes back", async () => await known() === "room-1_A");
+  await room("2");
+  await until("and the second's", async () => await known() === "room-2");
 
   // Unpairing lets go of the open map, which doesn't pair itself again.
   await page.locator(".dm-owlbear-more summary").click();

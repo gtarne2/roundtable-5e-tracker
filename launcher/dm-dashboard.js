@@ -655,7 +655,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     state.dataset.linked = linked ? "true" : link.sessions > 0 ? "lost" : "false";
     state.textContent = linked ? "Linked" : link.sessions > 0 ? "Not open" : "Not linked";
     projector.hidden = !link.map_room;
-    // Owlbear doesn't tell extensions the room's address, so the DM pastes it, once.
+    // Owlbear doesn't tell extensions the room's address. The helper sees the DM copy it, once per
+    // room, and the box is there for a computer that doesn't let it.
     form.hidden = !linked || Boolean(link.map_room);
     explain(link, linked);
     // A pairing is remembered on this PC (R93), so a code is only needed the first time.
@@ -690,6 +691,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   });
   refresh();
   setInterval(refresh, 3000);
+  // Back from Owlbear's tab, where the browser slowed this page down.
+  addEventListener("focus", refresh);
 })();
 
 // R153: the table screen, a page the helper serves for a TV or projector. It opens in its own

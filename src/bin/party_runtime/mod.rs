@@ -1,4 +1,5 @@
 pub mod character_form;
+mod clipboard;
 mod finder;
 #[cfg(not(windows))]
 mod host;
@@ -110,9 +111,12 @@ struct Saved {
     /// R158: the port smart TVs open the table screen on, while the DM has that on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tv_port: Option<u16>,
-    /// R251: the DM's Owlbear room, from the invite link they pasted once.
+    /// R251: the DM's Owlbear room, from its invite link.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     map_link: Option<MapLink>,
+    /// Every Owlbear room whose link is known, so a DM with several gives each only once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    map_links: Vec<MapLink>,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct MapLink {
@@ -175,6 +179,7 @@ struct Local {
     network: Option<&'static str>,
     /// R252: the players' map, in a browser window of its own.
     map_window: map_window::MapWindow,
+    copied: clipboard::Copied,
 }
 
 #[derive(Deserialize)]
@@ -473,7 +478,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                 | "owlbear_markers" | "owlbear_window" | "owlbear_link" => {
                     let link = s.owlbear.as_ref().ok_or("Owlbear link is for DM rooms")?;
                     match action {
-                        "owlbear_disconnect" => h.remember_map(None)?,
+                        "owlbear_disconnect" => h.forget_maps()?,
                         "owlbear_link" => {
                             #[derive(Deserialize)]
                             struct Pasted {
@@ -482,14 +487,23 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                             let pasted: Pasted = serde_json::from_slice(body)?;
                             let id = aurora_combat_tracker::owlbear::room_in_link(&pasted.link)
                                 .ok_or("That isn't an Owlbear room's link. In Owlbear, click Invite Players to copy it.")?;
-                            h.remember_map(Some(id))?;
+                            h.remember_map(id)?;
+                        }
+                        // The dashboard shows its box for the link now, so copying it is enough.
+                        "owlbear" if h.saved.map_link.is_none() && link.heard() => {
+                            if let Some(id) = s.copied.room() {
+                                h.remember_map(&id)?;
+                            }
                         }
                         _ => {}
+                    }
+                    if h.saved.map_link.is_some() || !link.heard() {
+                        s.copied.stop();
                     }
                     let map = h.saved.map_link.as_ref().map(|link| link.id.clone());
                     return Ok(match action {
                         "owlbear_window" => {
-                            let map = map.ok_or("Paste your Owlbear room's invite link first.")?;
+                            let map = map.ok_or("Click Invite Players in Owlbear first, so Roundtable knows the room.")?;
                             s.map_window.open(&map)?
                         }
                         "owlbear_code" => link.new_code(),
@@ -844,7 +858,7 @@ async fn start(
     };
     let vault = Vault::new(&directory, cfg.profile)?;
     let mut network = None;
-    let mut map_link = None;
+    let (mut map_link, mut map_links) = (None, Vec::new());
     // R250: Start session. Last time's room, on whatever network this computer is on now, or a
     // new room when there is none or the DM ended it.
     if mode == "session" {
@@ -874,7 +888,9 @@ async fn start(
         };
         mode = if open { "resume" } else { "dm" }.into();
         bind = Some(address);
-        map_link = last.and_then(|saved| saved.map_link);
+        if let Some(saved) = last {
+            (map_link, map_links) = (saved.map_link, saved.map_links);
+        }
     }
     let resuming = mode == "resume";
     let (mut saved, new) = match mode.as_str() {
@@ -918,6 +934,7 @@ async fn start(
                         phone_code: None,
                         tv_port: None,
                         map_link: None,
+                        map_links: Vec::new(),
                     },
                     true,
                 )
@@ -947,6 +964,7 @@ async fn start(
                     phone_code: None,
                     tv_port: None,
                     map_link,
+                    map_links,
                 },
                 true,
             )
@@ -1073,6 +1091,7 @@ async fn start(
             voice,
             network,
             map_window: map_window::MapWindow::new(directory.join("Players map browser")),
+            copied: clipboard::Copied::default(),
         });
     let server = async move {
         axum::serve(listener, app).await?;

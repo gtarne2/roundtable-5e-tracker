@@ -162,6 +162,13 @@ impl Link {
         json!({"port":self.port,"code":pairing.code(),"map":format!("http://127.0.0.1:{}/obr/map/{}", self.port, self.key),"sessions":pairing.sessions(),
             "last_seen":pairing.last_seen(now),"markers":*self.markers.lock().unwrap()})
     }
+    /// Whether a map is open: the extension asked for something in the last 15 seconds.
+    pub fn heard(&self) -> bool {
+        let pairing = self.pairing.lock().unwrap();
+        pairing
+            .last_seen(Instant::now())
+            .is_some_and(|ago| ago < 15)
+    }
     pub fn new_code(&self) -> Value {
         self.pairing.lock().unwrap().new_code();
         self.status()
