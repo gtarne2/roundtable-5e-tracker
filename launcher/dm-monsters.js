@@ -194,7 +194,8 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
   // "All packs" (the default when there are several) searches every pack at once. `loaded` is
   // the chosen single pack, for export and new templates; each match carries its own pack.
   const ALL = "*";
-  let loaded, packIds = [], entries = [], pendingImport, packMode, editing, busy = false;
+  let loaded, packIds = [], entries = [], pendingImport, packMode, editing, busy = false, adding = false;
+  let running = Promise.resolve(), waiting = false;
   const api = (action, data) => request("monsters/" + action,data);
   // Options keep the monster ID as their value and name their pack in a data attribute, since
   // two packs may reuse an ID.
@@ -208,8 +209,21 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
   for (const button of document.querySelectorAll("[data-close]")) {
     button.onclick = () => button.closest("dialog").close();
   }
-  async function run(feedback, task, control) {
-    if (busy) return;
+  // One task at a time. A form sent, or a file picked, while the packs are still loading waits for
+  // them, since a press that does nothing and says nothing looks like the app is stuck.
+  function run(feedback, task, control, wait = false) {
+    if (!busy) return running = perform(feedback, task, control);
+    if (!wait || waiting) return;
+    waiting = true;
+    if (control) control.disabled = true;
+    return running.then(() => {
+      waiting = false;
+      if (control) control.disabled = false;
+      // Closed while it waited: the DM changed their mind.
+      if (!control || control.closest("dialog").open) return run(feedback, task, control, true);
+    });
+  }
+  async function perform(feedback, task, control) {
     busy = true;
     for (const field of loadControls) field.disabled = true;
     if (control) control.disabled = true;
@@ -226,7 +240,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
   const submit = (form, task) => {
     form.onsubmit = event => {
       event.preventDefault();
-      run(form.querySelector("[role=status]") || status,task,event.submitter);
+      run(form.querySelector("[role=status]") || status,task,event.submitter,true);
     };
   };
 
@@ -250,7 +264,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
     el("monster-export").disabled = !loaded;
     el("monster-new").disabled = !loaded;
     el("monster-edit").disabled = !selected;
-    for (const button of add.querySelectorAll("button")) button.disabled = !selected;
+    for (const button of add.querySelectorAll("button")) button.disabled = !selected || adding;
     renderMonsterStatBlock(preview, selected && {pack:source.pack.info,monster:selected});
     preview.hidden = !selected;
   }
@@ -435,7 +449,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
     el(input).onchange = event => {
       const files = [...event.target.files];
       event.target.value = "";
-      if (files.length) run(status, () => importFiveTools(files));
+      if (files.length) run(status, () => importFiveTools(files), undefined, true);
     };
   }
 
@@ -449,7 +463,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
       if (pack && pack.schema_version == null && Array.isArray(pack.monster))
         throw new Error("This looks like a 5etools bestiary. Use Import 5etools files instead.");
       await reviewImport(pack);
-    });
+    }, undefined, true);
   };
 
   submit(confirm, async () => {
@@ -614,7 +628,20 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
   add.addEventListener("prepare-target", showTarget);
   // The next visit adds to the encounter again, unless Prepared fights opens it for one.
   library.addEventListener("close", () => { add.elements.target.value = ""; add.elements.count.value = 1; showTarget(); });
-  submit(add, async () => {
+  // The monster on screen is all this needs, so it never waits for the packs behind it to load.
+  add.onsubmit = async event => {
+    event.preventDefault();
+    if (adding) return;
+    adding = true;
+    status.textContent = "";
+    // Everything the DM chose is read before the first wait; a pack that loads later can't change it.
+    const added = addSelected();
+    selection();
+    try { await added; }
+    catch (error) { status.textContent = error.message; }
+    finally { adding = false; selection(); }
+  };
+  async function addSelected() {
     const selected = monster();
     if (!selected) return;
     const {source} = entry();
@@ -635,10 +662,10 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
         if (![...target.options].some(o => o.value === name)) target.add(new Option(name, name), target.options.length - 1);
         target.value = name;
         showTarget();
-        status.textContent = "Added " + count.valueAsNumber + " " + selected.name + " to " + name + ".";
+        status.textContent = "Added " + edit.count + " " + selected.name + " to " + name + ".";
       } else library.close();
     } else throw new Error(el("dm-initiative-status").textContent || "Encounter unavailable.");
-  });
+  }
 
   // R99: custom enemies. A name is enough; max HP, AC, initiative and a few attacks are optional.
   // Each one becomes an ordinary monster template, so it gets the same rows, grouping,
@@ -817,7 +844,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
         await reload(CUSTOM_PACK.id, monster.id);
         status.textContent = (target === "__save" ? "Saved " : "Added ") + monster.name + ".";
       }
-    }, event.submitter);
+    }, event.submitter, true);
   };
   function number(input) { return input.value === "" ? null : input.valueAsNumber; }
 }

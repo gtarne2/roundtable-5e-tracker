@@ -645,15 +645,21 @@ async function main() {
         effects: Array.from({length: 4}, (_, index) => ({id: index + 2, name: "Pending effect " + index, target: "owner", kind: "rounds", remaining: 10})),
       },
     };
-    const seedLegacy = (page) => page.addInitScript(({key, legacy}) => {
-      if (location.protocol !== "file:" || localStorage.getItem("review-fixture-seeded")) return;
-      localStorage.setItem("review-fixture-seeded", "yes");
-      localStorage.setItem(`aurora-combat-encounter-v1:${key}`, JSON.stringify(legacy));
-      localStorage.setItem(JSON.stringify(["aurora-session-writing", key, "Journal"]), "Legacy journal text");
-    }, {key: layoutKey, legacy});
+    // Seeded from a blank file first, because every file:// page shares one storage. Never from an
+    // init script: in Chromium, one that touches localStorage can leave the next reload with its
+    // own empty storage, which looked like the divider forgetting its width.
+    const blank = path.join(directory, "blank.html");
+    fs.writeFileSync(blank, "<!doctype html><title>Blank</title>");
+    const openLegacy = async (page) => {
+      await page.goto(pathToFileURL(blank).href);
+      await page.evaluate(({key, legacy}) => {
+        localStorage.setItem(`aurora-combat-encounter-v1:${key}`, JSON.stringify(legacy));
+        localStorage.setItem(JSON.stringify(["aurora-session-writing", key, "Journal"]), "Legacy journal text");
+      }, {key: layoutKey, legacy});
+      await page.goto(layoutUrl);
+    };
     const compact = await newProfile();
-    await seedLegacy(compact);
-    await compact.goto(layoutUrl);
+    await openLegacy(compact);
     await expectText(compact.locator("#round-number"), "Round 3");
     await expectText(compact.locator("#concentration-save-prompt"), "Constitution save DC 10");
     // The pending check also pops up as a reminder with the DC; Later leaves it in the box.
@@ -854,8 +860,7 @@ async function main() {
         try {
           const vp = await context.newPage();
           vp.on("pageerror", (error) => errors.push(error.message));
-          await seedLegacy(vp);
-          await vp.goto(layoutUrl);
+          await openLegacy(vp);
           const measurements = await vp.evaluate(() => Object.fromEntries([
             "#key-stats", "#concentration-save", "#current-turn", "#next-turn", "#undo-turn", "#all-options", "#inspector-divider",
           ].map((selector) => {
