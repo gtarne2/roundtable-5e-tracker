@@ -21,8 +21,8 @@ const shots = process.env.VOICE_SHOTS;
 if (shots) fs.mkdirSync(shots, {recursive: true});
 let service, browser;
 
-async function until(what, test) {
-  for (let i = 0; i < 100; i++) {
+async function until(what, test, seconds = 10) {
+  for (let i = 0; i < seconds * 10; i++) {
     if (await test()) return;
     await delay(100);
   }
@@ -93,7 +93,8 @@ async function main() {
   await dm.locator("#dm-voice-people li").first().getByRole("button", {name: "Teach"}).click();
   await dm.locator("#dm-voice-teach-line").waitFor();
   await shot("2-teach");
-  await until("the voice is known", () => people[0] === "@DM");
+  // The eight seconds are counted in audio, which a busy computer delivers more slowly.
+  await until("the voice is known", () => people[0] === "@DM", 40);
   await dm.locator("#dm-voice-people li").first().getByText("Voice known").waitFor();
   await dm.locator("#dm-voice-toggle").click();
   await listen.getByText("Listening", {exact: true}).waitFor({state: "attached"});
