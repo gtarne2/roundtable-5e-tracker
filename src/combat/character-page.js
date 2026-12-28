@@ -78,7 +78,7 @@ function setupCharacterPage() {
     box.dataset.canEntry = entry.id;
     const head = button(null, () => { open = open === entry.id ? null : entry.id; editing = null; render(); focus(entry.id); }, "can-head");
     head.setAttribute("aria-expanded", String(open === entry.id));
-    head.append(make("strong", entry.name), make("span", lineOf(entry)));
+    head.append(make("strong", entry.name.replace(/^Feature: /, "")), make("span", lineOf(entry)));
     const side = tag(entry, action);
     if (side) head.append(make("em", side, action?.left && !action.empty ? "is-left" : ""));
     box.append(head);

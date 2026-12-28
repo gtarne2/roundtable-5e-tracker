@@ -10,6 +10,7 @@ mod owlbear;
 mod phone;
 pub mod player;
 mod practice;
+mod recording;
 mod rules;
 mod screen;
 mod tv;
@@ -175,6 +176,7 @@ struct Local {
     practice: Option<practice::Practice>,
     tv: Option<tv::Door>,
     voice: Option<voice::Voice>,
+    recorder: Option<recording::Recorder>,
     /// R250: what the DM should know about the network a session started on.
     network: Option<&'static str>,
     /// R252: the players' map, in a browser window of its own.
@@ -1052,6 +1054,7 @@ async fn start(
     let screen_url = format!("http://{}/screen/{screen_key}/", listener.local_addr()?);
     // The recognizer and the voices are the computer's, so every room and practice fight shares them.
     let voice = (role == "dm").then(crate::app_data).transpose()?;
+    let recorder = voice.as_deref().map(recording::Recorder::new);
     let voice = voice.map(|directory| voice::Voice::new(directory.join("voice")));
     let monster_library = (role == "dm").then(|| directory.join("monster-library.sqlite3"));
     let bestiary = Arc::new(std::sync::Mutex::new(Value::Null));
@@ -1070,6 +1073,7 @@ async fn start(
         .merge(monster_library::routes())
         .merge(rules::routes())
         .merge(voice::routes())
+        .merge(recording::routes())
         .merge(screen::routes())
         .with_state(Local {
             cap,
@@ -1089,6 +1093,7 @@ async fn start(
             practice,
             tv,
             voice,
+            recorder,
             network,
             map_window: map_window::MapWindow::new(directory.join("Players map browser")),
             copied: clipboard::Copied::default(),

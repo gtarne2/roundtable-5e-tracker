@@ -68,6 +68,7 @@ jobs:
         run: |
           export AURORA_PARTY="$PWD/target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party"
           VOICE_SHOTS="$PWD/target/macos/shots/voice" NODE_PATH="$PWD/target/browser-tools/node_modules" node tests/voice.cjs
+          RECORD_SHOTS="$PWD/target/macos/shots/recording" NODE_PATH="$PWD/target/browser-tools/node_modules" node tests/recording.cjs
           VOICE_HOME="$RUNNER_TEMP/voice" node tests/voice-engine.cjs
       - name: Click through the app's own windows
         run: |

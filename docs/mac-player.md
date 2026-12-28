@@ -68,6 +68,9 @@ first time, it downloads about 600 MB. Allow the microphone when the browser ask
 the browser has no access, turn it on in **System Settings → Privacy & Security → Microphone**. In
 Safari the microphone gets a small window of its own: leave it open while you play.
 
+**Record the session** (also under **This screen**) saves the whole evening as one MP3 in your
+**Music** folder, under **Roundtable recordings**. Keep the lid open: a sleeping Mac records nothing.
+
 5etools monsters are imported from the dashboard's **Monster library**, and stay there. Owlbear
 Rodeo pairs with the code on the dashboard, the same as on Windows. Use Chrome for Owlbear.
 
