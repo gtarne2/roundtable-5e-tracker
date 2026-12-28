@@ -98,7 +98,7 @@ R261. `src/combat/character-page.js` draws **What I can do** from `sheetReferenc
 
 - **Groups are sources, not topics.** Topics such as "talking" or "noticing" would need every feature of every book sorted by hand. The source is in the character file, homebrew included.
 - **Lines are written, never guessed.** The start of a rule's text said what the feature does for only half of the entries we tried. The player's line wins, then ours in `content/rules/lines.json`, then the author's own `<sheet><description>`. Imports fill that element from the opening of the text and mark it `opening="true"`, which keeps it off this page.
-- **Lines file.** Sections by kind, then name. A name is narrowed when it means different things: `Unarmored Defense [monk]`, `Rage [2024]`, `Rage [barbarian2024]`. A value is the text, or `[text, "combat"]` for what only matters in a fight. A test holds each to 90 characters. Lines are in our own words.
+- **Lines file.** Sections by kind, then name. A name is narrowed when it means different things: `Unarmored Defense [monk]`, `Rage [2024]`, `Rage [barbarian2024]`, or by subclass, `Bonus Proficiencies [College of Lore]`, when other books use the name for something else. A value is the text, or `[text, "combat"]` for what only matters in a fight. Tests hold each to 90 characters and check that every feature, trait, feat, spell and magic item of both free rules sets has one. Lines are in our own words.
 - **Only a fight** is a guess for entries without a line, and a cautious one: damage spells, and text about attacks that mentions no check, rest or language. The player can move any entry.
 - **Coins** have one owner, the boxes on the Inventory page. `purse.js` writes to those and pays with the fewest coins broken.
 

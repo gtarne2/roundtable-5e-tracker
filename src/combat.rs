@@ -621,7 +621,7 @@ impl CombatSheet {
         let classes: Vec<_> = character
             .build_elements
             .iter()
-            .filter(|entry| entry.kind() == Some("Class"))
+            .filter(|entry| matches!(entry.kind(), Some("Class" | "Archetype")))
             .filter_map(|entry| entry.saved_name.clone())
             .collect();
         let edition = self.edition;

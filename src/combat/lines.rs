@@ -42,7 +42,8 @@ impl From<Written> for Line {
 }
 
 /// Section, then name. A name can be narrowed to a class, an edition or both, such as
-/// "Unarmored Defense [monk]" or "Rage [barbarian 2024]".
+/// "Unarmored Defense [monk]" or "Rage [barbarian 2024]". A subclass counts as a class, because
+/// several use one name for different things: "Bonus Proficiencies [College of Lore]".
 type Sections = HashMap<String, HashMap<String, Line>>;
 
 #[derive(Deserialize)]
@@ -75,8 +76,8 @@ fn key(name: &str) -> String {
         .collect()
 }
 
-/// The line for `name` in the first of `sections` that has one. `classes` are the character's own,
-/// for features that several classes share by name.
+/// The line for `name` in the first of `sections` that has one. `classes` are the character's own
+/// classes and subclasses, for features that several share by name.
 pub(super) fn find(
     sections: &[&str],
     name: &str,
@@ -130,6 +131,11 @@ mod tests {
         assert_eq!(text("Level 7: Evasion", &monk), text("Evasion", &monk));
         assert!(text("Evasion", &monk).is_some());
         assert_eq!(text("A made-up feature", &monk), None);
+
+        // Another college's feature of the same name is another feature.
+        let bard = |college: &str| ["Bard".to_owned(), college.to_owned()];
+        assert!(text("Bonus Proficiencies", &bard("College of Lore")).is_some());
+        assert_eq!(text("Bonus Proficiencies", &bard("College of Tests")), None);
     }
 
     #[test]
@@ -142,8 +148,71 @@ mod tests {
             for (name, line) in names {
                 assert!(!line.text.trim().is_empty(), "{name}");
                 assert!(line.text.chars().count() <= 90, "{name}: {}", line.text);
-                assert!(!line.text.ends_with('.'), "{name}: {}", line.text);
+                let stop = line.text.ends_with('.') && !line.text.ends_with(" ft.");
+                assert!(!stop, "{name}: {}", line.text);
             }
         }
+    }
+
+    #[test]
+    fn no_two_names_share_a_key() {
+        let file: File = serde_json::from_str(FREE).unwrap();
+        for (section, names) in file.lines {
+            assert_eq!(names.len(), lines()[&section].len(), "{section}");
+        }
+    }
+
+    /// Everything with rules text of its own in the free rules has a line. Headings, languages and
+    /// score increases say it all in their names.
+    #[test]
+    fn the_free_rules_are_covered() {
+        #[derive(Deserialize)]
+        struct Rules {
+            entries: Vec<Rule>,
+        }
+        #[derive(Deserialize)]
+        struct Rule {
+            kind: String,
+            name: String,
+            src: String,
+            #[serde(default)]
+            sub: String,
+        }
+        let rules: Rules = serde_json::from_str(crate::combat::html::RULES_DB).unwrap();
+        let missing: Vec<_> = rules
+            .entries
+            .iter()
+            .filter(|rule| {
+                let sections: &[&str] = match rule.kind.as_str() {
+                    "feature" => &["feature", "trait"],
+                    "origin" => &["trait", "feat", "background"],
+                    "spell" => &["spell"],
+                    "magic-item" => &["item"],
+                    _ => return false,
+                };
+                // "Barbarian feature · level 3", "Species trait", "Origin feat"
+                let own_text = match rule.kind.as_str() {
+                    "feature" => {
+                        rule.sub.contains(" · level ") && !rule.name.ends_with(" Subclass")
+                    }
+                    "origin" => rule.sub.ends_with(" trait") || rule.sub.ends_with(" feat"),
+                    _ => true,
+                };
+                // Class features also come as "Bard (College of Lore) feature · level 3".
+                let source = rule.sub.split(" feature").next().unwrap();
+                let (class, subclass) = source.split_once(" (").unwrap_or((source, ""));
+                let classes = [class.to_owned(), subclass.trim_end_matches(')').to_owned()];
+                let edition = if rule.src == "srd-5.1" {
+                    "2014"
+                } else {
+                    "2024"
+                };
+                own_text
+                    && !rule.name.starts_with("Ability Score I")
+                    && find(sections, &rule.name, &classes, Some(edition)).is_none()
+            })
+            .map(|rule| format!("{} ({}, {})", rule.name, rule.sub, rule.src))
+            .collect();
+        assert!(missing.is_empty(), "{missing:#?}");
     }
 }
