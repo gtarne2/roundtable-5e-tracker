@@ -130,9 +130,9 @@ internal sealed class PartySession : IDisposable
     private static SafeFileHandle CreateHelperJob()
     {
         const int extendedLimitInformation = 9;
-        const uint killOnJobClose = 0x2000;
+        const uint killOnJobClose = 0x2000, breakawayOk = 0x800; // The projector's browser stays open (R252).
         var job = CreateJobObject(IntPtr.Zero, null);
-        var limits = new JobExtendedLimits { Basic = new JobBasicLimits { LimitFlags = killOnJobClose } };
+        var limits = new JobExtendedLimits { Basic = new JobBasicLimits { LimitFlags = killOnJobClose | breakawayOk } };
         if (!job.IsInvalid && SetInformationJobObject(job, extendedLimitInformation, ref limits, Marshal.SizeOf(limits)))
             return job;
         job.Dispose();
@@ -184,6 +184,29 @@ internal sealed class PartySession : IDisposable
         return new { mode = "practice", profile = "dm", name = "DM", scenes };
     }
 
+    // This computer's IPv4 addresses, the likeliest one for players first: with a way out to the
+    // internet, which virtual networks lack, then Wi-Fi before cable, and loopback last.
+    private static List<KeyValuePair<string, IPAddress>> Addresses()
+    {
+        var found = new List<KeyValuePair<string, IPAddress>>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
+            .OrderBy(n=>n.NetworkInterfaceType==NetworkInterfaceType.Loopback)
+            .ThenByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)))
+            .ThenByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211))
+            foreach (var addr in nic.GetIPProperties().UnicastAddresses.Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork))
+                found.Add(new KeyValuePair<string, IPAddress>(nic.Name, addr.Address));
+        return found;
+    }
+
+    // R250: no questions. The helper brings back the last DM room, or makes one, and stays on the
+    // network that room used when this computer is still on it.
+    internal static object Session(string[] bestiary)
+    {
+        // 169.254 is what a computer gives itself when no network did.
+        var binds = Addresses().Select(a=>a.Value.ToString()).Where(a=>!a.StartsWith("169.254.")).ToArray();
+        return new { mode = "session", profile = "dm", name = "DM", binds, bestiary };
+    }
+
     internal static object Choose(Form parent, string mode, string character, string[] bestiary)
     {
         bool dm = mode == "dm" || mode == "resume-dm";
@@ -199,12 +222,9 @@ internal sealed class PartySession : IDisposable
                 adapter.Items.Add("Saved host adapter");
                 addresses.Add(null);
             }
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
-                .OrderByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)
-                .ThenBy(n=>n.NetworkInterfaceType==NetworkInterfaceType.Loopback))
-                foreach(var addr in nic.GetIPProperties().UnicastAddresses.Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork)) {
-                    adapter.Items.Add(nic.Name+" ("+addr.Address+")"); addresses.Add(addr.Address);
-                }
+            foreach (var address in Addresses()) {
+                adapter.Items.Add(address.Key+" ("+address.Value+")"); addresses.Add(address.Value);
+            }
             if (addresses.Count>0) adapter.SelectedIndex=0;
             string[] labels={"Display name","Host adapter","Invitation"};
             Control[] inputs={name,adapter,invite};
@@ -220,13 +240,13 @@ internal sealed class PartySession : IDisposable
             ok.SetBounds(345,166,106,32); form.Controls.Add(ok);form.AcceptButton=ok;
             if (form.ShowDialog(parent) != DialogResult.OK) return null;
             if (adapter.Enabled && adapter.SelectedIndex < 0) throw new IOException("No IPv4 adapter available.");
-            var address = adapter.Enabled ? addresses[adapter.SelectedIndex] : null;
+            var chosen = adapter.Enabled ? addresses[adapter.SelectedIndex] : null;
             return new {
                 mode = resuming ? "resume" : mode,
                 profile = dm ? "dm" : "sheet:" + Path.GetFullPath(character).ToUpperInvariant(),
                 name = name.Text.Trim(),
                 invite = invite.Text.Trim(),
-                bind = address == null ? null : address.ToString(),
+                bind = chosen == null ? null : chosen.ToString(),
                 bestiary = dm ? bestiary : new string[0]
             };
         }

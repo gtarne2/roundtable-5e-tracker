@@ -207,6 +207,7 @@ const renderDmParty = (() => {
   const rows = document.getElementById("dm-party-list");
   const hint = document.getElementById("dm-join-hint");
   const empty = document.getElementById("dm-empty");
+  const network = document.getElementById("dm-network");
   const ac = document.getElementById("dm-show-ac");
   const dialog = document.getElementById("dm-inspector");
   const content = document.getElementById("dm-inspector-content");
@@ -307,9 +308,14 @@ const renderDmParty = (() => {
     if (inspector) renderInspector(members.find(member => member.member_id === inspector));
     // R155: players who aren't using the app, in the order or waiting for the next fight.
     const guests = state?.ended ? [] : [...(state?.combat?.rows || []).filter(row => row.guest), ...(state?.combat?.guests || [])];
-    const next = JSON.stringify([state?.ended, Boolean(state), ac.checked, members, guests]);
+    const next = JSON.stringify([state?.ended, Boolean(state), state?.network, ac.checked, members, guests]);
     if (next === signature) return;
     signature = next;
+    // R250: Start session asks nothing about the network, so what matters about it is said here.
+    network.hidden = !state?.network || state.ended;
+    network.textContent = state?.network === "none"
+      ? "This computer isn't on a network, so players can't join. Connect to Wi-Fi and start the session again."
+      : "This computer's network address changed. Players' apps find you by themselves; if one can't, send them Copy invite.";
     const focused = document.activeElement.dataset.inspectMember;
     rows.hidden = !members.length && !guests.length;
     empty.hidden = !rows.hidden;
@@ -537,7 +543,10 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   const state = document.getElementById("dm-owlbear-state");
   const port = document.getElementById("dm-owlbear-port");
   const unpair = document.getElementById("dm-owlbear-disconnect");
-  const help = panel.querySelector(".dm-owlbear-help");
+  const help = panel.querySelector(".dm-owlbear-hand .dm-owlbear-help");
+  const map = document.getElementById("dm-map");
+  const note = document.getElementById("dm-owlbear-note");
+  const extension = document.getElementById("dm-owlbear-extension");
   const helpMarkup = help.innerHTML;
   async function call(action, body) {
     const response = await fetch(url + "/" + action, {method:"POST", cache:"no-store", referrerPolicy:"no-referrer",
@@ -556,15 +565,63 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     try { await call("owlbear_markers", want); } catch {}
   }
   document.addEventListener("dm-settings-change", () => { if (!stopped) call("owlbear_markers", markers()).catch(() => {}); });
+  // R251: the map button is a page the helper serves, because only such a page may talk to both
+  // Owlbear and the helper. It opens the map, links it, and says here how that goes.
+  const extensionAddress = "https://gtarne2.github.io/roundtable-5e-tracker/manifest.json";
+  let opening = "", known = null;
+  function paint() {
+    const style = getComputedStyle(document.documentElement);
+    const look = new URLSearchParams({fg: style.getPropertyValue("--text").trim(), gold: style.getPropertyValue("--gold").trim()});
+    const address = known + "#" + look;
+    if (known && map.getAttribute("src") !== address) map.src = address;
+  }
+  new MutationObserver(paint).observe(document.documentElement, {attributes: true, attributeFilter: ["data-palette"]});
+  function say(text, offerExtension) {
+    note.hidden = !text;
+    if (note.firstElementChild.textContent !== text) note.firstElementChild.textContent = text;
+    extension.hidden = !offerExtension;
+  }
+  function explain(link, linked) {
+    if (linked) { opening = ""; return say(""); }
+    if (opening === "blocked") return say("The browser blocked the map. Allow pop-ups for this page, then press Open map again.");
+    if (opening === "apart") return say("This browser keeps Owlbear apart from Roundtable, so the map can't link itself. Use Link by hand.");
+    if (opening === "missing") return say("Is the room open? The first time, also add Roundtable to it: in Owlbear's Extensions, choose Add Extension and paste its address.", true);
+    if (opening === "opening") return say(link.map_room ? "Opening your map…" : "Pick your room in Owlbear. It links by itself, and next time it opens straight away.");
+    say("");
+  }
+  window.addEventListener("message", event => {
+    if (event.source !== map.contentWindow || event.data?.type !== "roundtable-map") return;
+    opening = event.data.state;
+    if (opening === "apart") panel.querySelector(".dm-owlbear-more").open = true;
+    refresh();
+  });
+  extension.onclick = async () => {
+    try { await navigator.clipboard.writeText(extensionAddress); extension.textContent = "Copied"; }
+    catch { extension.textContent = extensionAddress; }
+  };
+  // R252: the players' view for a projector, in a browser window that never signs in as the DM.
+  const projector = document.getElementById("dm-map-window");
+  projector.onclick = async () => {
+    projector.disabled = true;
+    try {
+      const {open} = await call("owlbear_window");
+      state.textContent = open === "already" ? "The projector window is already open" : "Projector window opened";
+    } catch (error) { say(error.message); }
+    setTimeout(() => { projector.disabled = false; }, 3000);
+  };
   function show(link) {
     panel.hidden = false;
+    known = link.map;
+    paint();
     code.textContent = link.code;
     const linked = link.sessions > 0 && link.last_seen != null && link.last_seen < 15;
     // Paired but silent is worth showing in the middle of a fight, so it isn't put away (R243).
     state.dataset.linked = linked ? "true" : link.sessions > 0 ? "lost" : "false";
-    state.textContent = linked ? "Linked" : link.sessions > 0 ? "Paired, bridge window closed" : "Not linked";
+    state.textContent = linked ? "Linked" : link.sessions > 0 ? "Not open" : "Not linked";
+    projector.hidden = !link.map_room;
+    explain(link, linked);
     // A pairing is remembered on this PC (R93), so a code is only needed the first time.
-    if (link.sessions > 0) help.textContent = "Owlbear stays paired on this PC. If it isn't linked, open the Roundtable extension in Owlbear and click Open bridge window. The code is only for pairing another browser.";
+    if (link.sessions > 0) help.textContent = "Owlbear stays paired on this computer. If Open map can't link it, open the Roundtable extension in Owlbear and click Open bridge window. The code is only for pairing another browser.";
     else if (help.innerHTML !== helpMarkup) help.innerHTML = helpMarkup;
     unpair.hidden = link.sessions === 0;
     port.hidden = link.port === 47831;
@@ -584,7 +641,13 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     }
   }
   document.getElementById("dm-owlbear-new").addEventListener("click", async () => show(await call("owlbear_code")));
-  unpair.addEventListener("click", async () => show(await call("owlbear_disconnect")));
+  unpair.addEventListener("click", async () => {
+    const link = await call("owlbear_disconnect");
+    // A fresh page lets go of the open map, which would otherwise pair again at once.
+    if (known) map.src = "about:blank";
+    opening = "";
+    show(link);
+  });
   refresh();
   setInterval(refresh, 3000);
 })();

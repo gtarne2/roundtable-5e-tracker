@@ -56,6 +56,10 @@ jobs:
           npm install --prefix target/browser-tools --no-save --no-package-lock playwright@1.62.1
           NODE_PATH="$PWD/target/browser-tools/node_modules" node tests/mac-dm-host.cjs \
             "target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party" target/macos/shots
+      - name: Start a session, and open and link the map
+        run: |
+          AURORA_PARTY="$PWD/target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party" \
+            SESSION_SHOTS="$PWD/target/macos/shots/session" NODE_PATH="$PWD/target/browser-tools/node_modules" node tests/start-session.cjs
       - name: Play the practice fight in Chrome
         run: |
           AURORA_PARTY="$PWD/target/macos/package/Roundtable 5e Tracker.app/Contents/MacOS/aurora-party" \

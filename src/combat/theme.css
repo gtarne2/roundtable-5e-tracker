@@ -132,7 +132,7 @@ h2 { font-size: 19px; }
 .dm-member {
   background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0;
 }
-.dm-owlbear { background: none; border: 0; border-radius: 0; padding: 12px 0 0; border-top: 1px solid var(--line); }
+.dm-owlbear { background: none; border: 0; border-radius: 0; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
 .dm-waiting { background: none; border: 0; border-block: 1px solid var(--line); border-radius: 0; padding-inline: 0; }
 .dm-rule-detail, .dm-rule-text { background: var(--panel); }
 

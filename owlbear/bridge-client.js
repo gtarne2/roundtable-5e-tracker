@@ -32,7 +32,7 @@ export function bridgeUrl(port = savedPort()) {
 }
 
 export class BridgeClient {
-  constructor({ onChange = () => {}, timeoutMs = 10000 } = {}) {
+  constructor({ onChange = () => {}, onTick = () => {}, timeoutMs = 10000 } = {}) {
     this.window = null;
     this.origin = null;
     // Every bridge window that answered. If the DM opens a second one and closes either,
@@ -41,6 +41,7 @@ export class BridgeClient {
     this.token = read(TOKEN_KEY);
     this.pending = new Map();
     this.onChange = onChange;
+    this.onTick = onTick;
     this.timeoutMs = timeoutMs;
     this.lastError = null;
     this.listener = (event) => this.receive(event);
@@ -73,10 +74,19 @@ export class BridgeClient {
       this.windows = this.windows.filter((entry) => entry.win !== event.source && !entry.win.closed);
       this.windows.push({ win: event.source, origin: event.origin });
       // Keep using a window that still works; a second one waits as a spare.
-      if (this.window && !this.window.closed) return;
-      this.window = event.source;
-      this.origin = event.origin;
-      this.onChange("connected");
+      if (!this.window || this.window.closed) {
+        this.window = event.source;
+        this.origin = event.origin;
+        this.onChange("connected");
+      }
+      // R251: the DM dashboard opened this map and sends the pairing code itself.
+      if (typeof msg.code === "string" && !this.token && !this.pairing) {
+        this.pairing = this.pair(msg.code).catch(() => {}).finally(() => { this.pairing = null; });
+      }
+      return;
+    }
+    if (msg.type === "aurora-obr-tick" && event.source === this.window) {
+      this.onTick();
       return;
     }
     if (msg.type === "aurora-obr-response" && event.source === this.window) {
@@ -106,11 +116,20 @@ export class BridgeClient {
           resolve(msg.data);
           return;
         }
-        if (msg.status === 401 && action !== "pair") this.forget();
+        if (msg.status === 401 && action !== "pair") {
+          this.forget();
+          // The dashboard's page answers this with a new code. The bridge window has none.
+          this.window?.postMessage({ type: "aurora-obr-claim", v: 1 }, this.origin);
+        }
         reject(Object.assign(new Error(msg.error || "Request refused."), { status: msg.status }));
       });
       this.window.postMessage({ type: "aurora-obr-request", id, action, payload: { ...payload, token: this.token || "" } }, this.origin);
     });
+  }
+
+  /** Tells the dashboard that opened this map where we are, without waiting for its hello. */
+  seek() {
+    try { window.top.opener?.postMessage({ type: "aurora-obr-claim", v: 1 }, "*"); } catch {}
   }
 
   async pair(code) {

@@ -199,7 +199,7 @@ enum Role {
 /// holds three buttons and there are three answers besides Cancel.
 #[cfg(not(windows))]
 fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
-    const DM: &str = "Host as DM";
+    const DM: &str = "Start session as DM";
     const PLAYER: &str = "Open my character";
     const PRACTICE: &str = "Try a practice fight";
     let file = directory.join(LAST_ROLE);
@@ -385,6 +385,7 @@ async fn join(mode: &str, profile: String, name: String, invite: String) -> Resu
         name,
         invite,
         bind: None,
+        binds: Vec::new(),
         bestiary: Vec::new(),
         scenes: None,
         directory: None,

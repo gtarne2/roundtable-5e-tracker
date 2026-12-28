@@ -1,7 +1,9 @@
 pub mod character_form;
+mod finder;
 #[cfg(not(windows))]
 mod host;
 mod lan;
+mod map_window;
 mod monster_library;
 mod owlbear;
 mod phone;
@@ -99,6 +101,9 @@ struct Saved {
     /// R158: the port smart TVs open the table screen on, while the DM has that on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tv_port: Option<u16>,
+    /// R251: the Owlbear room the DM's map was last in, so Open map can go straight there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    map_room: Option<String>,
 }
 #[derive(Deserialize)]
 struct Launch {
@@ -108,6 +113,9 @@ struct Launch {
     #[serde(default)]
     invite: String,
     bind: Option<Ipv4Addr>,
+    /// R250: this computer's addresses, the likeliest first, for a session that asks nothing.
+    #[serde(default)]
+    binds: Vec<Ipv4Addr>,
     /// 5etools bestiary files and folders a DM room loads into its library on start.
     #[serde(default)]
     bestiary: Vec<String>,
@@ -145,6 +153,10 @@ struct Local {
     practice: Option<practice::Practice>,
     tv: Option<tv::Door>,
     voice: Option<voice::Voice>,
+    /// R250: what the DM should know about the network a session started on.
+    network: Option<&'static str>,
+    /// R252: the players' map, in a browser window of its own.
+    map_window: map_window::MapWindow,
 }
 
 #[derive(Deserialize)]
@@ -434,14 +446,23 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     };
                     return Ok(
                         json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
+                            "network":s.network,
                             "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection()),
                             "owlbear_boxed":s.owlbear.as_ref().map(|link| link.boxed())}),
                     );
                 }
                 "owlbear" | "owlbear_code" | "owlbear_disconnect" | "owlbear_select"
-                | "owlbear_markers" => {
+                | "owlbear_markers" | "owlbear_window" => {
                     let link = s.owlbear.as_ref().ok_or("Owlbear link is for DM rooms")?;
+                    if action == "owlbear_disconnect" {
+                        h.remember_map(None)?;
+                    }
+                    let map = h.saved.map_room.clone();
                     return Ok(match action {
+                        "owlbear_window" => {
+                            let map = map.ok_or("Open your map first, so Roundtable knows which Owlbear room it is.")?;
+                            s.map_window.open(&map)?
+                        }
                         "owlbear_code" => link.new_code(),
                         "owlbear_select" => {
                             #[derive(Deserialize)]
@@ -459,7 +480,11 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                             sent
                         }
                         "owlbear_disconnect" => link.disconnect(),
-                        _ => link.status(),
+                        _ => {
+                            let mut view = link.status();
+                            view["map_room"] = json!(map);
+                            view
+                        }
                     });
                 }
                 "rules" => {
@@ -519,6 +544,19 @@ async fn rejoin(peer: &lan::Peer, saved: &Saved) -> Result<(), String> {
     Ok(())
 }
 
+/// Tries the room at an address that answered for it. The certificate in the invitation has to
+/// match there too, so an answer from anyone else changes nothing.
+async fn peer_moved(peer: &lan::Peer, saved: &Saved, endpoint: SocketAddr) -> bool {
+    if peer.follow(endpoint).is_err() {
+        return false;
+    }
+    let back = rejoin(peer, saved).await.is_ok();
+    if !back {
+        let _ = peer.follow(saved.invite.endpoint);
+    }
+    back
+}
+
 async fn guest(
     saved: Saved,
     vault: &Vault,
@@ -526,21 +564,44 @@ async fn guest(
     resuming: bool,
     status: Arc<tokio::sync::Mutex<Value>>,
 ) -> Result<Side, Error> {
+    let mut saved = saved;
     let peer = Arc::new(lan::Peer::new(saved.clone())?);
     let mut seated = true;
     // Persist the identity before admission so a lost first acknowledgment is retryable.
     if new {
         vault.pending(&saved)?;
-        peer.call(
-            saved.join_id,
-            lan::Request::Join {
-                invite: saved.invite.secret.to_string(),
-                name: saved.name.clone(),
-            },
-        )
-        .await?;
+        let join = || lan::Request::Join {
+            invite: saved.invite.secret.to_string(),
+            name: saved.name.clone(),
+        };
+        match peer.call(saved.join_id, join()).await {
+            // R253: last week's invitation still works when only the DM's address changed.
+            Err(e) if e == "Host unreachable" => {
+                let Some(endpoint) = finder::find(&saved.invite).await else {
+                    return Err(e.into());
+                };
+                peer.follow(endpoint)?;
+                peer.call(saved.join_id, join()).await?;
+                saved.invite.endpoint = endpoint;
+            }
+            result => {
+                result?;
+            }
+        }
     } else {
-        match rejoin(&peer, &saved).await {
+        let mut back = rejoin(&peer, &saved).await;
+        if back.as_ref().is_err_and(|e| e == "Host unreachable")
+            && let Some(endpoint) = finder::find(&saved.invite).await
+        {
+            peer.follow(endpoint)?;
+            back = rejoin(&peer, &saved).await;
+            if back.is_ok() {
+                saved.invite.endpoint = endpoint;
+            } else {
+                peer.follow(saved.invite.endpoint)?;
+            }
+        }
+        match back {
             Ok(()) => {}
             Err(e) if e == "Room closed" => {
                 *status.lock().await = json!({"state":e,"ended":true,"room_id":saved.invite.room});
@@ -563,11 +624,24 @@ async fn guest(
         let mut cursor = 0;
         // R110: portraits by member, refetched only when a poll shows a different tag.
         let mut portraits: HashMap<Uuid, (String, String)> = HashMap::new();
+        let mut unreachable = 0_u32;
         loop {
+            // R253: the DM may be back at another address, so look for the room now and then.
+            if unreachable % 5 == 1
+                && let Some(endpoint) = finder::find(&saved.invite).await
+                && endpoint != saved.invite.endpoint
+                && peer_moved(&client, &saved, endpoint).await
+            {
+                saved.invite.endpoint = endpoint;
+                let _ = binding_vault.save(&saved);
+                seated = true;
+                unreachable = 0;
+            }
             // The room only takes this helper's sharing updates after a resume of its own.
             if !seated {
                 match rejoin(&client, &saved).await {
                     Err(e) if e == "Host unreachable" => {
+                        unreachable += 1;
                         tokio::time::sleep(Duration::from_secs(1)).await;
                         continue;
                     }
@@ -591,6 +665,7 @@ async fn guest(
             }
             match result {
                 Ok(view) => {
+                    unreachable = 0;
                     cursor = view.cursor;
                     let stale = view.members.iter().any(|member| {
                         member.portrait_tag.as_ref()
@@ -646,6 +721,9 @@ async fn guest(
                     }
                     *state = json!({"state":format!("Reconnecting · {e}"),"role":"guest"});
                     drop(state);
+                    if e == "Host unreachable" {
+                        unreachable += 1;
+                    }
                     if e == "Resume required" {
                         let _ = client.call(Uuid::new_v4(), lan::Request::Resume).await;
                     }
@@ -693,15 +771,48 @@ async fn start(
         None if practising => practice::fresh_directory(&crate::app_data()?)?,
         None => crate::app_data()?,
     };
-    let mode = if practising { "dm".into() } else { cfg.mode };
-    let resuming = mode == "resume";
+    let mut mode = if practising { "dm".into() } else { cfg.mode };
     // Nobody joins a practice fight from another computer.
-    let bind = if practising {
+    let mut bind = if practising {
         Some(Ipv4Addr::LOCALHOST)
     } else {
         cfg.bind
     };
     let vault = Vault::new(&directory, cfg.profile)?;
+    let mut network = None;
+    let mut map_room = None;
+    // R250: Start session. Last time's room, on whatever network this computer is on now, or a
+    // new room when there is none or the DM ended it.
+    if mode == "session" {
+        let last = vault.load(None)?.filter(|saved| saved.role == "dm");
+        let old = last.as_ref().map(|saved| saved.invite.endpoint.ip());
+        let address = cfg.binds.iter().find(|ip| old == Some((**ip).into()));
+        let address = *address
+            .or(cfg.binds.first())
+            .unwrap_or(&Ipv4Addr::LOCALHOST);
+        let open = match &last {
+            Some(saved) => !matches!(
+                RoomService::open(directory.join("party.sqlite3"))?.poll(
+                    Principal::LocalHost,
+                    saved.invite.room,
+                    0
+                ),
+                Err(PartyError::Rejected(Rejection::Closed))
+            ),
+            None => false,
+        };
+        network = if address.is_loopback() {
+            Some("none")
+        } else if open && old != Some(address.into()) {
+            Some("moved")
+        } else {
+            None
+        };
+        mode = if open { "resume" } else { "dm" }.into();
+        bind = Some(address);
+        map_room = last.and_then(|saved| saved.map_room);
+    }
+    let resuming = mode == "resume";
     let (mut saved, new) = match mode.as_str() {
         "resume" => (
             vault
@@ -732,6 +843,7 @@ async fn start(
                         invites_open: false,
                         phone_code: None,
                         tv_port: None,
+                        map_room: None,
                     },
                     true,
                 )
@@ -760,6 +872,7 @@ async fn start(
                     invites_open: true,
                     phone_code: None,
                     tv_port: None,
+                    map_room,
                 },
                 true,
             )
@@ -884,6 +997,8 @@ async fn start(
             practice,
             tv,
             voice,
+            network,
+            map_window: map_window::MapWindow::new(directory.join("Players map browser")),
         });
     let server = async move {
         axum::serve(listener, app).await?;
