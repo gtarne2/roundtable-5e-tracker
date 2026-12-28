@@ -133,6 +133,14 @@ impl Packet {
     }
 }
 
+/// How many Owlbear rooms' links are kept. The oldest goes first.
+const MAPS_KEPT: usize = 20;
+
+fn known(links: &[super::MapLink], tag: &str) -> Option<super::MapLink> {
+    let found = links.iter().find(|link| link.tag.as_deref() == Some(tag));
+    found.cloned()
+}
+
 pub struct Host {
     pub service: RoomService,
     pub saved: Saved,
@@ -158,25 +166,63 @@ impl Host {
             },
         )
     }
-    /// Keeps the Owlbear room for the next session (R251), or forgets it. The extension names it
-    /// every two seconds, so only a change is written. The service decides what a room name is.
-    pub fn remember_map(&mut self, map: Option<&str>) -> Result<(), Error> {
+    /// Keeps the Owlbear room of an invite link (R251).
+    pub fn remember_map(&mut self, id: &str) -> Result<(), Error> {
+        self.keep_maps(|saved| {
+            saved.map_link = Some(super::MapLink {
+                id: id.to_owned(),
+                tag: None,
+            });
+        })
+    }
+    pub fn forget_maps(&mut self) -> Result<(), Error> {
+        self.keep_maps(|saved| {
+            saved.map_link = None;
+            saved.map_links.clear();
+        })
+    }
+    /// The extension names its room every two seconds, so only a change is written. A link to
+    /// another room than the one the DM opened would send players to the wrong map.
+    pub fn saw_map_tag(&mut self, tag: &str) -> Result<(), Error> {
+        let current = self.saved.map_link.as_ref();
+        if tag.len() > 64 || current.is_some_and(|link| link.tag.as_deref() == Some(tag)) {
+            return Ok(());
+        }
+        self.keep_maps(|saved| {
+            let Some(mut link) = saved.map_link.take() else {
+                saved.map_link = known(&saved.map_links, tag);
+                return;
+            };
+            // The first name heard after the link was given is that room's.
+            let moved = link.tag.is_some();
+            link.tag.get_or_insert_with(|| tag.to_owned());
+            // A renamed room comes back under another tag, with the same ID.
+            saved
+                .map_links
+                .retain(|old| old.id != link.id && old.tag != link.tag);
+            saved.map_links.push(link.clone());
+            if saved.map_links.len() > MAPS_KEPT {
+                saved.map_links.remove(0);
+            }
+            saved.map_link = if moved {
+                known(&saved.map_links, tag)
+            } else {
+                Some(link)
+            };
+        })
+    }
+    fn keep_maps(&mut self, change: impl FnOnce(&mut Saved)) -> Result<(), Error> {
+        let mut next = self.saved.clone();
+        change(&mut next);
+        if next.map_link == self.saved.map_link && next.map_links == self.saved.map_links {
+            return Ok(());
+        }
+        self.vault.save(&next)?;
+        self.saved = next;
         let room = self.saved.invite.room;
-        let map = match map {
-            Some(map) => {
-                self.service.set_map_room(room, map);
-                self.service.map_room(room).map(str::to_owned)
-            }
-            None => {
-                self.service.forget_map_room(room);
-                None
-            }
-        };
-        if self.saved.map_room != map {
-            let mut next = self.saved.clone();
-            next.map_room = map;
-            self.vault.save(&next)?;
-            self.saved = next;
+        match &self.saved.map_link {
+            Some(link) => self.service.set_map_room(room, &link.id),
+            None => self.service.forget_map_room(room),
         }
         Ok(())
     }
@@ -409,8 +455,8 @@ pub async fn start(
         }
     }
     vault.save(&saved)?;
-    if let Some(map) = &saved.map_room {
-        service.set_map_room(saved.invite.room, map);
+    if let Some(link) = &saved.map_link {
+        service.set_map_room(saved.invite.room, &link.id);
     }
     let host = Arc::new(Mutex::new(Host {
         service,

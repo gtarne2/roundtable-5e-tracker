@@ -585,7 +585,7 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   // R251: the map button is a page the helper serves, because only such a page may talk to both
   // Owlbear and the helper. It opens the map, links it, and says here how that goes.
   const extensionAddress = "https://gtarne2.github.io/roundtable-5e-tracker/manifest.json";
-  let opening = "", known = null;
+  let opening = "", known = null, projected = -Infinity;
   function paint() {
     const style = getComputedStyle(document.documentElement);
     const look = new URLSearchParams({fg: style.getPropertyValue("--text").trim(), gold: style.getPropertyValue("--gold").trim()});
@@ -599,11 +599,15 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     extension.hidden = !offerExtension;
   }
   function explain(link, linked) {
-    if (linked) { opening = ""; return say(""); }
+    if (linked) {
+      opening = "";
+      return say(Date.now() - projected < 45000 ? "Projector is asking to join. Accept it in your Owlbear tab. That's only needed the first time." : "");
+    }
     if (opening === "blocked") return say("The browser blocked the map. Allow pop-ups for this page, then press Open map again.");
-    if (opening === "apart") return say("This browser keeps Owlbear apart from Roundtable, so the map can't link itself. Use Link by hand.");
+    if (opening === "apart") return say("Owlbear was kept apart from Roundtable, so the map didn't link itself. Close that tab and press Open map again, or use Link by hand.");
+    if (opening === "closed") return say("The map isn't linked any more. Press Open map and pick your room again.");
     if (opening === "missing") return say("Is the room open? The first time, also add Roundtable to it: in Owlbear's Extensions, choose Add Extension and paste its address.", true);
-    if (opening === "opening") return say(link.map_room ? "Opening your map…" : "Pick your room in Owlbear. It links by itself, and next time it opens straight away.");
+    if (opening === "opening") return say("In Owlbear, open your profile and pick your room. It links by itself.");
     say("");
   }
   window.addEventListener("message", event => {
@@ -622,10 +626,25 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     projector.disabled = true;
     try {
       const {open} = await call("owlbear_window");
-      state.textContent = open === "already" ? "The projector window is already open" : "Projector window opened";
+      if (open === "already") state.textContent = "The projector window is already open";
+      else { projected = Date.now(); refresh(); }
     } catch (error) { say(error.message); }
     setTimeout(() => { projector.disabled = false; }, 3000);
   };
+  const form = document.getElementById("dm-map-link");
+  const address = document.getElementById("dm-map-address");
+  const wrong = form.querySelector("[role=alert]");
+  async function keep() {
+    try {
+      const link = await call("owlbear_link", {link: address.value});
+      address.value = "";
+      wrong.hidden = true;
+      show(link);
+    } catch (error) { wrong.textContent = error.message; wrong.hidden = false; }
+  }
+  form.onsubmit = event => { event.preventDefault(); keep(); };
+  // A pasted link needs no Save.
+  address.onpaste = () => setTimeout(keep);
   function show(link) {
     panel.hidden = false;
     known = link.map;
@@ -636,6 +655,9 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     state.dataset.linked = linked ? "true" : link.sessions > 0 ? "lost" : "false";
     state.textContent = linked ? "Linked" : link.sessions > 0 ? "Not open" : "Not linked";
     projector.hidden = !link.map_room;
+    // Owlbear doesn't tell extensions the room's address. The helper sees the DM copy it, once per
+    // room, and the box is there for a computer that doesn't let it.
+    form.hidden = !linked || Boolean(link.map_room);
     explain(link, linked);
     // A pairing is remembered on this PC (R93), so a code is only needed the first time.
     if (link.sessions > 0) help.textContent = "Owlbear stays paired on this computer. If Open map can't link it, open the Roundtable extension in Owlbear and click Open bridge window. The code is only for pairing another browser.";
@@ -669,6 +691,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   });
   refresh();
   setInterval(refresh, 3000);
+  // Back from Owlbear's tab, where the browser slowed this page down.
+  addEventListener("focus", refresh);
 })();
 
 // R153: the table screen, a page the helper serves for a TV or projector. It opens in its own

@@ -66,9 +66,7 @@ function tell(state) {
 
 async function code() {
   try {
-    const answer = await fetch(location.pathname + "/code", {method: "POST", cache: "no-store"}).then(r => r.json());
-    MAP.room = answer.map_room || "";
-    return answer.code;
+    return (await fetch(location.pathname + "/code", {method: "POST", cache: "no-store"}).then(r => r.json())).code;
   } catch { return undefined; }
 }
 
@@ -145,7 +143,10 @@ if (MAP) {
   let opened = 0;
   document.getElementById("map").onclick = () => {
     if (host && !host.closed) { window.open("", "roundtable-map"); return; }
-    host = window.open(MAP.room ? "https://www.owlbear.rodeo/room/" + MAP.room + "/Map" : "https://www.owlbear.rodeo/", "roundtable-map");
+    // Always the front page. A room's own address can first show Owlbear's security check, whose
+    // cross-origin-opener-policy cuts this page off from the tab for good. Walking from the front
+    // page to a room loads no new page, so the link holds.
+    host = window.open("https://www.owlbear.rodeo/", "roundtable-map");
     partner = null;
     opened = Date.now();
     tell(host ? "opening" : "blocked");
@@ -156,7 +157,6 @@ if (MAP) {
       // A browser that keeps Owlbear apart from the page that opened it says "closed" at once.
       tell(partner || Date.now() - opened > 60000 ? "closed" : "apart");
       host = partner = null;
-      code();
       return;
     }
     let gone = !partner;

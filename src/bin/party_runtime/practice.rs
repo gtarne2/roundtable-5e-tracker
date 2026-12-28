@@ -373,7 +373,8 @@ impl Practice {
                 invites_open: false,
                 phone_code: None,
                 tv_port: None,
-                map_room: None,
+                map_link: None,
+                map_links: Vec::new(),
             })?;
             // A hero's answers are given under this lock, so none is cut off half way.
             self.run.lock().await.handed_over = true;

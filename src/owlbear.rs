@@ -232,6 +232,23 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 
 /// The `Host` header must name the loopback address and port the helper listens on.
 /// This defeats DNS rebinding, where a hostile name resolves to 127.0.0.1.
+/// The room's ID in an invite link the DM pasted (R251), such as
+/// `https://www.owlbear.rodeo/room/vmy8_kvFGl-XV/Our%20Table`.
+pub fn room_in_link(link: &str) -> Option<&str> {
+    let link = link.trim();
+    let link = link.strip_prefix("https://").unwrap_or(link);
+    let link = link.strip_prefix("www.").unwrap_or(link);
+    let id = link
+        .strip_prefix("owlbear.rodeo/room/")?
+        .split(['/', '?', '#'])
+        .next()?;
+    let valid = (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    valid.then_some(id)
+}
+
 pub fn host_allowed(host: Option<&str>, port: u16) -> bool {
     host.is_some_and(|h| h == format!("127.0.0.1:{port}"))
 }
@@ -249,16 +266,12 @@ pub const BRIDGE_ACTIONS: &[&str] = &[
 
 /// The bridge page with its origin allowlist filled in, for the window the extension opens.
 pub fn bridge_page() -> String {
-    page("null", "")
+    page("false", "")
 }
 
-/// The same page inside the DM dashboard (R251), where it opens the map itself. `room` is the
-/// Owlbear room to open; without one Owlbear's front page opens and the DM picks.
-pub fn map_page(room: Option<&str>) -> String {
-    page(
-        &serde_json::json!({"room": room.unwrap_or_default()}).to_string(),
-        include_str!("combat/fonts.css"),
-    )
+/// The same page inside the DM dashboard (R251), where it opens the map itself.
+pub fn map_page() -> String {
+    page("true", include_str!("combat/fonts.css"))
 }
 
 fn page(map: &str, fonts: &str) -> String {
@@ -273,6 +286,26 @@ fn page(map: &str, fonts: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_room_link_gives_its_id_and_nothing_else_does() {
+        for link in [
+            "https://www.owlbear.rodeo/room/vmy8_kvFGl-XV/Our%20Table",
+            " owlbear.rodeo/room/vmy8_kvFGl-XV?name=x ",
+        ] {
+            assert_eq!(super::room_in_link(link), Some("vmy8_kvFGl-XV"));
+        }
+        for link in [
+            "",
+            "https://www.owlbear.rodeo/profile",
+            "https://www.owlbear.rodeo/room/",
+            "https://www.owlbear.rodeo/room/a%2Fb/Map",
+            "https://owlbear.rodeo.example/room/abc/Map",
+            "vmy8_kvFGl-XV",
+        ] {
+            assert_eq!(super::room_in_link(link), None, "{link}");
+        }
+    }
+
     use super::*;
 
     #[test]
