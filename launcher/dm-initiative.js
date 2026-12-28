@@ -1228,6 +1228,7 @@ function setupDmInitiative(request, refresh) {
         || Boolean(auraOf(row));
       return cannon ? [...names, "Protector cannon", "Force Ballista cannon", "Flamethrower cannon"] : names;
     },
+    conditions: row => row.enemy ? allConditions(row) : room?.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals?.conditions || [],
     // The rows inside this player's Protector aura on the map, or null while the map hasn't said.
     inRange(row) {
       const aura = auraOf(row);

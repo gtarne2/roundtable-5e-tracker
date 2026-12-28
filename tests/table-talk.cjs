@@ -30,6 +30,37 @@ for (const [actor, text, want] of [
   ['Eggwig', 'I shoot the bugbear. 21? Hits. 6 plus 14 sneak attack.', '20 > Bugbear'],
   ['Eggwig', 'I attack Goblin 1. Hits. 8 damage. Then I heal Kharax for 9. Wait, 11.', '8 > Goblin 1'],
   ['Eggwig', 'Every ally in range gets 8 temp HP.', ''],
+  // Several hits in one breath.
+  ['Eggwig', 'I hit Goblin 1 for 8 and Goblin 2 for 6.', '8 > Goblin 1, 6 > Goblin 2'],
+  ['Eggwig', 'I swing at both. Hits. 8 on Goblin 1, 6 fire on Goblin 2.', '8 > Goblin 1, 6 fire > Goblin 2'],
+  ['Eggwig', 'I attack the bugbear twice. 17 and 19. Both hit. 8 and 9 damage.', '8 > Bugbear, 9 > Bugbear'],
+  ['Eggwig', 'I attacked the bugbear twice, seventeen and nineteen. Both hit eight and nine damage.', '8 > Bugbear, 9 > Bugbear'],
+  ['Eggwig', 'I attack Goblin 2. 18? He takes fourteen.', '14 > Goblin 2'],
+  ['Eggwig', 'I attack Goblin 3 and Goblin 1. 17 and 19. Both hit. 8 and 9 damage.', '8 > Goblin 3, 9 > Goblin 1'],
+  ['Eggwig', 'I attack the bugbear twice. 17 and 14. First one hits, second one misses. 9 force damage.', '9 force > Bugbear'],
+  ['Eggwig', 'Goblin 1 and Goblin 2 take 8 damage each.', '8 > Goblin 1 & Goblin 2'],
+  ['Goblin 2', 'Goblin 1 hits Kharax for 5 and Goblin 2 hits Eggwig for 6.', '5 > Kharax, 6 > Eggwig'],
+  ['Eggwig', 'I attack the bugbear. 18? Hits. 8 damage. The bugbear takes 8.', '8 > Bugbear'],
+  ['Eggwig', 'I got a 17 on Goblin 1 and a 12 on Goblin 2.', ''],
+  ['Eggwig', 'That was 8 points of damage to Goblin 2 and 5 to Goblin 3.', '8 > Goblin 2, 5 > Goblin 3'],
+  ['Eggwig', 'I burn the bugbear for another 5.', '5 > Bugbear'],
+  ['Goblin 2', 'The goblins both shoot Kharax. 15 and 18. One hits. 5 piercing.', '5 piercing > Kharax'],
+  ['Eggwig', 'I attack Goblin 2. 18? Hits. 8 damage. Move to Goblin 3. 14? Hits. 7 damage.', '8 > Goblin 2, 7 > Goblin 3'],
+  ['Eggwig', 'I attack Goblin 1. 18? Hits. 4, 3, and 2, so 9 damage.', '9 > Goblin 1'],
+  ['Eggwig', 'I attack the bugbear. 25. Hits. 2d8 plus 3, 13 slashing, plus 2d6 fire, 8 fire.', '13 slashing + 8 fire > Bugbear'],
+  // One number after a hit, however it is put.
+  ...['He takes 14.', '14 to him.', 'I do 14.', 'I deal 14 to it.', "That's gonna be 14.", 'Fourteen altogether.'].map(end => ['Eggwig', 'I attack Goblin 1. 18? Hits. ' + end, '14 > Goblin 1']),
+  ['Eggwig', 'I attack Goblin 1. 18? Hits. 8 damage. And an extra 3 from the poison.', '8 + 3 poison > Goblin 1'],
+  // Halved, doubled, or nothing at all.
+  ['Eggwig', "I hit the bugbear for 13. He's resistant, so half.", '6 > Bugbear'],
+  ['Eggwig', "I attack the bugbear. 18? Hits. 13 fire damage. He's resistant, so half. So that's 6.", '6 fire > Bugbear'],
+  ['Eggwig', "I attack the bugbear. 18? Hits. 8 slashing and 5 fire. He's resistant to fire.", '8 slashing + 2 fire > Bugbear'],
+  ['Eggwig', 'I attack Goblin 1. Crit! 8 damage, double that.', '16 > Goblin 1'],
+  ['Goblin 2', "Goblin 2 hits Kharax. You take 9. I'm raging, so I take half.", '4 > Kharax'],
+  ['Eggwig', "I attack the bugbear. 18? Hits. 8 slashing and 5 fire. He's immune to fire.", '8 slashing > Bugbear'],
+  ['Eggwig', "I attack the bugbear. 18? Hits. 8 fire. He's immune.", ''],
+  ['Goblin 2', 'Goblin 2 attacks Eggwig. 18? Hits. 8 damage. I cast shield, so that misses.', ''],
+  ['Eggwig', "I attack the bugbear. 18? Hits. 8 damage. He's not resistant. He has half cover.", '8 > Bugbear'],
   // The way people really talk: numbers and targets taken back, in one breath or several.
   ['Eggwig', 'I attack Goblin 2. Does a 17 hit? Yep, that hits. 8 damage. Wait, no, 9.', '9 > Goblin 2'],
   ['Eggwig', "I hit the bugbear. 19 to hit. Yeah. Okay so that's, uh, 7, no, 11 slashing damage.", '11 slashing > Bugbear'],
@@ -267,9 +298,47 @@ for (const [text, want] of [
     ['I attack the guy in front of me.', 'Ogre', { foes: [ogre] }],
     ['The ogre swings at the guy next to him.', 'Selene', { foes: scene.friends, friends: [{ ...ogre, place: at(11, 5, 2) }], actor: 'Ogre', enemyTurn: true, struck: '' }],
   ]) assert.strictEqual(hit(text, context), want, text);
+  // Who is between two others, and who a teammate hit last. Never the teammate.
+  for (const [text, want, context] of [
+    ['I attack the guy between me and Selene.', 'Goblin 1'],
+    ['I attack the guy between Goblin 2 and Goblin 3.', 'Ogre', { foes: [...scene.foes.slice(0, 3), { ...ogre, place: at(14, 5, 2) }] }],
+    ['I attack the guy between Kharax and me.', '?'],
+    ['I attack the one Kharax hit.', 'Goblin 3', { hits: name => name === 'Kharax' ? 'Goblin 3' : '' }],
+    ['I shoot the goblin that Selene just shot.', 'Goblin 1 / Goblin 2 / Goblin 3'],
+  ]) assert.strictEqual(hit(text, context), want, text);
+  const seen = { foes: [{ ...goblin(1, 6), conditions: ['Prone'] }, goblin(2, 11, 3), goblin(3, 20, 5), ogre], friends: scene.friends.map((one, i) => ({ ...one, role: ['Artificer', 'Cleric 3', 'Barbarian'][i] })) };
+  for (const [text, want, context] of [
+    ['I attack the goblin on the left.', 'Goblin 1'],
+    ['I attack the rightmost goblin.', 'Goblin 3'],
+    ['I attack the goblin to the right of Selene.', 'Goblin 2'],
+    ['I shoot the one behind Goblin 2.', 'Goblin 3'],
+    ['I attack all three goblins.', 'Goblin 1 / Goblin 2 / Goblin 3'],
+    ['I attack the prone one.', 'Goblin 1', seen],
+    ["I attack the goblin that's prone.", 'Goblin 1', seen],
+    ['I attack whoever is hurt the most.', 'Goblin 2', seen],
+    ['I attack the healthiest goblin.', 'Goblin 1', seen],
+    ['Same target.', 'Goblin 3'],
+    ['I attack the guy next to the cleric.', 'Goblin 2', seen],
+    ['The ogre attacks the cleric.', 'Selene', { foes: seen.friends, friends: [ogre], actor: 'Ogre', enemyTurn: true, struck: '' }],
+  ]) assert.strictEqual(hit(text, context), want, text);
+  assert.strictEqual(talk.read(talk.pointed('All three goblins take 10 damage.', scene).text, scene.foes, ['Eggwig'], { settled: true, actor: 'Eggwig' })[0].targets.all, true);
   // Healing means an ally, and an answer already given stays when the tokens move.
   assert.strictEqual(talk.pointed('I heal the guy next to me for 8.', scene).text, 'I heal Kharax for 8.');
   assert.strictEqual(talk.pointed('I attack the guy in front of me.', { ...scene, settled: new Map([['the guy in front of me/1', ['Goblin 3']]]) }).text, 'I attack Goblin 3.');
+}
+
+// An opportunity attack on someone else's turn is that creature's, and the turn goes on after it.
+{
+  const cut = (text, enemyTurn = true) => { const got = talk.asides(text, { theirs: enemyTurn ? party : foes, ours: enemyTurn ? foes : party, enemyTurn }); return [got.text.trim(), ...got.asides.map(one => one.by + ': ' + one.text.trim())]; };
+  assert.deepStrictEqual(cut('The bugbear moves away. Kharax gets an opportunity attack. 18? Hits. 9 damage to the bugbear. The bugbear attacks Eggwig. 17? Yes. 6 damage.'),
+    ['The bugbear moves away. The bugbear attacks Eggwig. 17? Yes. 6 damage.', 'Kharax: Kharax gets an opportunity attack. 18? Hits. 9 damage to the bugbear.']);
+  assert.deepStrictEqual(cut('He runs. I get an opportunity attack. 12? Misses. Then he swings at Kharax. 9 damage.'), ['He runs. Then he swings at Kharax. 9 damage.', ': I get an opportunity attack. 12? Misses.']);
+  assert.deepStrictEqual(cut('I move back. Goblin 2 gets an opportunity attack on Eggwig. 15? Hits. 5 damage. Wait, 6. I shoot the bugbear.', false),
+    ['I move back. I shoot the bugbear.', 'Goblin 2: Goblin 2 gets an opportunity attack on Eggwig. 15? Hits. 5 damage. Wait, 6.']);
+  for (const text of ['Does that provoke an opportunity attack? No. The bugbear attacks Eggwig. 6 damage.', 'He moves without an opportunity attack. He attacks Eggwig. 6 damage.', 'The bugbear attacks Eggwig. 6 damage.'])
+    assert.deepStrictEqual(cut(text), [text]);
+  // On a player's turn a teammate's attack is read as before.
+  assert.strictEqual(cut('Kharax gets an opportunity attack on Goblin 2. 9 damage.', false).length, 1);
 }
 
 // A long turn is read again several times a second, so a repeat must cost next to nothing.

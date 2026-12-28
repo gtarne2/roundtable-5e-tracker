@@ -119,6 +119,13 @@ async function main() {
   await press("Make that 12", "Change it");
   await until("the hit is corrected", async () => { const hits = await log("damage"); return hits.length === 1 && hits[0].amount === 12; });
 
+  // An opportunity attack on the monster's turn is on the monster.
+  const mover = await dm.evaluate(async () => { const {combat} = await (await fetch(document.body.dataset.partyUrl + "/state", {method: "POST"})).json(); return combat.rows.find(row => row.id === combat.current).name; });
+  say("Then I move away. Rowan gets an opportunity attack. 18? Hits. 3 damage.");
+  await card("3 to " + mover + "?").getByText("Rowan's opportunity attack").waitFor();
+  await delay(300);
+  await press("3 to " + mover + "?", "No");
+  await delay(1000);
   // Lark's turn, with an unclear target and both voices kept.
   await dm.locator("[data-edit=next]").click();
   await until("both voices are kept", () => keep === "@DM/Lark");
@@ -163,9 +170,12 @@ async function main() {
   say("I swing at the guy right in front of me. 16? Hits. 4 damage.");
   await card("4 to Ogre?").getByText("“the guy right in front of me” · Lark's turn").waitFor();
   await shot("4-described");
+  // Halved out loud: the card says so, and the app doesn't halve it again.
+  say("He's resistant, so half.");
+  await card("2 to Ogre?").getByText("Halved").waitFor();
   await delay(300);
-  await press("4 to Ogre?", "No");
-  await until("the described hit is dismissed", async () => !await card("4 to Ogre?").count());
+  await press("2 to Ogre?", "No");
+  await until("the described hit is dismissed", async () => !await card("2 to Ogre?").count());
   const [sheet] = await Promise.all([context.waitForEvent("page"), dm.locator("#dm-practice-sheet").click()]);
   sheet.on("pageerror", error => errors.push("sheet: " + error.message));
   await sheet.waitForURL(/practice-sheet\.html$/);
@@ -284,7 +294,7 @@ async function main() {
   await press("Who is Stunned?", "Goblin Warrior 1");
   await until("the picked goblin is stunned", async () => (await row("Goblin Warrior 1")).enemy.conditions === "Stunned");
   await dm.waitForTimeout(500);
-  assert.equal(await dm.locator("#dm-heard .dm-heard-hit").count(), 0);
+  assert.deepEqual(await dm.locator("#dm-heard .dm-heard-hit").allTextContents(), []);
 
   // The saves against an area fill in its card. What the DM picks by hand stays.
   await dm.locator("#dm-group-open").click();
@@ -333,7 +343,7 @@ async function main() {
   await shot("12-names");
   await dm.locator("#dm-voice-close").click();
   await delay(700);
-  assert.equal(await dm.locator("#dm-heard .dm-heard-hit").count(), 0);
+  assert.deepEqual(await dm.locator("#dm-heard .dm-heard-hit").allTextContents(), []);
   say("Now Brain. Awk is blinded.");
   await answer("Brannoc is Blinded?");
   // Something it got wrong is kept as words, and leaves only as a file the DM saves.

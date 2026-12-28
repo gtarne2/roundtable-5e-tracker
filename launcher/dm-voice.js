@@ -46,7 +46,7 @@ function setupTableVoice(fight) {
     // Next Turn pressed and undone goes on with the same turn.
     const back = key && turns.at(-2)?.key === key ? turns.at(-2) : null;
     if (back) { turns.pop(); back.to = Infinity; return; }
-    turns.push({key, row: now?.current, from: at, to: Infinity, choices: [], healed: [], stood: {}, settled: new Map(), waiting: new Map(), noted: new Map(), changed: new Set(), ended: 0, areas: new Map(), savesFrom: at});
+    turns.push({key, row: now?.current, from: at, to: Infinity, choices: [], reacted: [], healed: [], stood: {}, settled: new Map(), waiting: new Map(), noted: new Map(), changed: new Set(), ended: 0, areas: new Map(), savesFrom: at});
     turns = turns.slice(-4);
   }
   function said(turn, since = turn.from) {
@@ -80,14 +80,16 @@ function setupTableVoice(fight) {
     const rows = room.combat.rows.filter(row => !row.lair && (standing(row) || seen.has(row.id)) && (enemyTurn || !row.enemy || row.guest || row.enemy.revealed || row === actor));
     const creature = row => {
       const stats = row.enemy?.template?.monster?.stats, hp = row.enemy || vitals(row) || {}, [top, bottom] = String(stats?.challenge ?? "").split("/");
-      return {name: row.name, place: room.combat.places?.find(place => place.row === row.id), size: stats?.size, challenge: top === "" ? undefined : top / (bottom || 1), hp: hp.hp ?? hp.current_hp, max: hp.max_hp};
+      const role = row.guest ? row.enemy?.guest?.class : room.members?.find(member => member.member_id === row.damage_recipient)?.look?.class;
+      return {name: row.name, role: role || "", conditions: fight.conditions(row), place: room.combat.places?.find(place => place.row === row.id), size: stats?.size, challenge: top === "" ? undefined : top / (bottom || 1), hp: hp.hp ?? hp.current_hp, max: hp.max_hp};
     };
     const side = own => rows.filter(row => (isEnemy(row) === enemyTurn) === own).map(creature);
     const context = {foes: side(false), friends: side(true), actor: actor.name, enemyTurn, struck: struckBy(actor, true)?.name || ""};
     const key = JSON.stringify([text, context, [...turn.settled]]);
     if (turn.pointed?.key === key) return turn.pointed;
+    const hits = name => { const row = rows.find(row => row.name === name); return row && struckBy(row, true)?.name || ""; };
     const hitBy = name => { const row = rows.find(row => row.name === name); return row && struckBy(row, false)?.name || ""; };
-    return turn.pointed = {key, ...tableTalk.pointed(text, {...context, hitBy, settled: turn.settled})};
+    return turn.pointed = {key, ...tableTalk.pointed(text, {...context, hitBy, hits, settled: turn.settled})};
   }
 
   function guesses() {
@@ -98,21 +100,28 @@ function setupTableVoice(fight) {
       if (!actor) continue;
       const {text: spokenText, last} = said(turn);
       if (!spokenText) continue;
-      const {text, found: described} = pointing(turn, actor, spokenText);
+      const {text: whole, found: described} = pointing(turn, actor, spokenText);
       const enemyTurn = isEnemy(actor), rows = room.combat.rows.filter(standing);
       const foes = rows.filter(row => isEnemy(row) !== enemyTurn), friends = rows.filter(row => isEnemy(row) === enemyTurn);
       const named = side => side.map(row => ({name: row.name, id: row.id}));
       // Someone who has just gone down is still who the last hit was on.
       const down = room.combat.rows.filter(row => !standing(row) && !row.lair && isEnemy(row) !== enemyTurn && turn.choices.some(choice => choice.dealt?.some(one => one.id === row.id)));
       const settled = last !== null && view.heard - last > 1.1;
-      const hits = tableTalk.read(text, named([...foes, ...down]), friends.map(row => row.name), {settled, actor: actor.name, enemyTurn}).map(hit => {
+      // Damage somebody halved out loud goes without its type, so the app doesn't halve it again.
+      const names = side => side.map(row => row.name), found = hit => {
         const rows = hit.targets.map(target => room.combat.rows.find(row => row.name === target.name)).filter(Boolean);
-        return {parts: hit.parts, rows, each: hit.targets.all || rows.length === 1};
-      });
+        return {parts: hit.scaled ? hit.parts.map(part => ({...part, type: null})) : hit.parts, scaled: hit.scaled, rows, each: hit.targets.all || rows.length === 1};
+      };
+      // Someone else's opportunity attack is read by itself, with the sides turned around.
+      const {text, asides} = tableTalk.asides(whole, {theirs: names([...foes, ...down]), ours: names(friends), enemyTurn});
+      const hits = tableTalk.read(text, named([...foes, ...down]), names(friends), {settled, actor: actor.name, enemyTurn}).map(found);
+      // It is mostly against whoever is moving, so that is the guess when nobody was named.
+      const struck = asides.flatMap(aside => tableTalk.read(aside.text, named(friends), names(foes), {settled: settled || aside !== asides.at(-1) || !whole.endsWith(aside.text), actor: aside.by, enemyTurn: !enemyTurn})
+        .map(hit => ({...found(hit), by: aside.by || "Someone"})).map(hit => hit.rows.length ? hit : {...hit, rows: [actor], each: true}));
       // An area's damage is dealt from its own card.
       for (let i = hits.length - 1; i >= 0; i--) if (fromArea(turn, hits[i].parts)) hits.splice(i, 1);
       const common = {turn, actor, foes, described, others: friends.filter(row => row !== actor)};
-      const answer = (list, choices, kind) => {
+      const answer = (list, choices, kind, common, all = choices) => {
         steady(turn, kind, list);
         // Pair what the DM already answered with the hits still heard. A changed amount is a correction.
         const left = [...list], answered = [];
@@ -122,14 +131,16 @@ function setupTableVoice(fight) {
         }
         for (const hit of left) {
           const order = list.indexOf(hit), was = answered.find(choice => choice.order === order && choice.dealt), amount = sum(hit.parts);
-          if (!was && typed(turn, amount, hit.rows.map(row => row.id), kind === "heal" && hit) > choices.filter(choice => choice.amount === amount).reduce((n, choice) => n + Math.max(1, choice.dealt?.length || 0), 0)) {
+          if (!was && typed(turn, amount, hit.rows.map(row => row.id), kind === "heal" && hit) > all.filter(choice => choice.amount === amount).reduce((n, choice) => n + Math.max(1, choice.dealt?.length || 0), 0)) {
             choices.push({order, amount});
             continue;
           }
           out.push({...common, kind, choices, hit, order, was});
         }
       };
-      answer(hits, turn.choices, "hit");
+      const all = [...turn.choices, ...turn.reacted];
+      answer(hits, turn.choices, "hit", common, all);
+      answer(struck, turn.reacted, "reaction", {...common, foes: friends, others: foes}, all);
       // Healing reaches anyone. Only a player's sheet and the DM's own word keep temporary HP.
       const able = temp => room.combat.rows.filter(row => !row.lair && (row.damage_recipient || row.guest || row.enemy && !temp));
       const mends = tableTalk.mends(text, {creatures: named(able(false)), side: friends.map(row => row.name), actor: actor.name, settled}).map(mend => {
@@ -137,7 +148,7 @@ function setupTableVoice(fight) {
         const rows = able(mend.temp).filter(row => mend.targets.some(target => target.name === row.name) && (!near?.size || near.has(row.id)));
         return {parts: [{amount: mend.amount}], temp: mend.temp, rows, near: Boolean(near?.size), range: mend.range, each: mend.targets.all || rows.length === 1, named: mend.targets.length > 0};
       }).filter(mend => mend.rows.length || !mend.named);
-      answer(mends, turn.healed, "heal");
+      answer(mends, turn.healed, "heal", common);
     }
     return out;
   }
@@ -332,7 +343,7 @@ function setupTableVoice(fight) {
         if (hit.rows.length) tools.append(more);
       }
       tools.append(button("No", press(() => { guess.choices.push({order: guess.order, amount: sum(hit.parts)}); draw(true); }), "dm-heard-no"));
-      return make("li", {className: "dm-heard-hit"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: meant(guess) + actor.name + "'s turn"})), tools);
+      return make("li", {className: "dm-heard-hit"}, make("span", {}, make("strong", {textContent: say}), make("small", {textContent: meant(guess) + (hit.scaled ? (hit.scaled < 1 ? "Halved" : "Doubled") + " · " : "") + (hit.by ? hit.by + "'s opportunity attack" : actor.name + "'s turn")})), tools);
     });
     const target = to => to.length ? " on " + list(to.map(id => rowOf(id)?.name || "?")) : "";
     for (const ask of asks) { about(ask.key + "/" + ask.to); lines.push(make("li", {}, make("span", {}, make("strong", {textContent: "Log “" + ask.name + "”" + target(ask.to) + " for " + ask.by.name + "?"})),

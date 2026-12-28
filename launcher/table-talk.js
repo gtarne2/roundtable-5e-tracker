@@ -45,6 +45,12 @@ const tableTalk = (() => {
       if (repaired && /^(none|nein)$/.test(out[to])) out[to] = 9;
       if (repaired && typeof out[to] === 'number') out.splice(i--, to - i - 1);
     }
+    // "Half of 13" is 6, and "8 times two" is 16.
+    for (let i = 0; i < out.length; i++) {
+      if (out[i] === 'times' && out[i + 1] === 2) out.splice(i, 2, 'doubled');
+      if (out[i] === 'half' && out[i + 1] === 'of' && typeof out[i + 2] === 'number') out.splice(i, 3, Math.floor(out[i + 2] / 2));
+      if (out[i] === 'doubled' && typeof out[i - 1] === 'number') out.splice(--i, 2, out[i] * 2);
+    }
     // "Hits" by itself is easily heard as "hints".
     return out.map(w => w === 'hints' ? 'hits' : w);
   }
@@ -130,16 +136,53 @@ const tableTalk = (() => {
     return best;
   }
 
+  // "I hit Goblin 1 for 8 and Goblin 2 for 6", "8 on Goblin 1, 6 on Goblin 2" and "the ogre takes 12"
+  // name the target and the damage together. Each becomes a sentence of its own that `read` knows.
+  const NOTDAMAGE = /\b(to hit|ac|armor|dc|hp|hit points?|feet|foot|heal\w*|temp\w*|sav\w+|rounds?|minutes?|turns?|initiative|level|check|cover)\b/;
+  function apart(text, foes) {
+    let hit = false;
+    return (text.match(/[^.,?!;]+[.,?!;]*/g) || []).map(clause => {
+      const ws = words(clause).filter((w, i, all) => !(/^(another|about|like|only|just)$/.test(w) && /^(for|takes?)$/.test(all[i - 1]) && typeof all[i + 1] === 'number')), line = ws.join(' '), before = hit;
+      if (/\?/.test(clause)) { hit = false; return clause; }
+      hit = /\b(hits?|yes|yeah|yep|damage)\b/.test(line) || before && ws.some(w => typeof w === 'number') && !/\b(attack|shoot|swing)\b/.test(line);
+      if (NOTDAMAGE.test(line) || MARK.test(ws[0]) || /^(does|do|did|if|would|can|could)\b/.test(line)) return clause;
+      // One creature with one amount: "[I hit] X for 8", "X takes 8" or "8 [fire damage] on X".
+      const pair = part => {
+        const at = part.findLastIndex((w, i) => typeof w === 'number' && (/^(for|takes?|taking|took)$/.test(part[i - 1]) || part.slice(i + 1).findIndex(x => /^(on|to|against|into)$/.test(x)) >= 0 && !/^\D*\b(attack|shoot|swing)/.test(part.slice(0, i).join(' '))));
+        if (at < 0) return null;
+        const led = /^(for|takes?|taking|took)$/.test(part[at - 1]), on = led ? -1 : part.findIndex((w, i) => i > at && /^(on|to|against|into)$/.test(w));
+        const who = mentioned(led ? part.slice(0, at - 1) : part.slice(on + 1), foes), rest = part.slice(at + 1, led ? undefined : on).filter(w => !/^(points?|of|each|apiece|more|another|damages?|total|all|in|then|instead|the|well|as|too|also|with|my|a|an|and)$/.test(w));
+        const type = rest.find(w => TYPES.includes(w));
+        if (!who.length || who.length > 1 && !who.all && !led || rest.some(w => typeof w === 'number') || led && /^(attack|cast)/.test(part[1]) && !type && !/damage/.test(part.join(' '))) return null;
+        return { who, amount: part[at], type, sure: led || before || Boolean(type) || part.some(w => /^damages?$/.test(w)), to: part[on] === 'to' };
+      };
+      const parts = [[]];
+      for (const w of ws) if (w === 'and') parts.push([]); else parts.at(-1).push(w);
+      const each = parts.length > 1 ? parts.map(pair) : [];
+      const pairs = each.length && each.every(Boolean) ? each : [pair(ws)];
+      // "17 on Goblin 1" can be a roll. "8 to Goblin 1 and 5 to Goblin 2" can't.
+      if (!pairs[0] || !pairs.some(one => one.sure) && !(pairs.length > 1 && pairs.every(one => one.to)) || pairs.length === 1 && /\bdamages?\b/.test(line) && !/\beach\b/.test(line)) return clause;
+      hit = true;
+      return ' Hits. ' + pairs.map(({ who, amount, type }) => `${amount} ${type ? type + ' ' : ''}damage on ${who.map(one => one.name).join(who.all ? ' and ' : ' or ')}.`).join(' ');
+    }).join('');
+  }
+
+  // What else can stand beside the one number after a hit: "he takes 14", "I deal 14 to it".
+  const LOOSE = new Set('he she they it him her them takes take do does did deal deals dealt gonna going be to altogether all in another on this points hit hits'.split(' '));
+  const HALVED = /\bhalved?\b|\bhalves\b|\bhalf( damage| of (that|it|the damage)| that)?$|\b(is|are|he's|she's|it's|they're|i'm) resistant\b|\b(has|have|got) resistance\b|\bresists\b/;
+  const DOUBLED = /\bdoubled\b|\bdouble (that|it|damage|the damage)\b|\btwice that\b|\b(is|he's|she's|it's|they're) vulnerable\b/;
+  const PARTLY = /\b(on a|if|save|saves|saved|cover|hp|health|speed|movement|hour|orc|elf|not|isn't|doesn't|legendary|the dice|advantage)\b/;
+
   // foes: who this creature normally hits, as [{ name }]. friends: the names on its own side.
   // enemyTurn: the DM speaks for the attacker, so "you take 5" is a hit and not talk about something else.
   function read(text, foes, friends = [], { settled = false, actor = '', enemyTurn = false } = {}) {
-    const clauses = joined(text).match(/[^.,?!;]+[.,?!;]*/g) || [];
+    const clauses = apart(joined(text), foes).match(/[^.,?!;]+[.,?!;]*/g) || [];
     const heroes = friends.map(p => p.toLowerCase());
     const others = enemyTurn ? [] : friends.filter(p => p !== actor).map(name => ({ name, hero: true }));
     const named = [...foes.map(f => f.name), ...friends].flatMap(n => n.toLowerCase().match(/[a-z']+/g) || []);
     const numbered = [...foes.map(f => f.name), ...friends].filter(n => /\d$/.test(n)).flatMap(n => n.toLowerCase().match(/[a-z']+/g) || []);
     const hits = [];
-    let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false, rolls = false, thrown = false;
+    let target = [], firm = false, state = 'idle', correcting = false, last = null, area = false, rolls = false, thrown = false, twice = false, duo = null, shielded = false;
     clauses.forEach((clause, index) => {
       const ws = words(clause), line = ws.join(' ');
       if (!ws.length) return;
@@ -154,7 +197,11 @@ const tableTalk = (() => {
       // "Goblin 1 or, no, goblin 3" is goblin 3.
       const mended = found.length > 1 ? ws.findLastIndex(w => REPAIR.test(w)) : -1;
       if (mended > 0) { const after = mentioned(ws.slice(mended + 1), foes); if (after.length) found = after; }
-      if (/\b(both|all the|each|everyone|every)\b/.test(line)) area = true;
+      // "Both hit" is about two attacks, and "10 each" may be for creatures that were named.
+      if (/\b(both|all the|everyone|every)\b/.test(line) && !/\bboth( of (them|those))? (hits?|attacks?|shots|shoot|swings?|arrows|land|connect|miss|go|going)\b/.test(line) || /\beach\b/.test(line) && !(found.length ? found.all : target.all)) area = true;
+      // Two attacks at once: "both hit, 8 and 9".
+      if (/\b(both|twice|multi ?attack|two (attacks|hits|shots|swings|arrows))\b/.test(line)) twice = true;
+      else if (strong && found.length) twice = false;
       const takes = enemyTurn && /\b(take|takes|damage)\b/.test(line);
       // "Goblin 3. Actually, no, goblin 1."
       const instead = found.length && !question && state !== 'done' && (correcting || REPAIR.test(ws[0]) || ws[0] === 'or') && ws.length < 9;
@@ -164,8 +211,13 @@ const tableTalk = (() => {
       }
       // "I attack the goblin. The one in front of me." is one of the goblins.
       const narrows = found.length === 1 && target.length > 1 && !target.all && target.includes(found[0]) && !question;
-      if (found.length && (strong || !firm || takes || instead || narrows)) {
+      // "I move to Goblin 3" after a hit is about the next one.
+      const onward = found.length === 1 && state === 'done' && !question && /\b(move|moving|switch\w*|turn|turning|next|now|onto)\b/.test(line);
+      if (found.length && (strong || !firm || takes || instead || narrows || onward)) {
         target = found; firm = strong;
+        // The same two in the order they were said.
+        const split = found.all && found.length === 2 ? ws.findIndex((w, i) => w === 'and' && [ws.slice(0, i), ws.slice(i + 1)].every(part => mentioned(part, found).length === 1)) : -1;
+        duo = split > 0 ? [ws.slice(0, split), ws.slice(split + 1)].map(part => mentioned(part, found)) : null;
         if ((strong || takes) && found.length === 1 && !/\bboth\b/.test(line)) area = false;
       }
 
@@ -185,7 +237,7 @@ const tableTalk = (() => {
         const muddled = said && (i > 0 ? /^(hits?|barely)$/.test(ws[i - 1]) : SHORT[w]) && (/^damaged?s?$/.test(ws[i + 1]) || TYPES.includes(ws[i + 1])) && !question;
         if (typeof w !== 'number' && (muddled || state === 'hit' && SOUNDS[w] && (i === 0 || ws.slice(0, i).every(x => FILLER.has(x))))) { guess = true; w = said; }
         // "Natural 20" is always the roll.
-        if (typeof w !== 'number' || !w || /^(natural|nat|dirty)$/.test(ws[i - 1])) return;
+        if (typeof w !== 'number' || !w || /^(natural|nat|dirty|d)$/.test(ws[i - 1]) || ws[i + 1] === 'd') return;
         // "That's a 22 bludgeoning damage" is a roll that ran into the damage, whose number was lost.
         if (state !== 'hit' && state !== 'done' && /^an?$/.test(ws[i - 1]) && /^(is|that's|it's|as|got)$/.test(ws[i - 2])) return;
         let j = i + 1;
@@ -199,7 +251,10 @@ const tableTalk = (() => {
         if (type || bonus || (enemyTurn && /^takes?$/.test(ws[i - 1]) && j === ws.length) || ((!guess || muddled || !question && ws.length === 2 && ws[0] !== 'for') && (muffled || /^damages?$/.test(ws[j]) || muddled))) damage.push({ amount: w, type: type || null, at: i, guess, bonus });
       });
       const numbers = ws.filter((w, i) => typeof w === 'number' && !(typeof ws[i - 1] === 'string' && numbered.some(n => near(ws[i - 1], n))));
-      const bare = !other && new Set(numbers).size === 1 && ws.every(w => typeof w === 'number' || FILLER.has(w));
+      const single = new Set(numbers).size === 1;
+      // On a player's turn "he takes 14" is about the creature that was just hit.
+      const loose = (state === 'hit' || state === 'rolled' && target.length === 1 && /\b(he|she|it|they) takes?\b/.test(line)) && single && !question && ws.every(w => typeof w === 'number' || FILLER.has(w) || LOOSE.has(w)) && !/\b(i|i'll) (take|took)\b/.test(line);
+      const bare = loose || !other && single && ws.every(w => typeof w === 'number' || FILLER.has(w));
       const marked = correcting || ws.some(w => MARK.test(w)), turned = marked;
       // A correction after healing is about the healing.
       if (HEALING.test(line) && numbers.length) { last = null; if (state === 'done') state = 'idle'; }
@@ -208,7 +263,46 @@ const tableTalk = (() => {
       const refused = correcting;
       correcting = !numbers.length && (marked && ws.every(w => MARK.test(w) || FILLER.has(w)) || /\b(wrong|twice|misread|miscounted|messed up)\b/.test(line)) || REPAIR.test(ws.at(-1));
 
-      if (/^half\b/.test(line) && last && state === 'done') { hits.pop(); last = null; return; }
+      if (/^half\b.*\b(on|if|save)\b/.test(line) && last && state === 'done') { hits.pop(); last = null; return; }
+      if (state === 'done' && last && !rolls && !question && !open) {
+        // "Resistant to fire" is only about the fire.
+        const kind = TYPES.find(t => ws.includes(t) && last.parts.some(p => p.type === t));
+        // "He's immune", or "he casts Shield, so that misses".
+const guards = /\b(shields?|parry|parries|deflects?|mirror image|illusion)\b/.test(line);
+        shielded = guards || shielded && blow < 0;
+        if (guards && blow < 0 && !numbers.length && !/\bmiss(es)?\b/.test(line)) return;
+        if (/\bimmune\b|\bno damage\b|\btakes nothing\b/.test(line) && !/\b(not|isn't|unless|if)\b/.test(line) || shielded && /\bmiss(es)?\b/.test(line)) {
+          const others = kind && last.parts.filter(p => p.type !== kind);
+          if (others?.length) { last.parts = others; return; }
+          hits.splice(hits.indexOf(last), 1); last = null; state = 'miss'; return;
+        }
+        // "He's resistant, so half" and "crit, double that". The number after it is only the result.
+        const by = PARTLY.test(line) || numbers.length ? 0 : HALVED.test(line) ? 0.5 : DOUBLED.test(line) ? 2 : 0;
+        if (by) {
+          if (!last.scaled) { last.scaled = by; last.said = last.parts; last.parts = last.parts.map(p => kind && p.type !== kind ? p : { amount: Math.floor(p.amount * by), type: p.type }); }
+          return;
+        }
+        // "And an extra 3 from the poison."
+        const more = damage.length ? -1 : ws.findIndex((w, i) => typeof w === 'number' && /^(extra|another|additional)$/.test(ws[i - 1]));
+        if (more > 0 && numbers.length === 1 && !found.length && !/\b(attack|shot|swing|to hit|feet|foot|turn|round)\b/.test(line)) {
+          const type = TYPES.find(t => ws.includes(t)) || null, same = last.parts.find(p => p.type === type);
+          if (same) same.amount += ws[more]; else last.parts.push({ amount: ws[more], type });
+          return;
+        }
+      }
+      if (last?.scaled && state === 'done' && !rolls && !question && single && (damage.length === 1 || bare) && !(found.length && blow >= 0)) {
+        const total = parts => parts.reduce((n, p) => n + p.amount, 0);
+        if (![total(last.parts), total(last.said)].includes(numbers[0])) last.parts = [{ amount: numbers[0], type: last.parts[0].type }];
+        return;
+      }
+      // "Both hit, 8 and 9 damage": one each when two creatures were attacked.
+      const two = twice && state !== 'miss' && (state === 'hit' || damage.length) && !question && !open && !other && ws.findIndex((w, i) => w === 'and' && typeof ws[i - 1] === 'number' && typeof ws[i + 1] === 'number');
+      if (two > 0 && numbers.length === 2 && damage.every(d => !d.bonus) && ws.every(w => typeof w === 'number' || FILLER.has(w) || TYPES.includes(w) || LOOSE.has(w) || /^(damages?|both)$/.test(w))) {
+        const type = TYPES.find(t => ws.includes(t)) || null;
+        numbers.forEach((amount, i) => hits.push(last = { parts: [{ amount, type }], targets: duo ? duo[i] : target, sure: true }));
+        state = 'done'; rolls = false; twice = false;
+        return;
+      }
       if (damage.length) {
         if (state === 'miss' || area) return;
         for (const d of damage) {
@@ -220,6 +314,9 @@ const tableTalk = (() => {
           if (last?.guess && !rolls && !d.guess && !again) { last.parts = [part]; last.guess = false; state = 'done'; continue; }
           if (last && !rolls && !fix && !again && last.parts.some(p => p.amount === d.amount && (!d.type || !p.type || p.type === d.type))) continue;
           if (state === 'done' && last && fix) last.parts = [{ amount: d.amount, type: d.type || last.parts[0].type }];
+          // "4, 3 and 2, so 9 damage" is 9, and "13 slashing, 8 fire" is one hit.
+          else if (last?.dice?.length > 1 && last.dice.reduce((a, b) => a + b) === d.amount) { last.parts = [part]; last.dice = null; }
+          else if (state === 'done' && last && !rolls && !again && d.type && last.parts.every(p => p.type && p.type !== d.type)) last.parts.push(part);
           else if (state === 'done' && last && joined && (d.bonus || d.type) && last.parts.every(p => !d.type || p.type !== d.type)) last.parts.push(part);
           else { last = { parts: [part], targets: target, sure: state === 'hit' && target.length === 1 && !d.guess, guess: d.guess }; hits.push(last); }
           state = 'done'; rolls = false;
@@ -228,13 +325,16 @@ const tableTalk = (() => {
       }
       if (waiting && fix && ws.length === 1 && SOUNDS[ws[0]]) { last.parts = [{ amount: SOUNDS[ws[0]], type: last.parts[0].type }]; return; }
       if (bare && fix && !open) { last.parts = [{ amount: numbers[0], type: last.parts[0].type }]; return; }
-      if (bare && state === 'hit' && !question && !open && !area) {
-        last = { parts: [{ amount: numbers[0], type: null }], targets: target, sure: false }; hits.push(last); state = 'done'; rolls = false; return;
+      if (bare && (state === 'hit' || loose) && !question && !open && !area) {
+        last = { parts: [{ amount: numbers[0], type: null }], targets: target, sure: false, dice: [numbers[0]] }; hits.push(last); state = 'done'; rolls = false; return;
       }
 
+      if (last?.dice) { if (bare && !question && (state === 'done' || state === 'rolled')) last.dice.push(numbers[0]); else last.dice = null; }
       const rolled = /^does (a |an )?\w+ (hit|damages?)$/.test(line) || numbers.length && (/\bto (hit|head)\b/.test(line) || /\ba? ?\d+ hit$/.test(line) || (question && /\bhit\b/.test(line)) || /\bnatural|dirty\b/.test(line) || (bare && (question || state !== 'hit')));
       const yes = /^(oh |uh )?(yes|yep|yeah|yup|sure|definitely|that'll|just|that does|it does|go ahead)\b|\bdo it\b|\bbarely\b/.test(line);
       if (state === 'miss' && turned && yes) state = 'hit';
+      // "First one hits, second one misses."
+      else if (state === 'hit' && /^(and |but )?(the )?(second|other|next|last|one)( one| attack| shot)? (misses|doesn't)\b/.test(line)) {}
       else if (state === 'rolled' && /\bhow much\b|\bwhat's the damage\b/.test(line)) state = 'hit';
       else if ((state === 'rolled' && thrown && !refused && /^no\b/.test(line)) || /\b(miss|misses|missed|nope)\b|\bno it (doesn't|does not|didn't)\b|(not|doesn't|don't|won't) (quite )?hit|natural 1$/.test(line)) state = 'miss';
       else if (state === 'hit' && refused && /^(it|he|she|that) (doesn't|does not|didn't)$/.test(line)) state = 'miss';
@@ -622,11 +722,12 @@ const tableTalk = (() => {
   }
   // Puts names where a creature was only described: "the guy in front of me", "the target next to
   // Selene", "the big guy", "the hurt one", "the one I just hit". foes and friends: who can be meant,
-  // as [{ name, place: { x, y, size } in squares, size, challenge, hp, max }]. actor is one of the
-  // friends. struck: who the actor hit last. hitBy(name): who hit them last. settled: descriptions
+  // as [{ name, place: { x, y, size } in squares, size, challenge,
+  // hp, max, role: their class, conditions: [names] }]. actor is one of the
+  // friends. struck: who the actor hit last. hitBy(name): who hit them last. hits(name): who they hit last. settled: descriptions
   // already answered, by key. Gives { text, found: [{ key, said, names }] }: one name, a few with "or"
   // between them, or "somebody" when nobody fits, which the DM is asked about.
-  function pointed(text, { foes = [], friends = [], actor = '', enemyTurn = false, struck = '', hitBy = () => '', settled = new Map() } = {}) {
+  function pointed(text, { foes = [], friends = [], actor = '', enemyTurn = false, struck = '', hitBy = () => '', hits = () => '', settled = new Map() } = {}) {
     const everyone = [...friends, ...foes], self = friends.find(one => one.name === actor), found = [], seen = new Map();
     const kinds = [...new Set(everyone.flatMap(one => { const plain = one.name.toLowerCase().replace(/\s+\d+$/, ''); return [plain, ...plain.split(/[^a-z']+/).filter(word => word.length > 3)]; }))]
       .sort((a, b) => b.length - a.length).map(word => word.replace(/[^a-z' ]/g, '.'));
@@ -677,17 +778,30 @@ const tableTalk = (() => {
         seen.set(id, nth);
         const names = settled.get(key) || (got.of.length === 1 ? got.of : got.list.length < got.of.length ? got.list : []).map(one => one.name);
         found.push({ key, said, names });
-        return (names.join(' or ') || (got.kind ? 'the ' + got.kind : 'somebody')) + whole.slice(said.length);
+        return (names.join(got.all ? ' and ' : ' or ') || (got.kind ? 'the ' + got.kind : 'somebody')) + whole.slice(said.length);
       });
     };
     const generic = kind => new RegExp('^(' + HEADS + ')$', 'i').test(kind || 'one') ? '' : kind;
     // "The guy in front of me, Goblin 2": the name says it better.
     const named = (after, list) => { const next = after.match(/^\s*,\s*([^.,?!;]*)/)?.[1]; return next && next.split(/\s+/).length < 4 && mentioned(words(next), list).length === 1; };
 
+    // "The cleric" is whoever plays one, unless a creature is called that.
+    for (const one of everyone) {
+      const role = one.role?.toLowerCase().match(/[a-z]+/)?.[0];
+      if (!role || everyone.some(other => other !== one && other.role?.toLowerCase().startsWith(role) || other.name.toLowerCase().includes(role))) continue;
+      text = text.replace(new RegExp('\\b(?:the|our|your)\\s+' + role + "(?=[.,?!;]|'s|\\s|$)", 'gi'), said => { found.push({ key: said.toLowerCase(), said, names: [one.name] }); return one.name; });
+    }
     swap('(?:' + the + adjectives + head + '\\s+' + link + '|\\b(?:whoever|whatever)(?:\\s+is|[\'’]s)?\\s+' + link + ')' + near + '\\s+' + anchor, ([whole, adjective, kind, how, tail], before, after) => {
       const who = whose(tail);
       if (!who) return null;
       const length = whole.length - tail.length + who.length, of = scope(before, kind).filter(one => one !== who.one);
+      // Behind someone else is further along the same line.
+      if (/^behind$/i.test(how) && self?.place && who.one?.place && who.one !== self) {
+        const to = who.one.place, dx = to.x - self.place.x, dy = to.y - self.place.y, long = Math.hypot(dx, dy) || 1;
+        const past = one => one.place ? ((one.place.x - to.x) * dx + (one.place.y - to.y) * dy) / long : 0, aside = one => Math.abs((one.place.x - to.x) * dy - (one.place.y - to.y) * dx) / long;
+        const back = of.filter(one => past(one) > 0.5 && aside(one) <= past(one) / 2);
+        return { list: describe(back.length ? lowest(back, past, 1) : [], adjective), of, length, kind: generic(kind) };
+      }
       if (named(whole.slice(length) + after, of)) return { list: [], of: [], length };
       return { list: describe(beside(who.one, of, /^(closest|nearest)/i.test(how)), adjective), of, length, kind: generic(kind) };
     });
@@ -701,14 +815,69 @@ const tableTalk = (() => {
       const of = scope(before, kind).filter(one => one !== self), placed = self?.place ? of.filter(one => one.place) : [];
       return { list: /^[cn]/i.test(how) ? beside(self, of, true) : placed.length ? lowest(placed, one => -gap(self, one), 0.5) : [], of, kind: generic(kind) };
     });
+    // "Both goblins next to me", "all three goblins".
+    swap('\\b(both|all|all of)(?:\\s+(?:of\\s+)?(?:the|those|these))?(?:\\s+(two|three|four|five|six|[2-6]))?\\s+' + adjectives + head + 's(?=\\W|$)(?:\\s+' + link + near + '\\s+' + anchor + ')?', ([whole, how, count, adjective, kind, , tail], before) => {
+      const who = tail && whose(tail), want = how.toLowerCase() === 'both' ? 2 : count && words(count)[0], kindred = scope(before, kind);
+      const list = describe(who ? beside(who.one, kindred.filter(one => one !== who.one), false) : kindred, adjective), length = tail ? whole.length - tail.length + (who ? who.length : 0) : whole.length;
+      if (list.length < 2 || want && list.length !== want || tail && !who) return null;
+      return { list, of: [...list, null], length, all: true };
+    });
+    // "The guy between me and Selene": on the way from one to the other.
+    swap(the + adjectives + head + '\\s+' + link + "between\\s+([a-z'’]+(?:\\s+[a-z0-9'’]+){0,2}?)\\s+and\\s+" + anchor, ([whole, adjective, kind, first, tail], before) => {
+      const a = whose(first)?.one, b = whose(tail);
+      if (!a || !b?.one || a === b.one) return null;
+      const of = scope(before, kind).filter(one => one !== a && one !== b.one), far = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+      const along = one => far(a.place, one.place) + far(one.place, b.one.place) - far(a.place, b.one.place);
+      const placed = a.place && b.one.place ? of.filter(one => one.place && along(one) < 1) : [];
+      return { list: describe(placed, adjective), of, length: whole.length - tail.length + b.length, kind: generic(kind) };
+    });
+    // "The one Kharax hit."
+    swap(the + head + "\\s+(?:that\\s+)?([a-z'’]+(?:\\s+[a-z'’]+)?)\\s+(?:just\\s+|already\\s+)?(?:hit|attacked|shot|stabbed|hurt)(?=\\W|$)", ([, kind, name], before) => {
+      const who = /^(i|you|that|who|just|already)\b/i.test(name) ? null : whose(name)?.one;
+      if (!who || who === self) return null;
+      const of = scope(before, kind), last = hits(who.name);
+      return { list: of.filter(one => one.name === last), of, kind: generic(kind) };
+    });
     swap(the + head + "\\s+(?:(?:that|who)\\s+)?(?:just\\s+|already\\s+)?(?:hit|attacked|shot|stabbed|bit|hurt|got)\\s+" + anchor, ([whole, kind, tail], before) => {
       const who = whose(tail);
       if (!who) return null;
       const of = scope(before, kind), name = hitBy(who.one?.name);
       return { list: of.filter(one => one.name === name), of, length: whole.length - tail.length + who.length, kind: generic(kind) };
     });
+    // On the map as the table sees it: "the goblin on the left", "the leftmost one".
+    const SIDES = { left: one => one.place.x, right: one => -one.place.x, top: one => one.place.y, bottom: one => -one.place.y };
+    const edge = (kind, side, before) => {
+      const of = scope(before, kind).filter(one => one !== self), placed = of.filter(one => one.place);
+      return { list: placed.length === of.length && of.length ? lowest(placed, SIDES[side.toLowerCase()], 0.5) : [], of, kind: generic(kind) };
+    };
+    swap(the + head + "\\s+(?:(?:that's|who's|that is|who is|all|way|over|far)\\s+)*(?:(?:on|to|at|in)\\s+the\\s+)(?:far\\s+)?(left|right|top|bottom)(?=\\W|$)(?!\\s+(?:of|side of)\\b)", ([, kind, side], before) => edge(kind, side, before));
+    swap(the + '(?:far\\s+)?(left|right|top|bottom)(?:most|\\s?-?most)?\\s+' + head + '(?=\\W|$)', ([, side, kind], before) => edge(kind, side, before));
+    // "The goblin to the left of Selene."
+    swap(the + head + '\\s+' + link + '(?:to|on)\\s+the\\s+(left|right)(?:\\s+side)?\\s+of\\s+' + anchor, ([whole, kind, side, tail], before) => {
+      const who = whose(tail);
+      if (!who?.one) return null;
+      const of = scope(before, kind).filter(one => one !== who.one), way = side.toLowerCase() === 'left' ? -1 : 1;
+      return { list: beside(who.one, of.filter(one => one.place && who.one.place && (one.place.x - who.one.place.x) * way > 0.5), false), of, length: whole.length - tail.length + who.length, kind: generic(kind) };
+    });
+    // Health and conditions: "whoever is hurt the most", "the healthy one", "the prone goblin".
+    const share = one => one.max ? one.hp / one.max : 1;
+    swap("(?:" + the + head + "\\s+|\\bwhoever\\s*)(?:(?:that's|that is|who's|who is|is|'s)\\s+)?(?:hurt the most|(?:the )?most (?:hurt|wounded|injured|damaged)|(?:the )?lowest(?: on (?:health|hp|hit points))?|(?:with )?the (?:lowest|least) (?:health|hp|hit points))(?=\\W|$)", ([, kind], before) => {
+      const of = scope(before, kind); return { list: lowest(of.filter(one => one.max), share, 0.01), of, kind: generic(kind) };
+    });
+    swap(the + '(?:most (?:hurt|wounded|injured)|lowest(?: health| hp)?)\\s+' + head + '(?=\\W|$)', ([, kind], before) => {
+      const of = scope(before, kind); return { list: lowest(of.filter(one => one.max), share, 0.01), of, kind: generic(kind) };
+    });
+    swap(the + '(?:healthiest|healthy|fresh|unhurt|uninjured|undamaged|full health)\\s+' + head + '(?=\\W|$)', ([, kind], before) => {
+      const of = scope(before, kind), whole = of.filter(one => one.max && one.hp >= one.max); return { list: whole.length ? whole : lowest(of.filter(one => one.max), one => -share(one), 0.01), of, kind: generic(kind) };
+    });
+    const STATES = [...new Set(everyone.flatMap(one => one.conditions || []).map(name => name.toLowerCase().match(/[a-z]+/)?.[0]).filter(Boolean))];
+    if (STATES.length) {
+      const having = (state, kind, before) => { const of = scope(before, kind); return { list: of.filter(one => (one.conditions || []).some(name => name.toLowerCase().startsWith(state.toLowerCase()))), of, kind: generic(kind) }; };
+      swap(the + '(' + STATES.join('|') + ')\\s+' + head + '(?=\\W|$)', ([, state, kind], before) => having(state, kind, before));
+      swap(the + head + "\\s+(?:that's|that is|who's|who is)\\s+(?:still\\s+)?(" + STATES.join('|') + ')(?=\\W|$)', ([, kind, state], before) => having(state, kind, before));
+    }
     const again = (kind, before) => { const of = scope(before, kind); return { list: of.filter(one => one.name === struck), of, kind: generic(kind) }; };
-    swap(the + 'same\\s+' + head + '(?=\\W|$)', ([, kind], before) => again(kind, before));
+    swap('\\b(?:(?:the|that|this)\\s+)?same\\s+' + head + '(?=\\W|$)', ([, kind], before) => again(kind, before));
     swap(the + head + '\\s+(?:that\\s+)?(?:i|you)\\s+(?:just\\s+|already\\s+)?(?:hit|attacked|shot|stabbed|hurt|got)(?:\\s+(?:before|earlier|already|last (?:time|turn|round)))?(?=\\W|$)', ([, kind], before) => again(kind, before));
     swap('\\b(?:him|her|it)(?=\\s+again\\b)', (match, before) => struck && !mentioned(words(before), foes).length ? again('', before) : null);
     swap(the + 'other\\s+' + head + '(?=\\W|$)', ([, kind], before) => {
@@ -724,6 +893,37 @@ const tableTalk = (() => {
     });
     swap(the + '(?:big bad|boss|leader|chief)(?=\\W|$)', (match, before) => { const of = scope(before, ''); return { list: describe(of, 'tough'), of }; });
     return { text, found };
+  }
+
+  // ---- Attacks on someone else's turn ----
+  // "Kharax gets an opportunity attack" on the ogre's turn: what follows is Kharax's until that hit
+  // is over. theirs: the names on the side whose turn it is not; ours: the side whose turn it is.
+  // Gives { text, asides: [{ by, text }] }, where text is what is left for the turn itself and by is
+  // empty when nobody said who attacks.
+  const REACTS = /\b(opportunity attack|attack of opportunity|(opportunity|reaction) (to )?(attack|hit|swing|strike))\b/;
+  function asides(text, { theirs = [], ours = [], enemyTurn = false } = {}) {
+    const rows = names => names.map(name => ({ name })), kept = [], out = [];
+    let now = null;
+    for (const clause of text.match(/[^.?!;,]+[.?!;,]*/g) || []) {
+      const ws = words(clause), line = ws.join(' ');
+      if (REACTS.test(line)) {
+        const by = mentioned(ws.slice(0, ws.findIndex(w => /^(opportunity|attack|reaction)$/.test(w))), rows([...theirs, ...ours]));
+        const talk = /\b(provoke\w*|without|no|not|avoid|don't|doesn't|disengage\w*)\b/.test(line) || /^(does|do|did|is|are|can|would|will)\b/.test(line);
+        // A player on a monster's turn just says "I get an opportunity attack".
+        const reacts = by.length ? by.every(one => theirs.includes(one.name)) : enemyTurn && /\b(i|i'll|my|you|he|she|they)\b/.test(line);
+        if (!talk && reacts) { now = { by: by.length === 1 ? by[0].name : '', text: clause, over: false }; out.push(now); continue; }
+      }
+      if (now) {
+        // The creature whose turn it is goes on, or the hit is over and this doesn't correct it.
+        const blow = ws.findIndex(w => /^(attack\w*|hits|swing\w*|shoot\w*|stab\w*|target\w*|bite\w*|claw\w*|cast\w*|goes)$/.test(w));
+        const goesOn = blow > 0 && mentioned(ws.slice(0, blow), rows([...ours, ...theirs])).some(one => ours.includes(one.name)) || blow >= 0 && mentioned(ws.slice(blow + 1), rows([...ours, ...theirs])).some(one => theirs.includes(one.name));
+        const more = MARK.test(ws[0]) || REPAIR.test(ws[0]) || ws.every(w => typeof w === 'number' || FILLER.has(w)) || /^(plus|and) \d/.test(line) || /^(to|on|against)\b/.test(line);
+        if (goesOn || now.over && !more) now = null;
+        else { now.text += clause; now.over ||= /\bdamages?\b/.test(line) || ws.some((w, i) => TYPES.includes(w) && typeof ws[i - 1] === 'number') || /\bmiss(es|ed)?\b/.test(line); continue; }
+      }
+      kept.push(clause);
+    }
+    return { text: kept.join(''), asides: out.map(({ by, text }) => ({ by, text })) };
   }
 
   // ---- Names said the way this group says them ----
@@ -768,6 +968,6 @@ const tableTalk = (() => {
     }
     return out;
   }
-  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves, spellings, respell, pointed };
+  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves, spellings, respell, pointed, asides };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;
