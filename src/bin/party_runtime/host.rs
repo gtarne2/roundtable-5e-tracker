@@ -1,5 +1,5 @@
 //! Hosting as the DM from the macOS app bundle, as `TrackerLauncher.cs` and `PartySession.cs`
-//! do on Windows: pick the network, start or resume the room, write the dashboard page, open it
+//! do on Windows: pick the network, bring back the last room or start one, write the dashboard page, open it
 //! in the browser, and keep the room running in the background. Windows builds leave this out.
 
 use super::{
@@ -26,8 +26,6 @@ const ABANDONED: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Room {
-    resume: bool,
-    name: String,
     bind: Ipv4Addr,
 }
 
@@ -47,51 +45,24 @@ pub(super) fn launch(directory: &Path) -> Result<(), Error> {
         }
         return Ok(());
     }
-    let saved = Vault::new(directory, "dm".into())?.load(None)?;
-    let last = saved
-        .as_ref()
-        .and_then(|saved| match saved.invite.endpoint {
-            SocketAddr::V4(endpoint) => Some(*endpoint.ip()),
-            SocketAddr::V6(_) => None,
-        });
-    let resume = last.is_some() && {
-        let choice = ask::buttons(
-            "Resume your last room with its players and fights, or start a new one?",
-            &["Cancel", "New room", "Resume last room"],
-        )?;
-        match choice.as_deref() {
-            Some("Resume last room") => true,
-            Some("New room") => false,
-            _ => return Ok(()),
-        }
-    };
-    let name = if resume {
-        String::new()
-    } else {
-        match ask::text("Your name, as the players see it", "DM", "Host")? {
-            Some(name) => name.trim().into(),
+    // R250: the last room comes back by itself, on the network it used when that is still here.
+    let last = Vault::new(directory, "dm".into())?.load(None)?;
+    let last = last.and_then(|saved| match saved.invite.endpoint {
+        SocketAddr::V4(endpoint) => Some(*endpoint.ip()),
+        SocketAddr::V6(_) => None,
+    });
+    let found = addresses();
+    let bind = match last.filter(|last| found.iter().any(|address| address.ip == *last)) {
+        Some(last) => last,
+        None => match choose_address(found, last)? {
+            Some(bind) => bind,
             None => return Ok(()),
-        }
-    };
-    let Some(bind) = choose_address(addresses(), last)? else {
-        return Ok(());
+        },
     };
     stop(directory);
-    let ready = player::start_service(
-        directory,
-        SERVICE,
-        "--host-service",
-        &Room { resume, name, bind },
-    )?;
+    let ready = player::start_service(directory, SERVICE, "--host-service", &Room { bind })?;
     println!("{ready}");
     player::open_browser(&player::page(&ready)?);
-    if resume && last != Some(bind) {
-        ask::buttons(
-            "This Mac's network address changed since last time. Use Copy invite on the dashboard \
-             and send your players the new invitation.",
-            &["OK"],
-        )?;
-    }
     Ok(())
 }
 
@@ -119,27 +90,26 @@ fn stop(directory: &Path) {
 
 /// The background service: the room, its dashboard page, and the page's check-ins.
 pub(super) async fn open(directory: PathBuf, job: Room) -> Result<(), Error> {
-    let mode = if job.resume { "resume" } else { "dm" };
-    serve(directory, SERVICE, mode, job.name, Some(job.bind)).await
+    serve(directory, SERVICE, "session", vec![job.bind]).await
 }
 
 pub(super) async fn open_practice(directory: PathBuf) -> Result<(), Error> {
-    serve(directory, PRACTICE, "practice", "DM".into(), None).await
+    serve(directory, PRACTICE, "practice", Vec::new()).await
 }
 
 async fn serve(
     directory: PathBuf,
     service: &str,
     mode: &str,
-    name: String,
-    bind: Option<Ipv4Addr>,
+    binds: Vec<Ipv4Addr>,
 ) -> Result<(), Error> {
     let (ready, server) = super::start(Launch {
         mode: mode.into(),
         profile: "dm".into(),
-        name,
+        name: "DM".into(),
         invite: String::new(),
-        bind,
+        bind: None,
+        binds,
         // The dashboard's monster library imports 5etools files and keeps them between rooms.
         bestiary: Vec::new(),
         scenes: None,

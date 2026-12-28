@@ -120,12 +120,14 @@ internal sealed class TrackerLauncher : Form
         var folder = new Button { Text = "Add folder..." };
         Controls.Add(selection);
         // R170: the two ways into a game come first. Everything below them is set up once.
-        var host = PartyButton("Host as DM", "dm", 16, 12, 299, 38);
+        var host = PartyButton("Start session", "session", 16, 12, 299, 38);
         var join = PartyButton("Join a party", "join", 325, 12, 299, 38);
         host.Font = join.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
-        Place(selection, new Label { Text = "Run the game. No character needed." }, 16, 54, 299, 20);
+        Place(selection, new Label { Text = "Run the game as DM. Your last room comes back." }, 16, 54, 299, 20);
         Place(selection, new Label { Text = "Play your character with the DM's invitation." }, 325, 54, 299, 20);
-        PartyButton("Resume DM room", "resume-dm", 16, 76, 146, 26);
+        // R250: Start session asks nothing. These two keep the questions for whoever needs them.
+        PartyButton("New DM room...", "dm", 16, 76, 146, 26);
+        PartyButton("DM network...", "resume-dm", 169, 76, 146, 26);
         PartyButton("Rejoin last party", "resume", 325, 76, 146, 26);
         PartyButton("Host as a player", "host", 478, 76, 146, 26);
         Place(selection, new Label { Text = "Character from Aurora, D&&D Beyond (PDF), Foundry VTT, Fight Club 5e or Fantasy Grounds" }, 16, 118, 608, 22);
@@ -363,10 +365,12 @@ internal sealed class TrackerLauncher : Form
         return button;
     }
 
+    private static bool ForDm(string mode) { return mode == "session" || mode == "dm" || mode == "resume-dm"; }
+
     // Playing needs a character, so a first-time player is asked for one on the way in.
     private bool HasCharacterFor(string mode)
     {
-        if (mode == "dm" || mode == "resume-dm" || characterPath != null) return true;
+        if (ForDm(mode) || characterPath != null) return true;
         ChooseCharacter();
         if (characterPath == null)
         {
@@ -573,19 +577,34 @@ internal sealed class TrackerLauncher : Form
         OpenBrowser(editForm.Url);
     }
 
+    // R250: a session that is still running only needs its dashboard back.
+    private async Task<bool> ReopenDashboard()
+    {
+        bool beside = hostedParty != null;
+        var session = beside ? hostedParty : party;
+        var dashboard = beside ? hostedBridge : bridge;
+        if (session == null || session.Role != "dm" || dashboard == null || !await session.HasActiveRoom()) return false;
+        OpenBrowser(dashboard.PreviewPath);
+        dashboard.KeepAlive();
+        Hide();
+        return true;
+    }
+
     private async Task OpenParty(string mode)
     {
         PartySession candidate = null;
         RefreshBridge lobbyBridge = null;
         try {
-            var options = PartySession.Choose(this, mode, characterPath, bestiary.Items.Cast<string>().ToArray());
+            if (mode == "session" && await ReopenDashboard()) return;
+            var paths = bestiary.Items.Cast<string>().ToArray();
+            var options = mode == "session" ? PartySession.Session(paths) : PartySession.Choose(this, mode, characterPath, paths);
             if (options == null) return;
             // Resuming a host reuses its LAN port and creates a fresh sheet capability.
-            if (mode.StartsWith("resume") && party != null) {
+            if ((mode == "session" || mode.StartsWith("resume")) && party != null) {
                 party.Dispose();
                 party = null;
             }
-            if (mode == "dm" || mode == "resume-dm") DisposeHosted();
+            if (ForDm(mode)) DisposeHosted();
             selection.Enabled = false;
             UpdateButtons();
             status.Text = "Connecting party...";

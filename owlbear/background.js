@@ -232,7 +232,10 @@ function showKill(metadata) {
   flashTokens((shared.kills || []).map((k) => k.item)).catch(() => {});
 }
 
+let refreshedAt = 0;
 async function refresh() {
+  refreshedAt = Date.now();
+  if (client && !client.connected) client.seek();
   if (client && client.connected && client.paired) {
     try {
       state.table = await client.table(OBR.room.id);
@@ -420,7 +423,11 @@ OBR.onReady(async () => {
   startHeartbeats().catch(() => {});
   keepTemplateArt(OBR, buildEffect, TEMPLATE);
   if (state.role === "GM") {
-    client = new BridgeClient({ onChange: () => refresh() });
+    client = new BridgeClient({
+      onChange: () => refresh(),
+      // R251: the dashboard keeps time while this tab is in the background.
+      onTick: () => { if (Date.now() - refreshedAt >= POLL_MS) refresh(); },
+    });
     createMenus();
     setInterval(refresh, POLL_MS);
     OBR.scene.items.onChange(insideSoon);

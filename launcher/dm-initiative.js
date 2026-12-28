@@ -107,11 +107,27 @@ function setupDmInitiative(request, refresh) {
     order.value = item.dataset.row;
     order.dispatchEvent(new Event("change"));
   });
+  // R254: before a fight has enemies, the prepared ones wait here with one button each.
+  function renderReady(board) {
+    const fights = (board?.save_details || []).filter(saved => saved.kind === "prepared");
+    const wanted = !board?.running && !board?.rolling && !(board?.rows || []).some(row => row.enemy && !row.guest);
+    el("dm-ready").hidden = !wanted || !fights.length;
+    if (el("dm-ready").hidden) return;
+    el("dm-ready-list").replaceChildren(...fights.map(saved => {
+      const item = make("li"), name = make("span"), load = make("button", "Load", "dm-accent");
+      name.append(make("strong", saved.name), make("small", savedEnemies(saved), "dm-muted"));
+      load.setAttribute("aria-label", "Load " + saved.name);
+      load.disabled = busy;
+      load.onclick = () => loadSaved(saved);
+      item.append(name, load);
+      return item;
+    }));
+  }
   let turnsKey;
   function renderTurns() {
     const board = room?.combat;
     const rows = board?.rows || [];
-    const key = JSON.stringify([rows, board?.guests, board?.running, board?.rolling, board?.current, board?.next, order.value,
+    const key = JSON.stringify([rows, board?.save_details, board?.guests, board?.running, board?.rolling, board?.current, board?.next, order.value,
       room?.members?.map(m => [m.member_id, m.name, m.online, m.inspection?.vitals?.current_hp, m.inspection?.vitals?.max_hp, m.inspection?.vitals?.initiative_bonus, m.inspection?.vitals?.death_saves, m.portrait_tag, m.look?.class]), busy, [...ticked]]);
     if (key === turnsKey) return;
     turnsKey = key;
@@ -121,6 +137,7 @@ function setupDmInitiative(request, refresh) {
     const nextButton = document.querySelector('#dm-initiative [data-edit="next"]');
     if (nextButton) nextButton.title = board?.rolling ? "Start the round (N)" : upcoming ? "Next Turn: " + (upcoming.group?.name || shownName(upcoming)) + " (N)" : "Next Turn (N)";
     el("dm-turns-empty").hidden = rows.length > 0 || waitingCount > 0;
+    renderReady(board);
     // A Custom enemy has no rules edition.
     const edition = enemy => enemy?.template?.pack.edition !== "Custom" ? enemy?.template?.pack.edition : undefined;
     const mixedEditions = new Set(rows.map(row => edition(row.enemy)).filter(Boolean)).size > 1;
@@ -2297,7 +2314,7 @@ function setupDmInitiative(request, refresh) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       const spots = file.rows.filter(row => row.spot).length;
-      status.textContent = "Exported the encounter" + (spots ? " with " + spots + (spots === 1 ? " map position," : " map positions,") : "") + " without player identities, recorded strikes or pending exchanges.";
+      status.textContent = "Exported the encounter" + (spots ? " with " + spots + (spots === 1 ? " map position" : " map positions") : "") + ". Players' names and past hits stay out of the file.";
     } catch (error) { status.textContent = error.message; }
   };
   el("dm-import-encounter").onchange = async event => {
@@ -3300,6 +3317,21 @@ function setupDmInitiative(request, refresh) {
     await refresh();
   });
 
+  function savedEnemies(saved) {
+    const counts = new Map();
+    for (const e of saved.enemies) {
+      const kind = e.template?.monster?.name || e.alias || e.name;
+      counts.set(kind, (counts.get(kind) || 0) + 1);
+    }
+    return [...counts].map(([kind, n]) => kind + (n > 1 ? " × " + n : "")).join(", ") || "No enemies";
+  }
+  async function loadSaved(saved) {
+    const running = room.combat.running;
+    if (!await change({kind:"load", name:saved.name})) return;
+    closeFiles();
+    status.textContent = (running ? "Added " : "Loaded ") + saved.name + "." + (saved.spots ? " Owlbear puts the tokens where they were saved." : "");
+  }
+
   // Each name has one action, determined by the saved kind and the current phase.
   function renderSaved(board) {
     const details = board.save_details;
@@ -3307,12 +3339,7 @@ function setupDmInitiative(request, refresh) {
     list.replaceChildren(...details.map(saved => {
       const item = make("li"), prepared = saved.kind === "prepared";
       item.setAttribute("aria-label", saved.name);
-      const counts = new Map();
-      for (const e of saved.enemies) {
-        const kind = e.template?.monster?.name || e.alias || e.name;
-        counts.set(kind, (counts.get(kind) || 0) + 1);
-      }
-      const what = [...counts].map(([kind, n]) => kind + (n > 1 ? " × " + n : "")).join(", ") || "No enemies";
+      const what = savedEnemies(saved);
       const head = make("div", null, "dm-prepared-head");
       const description = prepared
         ? (board.running ? "Adds enemies to this fight" : "Replaces enemies · Keeps players")
@@ -3331,12 +3358,7 @@ function setupDmInitiative(request, refresh) {
       load.disabled = board.running && !prepared;
       load.title = prepared ? (board.running ? "Add fresh enemies to this fight" : "Replace enemies and keep the seated players")
         : board.running ? "End the encounter to restore this roster" : "Restore the saved turn order, round and combatants";
-      load.onclick = async () => {
-        if (await change({kind:"load", name:saved.name})) {
-          closeFiles();
-          status.textContent = (board.running ? "Added " : "Loaded ") + saved.name + "." + (saved.spots ? " Owlbear puts the tokens where they were saved." : "");
-        }
-      };
+      load.onclick = () => loadSaved(saved);
       const actions = make("div", null, "dm-prepared-actions");
       if (prepared) {
         const add = make("button", "Add monsters");

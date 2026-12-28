@@ -215,21 +215,32 @@
   </div>
 </dialog>
 <main class="dm-shell">
+  <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
+    <div class="dm-owlbear-row">
+      <h3 id="dm-owlbear-heading">Owlbear map</h3>
+      <iframe id="dm-map" class="dm-map" title="Open map"></iframe>
+      <button type="button" id="dm-map-window" title="The map as players see it, in its own window. Drag it to the projector or TV and press F11; it stays a player and remembers the room.">Projector window</button>
+      <span id="dm-owlbear-state" class="dm-owlbear-state" role="status"></span>
+      <details class="dm-owlbear-more"><summary>Link by hand</summary>
+        <div class="dm-owlbear-hand">
+          <p class="dm-owlbear-help">In Owlbear, open the Roundtable extension, click <strong>Open bridge window</strong>, then enter this code. Each code works once.</p>
+          <p class="dm-owlbear-code"><span>Pairing code</span> <strong id="dm-owlbear-code"></strong></p>
+          <p class="dm-owlbear-help" id="dm-owlbear-port" hidden></p>
+          <div class="dm-owlbear-actions"><button type="button" id="dm-owlbear-new">New code</button><button type="button" id="dm-owlbear-disconnect" class="dm-danger-quiet" hidden>Unpair Owlbear</button></div>
+        </div>
+      </details>
+    </div>
+    <p id="dm-owlbear-note" class="dm-owlbear-help" role="status" hidden><span></span> <button type="button" id="dm-owlbear-extension" hidden>Copy the extension's address</button></p>
+  </section>
   <section class="dm-panel dm-party" aria-labelledby="party-overview-heading">
     <div class="panel-heading">
       <h2 id="party-overview-heading"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg>Party overview</h2>
     </div>
     <div id="dm-empty" class="dm-empty" role="status">Waiting for players to join.</div>
-    <p class="dm-hint" id="dm-join-hint"><span data-open>Use <strong>Copy invite</strong> above and send it to your players. They join from the app with <strong>Join a party</strong>. For a player with a paper sheet, use <strong>Room → Phones and tablets</strong>.</span><span data-shut hidden>Nobody new can join right now. <strong>Room → Open invitations</strong> changes that.</span></p>
+    <p class="dm-hint" id="dm-network" role="status" hidden></p>
+    <p class="dm-hint" id="dm-join-hint"><span data-open>First time: use <strong>Copy invite</strong> above and send it to your players, who join from the app with <strong>Join a party</strong>. After that they only press <strong>Rejoin last party</strong>. For a player with a paper sheet, use <strong>Room → Phones and tablets</strong>.</span><span data-shut hidden>Nobody new can join right now. <strong>Room → Open invitations</strong> changes that.</span></p>
     <div id="dm-party-list" class="dm-party-list"></div>
     <div id="dm-rest" class="dm-rest" hidden><span class="dm-rest-title">Party rest</span><button type="button" data-party-rest="short" title="Each player's sheet opens its short rest. They spend Hit Dice there."><span class="ri" data-icon="short-rest" aria-hidden="true"></span>Short rest</button><button type="button" data-party-rest="long" title="Each player's sheet opens its long rest."><span class="ri" data-icon="long-rest" aria-hidden="true"></span>Long rest</button><div id="dm-time" class="dm-time"><span class="dm-rest-title">Time passes</span><button type="button" data-pass-time="600">10 min</button><button type="button" data-pass-time="3600">1 hour</button><button type="button" data-pass-time="28800">8 hours</button></div><p id="dm-rest-status" class="dm-rest-status" role="status"></p></div>
-    <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
-      <div class="dm-owlbear-head"><h3 id="dm-owlbear-heading">Owlbear Rodeo</h3><span id="dm-owlbear-state" class="dm-owlbear-state" role="status"></span></div>
-      <p class="dm-owlbear-code"><span>Pairing code</span> <strong id="dm-owlbear-code"></strong></p>
-      <p class="dm-owlbear-help">In Owlbear, open the Roundtable extension, click <strong>Open bridge window</strong>, then enter this code. Each code works once.</p>
-      <p class="dm-owlbear-help" id="dm-owlbear-port" hidden></p>
-      <div class="dm-owlbear-actions"><button type="button" id="dm-owlbear-new">New code</button><button type="button" id="dm-owlbear-disconnect" class="dm-danger-quiet" hidden>Unpair Owlbear</button></div>
-    </section>
   </section>
   <section class="dm-panel dm-encounter" id="dm-initiative" aria-labelledby="initiative-heading" hidden>
     <div class="dm-tracker">
@@ -270,6 +281,10 @@
       <div id="dm-row-hp" class="dm-row-hp" role="group" aria-label="Damage or heal from the turn list" hidden></div>
       <form id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><input id="dm-ticked-amount" type="number" min="1" max="100000" inputmode="numeric" placeholder="HP" aria-label="Damage to each ticked creature"><button id="dm-ticked-apply" data-hp-op="damage">Damage</button><button type="button" id="dm-ticked-damage" title="A save, or a damage type for resistances">Save or type…</button><button type="button" id="dm-ticked-clear">Clear</button></form>
       <p class="dm-turns-empty" id="dm-turns-empty">No combatants yet. Players appear here when they join the room; Add a player is for anyone not using the app. Add enemies from the Monster library, or make a Custom enemy with just a name and HP.</p>
+      <section class="dm-ready" id="dm-ready" aria-labelledby="dm-ready-title" hidden>
+        <h3 id="dm-ready-title">Ready to load</h3>
+        <ul id="dm-ready-list"></ul>
+      </section>
       <section class="dm-waiting" id="dm-waiting" aria-labelledby="dm-waiting-title" hidden>
         <h3 id="dm-waiting-title">Not in the order yet</h3>
         <p class="dm-waiting-hint" id="dm-waiting-hint">Players can roll from their sheet, or enter the number they rolled at the table.</p>

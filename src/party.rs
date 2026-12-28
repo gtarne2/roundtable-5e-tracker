@@ -80,8 +80,8 @@ pub struct RoomService {
     bloodied: BTreeSet<Uuid>,
     /// When the DM's map bridge last asked for each room's table (R140). Memory only.
     mapped: BTreeMap<Uuid, Instant>,
-    /// The Owlbear room each DM's map is in (R167), so sheets can open it. Memory only: the
-    /// extension says it again with every table request.
+    /// The Owlbear room each DM's map is in (R167), so sheets can open it. The DM's
+    /// helper keeps it between sessions (R251).
     map_rooms: BTreeMap<Uuid, String>,
 }
 
@@ -520,6 +520,14 @@ impl RoomService {
         if valid {
             self.map_rooms.insert(room_id, map.into());
         }
+    }
+
+    pub fn map_room(&self, room_id: Uuid) -> Option<&str> {
+        self.map_rooms.get(&room_id).map(String::as_str)
+    }
+
+    pub fn forget_map_room(&mut self, room_id: Uuid) {
+        self.map_rooms.remove(&room_id);
     }
 
     /// The DM's Bloodied setting (R91), which also covers the players' turn lists (R135).

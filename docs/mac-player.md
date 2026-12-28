@@ -43,18 +43,21 @@ hosting keeps running.
 
 ## Hosting as the DM
 
-1. Open the app and choose **Host as DM**. You don't need a character file.
-2. Check your name and click **Host**. If the Mac is on more than one network, pick the one your
-   players use: **Wi-Fi** at one table, or **Tailscale** when people play from different homes.
-3. The DM dashboard opens in the browser. Click **Copy invite** and send it to your players. They
-   choose **Join a party** on Windows, or **Open my character → Join a party** on a Mac.
+1. Open the app and choose **Start session as DM**. You don't need a character file. Your last room
+   comes back with its players, enemies and prepared fights. If the Mac is on more than one network,
+   it may ask which one your players use: **Wi-Fi** at one table, or **Tailscale** when people play
+   from different homes.
+2. The DM dashboard opens in the browser. The first time, click **Copy invite** and send it to your
+   players. They choose **Join a party** on Windows, or **Open my character → Join a party** on a
+   Mac. After that they only choose **Rejoin last party**.
+3. Playing on an Owlbear map? Click **Open map** at the top of the dashboard.
 4. If macOS asks whether Roundtable may accept incoming connections, click **Allow**. It only asks
    when the Mac's firewall is on.
 
 The room keeps running in the background, and the Mac won't fall asleep by itself while it does.
 Closing the lid still puts it to sleep and disconnects the players.
 
-- **Closed the dashboard by accident?** Open the app, choose **Host as DM**, then **Open the dashboard**.
+- **Closed the dashboard by accident?** Open the app, choose **Start session as DM**, then **Open the dashboard**.
 - **Finished?** Do the same and choose **Stop hosting**. The room also stops by itself once
   everyone has left and the dashboard has been closed for half an hour.
 - **Next session:** choose **Resume last room** to get the same players and fights back. If the

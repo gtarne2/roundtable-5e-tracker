@@ -15,9 +15,21 @@
   #state[data-tone="ok"] { color: var(--ok); }
   #state[data-tone="bad"] { color: var(--bad); }
   .hint { color: var(--muted); font-size: 13px; }
-</style>
+  /* Inside the DM dashboard only the button shows, in the dashboard's own looks (R251). */
+  html[data-map], html[data-map] body { background: transparent; }
+  html[data-map] body { padding: 2px; overflow: hidden; }
+  html[data-map] :is(h1, p) { display: none; }
+  html[data-map] button {
+    display: block; width: 100%; height: 34px; padding: 0 12px; border: 1px solid var(--gold); border-radius: 3px;
+    background: transparent; color: var(--fg); font: 15px "Roundtable Sans", system-ui, sans-serif; cursor: pointer;
+  }
+  html[data-map] button:hover { background: color-mix(in srgb, var(--gold) 14%, transparent); }
+  html[data-map] button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+  html:not([data-map]) button { display: none; }
+__FONTS__</style>
 </head>
 <body>
+<button type="button" id="map">Open map</button>
 <h1>Roundtable: 5e Tracker ↔ Owlbear Rodeo</h1>
 <p id="state" role="status">Starting…</p>
 <p class="hint">Keep this window open while you play. You can minimize it. Closing it disconnects Owlbear from the tracker.</p>
@@ -30,7 +42,10 @@
 const ORIGINS = "__ORIGINS__";
 const ACTIONS = "__ACTIONS__";
 const stateEl = document.getElementById("state");
-const host = window.opener && window.opener.top;
+// R251: set when this page is a part of the DM dashboard. It then opens the Owlbear tab itself,
+// where the window above was opened by one, and pairs the extension without a typed code.
+const MAP = "__MAP__";
+let host = MAP ? null : window.opener && window.opener.top;
 let partner = null;
 let partnerOrigin = null;
 let lastHeard = 0;
@@ -38,6 +53,23 @@ let lastHeard = 0;
 function show(text, tone) {
   stateEl.textContent = text;
   stateEl.dataset.tone = tone || "";
+}
+
+// How opening the map goes, for the dashboard to put into words.
+let told = "";
+function tell(state) {
+  if (!MAP || state === told) return;
+  told = state;
+  document.getElementById("map").textContent = state === "linked" ? "Show map" : "Open map";
+  window.parent.postMessage({type: "roundtable-map", state}, "*");
+}
+
+async function code() {
+  try {
+    const answer = await fetch(location.pathname + "/code", {method: "POST", cache: "no-store"}).then(r => r.json());
+    MAP.room = answer.map_room || "";
+    return answer.code;
+  } catch { return undefined; }
 }
 
 // Ask every frame in the Owlbear tab whether it is our extension's background page.
@@ -82,10 +114,14 @@ window.addEventListener("message", async (event) => {
   const msg = event.data;
   if (!msg || typeof msg !== "object") return;
   if (msg.type === "aurora-obr-claim") {
+    // The dashboard's page hands out the pairing code, so only the map it opened may ask.
+    if (MAP && (!host || event.source.top !== host)) return;
     partner = event.source;
     partnerOrigin = event.origin;
     lastHeard = Date.now();
-    partner.postMessage({type: "aurora-obr-ready", v: 1}, partnerOrigin);
+    const ready = {type: "aurora-obr-ready", v: 1};
+    if (MAP) ready.code = await code();
+    event.source.postMessage(ready, event.origin);
     show("Connected to Owlbear.", "ok");
     return;
   }
@@ -93,10 +129,49 @@ window.addEventListener("message", async (event) => {
     lastHeard = Date.now();
     const result = await forward(String(msg.action || ""), msg.payload);
     partner.postMessage({type: "aurora-obr-response", id: msg.id, ...result}, partnerOrigin);
+    if (result.ok && msg.action === "table") tell("linked");
   }
 });
 
-if (!host) {
+if (MAP) {
+  document.documentElement.dataset.map = "";
+  const paint = () => {
+    for (const [name, value] of new URLSearchParams(location.hash.slice(1))) {
+      if (["fg", "gold"].includes(name)) document.documentElement.style.setProperty("--" + name, value);
+    }
+  };
+  addEventListener("hashchange", paint);
+  paint();
+  let opened = 0;
+  document.getElementById("map").onclick = () => {
+    if (host && !host.closed) { window.open("", "roundtable-map"); return; }
+    host = window.open(MAP.room ? "https://www.owlbear.rodeo/room/" + MAP.room + "/Map" : "https://www.owlbear.rodeo/", "roundtable-map");
+    partner = null;
+    opened = Date.now();
+    tell(host ? "opening" : "blocked");
+  };
+  setInterval(() => {
+    if (!host) return;
+    if (host.closed) {
+      // A browser that keeps Owlbear apart from the page that opened it says "closed" at once.
+      tell(partner || Date.now() - opened > 60000 ? "closed" : "apart");
+      host = partner = null;
+      code();
+      return;
+    }
+    let gone = !partner;
+    try { gone = gone || partner.closed; } catch { gone = true; }
+    if (gone || Date.now() - lastHeard > 4000) {
+      if (partner) tell("waiting");
+      else if (Date.now() - opened > 20000) tell("missing");
+      hello();
+    } else {
+      // Browsers slow the clocks of a tab nobody looks at, but not its messages. This keeps the
+      // tokens moving while the DM has the dashboard in front.
+      partner.postMessage({type: "aurora-obr-tick", v: 1}, partnerOrigin);
+    }
+  }, 1000);
+} else if (!host) {
   show("Open this window from the Aurora extension in Owlbear Rodeo.", "bad");
 } else {
   show("Looking for the Owlbear tab…");

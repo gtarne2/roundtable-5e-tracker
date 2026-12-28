@@ -2047,7 +2047,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .dm-enemy-card:first-child { border-top-color: currentcolor; }
 :root[data-palette="light"] .dm-stat { background: none; border-color: currentcolor; border-left-color: var(--line); }
 :root[data-palette="light"] .dm-member { background: none; border-color: currentcolor; border-bottom-color: var(--line); }
-:root[data-palette="light"] .dm-owlbear { background: none; border-color: currentcolor; border-top-color: var(--line); }
+:root[data-palette="light"] .dm-owlbear { background: none; border-color: currentcolor; border-bottom-color: var(--line); }
 :root[data-palette="light"] .dm-waiting { background: none; border-color: currentcolor; border-block-color: var(--line); }
 :root[data-palette="light"] .dm-rule-detail, :root[data-palette="light"] .dm-rule-text { background-color: var(--panel); }
 :root[data-palette="light"] :is(#dm-inspector-content, .dm-sheet-details) dl div { background: none; }

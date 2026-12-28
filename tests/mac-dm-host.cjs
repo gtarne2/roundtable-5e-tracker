@@ -52,16 +52,16 @@ function start(name, args, input) {
 }
 
 const several = Object.values(os.networkInterfaces()).flat().filter(a => a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254.")).length !== 1;
-function host(resume) {
-  if (mac || several) return start("dm", ["--host-service"], JSON.stringify({resume, name:resume ? "" : "DM", bind}));
-  // Host as DM, then either the name for a new room or "Resume last room".
-  return start("dm", [], resume ? "1\n3" : "1\n");
+function host() {
+  if (mac || several) return start("dm", ["--host-service"], JSON.stringify({bind}));
+  // Start session as DM, which asks nothing more: the last room comes back by itself (R250).
+  return start("dm", [], "1\n");
 }
 
 (async () => {
   let browser;
   try {
-    const dm = await host(false);
+    const dm = await host();
     assert(fs.readFileSync(path.join(appData("dm"), "dm-service.pid"), "utf8").includes(dm.page), "the app can open the dashboard again");
     const scenes = path.join(path.dirname(binary), "../Resources/combat-scenes.html");
     if (fs.existsSync(scenes)) assert(fs.readFileSync(dm.page, "utf8").includes(fs.readFileSync(scenes, "utf8") + "</head>"), "the packaged app's dashboard has the combat scenes");
@@ -119,7 +119,7 @@ function host(resume) {
     // Resuming keeps the room, and the player who stayed comes back without a new invitation.
     process.kill(dm.pid);
     await until(() => !alive(dm.pid), "the room stops");
-    const again = await host(true);
+    const again = await host();
     assert.notEqual(again.pid, dm.pid);
     await open(again.page, board);
     await party.getByText("Lark").first().waitFor();
