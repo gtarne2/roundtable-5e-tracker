@@ -223,5 +223,5 @@ const playerTraits = (() => {
   document.addEventListener("preview-encounter-change", render);
   render();
 
-  return {TYPES, clean, features, feature, matching, spell, effectNamed, defensesIn, defenses, isRaging, featureUsed, featureEnded, gift, give};
+  return {TYPES, WEAPON, clean, features, feature, matching, spell, effectNamed, defensesIn, defenses, isRaging, featureUsed, featureEnded, gift, give};
 })();

@@ -122,7 +122,7 @@ async function reviewOffers(host, hostPage, guest, guestPage, invite) {
       return hp.current === current && hp.max === 20 && (hp.temporary || 0) === temporary;
     }, [current, temporary]);
   const reopen = async page => {
-    await page.getByRole("button", {name:"Session", exact:true}).click();
+    await page.locator(".settings-trigger").click(); await page.getByRole("button", {name: "Session", exact: true}).click();
     if (!await party(page).locator("details").evaluate(el => el.open)) await party(page).locator("summary").click();
   };
   const undo = async page => {
@@ -275,7 +275,7 @@ async function reviewOffers(host, hostPage, guest, guestPage, invite) {
 async function open(page,info){
   await page.goto(pathToFileURL(info.preview).href);
   if(await page.locator("#session-files").count()){
-    await page.getByRole("button",{name:"Session",exact:true}).click();
+    await page.locator(".settings-trigger").click(); await page.getByRole("button", {name: "Session", exact: true}).click();
     await page.locator("#party-controls summary").click();
   }
 }
@@ -297,8 +297,13 @@ async function reviewSavedFights() {
   const files = page.locator("#dm-files");
   const saved = name => files.getByRole("listitem",{name,exact:true});
   const board = async () => (await (await api(dm,"state")).json()).combat;
-  const save = async (name, action) => {
+  // R243: during a fight Files waits in the Room menu.
+  const openFiles = async () => {
+    if (await page.locator("body[data-fight-view]").count()) await page.locator(".party-room summary, .party-room-menu > summary").first().click();
     await button("Files").click();
+  };
+  const save = async (name, action) => {
+    await openFiles();
     await files.getByLabel("Encounter name").fill(name);
     await button(action).click();
     await files.waitFor({state:"hidden"});
@@ -324,7 +329,7 @@ async function reviewSavedFights() {
   assert.equal(original.current,original.rows[1].id);
   await save("Bridge","Save roster");
   await save("Guards","Save enemies");
-  await button("Files").click();
+  await openFiles();
   assert.ok(await button("Restore roster",saved("Bridge")).isDisabled());
   await saved("Bridge").getByText(/Round 1 · Clockwork guard 2 to act/).waitFor();
   assert.match(await saved("Guards").innerText(),/Unrated/);
@@ -332,7 +337,7 @@ async function reviewSavedFights() {
   await button("Save enemies").click();
   await files.getByText(/Replace saved roster/).waitFor();
   await page.keyboard.press("Escape");
-  await button("Files").click();
+  await openFiles();
   await button("Add to fight",saved("Guards")).click();
   await files.waitFor({state:"hidden"});
   const reinforced = await board();
@@ -341,7 +346,7 @@ async function reviewSavedFights() {
   await button("End encounter").click();
   await button("End it now").click();
   await page.locator("#dm-initiative:not([data-phase=fight])").waitFor();
-  await button("Files").click();
+  await openFiles();
   await saved("Guards").getByText(/Replaces enemies · Keeps players/).waitFor();
   await button("Restore roster",saved("Bridge")).click();
   await files.waitFor({state:"hidden"});
@@ -358,7 +363,7 @@ async function reviewSavedFights() {
   await hp.getByRole("spinbutton").fill("4");
   await button("Damage",hp).click();
   await sheet.locator("#key-stats [data-stat=hp]").filter({hasText:"23 / 27"}).waitFor();
-  await sheet.locator("#key-stats [data-hp-undo]").filter({hasText:"Undo 4 damage"}).click();
+  await sheet.locator("#undo-turn").filter({hasText:"Undo 4 damage"}).click();
   await sheet.locator("#key-stats [data-stat=hp]").filter({hasText:"27 / 27"}).waitFor();
   await button("Start encounter").click();
   await page.locator("#dm-initiative[data-phase=fight]").waitFor();
@@ -493,7 +498,7 @@ async function main(){
   if(process.argv.includes("--offers")) guest=await reviewOffers(host,hostPage,guest,guestPage,invite);
   assert.equal((await api(guest,"end")).ok,false);
   assert.equal((await api(guest,"invite")).ok,false);
-  await guestPage.reload(); await guestPage.getByRole("button",{name:"Session",exact:true}).click();
+  await guestPage.reload(); await guestPage.locator(".settings-trigger").click(); await guestPage.getByRole("button", {name: "Session", exact: true}).click();
   await guestPage.locator("#party-controls summary").click();
   await guestPage.getByText("Lark (you)",{exact:true}).waitFor();
 

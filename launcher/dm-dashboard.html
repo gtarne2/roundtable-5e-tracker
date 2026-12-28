@@ -33,6 +33,7 @@
     <dl class="shortcut-list">
       <dt><kbd>N</kbd></dt><dd>Next turn</dd>
       <dt><kbd>D</kbd></dt><dd>Jump to the damage box of the selected creature</dd>
+      <dt><kbd>H</kbd></dt><dd>Open the fight's history, to look back or undo something</dd>
       <dt><kbd>Space</kbd></dt><dd>Press the button marked Space: damage or healing heard at the table, a player's damage waiting for Apply, or the end of a turn</dd>
       <dt><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>Search the rules, spells and monsters</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>In the rules search: move through the results</dd>
@@ -233,7 +234,7 @@
   <section class="dm-panel dm-encounter" id="dm-initiative" aria-labelledby="initiative-heading" hidden>
     <div class="dm-tracker">
       <div class="panel-heading">
-        <h2 id="initiative-heading"><svg class="icon" aria-hidden="true"><use href="#gi-crossed-swords"/></svg>Initiative</h2><strong id="dm-round" class="dm-round"></strong>
+        <h2 id="initiative-heading"><svg class="icon" aria-hidden="true"><use href="#gi-crossed-swords"/></svg>Initiative</h2><span class="dm-undo"><button type="button" id="dm-turn-undo" hidden>Undo Next Turn</button><button type="button" id="dm-hp-undo" hidden></button><button type="button" id="dm-history-open" title="Everything that happened in this fight, with Undo (H)" aria-keyshortcuts="H" hidden>History</button></span><strong id="dm-round" class="dm-round"></strong>
       </div>
       <div class="dm-turn-controls">
         <button data-edit="next" class="dm-primary dm-next" title="Next Turn (N)" aria-keyshortcuts="N"><svg class="icon" aria-hidden="true"><use href="#gi-next-button"/></svg><span>Next Turn</span></button>
@@ -265,12 +266,9 @@
         <ul id="dm-reroll-list"></ul>
         <div class="dm-controls"><button type="button" id="dm-reroll-monsters" class="dm-secondary">Roll for the monsters</button></div>
       </form>
-      <ul id="dm-heard" class="dm-heard" aria-label="Heard at the table" aria-live="polite" hidden></ul>
-      <ul id="dm-reminders" class="dm-concentration" aria-label="Turn reminders" aria-live="polite" hidden></ul>
-      <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
       <ol id="dm-turns" class="dm-turns" aria-hidden="true"></ol>
       <div id="dm-row-hp" class="dm-row-hp" role="group" aria-label="Damage or heal from the turn list" hidden></div>
-      <div id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><button type="button" id="dm-ticked-damage" data-hp-op="damage">Damage them…</button><button type="button" id="dm-ticked-clear">Clear ticks</button></div>
+      <form id="dm-ticked" class="dm-ticked" hidden><span id="dm-ticked-count"></span><input id="dm-ticked-amount" type="number" min="1" max="100000" inputmode="numeric" placeholder="HP" aria-label="Damage to each ticked creature"><button id="dm-ticked-apply" data-hp-op="damage">Damage</button><button type="button" id="dm-ticked-damage" title="A save, or a damage type for resistances">Save or type…</button><button type="button" id="dm-ticked-clear">Clear</button></form>
       <p class="dm-turns-empty" id="dm-turns-empty">No combatants yet. Players appear here when they join the room; Add a player is for anyone not using the app. Add enemies from the Monster library, or make a Custom enemy with just a name and HP.</p>
       <section class="dm-waiting" id="dm-waiting" aria-labelledby="dm-waiting-title" hidden>
         <h3 id="dm-waiting-title">Not in the order yet</h3>
@@ -279,9 +277,11 @@
       </section>
       <label class="dm-order-picker"><span>Turn order</span> <select id="dm-order"></select></label>
       <div class="dm-toolbar" role="group" aria-label="Enemies">
+        <span id="dm-add" class="dm-add"><button type="button" id="dm-add-open" aria-expanded="false" aria-controls="dm-add-list">Add…</button><span id="dm-add-list" class="dm-add-list">
         <button type="button" id="dm-open-library" class="dm-accent"><svg class="icon" aria-hidden="true"><use href="#gi-dragon-head"/></svg><span>Monster library</span></button>
         <button type="button" id="dm-custom-open" title="A creature the library doesn't have: a name and HP is enough"><svg class="icon" aria-hidden="true"><use href="#gi-wolf-head"/></svg><span>Custom enemy</span></button>
         <button type="button" id="dm-guest-open" title="Someone at the table who isn't using the app"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg><span>Add a player</span></button>
+        </span></span>
         <button type="button" id="dm-group-open" data-hp-op="damage" title="One damage roll for several creatures, such as a fireball or a dragon's breath. Tick them in the turn list or in the form."><span class="icon ri" data-icon="fire" aria-hidden="true"></span><span>Damage several</span></button>
         <button data-edit="edit"><svg class="icon" aria-hidden="true"><use href="#gi-quill-ink"/></svg><span>Edit enemy</span></button>
         <button data-edit="reveal"><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal</span></button>
@@ -311,25 +311,16 @@
           <button data-edit="move_up">Move up in tie</button><button data-edit="correct">Correct current turn</button>
         </div>
       </details>
-      <div class="dm-status-row"><p id="dm-initiative-status" class="dm-status" role="status"></p><button type="button" id="dm-turn-undo" class="dm-hp-undo" hidden>Undo Next Turn</button><button type="button" id="dm-hp-undo" class="dm-hp-undo" hidden></button></div>
-      <section id="dm-calls" class="dm-areas dm-calls" aria-labelledby="dm-calls-title" hidden>
-        <h3 id="dm-calls-title">Reaction calls</h3>
-        <div id="dm-call-list"></div>
-      </section>
-      <section id="dm-zones" class="dm-areas dm-zones" aria-labelledby="dm-zones-title" hidden>
-        <h3 id="dm-zones-title" title="Asks when a creature enters the area, or starts or ends its turn there, as the spell says. Queue damage, then resolve it with the other area spells.">Lasting spell areas</h3>
-        <div id="dm-zone-list"></div>
-      </section>
-      <section id="dm-areas" class="dm-areas" aria-labelledby="dm-areas-title" hidden>
-        <h3 id="dm-areas-title">Damage to apply</h3>
-        <div id="dm-area-list"></div>
-      </section>
-      <section id="dm-recap" class="dm-areas dm-recap" aria-labelledby="dm-recap-title" hidden>
-        <h3 id="dm-recap-title">Fight recap</h3>
-        <div id="dm-recap-body"></div>
-        <div class="dm-area-actions"><button type="button" id="dm-recap-show">Show recap</button><button type="button" id="dm-recap-copy">Copy recap</button><button type="button" id="dm-recap-clear" class="dm-danger-quiet">Clear recap</button></div>
-      </section>
+      <div class="dm-status-row"><p id="dm-initiative-status" class="dm-status" role="status"></p></div>
+      <p id="dm-recap" class="dm-recap" hidden><button type="button" id="dm-recap-show">Show recap</button></p>
       <!-- Opened from Files in the header. It sits inside the panel so the panel's handlers reach it. -->
+      <dialog id="dm-history" class="dm-files-dialog" aria-labelledby="dm-history-title">
+        <header class="panel-heading"><h2 id="dm-history-title"><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>History</h2>
+          <form method="dialog"><button>Close</button></form></header>
+        <p class="dm-settings-note">Undo any hit or healing you made, not only the latest. What happened to that creature since is worked out again without it. Players undo their own changes on their sheets.</p>
+        <p id="dm-history-status" role="status"></p>
+        <div id="dm-history-list"></div>
+      </dialog>
       <dialog id="dm-files" class="dm-files-dialog" aria-labelledby="dm-files-title">
       <header class="panel-heading"><h2 id="dm-files-title"><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>Encounter files</h2>
         <form method="dialog"><button>Close</button></form></header>
@@ -355,6 +346,24 @@
         </div>
       </div>
       </dialog>
+    </div>
+    <!-- What asks for an answer now. Beside the turn list, so the list never moves (R243). -->
+    <div id="dm-now" class="dm-now">
+      <ul id="dm-heard" class="dm-heard" aria-label="Heard at the table" aria-live="polite" hidden></ul>
+      <ul id="dm-reminders" class="dm-concentration" aria-label="Turn reminders" aria-live="polite" hidden></ul>
+      <ul id="dm-concentration" class="dm-concentration" aria-live="polite" hidden></ul>
+      <section id="dm-calls" class="dm-areas dm-calls" aria-labelledby="dm-calls-title" hidden>
+        <h3 id="dm-calls-title">Reaction calls</h3>
+        <div id="dm-call-list"></div>
+      </section>
+      <section id="dm-zones" class="dm-areas dm-zones" aria-labelledby="dm-zones-title" hidden>
+        <h3 id="dm-zones-title" title="Asks when a creature enters the area, or starts or ends its turn there, as the spell says. Queue damage, then resolve it with the other area spells.">Lasting spell areas</h3>
+        <div id="dm-zone-list"></div>
+      </section>
+      <section id="dm-areas" class="dm-areas" aria-labelledby="dm-areas-title" hidden>
+        <h3 id="dm-areas-title">Damage to apply</h3>
+        <div id="dm-area-list"></div>
+      </section>
     </div>
     <div class="dm-focus">
       <p class="dm-focus-empty" id="dm-focus-empty"><svg class="icon" aria-hidden="true"><use href="#gi-dragon-head"/></svg>Select a combatant to see its stat block and actions here.</p>

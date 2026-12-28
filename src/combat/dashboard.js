@@ -269,6 +269,8 @@
       // A spent action gets a small tag naming it.
       summary = /already used/.test(turnLimit) ? turnLimit.replace(" already used.", " used").replace("Bonus Action", "Bonus") : "";
     }
+    const more = tools.querySelector("[data-cast-options]");
+    if (more) more.hidden = cast.disabled || !concentrationControls.quickCast(cast, state);
     badge.classList.toggle("turn-badge", Boolean(turnLimit) && !cast?.hasAttribute("data-ritual-cast"));
     card.classList.toggle("option-unavailable", unavailable);
     availability.textContent = remaining ? remaining + " left" : reason;
@@ -672,6 +674,7 @@
     const control = event.target.closest("[data-dialog]");
     if (!control) return;
     const dialog = byId(control.dataset.dialog);
+    if (control.closest(".settings-links")) byId("sheet-settings").close();
     if (!dialog.open) dialog.showModal();
   });
   query.addEventListener("input", () => {

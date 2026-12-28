@@ -398,7 +398,7 @@ const combatTools = (() => {
         || encounterTracker.resources(state).some((pool) => /\bsmite\b/i.test(pool.name) && (state.progress?.used[pool.key] || 0) < pool.capacity);
       if (addedTo(attack, spell.name) || !reaches(hitReach, reach) || !paid || !playbook.isPrepared(spell.key, state)
         || actionEconomy.reason(state, "owner", spell.tools.dataset.turnCost)) continue;
-      add(["Cast " + spell.name, hitDamage].filter(Boolean).join(" · "), "If the attack hit. Uses your bonus action.", false, () => concentrationControls.openCast(spell.cast));
+      add(["Cast " + spell.name, hitDamage].filter(Boolean).join(" · "), "If the attack hit. Uses your bonus action.", false, () => concentrationControls.openCast(spell.cast, false, true));
     }
   }
 

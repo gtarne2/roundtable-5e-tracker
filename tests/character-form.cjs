@@ -157,7 +157,8 @@ function start(job) {
         const opened = new Promise((resolve) => readline.createInterface({input: service.stderr}).on("line", (line) => line.startsWith("page: ") && resolve(line.slice(6))));
         const ready = JSON.parse((await readline.createInterface({input: service.stdout})[Symbol.asyncIterator]().next()).value);
         await page.goto(pathToFileURL(ready.sheet).href);
-        await page.locator('.command-tools [data-dialog="session-files"]').last().click();
+        await page.locator(".settings-trigger").click();
+        await page.locator("[data-session-files]").click();
         await page.getByRole("button", {name: "Edit character"}).click();
         const other = await context.newPage();
         await other.goto(await opened);

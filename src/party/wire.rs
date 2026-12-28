@@ -320,6 +320,10 @@ pub struct Offer {
     /// The damage by type, for the player's own resistances (R200). Empty when nobody said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub types: Vec<DamageShare>,
+    /// Types the damage may have had, when the DM only typed a number: what the attacker's stat
+    /// block can deal (R243). Empty when the room can't tell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub could: Vec<String>,
 }
 
 /// One damage type of an offer. The amount is absent when only the total is known.
@@ -338,6 +342,7 @@ pub(super) struct Credit {
     pub by: Option<Uuid>,
     pub melee: Option<bool>,
     pub types: Vec<DamageShare>,
+    pub could: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -400,6 +405,9 @@ pub struct Vitals {
     pub initiative_bonus: Option<i32>,
     pub conditions: Vec<String>,
     pub concentration: Option<String>,
+    /// R243: Constitution saves the player still has to answer. Zero once they have, whichever way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub concentration_checks: Option<u32>,
     /// Death saves while the character is at 0 HP. Absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub death_saves: Option<DeathSaves>,

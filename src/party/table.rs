@@ -230,6 +230,9 @@ impl LogEntry {
             }
         };
         view["round"] = json!(self.round);
+        if let Some(change) = self.change.filter(|_| dm) {
+            view["change"] = json!(change);
+        }
         view
     }
 }
@@ -264,12 +267,31 @@ pub(super) struct HpStep {
     /// Damage a guest took who keeps their own HP, so there is no number to put back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<u32>,
+    /// The whole amount, damage above zero and healing below it, when the DM typed one. The HP
+    /// alone can't say how much of a hit was left over at 0. None for an HP set by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dealt: Option<i64>,
     /// Maximum HP before and after, when the same edit changed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<(Option<u32>, Option<u32>)>,
     /// A guest's conditions before and after, when the change cleared Stable or Dead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<(String, String)>,
+}
+
+impl HpStep {
+    /// What this change leaves of `hp`, when it came at a different HP than it did (R243). An
+    /// HP the DM set by hand is what they meant, whatever came before.
+    pub(super) fn again(&self, hp: Option<u32>, max: Option<u32>) -> Option<u32> {
+        let Some(dealt) = self.dealt else {
+            return self.to;
+        };
+        hp.map(|hp| {
+            let most = i64::from(max.unwrap_or(u32::MAX).max(hp));
+            let left = i64::from(hp).saturating_sub(dealt).clamp(0, most);
+            u32::try_from(left).unwrap_or(u32::MAX)
+        })
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -284,8 +306,8 @@ pub(super) struct HpSent {
     pub temp: bool,
 }
 
-/// HP changes the DM can step back through.
-pub(super) const MAX_HP_CHANGES: usize = 20;
+/// HP changes the DM can take back from the fight's history.
+pub(super) const MAX_HP_CHANGES: usize = 60;
 
 impl HpChange {
     pub(super) fn new(id: Uuid, what: Option<String>) -> Self {
@@ -303,12 +325,12 @@ impl HpChange {
         self.steps.is_empty() && self.sent.is_empty()
     }
 
-    /// What the dashboard's Undo button names.
-    pub(super) fn view(&self) -> Value {
+    /// What the dashboard's Undo button names. `then` says what undoing it leaves a row with.
+    pub(super) fn view(&self, then: &dyn Fn(&HpStep) -> Option<u32>) -> Value {
         json!({"id": self.id, "what": self.what,
             "area": self.area.as_ref().map(|(area, _)| area), "strike": self.strike,
             "rows": self.steps.iter().map(|s| json!({"row": s.row, "from": s.from, "to": s.to,
-                "told": s.told})).collect::<Vec<_>>(),
+                "told": s.told, "then": then(s)})).collect::<Vec<_>>(),
             "sent": self.sent.iter().map(|s| json!({"member_id": s.member, "amount": s.amount,
                 "healing": s.healing, "temp": s.temp})).collect::<Vec<_>>()})
     }

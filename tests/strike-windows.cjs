@@ -208,7 +208,7 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   }
   await firstReaction.selectOption({label:chosenReaction});
   await assertFirstDraft();
-  await tab.getByRole("button",{name:"Session",exact:true}).click();
+  await tab.locator(".settings-trigger").click(); await tab.getByRole("button", {name: "Session", exact: true}).click();
 
   const context = sheet.context();
   let bodies = [];

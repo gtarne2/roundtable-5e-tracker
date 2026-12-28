@@ -246,5 +246,7 @@ window.roundtableScenes = (() => {
     // `reading`: a scene that draws letters is up, so a form opened now should aim where it aims.
     return {update, reading:reads, target};
   }
-  return {connect, invoke, aimFor:control => aims.get(control), registerOptions(update) { refreshOption = update; }};
+  return {connect, invoke, aimFor:control => aims.get(control), registerOptions(update) { refreshOption = update; },
+    // Whether a scene covers the page now, so a cast keeps its letter (R243).
+    showing:() => Boolean(document.querySelector("#combat-scene[open]"))};
 })();

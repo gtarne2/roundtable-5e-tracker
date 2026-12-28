@@ -436,6 +436,19 @@ const effectControls = (() => {
     const remaining = (effect) => deadline(effect, state, names, order);
     function card(effect, showTarget = true) {
       const result = node("article");
+      // R243: a condition with no clock is one line: its name, what ends it, and End.
+      if (effect.category === "condition" && effect.kind === "manual" && active(effect) && !describeMods(effectMods(effect))) {
+        result.className = "effect-line";
+        result.append(withConditionRule(node("h3", effect.name), effect.name));
+        const about = [showTarget && effect.target !== "owner" ? names.get(effect.target) || "Unavailable participant" : "",
+          effect.linkedFocus != null ? remaining(effect) : "", String(effect.notes || "").replace(/(?:^| · )From (?:the )?DM(?= · |$)/g, "").replace(/^ · /, "")].filter(Boolean).join(" · ");
+        const text = node("p", about);
+        text.title = about;
+        const end = action(effect, "End effect", "end");
+        end.textContent = "End";
+        result.append(text, ...(effect.partyOffer ? [] : [Object.assign(action(effect, "Edit effect", "edit"), {className: "quiet-button", textContent: "Edit"})]), end);
+        return result;
+      }
       const tags = node("div");
       tags.className = "status-chips";
       if (effect.category === "condition") tags.append(chip("Condition", "condition"));
@@ -588,6 +601,8 @@ const effectControls = (() => {
   }
 
   byId("add-effect").addEventListener("click", () => open());
+  // The two boxes in the column are hidden while empty in a party, so More has their buttons.
+  for (const more of document.querySelectorAll("[data-press]")) more.addEventListener("click", () => byId(more.dataset.press).click());
   byId("effect-cancel").addEventListener("click", () => editor.close());
   form.elements.kind.addEventListener("change", formFields);
   function readEffect() {

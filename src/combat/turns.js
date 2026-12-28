@@ -102,9 +102,9 @@ const encounterTracker = (() => {
   function displayHp(hp) {
     return hp == null ? "Unavailable" : hp.max == null ? String(hp.current) : `${hp.current} / ${hp.max}`;
   }
-  // R118: Undo for the last HP change, beside the HP controls on every page. It names the change
-  // and is bound to that history entry, so it disappears (and the writer refuses it) once
-  // anything else, here or in another tab, becomes the latest change.
+  // One Undo, at the top right of every page (R243). When the latest change was to HP it says so
+  // (R118). It is bound to that history entry, so the writer refuses it once anything else, here
+  // or in another tab, becomes the latest change.
   function hpUndoText(change) {
     const {from, to} = change;
     const lost = (from.current - to.current) + (from.temporary - to.temporary);
@@ -113,30 +113,24 @@ const encounterTracker = (() => {
     if (to.current > from.current) return `Undo ${to.current - from.current} healing`;
     return `Undo ${to.temporary - from.temporary} temp HP`;
   }
-  function paintHpUndo() {
-    const entry = previewEncounter.undoEntry();
-    const change = entry?.hp;
-    for (const button of document.querySelectorAll("[data-hp-undo]")) {
-      button.hidden = !change;
-      if (!change) { delete button.dataset.undoId; continue; }
-      const text = hpUndoText(change);
-      const back = change.from.current + (change.from.temporary ? ` + ${change.from.temporary} temp` : "");
-      if (button.dataset.undoId === entry.id) continue;
-      button.dataset.undoId = entry.id;
-      button.textContent = text;
-      button.title = `${text}: HP ${change.to.current} goes back to ${back}${entry.label ? " (" + entry.label + ")" : ""}`;
-      button.setAttribute("aria-label", button.title);
+  function paintUndo() {
+    const button = byId("undo-turn"), entry = previewEncounter.undoEntry(), change = entry?.hp;
+    // With nothing left to undo, the keyboard goes back to typing.
+    if (!entry && document.activeElement === button) [...document.querySelectorAll("[data-hp-amount]")].find(box => box.checkVisibility())?.focus();
+    button.disabled = !entry;
+    button.dataset.undoId = entry?.id || "";
+    const text = change ? hpUndoText(change) : "Undo";
+    const back = change && change.from.current + (change.from.temporary ? ` + ${change.from.temporary} temp` : "");
+    if (button.textContent !== text) {
+      const detail = document.createElement("span");
+      detail.textContent = text.slice(4);
+      button.replaceChildren("Undo", detail);
     }
+    button.title = !entry ? "Nothing to undo" : change ? `${text}: HP ${change.to.current} goes back to ${back}${entry.label ? " (" + entry.label + ")" : ""}`
+      : entry.label ? "Undo " + entry.label : "Undo combat update";
+    button.setAttribute("aria-label", button.title);
   }
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-hp-undo]");
-    if (!button?.dataset.undoId) return;
-    const field = button.closest("[data-hp-quick]")?.querySelector("[data-hp-amount]");
-    Promise.resolve(previewEncounter.undo(button.dataset.undoId)).then(() => {
-      if (button.hidden || !button.isConnected) field?.focus({preventScroll: true});
-    });
-  });
-  document.addEventListener("preview-encounter-undo-refused", paintHpUndo);
+  document.addEventListener("preview-encounter-undo-refused", paintUndo);
 
   function paintKeyHp(progress) {
     const hp = progress.hp || initialHp();
@@ -216,7 +210,7 @@ const encounterTracker = (() => {
     const pinnedResources = layoutPreferences.pinnedResources();
     const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, sharedBoard.rolling, partyInitiative.players()], partyInitiative.reconnecting(), byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
     paintKeyHp(progress);
-    paintHpUndo();
+    paintUndo();
     if (signature === lastRender) return;
     lastRender = signature;
     const sharedClock = Boolean(progress.partyClock);
@@ -264,14 +258,17 @@ const encounterTracker = (() => {
       byId("party-encounter-who").textContent = others.length ? " with " + others.join(", ") : "";
       const joined = sharedClock || sharedBoard?.joined;
       const join = byId("party-join-form");
-      join.hidden = Boolean(joined && !rolling?.length);
+      // R243: the DM cleared the last fight and hasn't put the next one in yet, so there is
+      // nothing to roll for. Enemies the DM keeps hidden still arrive as rows without a name.
+      const between = !joined && !running && !rows.some((row) => partyInitiative.isEnemy(row) || row.lair_turn);
+      join.hidden = between || Boolean(joined && !rolling?.length);
       join.querySelector("button:not([type])").textContent = joined ? "Send" : "Join encounter";
       // The last fight's roll is no use for the next one.
       if (join.hidden) join.elements.score.value = "";
       const note = byId("party-encounter-note");
       if (!note.dataset.error) note.textContent = partyInitiative.reconnecting()
         ? "Can't reach the DM's computer. Trying again. Your sheet still works, and it catches up by itself."
-        : !joined ? "Roll initiative to join. The DM can also add you."
+        : between ? "" : !joined ? "Roll initiative to join. The DM can also add you."
         : !running ? "You're in. The DM starts the encounter."
         : rolling ? (rolling.length ? `Roll initiative for round ${round + 1}.` : `Round ${round + 1} starts once everyone has rolled.`)
         : mine(active) && active.key === "owner" && (progress.hp || initialHp())?.current === 0
@@ -288,10 +285,6 @@ const encounterTracker = (() => {
     lastAttack.hidden = !attack || attack.turn !== (progress.turnSequence || 0) || (attack.round != null && !running);
     lastAttack.textContent = !lastAttack.hidden
       ? ["Last attack", progress.lastAttack.name, progress.lastAttack.roll, progress.lastAttack.round == null ? "" : `Round ${progress.lastAttack.round}`].filter(Boolean).join(" · ") : "";
-    const undo = byId("undo-turn");
-    undo.disabled = !previewEncounter.canUndo();
-    undo.title = undoLabel ? "Undo " + undoLabel : "Undo combat update";
-    undo.setAttribute("aria-label", undo.title);
     byId("undo-label").hidden = !undoLabel;
     byId("undo-label").textContent = undoLabel ? "Last change · " + undoLabel : "";
     // Saving is the normal case; only say something when it isn't happening.
@@ -513,7 +506,7 @@ const encounterTracker = (() => {
       return wrap ? "advancing to round " + progress.round : "advancing the turn";
     });
   });
-  byId("undo-turn").addEventListener("click", () => previewEncounter.undo());
+  byId("undo-turn").addEventListener("click", (event) => previewEncounter.undo(event.currentTarget.dataset.undoId || undefined));
 
   owner.addEventListener("submit", (event) => {
     event.preventDefault();

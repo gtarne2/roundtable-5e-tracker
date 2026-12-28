@@ -111,7 +111,7 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
     if (!prose.has(card)) prose.set(card, sceneProse(card.querySelector(".option-body .description")));
     return prose.get(card);
   };
-  const prompts = [...document.querySelectorAll("#party-offer-rail,#party-heard,#party-saves,#party-calls,.party-questions,#concentration-save,#party-templates")];
+  const prompts = [...document.querySelectorAll("#party-notice,#party-offer-rail,#party-heard,#party-saves,#party-calls,.party-questions,#concentration-save,#party-templates")];
   function project() {
     const order = board();
     const state = previewEncounter.current();
@@ -133,7 +133,7 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
     project,
     // R125: letters. Each card that asks this player something is one letter.
     prompts:[
-      {selector:"#party-offer-rail > article", kind:"offer"}, {selector:"#party-offer-rail > p", kind:"note"},
+      {selector:"#party-offer-rail > article", kind:"offer"}, {selector:"#party-notice", kind:"note"},
       {selector:"#party-heard > article", kind:"offer"},
       {selector:".party-questions > div > *", kind:"attack"}, {selector:"#party-calls > *", kind:"attack"},
       {selector:"#party-saves > *", kind:"save"}, {selector:"#party-templates > *", kind:"save"},

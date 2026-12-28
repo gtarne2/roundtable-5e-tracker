@@ -88,7 +88,11 @@ async function main() {
 
     // No type given, as when the DM types a number: nothing is assumed, and Half is one press.
     await fresh({focus: "Held Thought"});
+    // R243: only for a type the attacker can deal, and for weapon damage when nobody knows.
     await hit(30);
+    assert.ok(!(await offers()).some(text => /^Half if/.test(text)), (await offers()).join(" | "));
+    await fresh({focus: "Held Thought"});
+    await hit(30, {could: ["fire", "poison", "piercing"]});
     let now = await state();
     assert.deepEqual([now.hp, now.dc], [20, [15]]);
     assert.ok((await offers()).includes("Half if fire or poison"), (await offers()).join(" | "));
@@ -166,7 +170,7 @@ async function main() {
 
     // R203: Armor of Agathys is remembered from the cast, and strikes back while its HP lasts.
     await fresh();
-    await page.locator('[data-pin="Spell:ID_TEST_SPELL_AGATHYS"] [data-cast-spell]').first().click();
+    await page.locator('[data-pin="Spell:ID_TEST_SPELL_AGATHYS"] [data-cast-options]').first().click();
     await page.locator("#cast-form select[name=slot]").selectOption("Spell slot:2");
     await page.locator("#cast-form button:not([type=button])").first().click();
     await page.waitForFunction(() => previewEncounter.current().progress.hp.temporary === 10);
