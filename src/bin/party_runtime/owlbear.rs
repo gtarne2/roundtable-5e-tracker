@@ -260,15 +260,7 @@ async fn map(State(link): State<Link>, Path(key): Path<String>, headers: HeaderM
     if key != link.key || !owlbear::host_allowed(header_text(&headers, header::HOST), link.port) {
         return refuse(StatusCode::FORBIDDEN, "Open the map from the DM dashboard.");
     }
-    let room = link
-        .host
-        .lock()
-        .await
-        .saved
-        .map_link
-        .as_ref()
-        .map(|link| link.id.clone());
-    let page = owlbear::map_page(room.as_deref());
+    let page = owlbear::map_page();
     let mut response =
         hardened(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response());
     let headers = response.headers_mut();
@@ -291,15 +283,7 @@ async fn map_code(
         return refuse(StatusCode::FORBIDDEN, "Open the map from the DM dashboard.");
     }
     let code = link.pairing.lock().unwrap().code().to_owned();
-    let map_room = link
-        .host
-        .lock()
-        .await
-        .saved
-        .map_link
-        .as_ref()
-        .map(|link| link.id.clone());
-    hardened(Json(json!({"code": code, "map_room": map_room})).into_response())
+    hardened(Json(json!({"code": code})).into_response())
 }
 
 const PAGE_POLICY: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";

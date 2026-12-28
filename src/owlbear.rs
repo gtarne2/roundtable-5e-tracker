@@ -266,16 +266,12 @@ pub const BRIDGE_ACTIONS: &[&str] = &[
 
 /// The bridge page with its origin allowlist filled in, for the window the extension opens.
 pub fn bridge_page() -> String {
-    page("null", "")
+    page("false", "")
 }
 
-/// The same page inside the DM dashboard (R251), where it opens the map itself. `room` is the
-/// Owlbear room to open; without one Owlbear's front page opens and the DM picks.
-pub fn map_page(room: Option<&str>) -> String {
-    page(
-        &serde_json::json!({"room": room.unwrap_or_default()}).to_string(),
-        include_str!("combat/fonts.css"),
-    )
+/// The same page inside the DM dashboard (R251), where it opens the map itself.
+pub fn map_page() -> String {
+    page("true", include_str!("combat/fonts.css"))
 }
 
 fn page(map: &str, fonts: &str) -> String {

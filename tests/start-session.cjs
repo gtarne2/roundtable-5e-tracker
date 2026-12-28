@@ -109,7 +109,10 @@ async function map(data, folder, browser) {
   const context = await browser.newContext(shots ? {viewport: null} : {viewport: {width: 1440, height: 900}});
   context.setDefaultTimeout(10_000);
   const errors = [];
-  await context.route(OWLBEAR + "/**", route => route.fulfill({contentType: "text/html", body:
+  // Like the real one, every address but the front page can show a security check first, which cuts
+  // the tab off from the page that opened it.
+  await context.route(OWLBEAR + "/**", route => route.fulfill({contentType: "text/html",
+    headers: new URL(route.request().url()).pathname === "/" ? {} : {"cross-origin-opener-policy": "same-origin"}, body:
     `<title>Owlbear</title><iframe src="${EXT}/background-test.html"></iframe>`}));
   await context.route(EXT + "/**", route => route.request().url().endsWith("bridge-client.js")
     ? route.fulfill({contentType: "text/javascript", body: fs.readFileSync(path.join(root, "owlbear/bridge-client.js"), "utf8")})
@@ -133,7 +136,7 @@ async function map(data, folder, browser) {
   // Chromium drops a click on a frame it hasn't painted yet, which no hand is quick enough to do.
   const open = async () => { await delay(500); const [tab] = await Promise.all([context.waitForEvent("page"), button().click()]); return tab; };
   let tab = await open();
-  assert.equal(tab.url(), OWLBEAR + "/profile", "the first time, the DM picks the room from their list");
+  assert.equal(tab.url(), OWLBEAR + "/", "the front page, where no check cuts the link");
   await linked();
   assert.equal(await button().textContent(), "Show map");
   // Owlbear's name for the room towards extensions opens nothing, so the DM pastes the link once.
@@ -202,7 +205,7 @@ async function map(data, folder, browser) {
   await page.goto(dashboard(dm.url, folder));
   await button().waitFor();
   tab = await open();
-  assert.equal(tab.url(), OWLBEAR + "/room/room-1_A/Map", "straight to last week's room");
+  assert.equal(tab.url(), OWLBEAR + "/");
   await linked();
   assert(await page.locator("#dm-owlbear-note").isHidden(), "nothing left to explain");
   assert(await page.locator("#dm-map-link").isHidden(), "nor to paste");
@@ -232,7 +235,7 @@ async function map(data, folder, browser) {
   await page.reload();
   await button().waitFor();
   await open();
-  await page.getByText("This browser keeps Owlbear apart").waitFor();
+  await page.getByText("Owlbear was kept apart from Roundtable").waitFor();
   await page.locator("#dm-owlbear-code").waitFor();
   // An ended room has no use for a map.
   await dm.call("end");

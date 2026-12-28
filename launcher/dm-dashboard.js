@@ -588,9 +588,10 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
       return say(Date.now() - projected < 45000 ? "Projector is asking to join. Accept it in your Owlbear tab. That's only needed the first time." : "");
     }
     if (opening === "blocked") return say("The browser blocked the map. Allow pop-ups for this page, then press Open map again.");
-    if (opening === "apart") return say("This browser keeps Owlbear apart from Roundtable, so the map can't link itself. Use Link by hand.");
+    if (opening === "apart") return say("Owlbear was kept apart from Roundtable, so the map didn't link itself. Close that tab and press Open map again, or use Link by hand.");
+    if (opening === "closed") return say("The map isn't linked any more. Press Open map and pick your room again.");
     if (opening === "missing") return say("Is the room open? The first time, also add Roundtable to it: in Owlbear's Extensions, choose Add Extension and paste its address.", true);
-    if (opening === "opening") return say(link.map_room ? "Opening your map…" : "Pick your room in Owlbear. It links by itself.");
+    if (opening === "opening") return say("In Owlbear, open your profile and pick your room. It links by itself.");
     say("");
   }
   window.addEventListener("message", event => {
@@ -640,7 +641,6 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     projector.hidden = !link.map_room;
     // Owlbear doesn't tell extensions the room's address, so the DM pastes it, once.
     form.hidden = !linked || Boolean(link.map_room);
-    map.contentWindow?.postMessage({type: "roundtable-room", room: link.map_room || ""}, "*");
     explain(link, linked);
     // A pairing is remembered on this PC (R93), so a code is only needed the first time.
     if (link.sessions > 0) help.textContent = "Owlbear stays paired on this computer. If Open map can't link it, open the Roundtable extension in Owlbear and click Open bridge window. The code is only for pairing another browser.";
