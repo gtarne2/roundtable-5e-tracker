@@ -637,7 +637,9 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     }
     catch (error) {
       // Player rooms and older helpers have no Owlbear link: keep the panel hidden.
-      if (/DM rooms|unavailable/i.test(error.message)) { stopped = true; panel.hidden = true; }
+      if (/DM rooms|unavailable/i.test(error.message)) stopped = true;
+      else if (!(error instanceof TypeError)) return;
+      panel.hidden = true; // A helper that is gone can't open a map either. It comes back with the helper.
     }
   }
   document.getElementById("dm-owlbear-new").addEventListener("click", async () => show(await call("owlbear_code")));

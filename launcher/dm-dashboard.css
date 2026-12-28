@@ -228,6 +228,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-ready ul { list-style: none; margin: 0; padding: 0; }
 .dm-ready li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .dm-ready li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+p:has(+ #dm-encounter-seats:empty) { display: none; }
 #dm-network { color: var(--text); font-weight: 600; }
 .dm-ready li > button { flex: none; justify-content: center; min-width: 72px; }
 .dm-owlbear-state[data-linked=true] { color: var(--green); }
@@ -1351,6 +1352,7 @@ ul.dm-heard[hidden] { display: none; }
 :root[data-palette="light"] .dm-owlbear-hand { color: var(--text); border-color: var(--line); background-color: var(--panel); box-shadow: 0 12px 32px #0000002e; }
 :root[data-palette="light"] .dm-owlbear > .dm-owlbear-help { color: var(--muted); }
 :root[data-palette="light"] .dm-ready li { border-top-color: var(--line-soft); }
+:root[data-palette="light"] #dm-network { color: var(--text); }
 :root[data-palette="light"] .dm-owlbear-state[data-linked=true] { color: var(--green); }
 :root[data-palette="light"] .dm-owlbear-code { color: var(--muted); }
 :root[data-palette="light"] .dm-owlbear-code strong { color: var(--gold); }

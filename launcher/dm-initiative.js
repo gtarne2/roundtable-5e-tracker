@@ -2302,7 +2302,7 @@ function setupDmInitiative(request, refresh) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       const spots = file.rows.filter(row => row.spot).length;
-      status.textContent = "Exported the encounter" + (spots ? " with " + spots + (spots === 1 ? " map position," : " map positions,") : "") + " without player identities, recorded strikes or pending exchanges.";
+      status.textContent = "Exported the encounter" + (spots ? " with " + spots + (spots === 1 ? " map position" : " map positions") : "") + ". Players' names and past hits stay out of the file.";
     } catch (error) { status.textContent = error.message; }
   };
   el("dm-import-encounter").onchange = async event => {
