@@ -553,6 +553,10 @@ async function main(){
   console.log("Packaged launcher components, TLS, scoped loopback controls, refresh, separate profiles, invite errors, reconnect, DM lobby, leave and close passed.");
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(async()=>{
+  // Pages keep polling until they close. A stub cut off while it fetches from a stopped helper would
+  // throw outside the test, failing a run that passed or hiding the real error.
+  for (const profile of profiles) for (const routed of [...profile.pages(), profile])
+    await routed.unrouteAll({behavior:"ignoreErrors"}).catch(()=>{});
   for (const p of processes.keys()) p.stdin.end();
   await Promise.all([...processes.values(), ...profiles.map(p=>p.close())]);
   // Only this run's mkdtemp directory. Leave failures for inspection.
