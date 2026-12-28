@@ -733,7 +733,9 @@ impl Voice {
         view["clock"] = json!(seconds(inner.received));
         view["heard"] = json!(ear.heard_until);
         view["read_time"] = json!(ear.read_time);
-        view["kept"] = json!(inner.kept);
+        // The filter lets go with the next piece of audio, so its list is behind for a moment.
+        let kept: &[String] = if inner.slow { &[] } else { &inner.kept };
+        view["kept"] = json!(kept);
         view["slow"] = json!(inner.slow);
         view["words"] = json!(words);
         view
