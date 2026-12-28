@@ -124,6 +124,11 @@ module.exports = async function reviewDashboard({launch, pageFor, open, api}) {
 
   const before = await state(dm);
   assert.equal(before.members.find(m=>m.member_id===id).inspection.sharing,"character_details");
+  // The DM's window labels these as scores, so the sheet must not send the modifiers beside them.
+  const scores=before.members.find(m=>m.member_id===id).inspection.details.ability_scores;
+  assert.deepEqual(scores,await guestPage.evaluate(()=>Object.fromEntries(
+    [...document.querySelectorAll(".ability-score-list [data-check]")].map(row=>[row.querySelector("span").textContent,Number(row.querySelector("[title=Score]").textContent)]))));
+  assert.equal(Object.keys(scores).length,6);
   assert.equal(before.members.find(m=>m.member_id===otherId).inspection.sharing,"vitals");
   assert.doesNotMatch(JSON.stringify(await state(other)),/inspection|Signal Bow|effective_ac/);
   assert.doesNotMatch(JSON.stringify(await state(guest)),/inspection|Signal Bow|effective_ac/);
