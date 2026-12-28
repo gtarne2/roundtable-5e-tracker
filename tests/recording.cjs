@@ -1,4 +1,4 @@
-// R261: Record the session, on the practice fight's dashboard with the real helper and a pretend
+// R262: Record the session, on the practice fight's dashboard with the real helper and a pretend
 // microphone that plays a rising tone. The recognizer is scripted, as in tests/voice.cjs.
 //
 //   cargo build --bins && node tests/recording.cjs

@@ -1,6 +1,6 @@
 // R240: turns a microphone into pieces of audio, five a second. Used by the DM dashboard, and by
 // the small window that stands in for it where a page opened from a file may not use the
-// microphone (Safari). Listening takes them at 16 kHz and the session recording (R261) at 48 kHz.
+// microphone (Safari). Listening takes them at 16 kHz and the session recording (R262) at 48 kHz.
 // Both read one opened microphone, so starting or ending one doesn't touch the other.
 const tableStreams = new Map();
 async function tableStream(device) {

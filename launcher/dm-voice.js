@@ -419,7 +419,7 @@ function setupTableVoice(fight) {
     names = next;
     helper = await call("open", JSON.parse(next));
   }
-  // While the session is recorded, listening comes and goes with the fight (R261). Whatever the DM
+  // While the session is recorded, listening comes and goes with the fight (R262). Whatever the DM
   // presses in between counts until the next fight.
   async function keepUp() {
     const now = Boolean(board()) && !room.ended && sessionRecording.on() && dmSettings.get("listen");

@@ -1,6 +1,6 @@
 "use strict";
 
-// R261: records the whole session, in and out of fights, as one MP3 on this computer. The helper
+// R262: records the whole session, in and out of fights, as one MP3 on this computer. The helper
 // (recording.rs) writes each second as it comes, so what was said stays when anything goes wrong.
 // While it records, listening starts and ends with each fight; dm-voice.js asks `on()`.
 const sessionRecording = (() => {

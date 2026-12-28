@@ -1,4 +1,4 @@
-//! R261: records the whole session as one MP3 on the DM's computer, for tools like Saga20.
+//! R262: records the whole session as one MP3 on the DM's computer, for tools like Saga20.
 //!
 //! The dashboard sends its microphone here in short pieces, apart from the listener's lower-quality
 //! copy. Each piece is encoded and written at once. The file is plain constant-rate MP3 frames

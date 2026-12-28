@@ -315,7 +315,7 @@ A page opened from a file can't load an audio worklet from a blob, so it comes f
 
 ### Record the session
 
-The recording (R261) and the listener read the same opened microphone, each through an audio context of its own: 48 kHz for the file, 16 kHz for the recognizer. One `getUserMedia` stream is shared and counted (`tableStream`), so starting or ending either one never touches the other, and Safari's window serves both.
+The recording (R262) and the listener read the same opened microphone, each through an audio context of its own: 48 kHz for the file, 16 kHz for the recognizer. One `getUserMedia` stream is shared and counted (`tableStream`), so starting or ending either one never touches the other, and Safari's window serves both.
 
 The helper makes the MP3, because browsers differ in what they can record: Firefox writes neither MP3 nor M4A. `rusty_mp3` is a Rust encoder under Apache-2.0; the usual ones (LAME, Shine) are LGPL. The file is mono, 96 kbit/s, about 43 MB an hour. In trials with table talk, 64 kbit/s cost the recognizer a few more words and 96 did not. It is constant-rate frames and nothing else. The encoder's first packet, which states a finished length, is dropped, so the file is complete at every moment and a later take can simply be appended. Every frame is 288 bytes, which is how a half-written last one is cut off and how the length is known without reading the file.
 
