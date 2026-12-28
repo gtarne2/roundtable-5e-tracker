@@ -12,10 +12,10 @@ function setupTableVoice(fight) {
   const el = id => document.getElementById(id);
   const make = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
   const button = (text, onclick, className = "") => make("button", {type: "button", textContent: text, onclick, className});
-  const DM = "@DM", MICROPHONE = "roundtable-microphone", SPOKEN = "roundtable-spoken-names", MISSED = "roundtable-voice-missed";
+  const DM = "@DM", SPOKEN = "roundtable-spoken-names", MISSED = "roundtable-voice-missed";
   const SENTENCE = "I swing at the goblin by the door. Does a seventeen hit? Then that's twelve slashing damage, and I'll step back behind the big oak table.";
   const open = el("dm-voice-open"), dialog = el("dm-voice"), heard = el("dm-heard");
-  let room, helper = {step: "off", people: []}, view = null, microphone = null, turns = [], names = "", rules = [], drawn = "", asked = new Map(), loud = 0, teaching = null, polling = null, problem = "", naming = null, hushed = [];
+  let room, helper = {step: "off", people: []}, view = null, microphone = null, turns = [], names = "", rules = [], drawn = "", asked = new Map(), loud = 0, teaching = null, polling = null, problem = "", naming = null, hushed = [], fighting = false;
   const stored = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) || empty; } catch { return empty; } };
   const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
   let spoken = stored(SPOKEN, {}), missed = stored(MISSED, []);
@@ -372,34 +372,8 @@ function setupTableVoice(fight) {
   }
 
   // ---- Listening ----
-  // Safari keeps the microphone from a page opened from a file, so a small window from the helper has it.
-  const needsWindow = () => !navigator.mediaDevices?.getUserMedia || location.protocol === "file:" && /^((?!chrome|chromium|android|crios|firefox|fxios|edg).)*safari/i.test(navigator.userAgent);
-  function microphoneWindow(device, hear, ended) {
-    const page = window.open(url.replace("//127.0.0.1", "//localhost") + "/microphone#" + encodeURIComponent(device), "roundtable-microphone", "popup,width=380,height=230");
-    if (!page) return Promise.reject(new Error("The browser blocked the microphone window. Allow pop-ups for this page and try again."));
-    return new Promise((resolve, reject) => {
-      const stop = () => { removeEventListener("message", listen); clearInterval(watch); try { page.postMessage("stop", "*"); } catch {} };
-      const end = () => { stop(); ended(); reject(new Error("The microphone window was closed.")); };
-      const watch = setInterval(() => { if (page.closed) end(); }, 1000);
-      const listen = ({source, data}) => {
-        if (source !== page || !data?.tableMicrophone) return;
-        if (data.error) { stop(); reject(Object.assign(new Error(data.error), {name: data.error})); }
-        else if (data.ended) end();
-        else if (data.devices) resolve({stop, devices: data.devices});
-        else hear(data.samples, data.peak);
-      };
-      addEventListener("message", listen);
-    });
-  }
-  const chosen = () => { try { return localStorage.getItem(MICROPHONE) || ""; } catch { return ""; } };
-  const microphoneProblem = error => error.name === "NotFoundError" || error.name === "OverconstrainedError" ? "No microphone was found. Plug one in or pick another one, then try again."
-    : error.name === "NotAllowedError" ? "The browser may not use the microphone. Allow it for this page, then try again. On a Mac, also check System Settings → Privacy & Security → Microphone." : error.message;
-  function showDevices(devices) {
-    const pick = el("dm-voice-device");
-    pick.replaceChildren(new Option("This computer's usual microphone", ""), ...devices.map(device => new Option(device.name, device.id)));
-    pick.value = devices.some(device => device.id === chosen()) ? chosen() : "";
-  }
-  const begin = (hear, ended) => needsWindow() ? microphoneWindow(chosen(), hear, ended) : tableMicrophone({device: chosen(), hear, ended});
+  const microphoneProblem = dashboardMicrophone.problem;
+  const begin = (hear, ended) => dashboardMicrophone.begin({rate: 16000, hear, ended});
 
   let queue = [], sending = false;
   function hear(samples, peak) {
@@ -445,7 +419,26 @@ function setupTableVoice(fight) {
     names = next;
     helper = await call("open", JSON.parse(next));
   }
-  async function start() {
+  // While the session is recorded, listening comes and goes with the fight (R262). Whatever the DM
+  // presses in between counts until the next fight.
+  async function keepUp() {
+    const now = Boolean(board()) && !room.ended && sessionRecording.on() && dmSettings.get("listen");
+    if (now === fighting) return;
+    fighting = now;
+    if (!now) {
+      // Recording that stops in the middle of a fight leaves listening alone.
+      if (microphone && !board() && !teaching && !naming) stop();
+      return;
+    }
+    if (microphone) return;
+    try { helper = await call("status"); } catch { return; }
+    // It never interrupts a fight to offer the download.
+    if (fighting && ["off", "failed"].includes(helper.step) && !helper.bytes) start(true);
+  }
+  document.addEventListener("session-recording", keepUp);
+  // Ticked beside the recording. It only needs a window when there is something to download.
+  document.addEventListener("listen-chosen", async () => { try { helper = await call("status"); if (helper.bytes) show(); } catch {} });
+  async function start(quietly) {
     if (microphone) return;
     problem = "";
     if (helper.step === "missing" || helper.step === "fetching" || helper.step === "unpacking" || helper.step === "unavailable") { show(); return; }
@@ -456,12 +449,11 @@ function setupTableVoice(fight) {
       const started = await begin(hear, () => stop("The microphone stopped. Press Listen to start again."));
       if (microphone !== waiting) { started.stop(); return; }
       microphone = started;
-      showDevices(started.devices);
       view = null; turns = []; hushed = []; names = ""; queue = []; captured = 0; loud = performance.now();
       if (!rules.length) fight.rules().then(found => { rules = found; }).catch(() => {});
       follow();
       await hearNames();
-    } catch (error) { if (microphone) { stop(microphoneProblem(error)); show(); } }
+    } catch (error) { if (microphone) { stop(microphoneProblem(error)); if (quietly !== true) show(); } }
     render();
   }
   function stop(why = "") {
@@ -659,7 +651,7 @@ function setupTableVoice(fight) {
     el("dm-voice-teach-cancel").onclick = () => abandon(null);
     render();
     try {
-      if (!microphone) { borrowed = await begin(hear, () => abandon(new Error("The microphone stopped."))); showDevices(borrowed.devices); }
+      if (!microphone) { borrowed = await begin(hear, () => abandon(new Error("The microphone stopped."))); }
       await done;
       const audio = new Int16Array(size);
       pieces.reduce((at, piece) => { audio.set(piece, at); return at + piece.length; }, 0);
@@ -682,18 +674,15 @@ function setupTableVoice(fight) {
   el("dm-voice-kept-clear").onclick = () => { missed = []; store(MISSED, missed); render(); };
   el("dm-voice-close").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { clearTimeout(polling); el("dm-voice-teach-cancel").onclick?.(); });
-  el("dm-voice-device").onchange = async event => {
-    try { localStorage.setItem(MICROPHONE, event.target.value); } catch {}
-    if (microphone) { stop(); await start(); }
-  };
-  document.addEventListener("dm-settings-change", () => { if (!dmSettings.get("listen") && microphone) stop(); render(); });
-  showDevices([]);
+  dashboardMicrophone.changed(async () => { if (microphone) { stop(); await start(); } });
+  document.addEventListener("dm-settings-change", () => { keepUp(); if (!dmSettings.get("listen") && microphone) stop(); render(); });
   if (dmSettings.get("listen")) poll();
   const setting = document.querySelector('[data-dm-setting="listen"]');
   setting?.addEventListener("change", () => { if (setting.checked) { el("dm-settings").close(); show(); } });
   return state => {
     room = state;
     if (room?.ended && microphone) stop();
+    keepUp();
     if (microphone) update(); else render();
   };
 }

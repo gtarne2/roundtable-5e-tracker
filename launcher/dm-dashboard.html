@@ -5,7 +5,7 @@
     <span class="dm-brand-mark"><svg class="icon" aria-hidden="true"><use href="#gi-dice-twenty-faces-twenty"/></svg></span>
     <div><p class="product-name">Roundtable: 5e Tracker</p><h1>DM dashboard</h1></div>
   </div>
-  <div class="dm-topbar-tools"><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
+  <div class="dm-topbar-tools"><button type="button" id="dm-record-open" class="dm-voice-open dm-record-open" aria-pressed="false" hidden><i aria-hidden="true"></i><span id="dm-record-label">Record</span></button><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
 <section id="dm-practice" class="dm-practice" aria-label="Practice fight" hidden>
   <p aria-live="polite"><strong id="dm-practice-who"></strong> <q id="dm-practice-line"></q> <span id="dm-practice-how"></span></p>
@@ -45,6 +45,21 @@
     <div class="dm-controls dm-dialog-actions"><button class="dm-primary">Close</button></div>
   </form>
 </dialog>
+<dialog id="dm-record" aria-labelledby="dm-record-title">
+  <div class="dm-library-body dm-voice-body">
+    <h2 id="dm-record-title">Record the session</h2>
+    <p>Records everything said at the table, in and out of fights, as one MP3 to upload to Saga20 afterwards. It stays on this computer. <strong>Ask everyone if it's okay first.</strong></p>
+    <label class="dm-voice-device">Microphone <select id="dm-record-device" data-microphone-pick></select></label>
+    <meter id="dm-record-level" min="0" max="1" aria-label="Microphone level" hidden></meter>
+    <label class="dm-record-listen"><input type="checkbox" id="dm-record-listen"> Listen for damage and abilities during fights</label>
+    <div id="dm-record-file" class="dm-record-file" hidden>
+      <p><span id="dm-record-what"></span> <strong id="dm-record-name"></strong><small id="dm-record-size"></small><small id="dm-record-folder"></small></p>
+      <button type="button" id="dm-record-show">Show the file</button>
+    </div>
+    <p id="dm-record-problem" class="dm-status" role="alert"></p>
+    <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-record-again" class="dm-primary" hidden>Add to this one</button><button type="button" id="dm-record-start" class="dm-primary">Start recording</button><button type="button" id="dm-record-stop" class="dm-primary" hidden>Stop and save</button><button type="button" id="dm-record-close">Close</button></div>
+  </div>
+</dialog>
 <dialog id="dm-voice" aria-labelledby="dm-voice-title">
   <div class="dm-library-body dm-voice-body">
     <h2 id="dm-voice-title">Listen to the table</h2>
@@ -55,7 +70,7 @@
       <button type="button" id="dm-voice-fetch" class="dm-primary">Download it</button>
     </section>
     <section id="dm-voice-ready" hidden>
-      <label class="dm-voice-device">Microphone <select id="dm-voice-device"></select></label>
+      <label class="dm-voice-device">Microphone <select id="dm-voice-device" data-microphone-pick></select></label>
       <meter id="dm-voice-level" min="0" max="1" aria-label="Microphone level"></meter>
       <h3>Voices</h3>
       <p class="dm-waiting-hint">Optional, and best with side conversations. Once it knows your voice and a player's, only the two of you count on that player's turn.</p>
@@ -136,6 +151,8 @@
         <label><input type="checkbox" data-dm-setting="openMore"> Keep "More options" sections open</label>
         <label><input type="checkbox" data-dm-setting="recapPopup"> Open the recap when a fight ends</label>
         <p class="dm-waiting-hint">When off, Show recap waits below the turn order.</p>
+        <label><input type="checkbox" data-dm-setting="record"> Record the session</label>
+        <p class="dm-waiting-hint">Adds a Record button at the top. It saves the whole evening as one MP3 on this computer, for Saga20. <button type="button" id="dm-record-setup-open">Microphone and recordings</button></p>
         <label><input type="checkbox" data-dm-setting="listen"> Listen to the table</label>
         <p class="dm-waiting-hint">Hears who is attacked and the damage as people say it, and offers it above the turn order for you to press. It runs on this computer and is free. <button type="button" id="dm-voice-setup-open">Microphone and voices</button></p>
       </fieldset>
