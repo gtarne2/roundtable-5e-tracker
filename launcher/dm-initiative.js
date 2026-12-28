@@ -1231,6 +1231,7 @@ function setupDmInitiative(request, refresh) {
         || Boolean(auraOf(row));
       return cannon ? [...names, "Protector cannon", "Force Ballista cannon", "Flamethrower cannon"] : names;
     },
+    conditions: row => row.enemy ? allConditions(row) : room?.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals?.conditions || [],
     // The rows inside this player's Protector aura on the map, or null while the map hasn't said.
     inRange(row) {
       const aura = auraOf(row);
@@ -1302,10 +1303,10 @@ function setupDmInitiative(request, refresh) {
     // Areas waiting for their saves, with whoever is still open under the name its card shows.
     areas: () => (room?.combat?.areas || []).filter(area => !area.results).map(area => ({id:area.id, by:area.member_id, amounts:areaParts(area).map(part => part.amount),
       targets:!area.save ? [] : [...areaLabels(area)].filter(([id]) => !area.settled?.some(done => done.row === id)).map(([id, name]) => ({id, name}))})),
-    // Fills in one save on the area's card. Each thing said counts once, so the DM can still change it.
+    // Fills in one save on the area's card, unless the DM picked it by hand, before or after it was said.
     setSave(area, id, outcome) {
       const choice = areaChoices.get(area + "/" + id);
-      if (!choice || choice.heard === outcome || choice.outcome === "table") return;
+      if (!choice || choice.byHand || choice.heard === outcome || choice.outcome === "table") return;
       Object.assign(choice, {heard:outcome, outcome, amount:null});
       areasKey = null;
       renderAreas();
@@ -2516,7 +2517,7 @@ function setupDmInitiative(request, refresh) {
         const suggested = companion ? "table" : theirs ? "wait" : !area.save || rules.fail ? "failed" : total === null ? "" : total >= area.save.dc ? "succeeded" : "failed";
         let choice = areaChoices.get(id);
         // A condition added while the area waits changes the suggestion, never the DM's own pick.
-        if (!choice || choice.suggested !== suggested && choice.outcome === choice.suggested && choice.amount === null) choice = {outcome: suggested, suggested, amount: null};
+        if (!choice || !choice.byHand && choice.suggested !== suggested && choice.outcome === choice.suggested && choice.amount === null) choice = {outcome: suggested, suggested, amount: null};
         areaChoices.set(id, choice);
         const tr = make("tr");
         tr.append(make("td", label.get(target) + (row.enemy && !row.enemy.revealed ? " (hidden)" : "")));
@@ -2535,7 +2536,7 @@ function setupDmInitiative(request, refresh) {
         amount.setAttribute("aria-label", "Damage to " + label.get(target));
         const fill = () => { amount.disabled = choice.outcome === "wait"; amount.value = choice.outcome && choice.outcome !== "wait" ? String(choice.amount ?? areaAmount(area, row, choice.outcome)) : ""; };
         fill();
-        outcome.onchange = () => { choice.outcome = outcome.value; choice.amount = null; if (resistance(row)?.left) { areasKey = null; renderAreas(); return; } fill(); apply.disabled = !ready(); };
+        outcome.onchange = () => { choice.outcome = outcome.value; choice.amount = null; choice.byHand = true; if (resistance(row)?.left) { areasKey = null; renderAreas(); return; } fill(); apply.disabled = !ready(); };
         amount.onchange = () => { choice.amount = amount.valueAsNumber; };
         const cell = make("td");
         cell.append(outcome);
