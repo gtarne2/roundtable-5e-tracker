@@ -3,6 +3,7 @@
 // They live in the encounter progress, so Undo, backups and party sharing cover them.
 const characterTrackers = (() => {
   const box = document.getElementById("character-trackers");
+  const checkTools = document.getElementById("check-tools");
   const status = document.getElementById("encounter-status");
   const pool = String(box?.dataset.hitDice || "").split(",").flatMap((entry) => {
     const [die, count] = entry.split(":").map(Number);
@@ -112,6 +113,7 @@ const characterTrackers = (() => {
     document.body.classList.toggle("is-concentrating", Boolean(state.focus?.active));
     if (!box || next === signature) return;
     signature = next;
+    const inspiring = checkTools?.contains(document.activeElement);
     const focused = document.activeElement && box.contains(document.activeElement)
       ? document.activeElement.getAttribute("aria-label") || document.activeElement.textContent : null;
 
@@ -135,7 +137,8 @@ const characterTrackers = (() => {
         () => act((draft) => setExhaustion(draft, exhaustion(draft) + 1)), {max: 6}),
       make("p", level ? exhaustionEffect(level, state) : "", "tracker-note"));
 
-    const cards = [inspiration, tired];
+    checkTools?.replaceChildren(inspiration);
+    const cards = [tired];
     if (pool.length) {
       const dice = make("article", null, "tracker-card tracker-hit-dice");
       dice.append(make("h3", "Hit Dice"));
@@ -154,6 +157,7 @@ const characterTrackers = (() => {
       cards.push(dice);
     }
     box.replaceChildren(...cards);
+    if (inspiring) toggle.focus({preventScroll: true});
     if (focused) [...box.querySelectorAll("button")].find((button) =>
       (button.getAttribute("aria-label") || button.textContent) === focused)?.focus({preventScroll: true});
   }

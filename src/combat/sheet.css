@@ -1976,6 +1976,43 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .roll-popover { border-color: #9c7a4b; background-color: var(--surface); box-shadow: 0 10px 28px #0000002e; }
 :root[data-palette="light"] .roll-popover-title strong { color: var(--gold); }
 :root[data-palette="light"] .roll-popover dt { color: var(--muted); }
+:root[data-palette="light"] .character-columns .reference-card { border-color: currentcolor; }
+:root[data-palette="light"] .character-columns .reference-card > h3, :root[data-palette="light"] .character-columns .ability-score-heading { border-bottom-color: var(--line-strong); }
+:root[data-palette="light"] #character-dialog .roll-rows :is(button, p) { border-color: var(--line-soft); background: none; }
+:root[data-palette="light"] #character-dialog .roll-rows button:hover { background-color: var(--raised); }
+:root[data-palette="light"] #character-dialog .roll-rows .glance-training { color: var(--teal); }
+:root[data-palette="light"] #character-dialog .roll-rows small { color: var(--faint); }
+:root[data-palette="light"] #character-dialog .roll-rows strong { color: var(--gold); }
+:root[data-palette="light"] #character-dialog .roll-rows .roll-why { color: var(--teal); }
+:root[data-palette="light"] .is-guided .character-checks strong::after { color: var(--violet); }
+:root[data-palette="light"] .check-guidance[aria-pressed="true"] { border-color: #7454aa; color: var(--violet); }
+:root[data-palette="light"] .check-tools .tracker-card { border-color: currentcolor; background: none; }
+:root[data-palette="light"] .check-tools .tracker-card > h3 { color: var(--muted); }
+:root[data-palette="light"] .character-numbers .tracker-card { border-color: var(--line-soft); background: none; }
+:root[data-palette="light"] .character-numbers .tracker-card h3 { color: var(--text); }
+:root[data-palette="light"] .character-numbers .exploration-reference dl > div { border-bottom-color: var(--line-soft); }
+:root[data-palette="light"] .can-reveal { border-color: currentcolor; background: none; text-decoration-color: currentcolor; }
+:root[data-palette="light"] .can-group { border-bottom-color: var(--line); }
+:root[data-palette="light"] .can-from { border-color: currentcolor; background: none; }
+:root[data-palette="light"] .can-from:hover strong { color: var(--text); }
+:root[data-palette="light"] .can-from strong { color: var(--muted); }
+:root[data-palette="light"] .can-from small { color: var(--faint); }
+:root[data-palette="light"] .can-head { border-color: transparent; background: none; }
+:root[data-palette="light"] .can-head:hover { border-color: transparent; background-color: var(--surface); }
+:root[data-palette="light"] .can-head > span { color: var(--muted); }
+:root[data-palette="light"] .can-head > em { color: var(--faint); }
+:root[data-palette="light"] .can-head > em.is-left { color: var(--gold); }
+:root[data-palette="light"] .can.is-open { background-color: var(--surface); }
+:root[data-palette="light"] .can-controls small { color: var(--muted); }
+:root[data-palette="light"] .can-line label { color: var(--muted); }
+:root[data-palette="light"] .roll-popover .roll-popover-note { color: var(--teal); }
+:root[data-palette="light"] .purse-coins { color: var(--muted); }
+:root[data-palette="light"] .purse-coins strong { color: var(--text); }
+:root[data-palette="light"] .purse-note { color: var(--muted); }
+:root[data-palette="light"] .purse-note.is-wrong { color: var(--red); }
+@media (min-width: 1500px) {
+  :root[data-palette="light"] body[data-fight="off"][data-session-page="character"]:not(.is-concentrating) .purse { border-left-color: var(--line); }
+}
 /* from rules-search.css */
 :root[data-palette="light"] .rules-kind { border-color: var(--line); background-color: var(--surface); color: var(--muted); }
 :root[data-palette="light"] .rules-kind:hover { border-color: var(--line-hover); color: var(--text); }

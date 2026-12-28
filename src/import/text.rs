@@ -56,6 +56,8 @@ pub(super) fn plain(nodes: &[ContentNode]) -> String {
 pub(super) fn summary(nodes: &[ContentNode]) -> Option<String> {
     const LONGEST: usize = 220;
     let text = plain(nodes);
+    // The credit line under a text from the free rules isn't part of what it does.
+    let text = text.split(" Text from the SRD ").next().unwrap_or_default();
     let mut end = 0;
     for (at, _) in text.match_indices(['.', '!', '?']) {
         // "1.5", "10 ft." and "Int." do not end a sentence.
@@ -74,7 +76,7 @@ pub(super) fn summary(nodes: &[ContentNode]) -> Option<String> {
         }
     }
     let sentence = if end == 0 {
-        text.as_str()
+        text
     } else {
         &text[..end]
     };

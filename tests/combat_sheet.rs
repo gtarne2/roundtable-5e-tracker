@@ -248,7 +248,7 @@ fn shows_character_stats_and_preserves_lore_in_the_full_sheet() {
     assert_eq!(html.matches("class=\"ability-tile\"").count(), 6);
     assert!(html.contains("data-ability=\"Constitution\" data-check=\"+3\""));
     assert!(html.contains(
-        "data-open-roll=\"checks|Constitution\"><span>Constitution</span><span><b>16</b>"
+        "data-open-roll=\"checks|Constitution\" data-check=\"con\"><span>Constitution</span><small title=\"Score\">16</small><strong>+3</strong>"
     ));
     let full = html.split_once("id=\"full-sheet\"").unwrap().1;
     assert!(full.contains("Rowan &amp; Mira kept the coast lit.\nThey now chart the fog."));
@@ -509,13 +509,23 @@ fn character_page_lists_hit_dice_abilities_first_and_trackers() {
     let html = render_html(&sheet);
     assert!(html.contains("id=\"character-trackers\""));
     assert!(html.contains("data-hit-dice=\"8:3\""));
-    // Abilities come before skills, each with its saving throw.
+    // Abilities come before skills, in one list.
     let abilities = html
-        .find("aria-label=\"Ability scores and saving throws\"")
+        .find("aria-label=\"Ability checks\"")
         .unwrap();
     assert!(abilities < html.find("id=\"character-skills\"").unwrap());
     assert!(html.contains("data-open-roll=\"saves|Constitution\""));
     // Empty facts are left out instead of reading "Unavailable".
     let page = &html[abilities..html.find("Full sheet").unwrap()];
     assert!(!page.contains("Unavailable"));
+}
+
+#[test]
+fn character_page_groups_features_by_where_they_come_from() {
+    let html = render_html(&sheet());
+    for origin in ["Race", "Class"] {
+        assert!(html.contains(&format!("data-origin=\"{origin}\"")), "{origin}");
+    }
+    assert!(html.contains("id=\"character-options\""));
+    assert!(html.contains("id=\"purse\""));
 }

@@ -112,7 +112,9 @@ const rollReference = (() => {
     more.onclick = () => { closePopover(); open(group, name); };
     const body = [...entry.children].filter((child) => child !== summary && !child.hidden).map((child) => child.cloneNode(true));
     for (const node of body) for (const id of node.querySelectorAll("[id]")) id.removeAttribute("id");
-    popover.replaceChildren(title, ...body, more);
+    // What character-page.js knows about this roll, such as why it has advantage.
+    const notes = JSON.parse(control.dataset.rollNotes || "[]").map((text) => Object.assign(document.createElement("p"), {className: "roll-popover-note", textContent: text}));
+    popover.replaceChildren(title, ...notes, ...body, more);
     popover.setAttribute("aria-label", label.textContent);
     popover.hidden = false;
     anchor = control;

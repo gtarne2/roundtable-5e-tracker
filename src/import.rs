@@ -20,6 +20,16 @@ mod sheet;
 mod text;
 mod xml;
 
+/// The ability the 2024 rules name for a tool, such as "Dexterity" for thieves' tools.
+pub(crate) fn tool_ability(name: &str) -> Option<&'static str> {
+    library::tool(name)?
+        .html
+        .split_once("Ability:</b> ")?
+        .1
+        .split(|ch: char| !ch.is_alphabetic())
+        .next()
+}
+
 /// True for a character made in the tracker's own form, which can open it again.
 pub fn made_here(path: &Path) -> bool {
     path.extension()

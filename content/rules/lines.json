@@ -1,0 +1,10 @@
+{
+"format": "roundtable-lines/1",
+"lines": {
+"feature": {
+"Unarmored Defense [barbarian]": "AC is 10 + Dexterity + Constitution without armor",
+"Unarmored Defense [monk]": "AC is 10 + Dexterity + Wisdom without armor or a shield",
+"Evasion": "No damage on a passed Dexterity save for half, half on a failed one"
+}
+}
+}
