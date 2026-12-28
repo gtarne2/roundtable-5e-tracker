@@ -39,9 +39,12 @@ impl MapWindow {
         let mut command = Command::new(program);
         command
             .arg(format!("--user-data-dir={}", self.profile.display()))
-            // Owlbear's own words for its Cast button: ask to join by itself, with the tools hidden.
+            // A full browser window, because one without a toolbar has no Cast button. Music from an
+            // Owlbear extension should start without a click in here, so it reaches the TV too.
+            .args(["--new-window", "--autoplay-policy=no-user-gesture-required"])
             .args(["--no-first-run", "--no-default-browser-check"])
-            .arg(format!("--app=https://www.owlbear.rodeo/room/{room}/Map?name=Projector&join=true&presentation=true"))
+            // Owlbear's own words for its Cast button: ask to join by itself, with the tools hidden.
+            .arg(format!("https://www.owlbear.rodeo/room/{room}/Map?name=Projector&join=true&presentation=true"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

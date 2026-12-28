@@ -138,7 +138,7 @@ async function map(data, folder, browser) {
   let tab = await open();
   assert.equal(tab.url(), OWLBEAR + "/", "the front page, where no check cuts the link");
   await linked();
-  assert.equal(await button().textContent(), "Show map");
+  await page.frameLocator("#dm-map").getByRole("button", {name: "Show map"}).waitFor();
   // Owlbear's name for the room towards extensions opens nothing, so the DM pastes the link once.
   assert.equal((await dm.call("owlbear")).map_room, null);
   assert(await page.locator("#dm-map-window").isHidden());
@@ -176,7 +176,7 @@ async function map(data, folder, browser) {
   const projector = page.locator("#dm-map-window");
   await projector.click();
   const args = await until("the projector's browser", () => fs.existsSync(log) && fs.readFileSync(log, "utf8").trim().split("\n"));
-  assert(args.includes(`--app=${OWLBEAR}/room/room-1_A/Map?name=Projector&join=true&presentation=true`), args.join(" "));
+  assert(args.includes(`${OWLBEAR}/room/room-1_A/Map?name=Projector&join=true&presentation=true`), args.join(" "));
   assert(args.some(a => a.startsWith("--user-data-dir=") && a.endsWith("Players map browser")));
   assert.deepEqual(await dm.call("owlbear_window"), {open: "already"});
 
