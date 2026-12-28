@@ -621,8 +621,16 @@ impl CombatSheet {
         let classes: Vec<_> = character
             .build_elements
             .iter()
-            .filter(|entry| matches!(entry.kind(), Some("Class" | "Archetype")))
-            .filter_map(|entry| entry.saved_name.clone())
+            .filter(|entry| {
+                matches!(
+                    entry.kind(),
+                    Some("Class" | "Archetype" | "Race" | "Sub Race" | "Race Variant")
+                )
+            })
+            .filter_map(|entry| {
+                let defined = || entry.definition.as_ref()?.name.clone();
+                entry.saved_name.clone().or_else(defined)
+            })
             .collect();
         let edition = self.edition;
         for option in self.every_option() {
@@ -636,7 +644,12 @@ impl CombatSheet {
                 (_, Some("Class")) => &["feature"],
                 _ => &["feature", "trait", "feat", "background"],
             };
-            option.line = lines::find(sections, &option.name, &classes, edition);
+            let book = option
+                .details
+                .iter()
+                .find(|detail| detail.label == "Source");
+            let book = book.map(|detail| detail.value.as_str());
+            option.line = lines::find(sections, &option.name, &classes, edition, book);
         }
     }
 

@@ -1460,7 +1460,7 @@ fn render_character_reference(
         .find(|field| field.section == ProfileSection::Background && field.label == "Feature")
     {
         html.push_str("<div class=\"background-reference\"");
-        let line = super::lines::find(&["background"], &feature.value, &[], edition);
+        let line = super::lines::find(&["background"], &feature.value, &[], edition, None);
         roll_attribute(html, "data-line", line.map(|line| line.text.as_str()));
         html.push_str(" hidden><h4>");
         escape(html, &feature.value);

@@ -1,11 +1,17 @@
 //! R261: one short line in our own words for things on the Character page, looked up by name.
-//! `content/rules/lines.json` covers the free rules. A thing without a line shows only its name.
+//! `content/rules/lines.json` covers the free rules, and `lines-books.json` the books listed in it.
+//! A thing without a line shows only its name.
 
 use std::{collections::HashMap, sync::OnceLock};
 
 use serde::Deserialize;
 
 const FREE: &str = include_str!("../../content/rules/lines.json");
+/// Books that aren't free. Build with `--no-default-features` to leave the file out.
+#[cfg(feature = "book-lines")]
+const BOOKS: &str = include_str!("../../content/rules/lines-books.json");
+#[cfg(not(feature = "book-lines"))]
+const BOOKS: &str = r#"{"lines":{}}"#;
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(from = "Written")]
@@ -42,30 +48,53 @@ impl From<Written> for Line {
 }
 
 /// Section, then name. A name can be narrowed to a class, an edition or both, such as
-/// "Unarmored Defense [monk]" or "Rage [barbarian 2024]". A subclass counts as a class, because
-/// several use one name for different things: "Bonus Proficiencies [College of Lore]".
+/// "Unarmored Defense [monk]" or "Rage [barbarian 2024]". A subclass or race counts as a class,
+/// because several use one name for different things: "Bonus Proficiencies [College of Lore]".
 type Sections = HashMap<String, HashMap<String, Line>>;
 
 #[derive(Deserialize)]
 struct File {
+    /// The books the lines were written for. The free rules need none.
+    #[serde(default)]
+    books: Vec<String>,
     lines: Sections,
 }
 
-fn lines() -> &'static Sections {
-    static LINES: OnceLock<Sections> = OnceLock::new();
-    LINES.get_or_init(|| {
-        let file: File = serde_json::from_str(FREE).expect("the bundled lines are valid");
-        let keyed = |names: HashMap<String, Line>| {
-            names
-                .into_iter()
+impl File {
+    fn read(text: &str) -> Self {
+        let mut file: Self = serde_json::from_str(text).expect("the bundled lines are valid");
+        file.books = file.books.iter().map(|book| key(book)).collect();
+        for names in file.lines.values_mut() {
+            *names = names
+                .drain()
                 .map(|(name, line)| (key(&name), line))
-                .collect()
-        };
-        file.lines
-            .into_iter()
-            .map(|(section, names)| (section, keyed(names)))
-            .collect()
-    })
+                .collect();
+        }
+        file
+    }
+
+    fn line(&self, section: &str, key: &str) -> Option<&Line> {
+        self.lines.get(section)?.get(key)
+    }
+}
+
+fn free() -> &'static File {
+    static FILE: OnceLock<File> = OnceLock::new();
+    FILE.get_or_init(|| File::read(FREE))
+}
+
+fn books() -> &'static File {
+    static FILE: OnceLock<File> = OnceLock::new();
+    FILE.get_or_init(|| File::read(BOOKS))
+}
+
+/// Whether the book lines were written for this thing. A later book, a new edition or homebrew may
+/// use the same name for something else. Without a book to go by, the character's edition decides.
+fn in_books(book: Option<&str>, edition: Option<&str>) -> bool {
+    match book {
+        Some(book) => books().books.contains(&key(book)),
+        None => edition != Some("2024"),
+    }
 }
 
 /// Lowercase letters, digits and the narrowing brackets, so apostrophes and spacing don't matter.
@@ -77,12 +106,14 @@ fn key(name: &str) -> String {
 }
 
 /// The line for `name` in the first of `sections` that has one. `classes` are the character's own
-/// classes and subclasses, for features that several share by name.
+/// classes, subclasses and races, for features that several share by name. `book` is where the
+/// character file says the thing comes from.
 pub(super) fn find(
     sections: &[&str],
     name: &str,
     classes: &[String],
     edition: Option<&str>,
+    book: Option<&str>,
 ) -> Option<&'static Line> {
     // "Level 5: Uncanny Dodge", "Bardic Inspiration (d8)" and "Channel Divinity: Turn Undead".
     let plain = name
@@ -91,9 +122,9 @@ pub(super) fn find(
         .map_or(name, |(_, rest)| rest);
     let short = plain.split(" (").next().unwrap_or(plain);
     let last = short.rsplit(": ").next().unwrap_or(short);
+    let books = in_books(book, edition).then(books);
     let edition = edition.unwrap_or("");
     sections.iter().find_map(|section| {
-        let names = lines().get(*section)?;
         [plain, short, last].into_iter().find_map(|name| {
             let name = key(name);
             let narrowed = classes
@@ -106,7 +137,11 @@ pub(super) fn find(
                     ]
                 })
                 .chain([format!("{name}[{edition}]"), name.clone()]);
-            narrowed.into_iter().find_map(|key| names.get(&key))
+            narrowed.into_iter().find_map(|key| {
+                free()
+                    .line(section, &key)
+                    .or_else(|| books?.line(section, &key))
+            })
         })
     })
 }
@@ -120,7 +155,7 @@ mod tests {
         let monk = ["Monk".to_owned()];
         let barbarian = ["Barbarian".to_owned()];
         let text = |name: &str, classes: &[String]| {
-            find(&["feature"], name, classes, Some("2014")).map(|line| line.text.as_str())
+            find(&["feature"], name, classes, Some("2014"), None).map(|line| line.text.as_str())
         };
         assert!(text("Unarmored Defense", &monk).unwrap().contains("Wisdom"));
         assert!(
@@ -138,9 +173,44 @@ mod tests {
         assert_eq!(text("Bonus Proficiencies", &bard("College of Tests")), None);
     }
 
+    #[cfg(feature = "book-lines")]
+    #[test]
+    fn a_book_line_shows_only_for_a_thing_from_that_book() {
+        let text = |name: &str, classes: &[&str], edition: &str, book: Option<&str>| {
+            let classes: Vec<_> = classes.iter().map(|&class| class.to_owned()).collect();
+            find(
+                &["feature", "trait", "feat"],
+                name,
+                &classes,
+                Some(edition),
+                book,
+            )
+            .map(|line| line.text.as_str())
+        };
+        let xanathar = Some("Xanathar’s Guide to Everything");
+        assert!(text("Hex Warrior", &["Warlock"], "2014", xanathar).is_some());
+        assert!(text("Hex Warrior", &["Warlock"], "2014", None).is_some());
+        assert!(text("Hex Warrior", &["Warlock"], "2024", xanathar).is_some());
+        assert_eq!(text("Hex Warrior", &["Warlock"], "2024", None), None);
+        assert_eq!(
+            text("Hex Warrior", &["Warlock"], "2014", Some("My Homebrew")),
+            None
+        );
+
+        // Two subclasses, two races and two editions that use one name for different things.
+        let death = |subclass| text("Touch of Death", &[subclass], "2014", None).unwrap();
+        assert_ne!(death("Death Domain"), death("Way of the Long Death"));
+        let breath = |race| text("Hold Breath", &[race], "2014", None).unwrap();
+        assert_ne!(breath("Tortle"), breath("Lizardfolk"));
+        assert_ne!(
+            text("Alert", &[], "2014", None),
+            text("Alert", &[], "2024", None)
+        );
+    }
+
     #[test]
     fn every_line_is_short_and_plain() {
-        for (section, names) in lines() {
+        for (section, names) in free().lines.iter().chain(&books().lines) {
             assert!(
                 ["feature", "trait", "feat", "background", "spell", "item"]
                     .contains(&section.as_str())
@@ -156,9 +226,17 @@ mod tests {
 
     #[test]
     fn no_two_names_share_a_key() {
-        let file: File = serde_json::from_str(FREE).unwrap();
-        for (section, names) in file.lines {
-            assert_eq!(names.len(), lines()[&section].len(), "{section}");
+        for (text, keyed) in [(FREE, free()), (BOOKS, books())] {
+            let file: File = serde_json::from_str(text).unwrap();
+            for (section, names) in file.lines {
+                assert_eq!(names.len(), keyed.lines[&section].len(), "{section}");
+                for name in names.keys().filter(|_| text == BOOKS) {
+                    assert!(
+                        free().line(&section, &key(name)).is_none(),
+                        "{name} is free"
+                    );
+                }
+            }
         }
     }
 
@@ -209,7 +287,7 @@ mod tests {
                 };
                 own_text
                     && !rule.name.starts_with("Ability Score I")
-                    && find(sections, &rule.name, &classes, Some(edition)).is_none()
+                    && find(sections, &rule.name, &classes, Some(edition), Some("SRD")).is_none()
             })
             .map(|rule| format!("{} ({}, {})", rule.name, rule.sub, rule.src))
             .collect();
