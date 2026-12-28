@@ -224,7 +224,7 @@ async function map(data, folder, browser) {
   let browser;
   try {
     // Emulated pixel density doesn't reach the frame from the helper, so screenshots set the real one.
-    browser = await chromium.launch({args: shots ? ["--force-device-scale-factor=2", "--window-size=1440,900"] : []});
+    browser = await chromium.launch({...(process.platform === "darwin" ? {channel: "chrome"} : {}), args: shots ? ["--force-device-scale-factor=2", "--window-size=1440,900"] : []});
     await rooms(path.join(folder, "rooms"), folder);
     await map(path.join(folder, "map"), folder, browser);
     console.log("start-session: ok");
