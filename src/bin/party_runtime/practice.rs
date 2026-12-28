@@ -373,6 +373,7 @@ impl Practice {
                 invites_open: false,
                 phone_code: None,
                 tv_port: None,
+                map_room: None,
             })?;
             // A hero's answers are given under this lock, so none is cut off half way.
             self.run.lock().await.handed_over = true;
@@ -382,6 +383,7 @@ impl Practice {
                 name: String::new(),
                 invite: String::new(),
                 bind: None,
+                binds: Vec::new(),
                 bestiary: Vec::new(),
                 scenes: None,
                 directory: Some(self.directory.clone()),

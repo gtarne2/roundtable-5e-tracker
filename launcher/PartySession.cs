@@ -130,9 +130,9 @@ internal sealed class PartySession : IDisposable
     private static SafeFileHandle CreateHelperJob()
     {
         const int extendedLimitInformation = 9;
-        const uint killOnJobClose = 0x2000;
+        const uint killOnJobClose = 0x2000, breakawayOk = 0x800; // The projector's browser stays open (R252).
         var job = CreateJobObject(IntPtr.Zero, null);
-        var limits = new JobExtendedLimits { Basic = new JobBasicLimits { LimitFlags = killOnJobClose } };
+        var limits = new JobExtendedLimits { Basic = new JobBasicLimits { LimitFlags = killOnJobClose | breakawayOk } };
         if (!job.IsInvalid && SetInformationJobObject(job, extendedLimitInformation, ref limits, Marshal.SizeOf(limits)))
             return job;
         job.Dispose();
@@ -184,6 +184,46 @@ internal sealed class PartySession : IDisposable
         return new { mode = "practice", profile = "dm", name = "DM", scenes };
     }
 
+    // The character's own name: the first <name> of an Aurora save, or a JSON file's "name".
+    private static string CharacterName(string path)
+    {
+        try {
+            var text = File.ReadAllText(path);
+            var found = path.EndsWith(".dnd5e", StringComparison.OrdinalIgnoreCase)
+                ? System.Text.RegularExpressions.Regex.Match(text, "<name>([^<]+)</name>").Groups[1].Value
+                : path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    ? (new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(text) as Dictionary<string, object> ?? new Dictionary<string, object>())
+                        .Where(pair => pair.Key == "name").Select(pair => pair.Value as string).FirstOrDefault() : null;
+            found = WebUtility.HtmlDecode(found ?? "").Trim();
+            if (found.Length > 0 && found.Length <= 120) return found;
+        }
+        catch (IOException) {} catch (UnauthorizedAccessException) {} catch (ArgumentException) {} catch (InvalidOperationException) {}
+        return Path.GetFileNameWithoutExtension(path);
+    }
+
+    // This computer's IPv4 addresses, the likeliest one for players first: with a way out to the
+    // internet, which virtual networks lack, then Wi-Fi before cable, and loopback last.
+    private static List<KeyValuePair<string, IPAddress>> Addresses()
+    {
+        var found = new List<KeyValuePair<string, IPAddress>>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
+            .OrderBy(n=>n.NetworkInterfaceType==NetworkInterfaceType.Loopback)
+            .ThenByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)))
+            .ThenByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211))
+            foreach (var addr in nic.GetIPProperties().UnicastAddresses.Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork))
+                found.Add(new KeyValuePair<string, IPAddress>(nic.Name, addr.Address));
+        return found;
+    }
+
+    // R250: no questions. The helper brings back the last DM room, or makes one, and stays on the
+    // network that room used when this computer is still on it.
+    internal static object Session(string[] bestiary)
+    {
+        // 169.254 is what a computer gives itself when no network did.
+        var binds = Addresses().Select(a=>a.Value.ToString()).Where(a=>!a.StartsWith("169.254.")).ToArray();
+        return new { mode = "session", profile = "dm", name = "DM", binds, bestiary };
+    }
+
     internal static object Choose(Form parent, string mode, string character, string[] bestiary)
     {
         bool dm = mode == "dm" || mode == "resume-dm";
@@ -191,42 +231,42 @@ internal sealed class PartySession : IDisposable
         using (var form = new Form {Text="Party",Icon=parent.Icon,ClientSize=new Size(470,218),FormBorderStyle=FormBorderStyle.FixedDialog,
             MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}) {
             bool resuming = mode.StartsWith("resume");
-            var name = new TextBox { Text = dm ? "DM" : Path.GetFileNameWithoutExtension(character), MaxLength = 120 };
+            var name = new TextBox { Text = dm ? "DM" : CharacterName(character), MaxLength = 120 };
             var invite = new TextBox();
             var adapter = new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
             var addresses = new List<IPAddress>();
             if (resuming) {
-                adapter.Items.Add("Saved host adapter");
+                adapter.Items.Add("The same as last time");
                 addresses.Add(null);
             }
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
-                .OrderByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)
-                .ThenBy(n=>n.NetworkInterfaceType==NetworkInterfaceType.Loopback))
-                foreach(var addr in nic.GetIPProperties().UnicastAddresses.Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork)) {
-                    adapter.Items.Add(nic.Name+" ("+addr.Address+")"); addresses.Add(addr.Address);
-                }
-            if (addresses.Count>0) adapter.SelectedIndex=0;
-            string[] labels={"Display name","Host adapter","Invitation"};
-            Control[] inputs={name,adapter,invite};
-            for(int i=0;i<inputs.Length;i++) {
-                var label=new Label {Text=labels[i]}; label.SetBounds(12,15+i*47,103,24);
-                inputs[i].SetBounds(118,12+i*47,334,28);
-                form.Controls.Add(label); form.Controls.Add(inputs[i]);
+            foreach (var address in Addresses()) {
+                adapter.Items.Add(address.Key+" ("+address.Value+")"); addresses.Add(address.Value);
             }
-            name.Enabled = !resuming;
-            adapter.Enabled = mode != "join";
-            invite.Enabled = mode == "join";
+            if (addresses.Count>0) adapter.SelectedIndex=0;
+            // Only what this way in needs.
+            bool joining = mode == "join";
+            int row = 12;
+            Action<string, Control> ask = (text, input) => {
+                var label=new Label {Text=text}; label.SetBounds(12,row+3,103,24);
+                input.SetBounds(118,row,334,28);
+                form.Controls.Add(label); form.Controls.Add(input);
+                row += 47;
+            };
+            if (!resuming) ask("Your name", name);
+            if (joining) ask("Invitation", invite);
+            else ask("Network", adapter);
             var ok=new Button {Text=mode.StartsWith("resume")?"Resume":mode=="join"?"Join":"Host",DialogResult=DialogResult.OK};
-            ok.SetBounds(345,166,106,32); form.Controls.Add(ok);form.AcceptButton=ok;
+            ok.SetBounds(345,row+4,106,32); form.Controls.Add(ok);form.AcceptButton=ok;
+            form.ClientSize = new Size(470, row+48);
             if (form.ShowDialog(parent) != DialogResult.OK) return null;
-            if (adapter.Enabled && adapter.SelectedIndex < 0) throw new IOException("No IPv4 adapter available.");
-            var address = adapter.Enabled ? addresses[adapter.SelectedIndex] : null;
+            if (!joining && adapter.SelectedIndex < 0) throw new IOException("This PC isn't on a network. Connect to your Wi-Fi first.");
+            var chosen = joining ? null : addresses[adapter.SelectedIndex];
             return new {
                 mode = resuming ? "resume" : mode,
                 profile = dm ? "dm" : "sheet:" + Path.GetFullPath(character).ToUpperInvariant(),
                 name = name.Text.Trim(),
                 invite = invite.Text.Trim(),
-                bind = address == null ? null : address.ToString(),
+                bind = chosen == null ? null : chosen.ToString(),
                 bestiary = dm ? bestiary : new string[0]
             };
         }

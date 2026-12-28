@@ -70,6 +70,9 @@ async function main() {
   await dm.getByRole("button", {name: "End encounter", exact: true}).click();
   await dm.locator("#dm-end-confirm").click();
   for (const dialog of await dm.locator("dialog[open]").all()) await dialog.getByRole("button", {name: "Close"}).first().click();
+  // Nobody was hurt, and it is still a fight that ended.
+  await until("the DM's after-fight tools", () => dm.evaluate(() => document.getElementById("dm-initiative").dataset.phase === "after"));
+  await sheet.getByText("The fight is over", {exact: true}).waitFor({state: "attached"});
   await until("the fight is over on the sheet", () => sheet.evaluate(() => !previewEncounter.current().progress.partyClock));
   assert.equal(await active(), "Hex,Mage Armor,Shield");
 
@@ -114,6 +117,22 @@ async function main() {
   await shot(sheet, "4-long-rest");
   await dialog.getByRole("button", {name: "Complete rest"}).click();
   await until("all is back", async () => Object.keys(await used()).length === 0);
+
+  // Calling a long rest takes the short one off the sheet, and a rest from the header answers it.
+  await dm.bringToFront();
+  const called = kind => dm.locator(`[data-party-rest=${kind}]`).click(), said = dm.locator("#dm-rest-status");
+  await called("short");
+  await sheet.getByText("The DM calls a short rest").waitFor();
+  await called("long");
+  await sheet.getByText("The DM calls a long rest").waitFor();
+  assert.equal(await sheet.getByText("The DM calls a short rest").count(), 0);
+  await pass("1 hour");
+  await said.getByText(/^1 hour passed\. Long rest: .*waiting on Lark\.$/).waitFor();
+  await rest("long");
+  await dialog.getByRole("button", {name: "Complete rest"}).click();
+  await said.getByText(/Long rest: .*Lark.* done\.$/).waitFor();
+  await until("the call left the sheet", async () => await sheet.getByText("The DM calls a long rest").count() === 0);
+  await shot(dm, "5-rests");
   assert.deepEqual(errors, []);
 }
 

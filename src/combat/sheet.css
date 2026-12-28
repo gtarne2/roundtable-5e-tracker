@@ -415,7 +415,8 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 .quick-entry > .strike-followup > button { white-space: nowrap; }
 /* A strike with several smites to choose from is never cut off. */
 #quick-items:has(.strike-followup) { max-height: none !important; }
-#rest-summary, #rest-hp { margin: 6px 0; }
+#rest-summary, #rest-down, #rest-hp { margin: 6px 0; }
+#rest-down { color: #f0a3a0; font-weight: 700; }
 #short-rest-healing input { display: block; }
 [data-dialog="rest-picker"] { border-color: #78613c; color: var(--gold); }
 .option-body { grid-column: 1 / -1; padding: 7px; }
@@ -846,6 +847,7 @@ body:not([data-session-page="combat"]) #encounter { display: none; }
 #party-controls .party-feedback { color: var(--teal); }
 #party-controls .party-announcements { margin: 8px 0; padding: 0; list-style: none; }
 #party-controls .party-announcements li { padding: 6px 10px; border-left: 3px solid var(--gold); background: var(--panel); border-radius: 4px; }
+#party-controls .party-send select, #party-controls .party-send input { width: 100%; min-width: 0; box-sizing: border-box; }
 #party-controls .party-send { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 #party-controls fieldset { border: 1px solid var(--line); border-radius: var(--round); margin: 10px 0; }
 #party-controls fieldset legend { color: var(--gold); padding: 0 5px; }
@@ -1023,6 +1025,7 @@ dialog { box-shadow: 0 24px 60px rgb(0 0 0 / .55); }
 body.party-encounter-active #combat-turn-order { max-height: min(46dvh, 420px); }
 /* R135: conditions, Bloodied and Down under a name in the turn list. */
 #turn-order li, #combat-turn-order li { flex-wrap: wrap; }
+#turn-order .initiative-name, #combat-turn-order .initiative-name { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .row-status, .row-rule { grid-column: 1 / -1; }
 .row-status { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 0 0 3px 27px; }
 #combat-turn-order .row-status button, #turn-order .row-status button { margin: 0; min-height: 0; padding: 1px 5px; font-size: 12px; line-height: 1.35; cursor: pointer; }
@@ -1179,10 +1182,12 @@ li[data-down] .initiative-name { color: var(--faint); }
 .party-call > button:not([type=button]):hover:not(:disabled) { background: #ffdb92; }
 .party-recap { margin: 6px 0; }
 /* Party offers on the encounter rail: incoming HP changes with a preview, and short notices. */
-/* R243: the latest news, between the round and Initiative. The row has room for three lines all
-   through a fight, so nothing below it moves. */
+/* R243: the latest news, on its own two lines under the round. They keep their room all through a
+   fight, so nothing below moves. */
 .party-notice { flex: 1; min-width: 0; font-size: 13px; line-height: 17px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.party-encounter-active[data-fight="on"] .initiative-current { min-height: 51px; align-items: center; flex-wrap: nowrap; }
+.party-encounter-active .party-notice { order: 1; flex: 1 1 100%; }
+.party-encounter-active[data-fight="on"] .party-notice { -webkit-line-clamp: 2; }
+.party-encounter-active[data-fight="on"] .initiative-current { min-height: 72px; align-items: center; align-content: flex-start; }
 .party-encounter-active[data-fight="on"] #round-number { flex: none; }
 .party-offer-rail { display: grid; gap: 6px; margin: 6px 0; }
 .party-offer-rail[hidden] { display: none; }
@@ -1577,6 +1582,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .party-template-status[data-state=applied] { color: #0d7d47; }
 :root[data-palette="light"] #spell-turn-reminder, :root[data-palette="light"] #encounter > #attack-sequence { color: var(--teal); }
 :root[data-palette="light"] .strike-followup > p { color: var(--teal); }
+:root[data-palette="light"] #rest-down { color: #9b4f4e; }
 :root[data-palette="light"] [data-dialog="rest-picker"] { border-color: #9c8257; color: var(--gold); }
 :root[data-palette="light"] .kind { color: var(--gold); }
 :root[data-palette="light"] .kind span { color: var(--muted); }
@@ -1891,6 +1897,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .shortcut-list kbd { border-color: var(--line-strong); background-color: var(--raised); color: var(--text); }
 /* from character-sheet.css */
 :root[data-palette="light"] #sheet-find kbd { border-color: var(--line); }
+:root[data-palette="light"] .content-missing { border-bottom-color: var(--line); }
 :root[data-palette="light"] .gold-button:not(:disabled) { color: #f3efe9; background-color: var(--gold); border-color: var(--gold); }
 :root[data-palette="light"] .gold-button:hover:not(:disabled) { background-color: #83630d; }
 :root[data-palette="light"] .sheet-heading h2 { color: var(--gold); }
@@ -2040,7 +2047,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .dm-enemy-card:first-child { border-top-color: currentcolor; }
 :root[data-palette="light"] .dm-stat { background: none; border-color: currentcolor; border-left-color: var(--line); }
 :root[data-palette="light"] .dm-member { background: none; border-color: currentcolor; border-bottom-color: var(--line); }
-:root[data-palette="light"] .dm-owlbear { background: none; border-color: currentcolor; border-top-color: var(--line); }
+:root[data-palette="light"] .dm-owlbear { background: none; border-color: currentcolor; border-bottom-color: var(--line); }
 :root[data-palette="light"] .dm-waiting { background: none; border-color: currentcolor; border-block-color: var(--line); }
 :root[data-palette="light"] .dm-rule-detail, :root[data-palette="light"] .dm-rule-text { background-color: var(--panel); }
 :root[data-palette="light"] :is(#dm-inspector-content, .dm-sheet-details) dl div { background: none; }

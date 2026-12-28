@@ -105,28 +105,34 @@ const encounterTracker = (() => {
   // One Undo, at the top right of every page (R243). When the latest change was to HP it says so
   // (R118). It is bound to that history entry, so the writer refuses it once anything else, here
   // or in another tab, becomes the latest change.
-  function hpUndoText(change) {
+  function hpUndoText(change, label = "") {
     const {from, to} = change;
+    if (label.startsWith("taking back ")) return "Undo the DM's take-back";
+    if (label.startsWith("staying up with ")) return "Undo " + label.slice(16);
+    if (label.startsWith("halving")) return "Undo the halving";
+    if (label === "taking the full damage") return "Undo taking it all";
+    if (/^(long|short) rest$/.test(label)) return "Undo " + label;
     const lost = (from.current - to.current) + (from.temporary - to.temporary);
     if (from.max !== to.max) return "Undo HP change";
     if (to.current < from.current || to.current === from.current && to.temporary < from.temporary) return `Undo ${lost} damage`;
     if (to.current > from.current) return `Undo ${to.current - from.current} healing`;
     return `Undo ${to.temporary - from.temporary} temp HP`;
   }
+  const progressInParty = () => Boolean(previewEncounter.current().progress?.partyClock);
   function paintUndo() {
     const button = byId("undo-turn"), entry = previewEncounter.undoEntry(), change = entry?.hp;
     // With nothing left to undo, the keyboard goes back to typing.
     if (!entry && document.activeElement === button) [...document.querySelectorAll("[data-hp-amount]")].find(box => box.checkVisibility())?.focus();
     button.disabled = !entry;
     button.dataset.undoId = entry?.id || "";
-    const text = change ? hpUndoText(change) : "Undo";
+    const text = change ? hpUndoText(change, entry.label) : "Undo";
     const back = change && change.from.current + (change.from.temporary ? ` + ${change.from.temporary} temp` : "");
     if (button.textContent !== text) {
       const detail = document.createElement("span");
       detail.textContent = text.slice(4);
       button.replaceChildren("Undo", detail);
     }
-    button.title = !entry ? "Nothing to undo" : change ? `${text}: HP ${change.to.current} goes back to ${back}${entry.label ? " (" + entry.label + ")" : ""}`
+    button.title = !entry ? "Nothing to undo" + (progressInParty() ? ". What went to the party can't be taken back here; press a spent slot to get it back." : "") : change ? `${text}: HP ${change.to.current} goes back to ${back}${entry.label ? " (" + entry.label + ")" : ""}`
       : entry.label ? "Undo " + entry.label : "Undo combat update";
     button.setAttribute("aria-label", button.title);
   }
@@ -208,7 +214,7 @@ const encounterTracker = (() => {
     const rows = watching ? sharedBoard.rows.map((row) => ({...row, rank: 3})) : turns(state);
     const undoLabel = previewEncounter.undoLabel();
     const pinnedResources = layoutPreferences.pinnedResources();
-    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, sharedBoard.rolling, partyInitiative.players()], partyInitiative.reconnecting(), byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
+    const signature = JSON.stringify([progress, rows, sharedBoard && [sharedBoard.running, sharedBoard.ended, sharedBoard.current, sharedBoard.next, sharedBoard.round, sharedBoard.joined, sharedBoard.rolling, partyInitiative.players()], partyInitiative.reconnecting(), byId("party-encounter-note").dataset.error, hpBaseline, undoLabel, previewEncounter.canUndo(), previewEncounter.isPersisted(), pinnedResources, partyInitiative.portraitKey()]);
     paintKeyHp(progress);
     paintUndo();
     if (signature === lastRender) return;
@@ -228,7 +234,7 @@ const encounterTracker = (() => {
     const next = party && running && sharedBoard?.next !== sharedBoard?.current ? rows.find((row) => row.id === sharedBoard?.next) || null : null;
     const upNext = Boolean(sharedClock && next && mine(next));
     turnChime(party && running && active ? [sharedBoard?.id, round, active.id, mine(active) ? "turn" : upNext ? "next" : ""] : null);
-    byId("round-number").textContent = running ? `Round ${round}` : party ? "Waiting for the DM" : "Encounter inactive";
+    byId("round-number").textContent = running ? `Round ${round}` : party ? (sharedBoard?.ended ? "The fight is over" : "Waiting for the DM") : "Encounter inactive";
     const current = byId("current-turn");
     current.hidden = !active || (party && active.key === "owner");
     current.textContent = current.hidden ? "" : !party && rows.length === 1 ? "Solo turn"
@@ -268,11 +274,11 @@ const encounterTracker = (() => {
       const note = byId("party-encounter-note");
       if (!note.dataset.error) note.textContent = partyInitiative.reconnecting()
         ? "Can't reach the DM's computer. Trying again. Your sheet still works, and it catches up by itself."
-        : between ? "" : !joined ? "Roll initiative to join. The DM can also add you."
+        : between || sharedBoard?.ended && joined ? "" : !joined ? "Roll initiative to join. The DM can also add you."
         : !running ? "You're in. The DM starts the encounter."
         : rolling ? (rolling.length ? `Roll initiative for round ${round + 1}.` : `Round ${round + 1} starts once everyone has rolled.`)
         : mine(active) && active.key === "owner" && (progress.hp || initialHp())?.current === 0
-          && !progress.deathSaves?.stable && !progress.deathSaves?.dead
+          && !progress.deathSaves?.stable && !progress.deathSaves?.dead && progress.deathSaves?.turn !== (progress.turnSequence || 0)
           ? "Make a death save on your HP card before ending your turn."
         : upNext ? (next.key === "owner" ? "You're up next." : turnName(next) + " is up next.")
         : "";

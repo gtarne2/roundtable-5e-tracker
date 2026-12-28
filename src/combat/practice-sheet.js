@@ -20,8 +20,19 @@ setup => {
     const note = document.createElement("p");
     note.id = "practice-note";
     note.style.cssText = "margin:0;padding:8px 20px;border-bottom:1px solid var(--line);font-size:15px";
-    note.textContent = "Try Fireball on your turn: tick the goblins and type 28. Then go back to the DM dashboard tab.";
     document.querySelector(".command-bar")?.after(note);
+    // It follows the fight. The room answers a moment after the page opens.
+    const tell = () => {
+      const board = partyInitiative.board(), progress = previewEncounter.current().progress;
+      const goblins = (board?.rows || []).some(row => /goblin/i.test(row.name || "") && !row.down);
+      note.textContent = !board?.running ? ""
+        : progress?.current !== "owner" ? "Lark's turn comes when you press Next Turn on the DM dashboard tab."
+        : progress.castTurn?.turn === (progress.turnSequence || 0) ? "Now go back to the DM dashboard tab."
+        : goblins ? "Your turn. Try Fireball: tick the goblins and type 28." : "Your turn. When you're done, press End Turn.";
+      note.hidden = !note.textContent;
+    };
+    tell();
+    setInterval(tell, 1000);
   });
   // The launcher closes once no page checks in, so this page does as the dashboard does.
   if (setup.heartbeat) {

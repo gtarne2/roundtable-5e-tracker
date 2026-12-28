@@ -837,6 +837,44 @@ fn the_combat_view_says_when_a_map_is_linked() {
     assert!(linked(&service));
 }
 
+/// R244: the DM's dashboard gets where every token stands. Players never do, and old places go
+/// with the map link.
+#[test]
+fn only_the_dm_gets_where_tokens_stand() {
+    let (_db, mut service) = open();
+    let room = Uuid::new_v4();
+    room_with_wolves(&mut service, room);
+    let combat = |service: &RoomService, who| service.poll(who, room, 0).unwrap().combat.unwrap();
+    let wolf = combat(&service, HOST)["rows"][0]["id"].clone();
+    let places = |row: &Value, size: f64| {
+        serde_json::from_value(json!([
+            {"row":row,"x":4.5,"y":2.5,"size":size},
+            {"row":Uuid::new_v4(),"x":1,"y":1,"size":1},
+        ]))
+        .unwrap()
+    };
+    service
+        .report_places(HOST, room, places(&wolf, 2.0))
+        .unwrap();
+    assert!(combat(&service, HOST).get("places").is_none(), "no map");
+    service.saw_map(room);
+    assert_eq!(
+        combat(&service, HOST)["places"],
+        json!([{"row":wolf,"x":4.5,"y":2.5,"size":2.0}]),
+        "a creature outside the fight is dropped"
+    );
+    assert!(combat(&service, PLAYER).get("places").is_none());
+    assert!(
+        service
+            .report_places(PLAYER, room, places(&wolf, 1.0))
+            .is_err()
+    );
+    service
+        .report_places(HOST, room, places(&wolf, 0.0))
+        .unwrap();
+    assert_eq!(combat(&service, HOST)["places"], json!([]));
+}
+
 #[test]
 fn players_get_the_owlbear_room_to_open() {
     let (_db, mut service) = open();

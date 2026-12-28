@@ -73,7 +73,6 @@ pid() { head -1 "$data/dm-service.pid" 2>/dev/null; }
 
 open "$app"
 role 1 1-role
-press "Host" 2-name
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 room="$(pid)"
 kill -0 "$room"
@@ -107,7 +106,6 @@ if kill -0 "$room" 2>/dev/null; then echo "The room still runs"; exit 1; fi
 
 open "$app"
 role 1 6-role
-press "Resume last room" 7-resume
 for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 left
 kill "$(pid)"

@@ -1,4 +1,7 @@
 #sheet-find kbd { margin-left: 5px; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; }
+.content-missing { margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.identity-edit { margin-top: 4px; font-size: 13px; }
+body:not([data-session-page="character"]) .identity-edit { display: none; }
 .gold-button:not(:disabled) { color: #211a10; background: var(--gold); border-color: var(--gold); font-weight: 650; }
 .gold-button:hover:not(:disabled) { background: #f8d894; }
 .sheet-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
@@ -180,6 +183,7 @@ button.tracker-chip { min-height: 0; font-family: inherit; line-height: inherit;
 .tracker-rest p { margin: 0; }
 .tracker-rest-title { font-weight: 650; }
 .tracker-rest-dice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.tracker-rest-dice label { display: inline-flex; align-items: center; gap: 6px; }
 .tracker-rest-dice input { width: 4em; }
 .tracker-rest-dice small, .tracker-rest-result { color: var(--muted); font-size: 13px; }
 

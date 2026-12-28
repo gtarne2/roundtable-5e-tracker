@@ -189,6 +189,105 @@ pub(super) fn read(text: &str) -> Result<Sheet, String> {
     Ok(form.sheet())
 }
 
+/// Spells a subclass of the free rules always has prepared, by the class level that brings them.
+/// The feature's own text lists them too, but as prose.
+const ALWAYS: [(bool, &str, &[(u32, &[&str])]); 6] = [
+    (
+        false,
+        "Domain Spells",
+        &[
+            (1, &["Bless", "Cure Wounds"]),
+            (3, &["Lesser Restoration", "Spiritual Weapon"]),
+            (5, &["Beacon of Hope", "Revivify"]),
+            (7, &["Death Ward", "Guardian of Faith"]),
+            (9, &["Mass Cure Wounds", "Raise Dead"]),
+        ],
+    ),
+    (
+        false,
+        "Oath Spells",
+        &[
+            (3, &["Protection from Evil and Good", "Sanctuary"]),
+            (5, &["Lesser Restoration", "Zone of Truth"]),
+            (9, &["Beacon of Hope", "Dispel Magic"]),
+            (13, &["Freedom of Movement", "Guardian of Faith"]),
+            (17, &["Commune", "Flame Strike"]),
+        ],
+    ),
+    (
+        true,
+        "Life Domain Spells",
+        &[
+            (3, &["Aid", "Bless", "Cure Wounds", "Lesser Restoration"]),
+            (5, &["Mass Healing Word", "Revivify"]),
+            (7, &["Aura of Life", "Death Ward"]),
+            (9, &["Greater Restoration", "Mass Cure Wounds"]),
+        ],
+    ),
+    (
+        true,
+        "Oath of Devotion Spells",
+        &[
+            (3, &["Protection from Evil and Good", "Shield of Faith"]),
+            (5, &["Aid", "Zone of Truth"]),
+            (9, &["Beacon of Hope", "Dispel Magic"]),
+            (13, &["Freedom of Movement", "Guardian of Faith"]),
+            (17, &["Commune", "Flame Strike"]),
+        ],
+    ),
+    (
+        true,
+        "Draconic Spells",
+        &[
+            (
+                3,
+                &["Alter Self", "Chromatic Orb", "Command", "Dragon’s Breath"],
+            ),
+            (5, &["Fear", "Fly"]),
+            (7, &["Arcane Eye", "Charm Monster"]),
+            (9, &["Legend Lore", "Summon Dragon"]),
+        ],
+    ),
+    (
+        true,
+        "Fiend Spells",
+        &[
+            (
+                3,
+                &["Burning Hands", "Command", "Scorching Ray", "Suggestion"],
+            ),
+            (5, &["Fireball", "Stinking Cloud"]),
+            (7, &["Fire Shield", "Wall of Fire"]),
+            (9, &["Geas", "Insect Plague"]),
+        ],
+    ),
+];
+
+/// The class and the name of each spell this character always has prepared.
+fn always_prepared(sheet: &Sheet) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for feature in &sheet.features {
+        let Origin::Subclass(class) = &feature.origin else {
+            continue;
+        };
+        let level = (sheet.classes.iter())
+            .find(|known| known.name == *class)
+            .map_or(0, |known| known.level);
+        for (modern, name, levels) in ALWAYS {
+            if modern != sheet.modern || name != feature.name {
+                continue;
+            }
+            for name in (levels.iter().filter(|(needed, _)| *needed <= level))
+                .flat_map(|(_, names)| names.iter())
+            {
+                let name = library::spell(name, modern).map_or(*name, |entry| &entry.name);
+                found.push((class.clone(), name.to_owned()));
+            }
+        }
+    }
+    found
+}
+
 impl FormClass {
     /// A row the player started. A new row says level 1 by itself.
     fn filled(&self) -> bool {
@@ -338,8 +437,7 @@ impl Form {
         let own = sheet
             .classes
             .first()
-            .map(|class| numbers::saves(&class.name))
-            .unwrap_or_default();
+            .map_or([usize::MAX; 2], |class| numbers::saves(&class.name));
         sheet.saves = std::array::from_fn(|ability| Check {
             training: Some(match self.saves[ability].trained {
                 Some(true) => RollProficiency::Full,
@@ -548,6 +646,7 @@ impl Form {
             first.dc = self.spell_dc;
             first.attack = self.spell_attack;
         }
+        let always = always_prepared(sheet);
         let blast = sheet
             .feature_named("Agonizing Blast")
             .then(|| sheet.modifier(5).filter(|charisma| *charisma > 0))
@@ -602,6 +701,18 @@ impl Form {
                 }
             })
             .collect();
+        for (class, name) in always {
+            let known = sheet.spells.iter_mut().find(|spell| spell.name == name);
+            match known {
+                Some(spell) => spell.prepared = Some(true),
+                None => sheet.spells.push(Spell {
+                    name,
+                    prepared: Some(true),
+                    caster: Some(class),
+                    ..Default::default()
+                }),
+            }
+        }
     }
 
     /// The numbers the page shows in its empty boxes, from the same steps that read the file.
@@ -661,6 +772,10 @@ impl Form {
         features.retain(|name| !own.contains(&library::key(name)));
         let traits = named(|origin| *origin == Origin::Race);
         sheet.spells.clear();
+        let always: Vec<_> = always_prepared(&sheet)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
         let lists: Vec<String> = sheet
             .classes
             .iter()
@@ -692,6 +807,7 @@ impl Form {
             .collect();
         json!({
             "classes": known,
+            "always": always,
             "race": !library::ancestry(&self.race, modern).is_empty(),
             "proficiency": character.profile.rolls.proficiency_bonus,
             "modifiers": stats.modifiers,

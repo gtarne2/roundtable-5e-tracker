@@ -63,6 +63,12 @@ A host binds TLS to one selected IPv4 address. An invitation carries the endpoin
 
 The Windows user’s DPAPI key protects host keys, invitations and peer credentials in the launcher’s separate `party-bindings.sqlite3`. Bindings are scoped by local character path (or the DM profile) and room. Pending admissions retain the identity needed to retry. Explicit resume uses the last active binding. Retired bindings remain local for future receipt reconciliation. The host reuses its certificate and port on resume. A guest helper maintains a cursor-based long poll until the launcher stops it. The host marks guests offline after ten seconds without renewal. The helper cursor tracks roster display within its process. Each sheet also persists its own cursor for mechanical clock deliveries.
 
+### Starting a session and finding the DM
+
+`serve` takes a `session` mode (R250) beside `dm` and `resume`. It resumes the DM's last binding unless that room is closed, and otherwise creates one. The launcher sends every address it could host on, likeliest first, as `binds`; the helper keeps the saved address when it is among them. `network` in the DM's state is `moved` or `none` when the dashboard should say something.
+
+An invitation names an address, and routers hand out new ones. `finder.rs` (R253) answers UDP questions on port 47833 for as long as a room is hosted. A guest that can't reach the host broadcasts a question with a random number and a hash of that number with the room ID, so nobody listening learns the ID and only a host of that room recognizes it. The answer is only a hint: the guest then connects over TLS and checks the invited certificate, and goes back to the old address if that fails. It works within one network, not over Tailscale, where addresses don't change. One helper per computer holds the port.
+
 ### Dropped connections and crashes
 
 The room is on disk before the DM's click is answered, so a restarted DM helper carries on from the last change. R241 closes the gaps on the player's side.
@@ -97,6 +103,16 @@ Each screen has one Undo. On the DM's, `latestUndo()` remembers the order in whi
 A sheet's vitals carry `concentration_checks`, how many of its Constitution saves are unanswered, so the DM's reminder goes when the player answers. A phone, or a sheet that shares only a name, leaves it out, and the turn change clears the reminder as before.
 
 `Offer.could` lists the damage types the credited creature's stat block can deal. It never says which one landed.
+
+### What a hit really took
+
+The DM's computer knows what was sent, only the sheet knows what it cost. After an offer changes HP, the sheet or phone sends `Took {offer_id, amount}` (R256), and `Fight::log_took` corrects that log entry, which the history and recap read. A declined or taken-back hit reports 0. Until the report comes, or from a player without the app, the log keeps the sent amount.
+
+### Leaving for good
+
+`RemoveMember` (R255) works only on an offline member and drops their seat and credential. The helper on that player's computer then gets a new identity when it joins again, because the old one is refused.
+
+A room has one open rest call at most. `close_rests` withdraws the older one when a new call or a fight begins (R257).
 
 ## Practice fight
 
@@ -284,11 +300,15 @@ The speech library is loaded at run time (`libloading`) from files `fetch_parts`
 
 A player's view carries their own noted abilities as `heard`, without hidden targets. `heard.js` matches the name to the sheet (also by half a name, since a sheet that shares only vitals hasn't told the DM its names) and `concentrationControls.castHeard` fills in and submits the normal cast dialog. The sheet's `cast` edit then takes over the DM's entry instead of adding one, and `drop_note` refuses it from there on. Save targets and healing stay blank in that cast, because the DM's dashboard hears those amounts. `space-key.js` runs on both pages: each names one waiting button, and only that one answers Space.
 
-`ends`, `conditions` and `saves` in `table-talk.js` read the other things said in a turn. A condition is answered by its place among the same statements in the turn, not by its target, because "the goblin" means someone else once a goblin drops. Conditions go through the same edits as the DM's own buttons. Saves are read from the words since the previous area was applied, and `setSave` takes each outcome once, so a pick the DM makes afterwards stays.
+`ends`, `conditions` and `saves` in `table-talk.js` read the other things said in a turn. A condition is answered by its place among the same statements in the turn, not by its target, because "the goblin" means someone else once a goblin drops. Conditions go through the same edits as the DM's own buttons. Saves are read from the words since the previous area was applied, and `setSave` leaves a creature alone once the DM has picked its outcome by hand.
 
 `spellings` takes a name out of the taught line by the words around it, and `respell` puts names back into the timed words before anything else reads them, so every reader gains from it. A match must be close, and may be rougher (0.66 against 0.84) only beside words like "hits" or "takes". In six invented names and four computer voices that found 98 of 144 names instead of 54, with 23 false names in 82,000 words of other text. Taught names and missed moments live in the dashboard's local storage. sherpa-onnx before 2.0 can loop forever on some audio with a phrase list; 2.0.4 limits the symbols per frame.
 
 An `AreaTemplate` with `centred` is a cube that sits on its aim (Web), where other cubes start at the caster (Thunderwave). The cast dialog sets it for cubes whose range is a distance.
+
+**Described creatures (R244).** `pointed` in `table-talk.js` puts names where a creature was only described, before `read`, `mends`, `conditions` and `abilities` see the text, so none of them needs to know about descriptions. Several fitting creatures become "Goblin 1 or Goblin 3", which `read` already treats as unclear, and nobody becomes "somebody". The extension reports every linked token's centre and width in grid squares with the bridge's `places` action. The helper announces `places` in its `table` answer, because an older helper refuses the action. Places stay in memory, reach only the DM's combat view, and go when the map link goes quiet. Side by side counts as next to someone; with nobody there, a creature within 15 feet that is clearly the closest does. "Big" compares token or stat block size and maximum HP (half again as much), and asks when the two disagree. Tokens move during a turn, so once a hit is dealt its descriptions keep the creature they meant (`turn.settled`).
+
+**More ways to say a hit (R245).** `apart` turns "X for 8 and Y for 6" into one plain sentence per hit before `read` sees it, so `read` only knows single hits. `asides` takes an opportunity attack out of the turn's text, and the dashboard reads that piece with the two sides swapped. Its answers are kept in `turn.reacted`, apart from the turn's own, because both are matched by their order. A hit that was halved or doubled out loud is dealt without its damage type, so the stat block's resistance isn't applied a second time.
 
 A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.
 
@@ -312,7 +332,11 @@ The API requires a `Host` of exactly `127.0.0.1:<port>`, which defeats DNS rebin
 
 Saved fights (R109) keep token spots without giving the map new authority. The extension reports linked enemy tokens' positions and images with the `spots` action; the helper keeps them in memory like inside reports and shows them only in the DM's own poll. The dashboard sends them with `Edit::Save { enemies_only: true }`, so the journal records exactly what was saved and the extension never writes fight state. A spot carries the scene's own tag from Owlbear scene metadata (the SDK has no scene ID), so a fight saved on one map does not scatter tokens across another. Loading gives prepared rows fresh IDs: the extension places each row once per encounter, and a reused ID would be skipped. `spot.map` (R164) is the same place in squares from the corner of the map picture under the token, with the picture's size in squares and its Owlbear name. It is used only when the tag differs, so a file works in a scene rebuilt from the same map. Pixels are not compared, because an import can resize the picture. A hand-made file can leave out the name. The extension sends `map` only when the helper's table view says `map_squares`, since an older helper refuses unknown spot fields.
 
-The extension names its Owlbear room (`OBR.room.id`) in each `table` request (R167). `RoomService::set_map_room` accepts only letters, digits, `-` and `_`, keeps it in memory and adds it to the combat view as `map_room`. The sheet builds the link itself from the fixed host `www.owlbear.rodeo`, so the bridge can never send players to another site.
+Open map (R251) turns the bridge around. The dashboard frames `GET /obr/map/{key}`, the same page with one button, and that page opens the Owlbear tab itself and keeps the handle that the bridge window gets from its opener. The dashboard is a local file, so it can't be named in `frame-ancestors`; the page is protected by the random key in its path instead, which only the DM's own dashboard receives. When the extension claims the page, the page fetches a pairing code from `POST /obr/map/{key}/code` and hands it over, but only to a frame inside the tab it opened. The page also ticks the extension each second, because browsers slow the clocks of a tab nobody looks at. All this needs a handle between the tabs. If Owlbear sends a `cross-origin-opener-policy`, the page sees the tab as closed at once and reports `apart`, and the bridge window remains the way in. An extension older than 0.28.0 links this way too, but pairs with a typed code the first time and updates slowly while the dashboard is in front.
+
+The projector window (R252, `map_window.rs`) starts an installed Chrome, Edge or Brave with its own `--user-data-dir` in the app's data folder. A separate profile is what keeps it a player, and the browser remembers its place and size there. On Windows it leaves the launcher's job, so closing Roundtable doesn't close the projector.
+
+The extension names its Owlbear room (`OBR.room.id`) in each `table` request (R167). `RoomService::set_map_room` accepts only letters, digits, `-` and `_`. The helper saves the room with the DM's binding, so it is known again next week, and adds it to the combat view as `map_room`. The sheet builds the link itself from the fixed host `www.owlbear.rodeo`, so the bridge can never send players to another site.
 
 Stage O2 puts tracker rows on the Owlbear map. All scene writes run in the DM's background page (`owlbear/tokens.js`), because Owlbear lets every player read item metadata. A linked token's metadata under `com.aurora-tracker/link` holds only the tracker room ID, row ID, kind, whether the extension created the token, and the last reveal state it applied. Names, member IDs and stats never go into metadata. Tokens the extension adds use the art chosen once per monster template, player or companion through Owlbear's asset picker, saved in the DM's browser, or a bundled placeholder. An unrevealed enemy is added hidden and named "Enemy". Large and bigger templates span 2 to 4 cells. After each 2-second table poll, `syncTokens` renames created tokens, shows a token on reveal, hides it again only if the extension created it, attaches a "Down" label when an enemy reaches 0 HP, and deletes the token of a removed row. Tokens the DM placed and linked by hand from the context menu are never renamed, re-hidden or deleted, only unlinked. Tokens linked to another tracker room are ignored. Because links live in scene metadata and the tracker keeps row IDs across a resume, links survive a helper restart once the DM pairs again. Owlbear players are matched to tracker players by unique name, and the DM can change a match in the popover. Matches are kept in the DM's browser, keyed by tracker room, for the spell stages. Adding and removing tokens lives in the extension popover rather than the DM dashboard, because only the extension can write to the scene.
 
@@ -456,6 +480,8 @@ Standalone previews include the character XML needed for export. Pending edits l
 A Rust character session keeps the Aurora snapshot and its source paths alongside tracker-owned encounter state, layout, and pins. Re-import reads the same save path so a character rename leaves the session attached. The session loads the entire new snapshot before applying it. A failed read or parse leaves the previous snapshot, sources, and tracker state available for retry. Callers can supply an updated list of content files in Aurora load order.
 
 Pins for saved equipment, spells, build elements, and companions follow the exact Aurora content ID in the corresponding list. Pins for linked options follow IDs in the reachable definition catalog. An unresolved ID still qualifies while the refreshed save or catalog references it. Re-import removes pins whose targets disappear and returns them in their previous order. It preserves the order of the remaining pins, tracker-owned pins, and the encounter and layout values.
+
+`progress.importedMax` is the maximum HP the last import had. A new import raises or lowers the sheet's maximum only while the two still agree, so a maximum the player typed stays (R258).
 
 ## Combat sheet
 

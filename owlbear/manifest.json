@@ -1,8 +1,8 @@
 {
   "name": "Roundtable: 5e Tracker",
-  "version": "0.26.0",
+  "version": "0.28.0",
   "manifest_version": 1,
-  "description": "Links an Owlbear Rodeo room to Roundtable: 5e Tracker running on the DM's Windows PC.",
+  "description": "Links an Owlbear Rodeo room to Roundtable: 5e Tracker running on the DM's computer.",
   "author": "Roundtable",
   "homepage_url": "https://github.com/gtarne2/roundtable-5e-tracker",
   "icon": "https://gtarne2.github.io/roundtable-5e-tracker/icon.svg",

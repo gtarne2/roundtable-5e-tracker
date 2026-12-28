@@ -220,7 +220,9 @@ window.partyAvatar = (() => {
   };
 
   button.onclick = () => { status.textContent = ""; dialog.showModal(); };
-  dialog.addEventListener("close", () => { if (editing) closeEditor(); });
+  // Closing keeps a picture that was just chosen. Cancel and Escape leave the old one.
+  dialog.addEventListener("cancel", () => { if (editing) closeEditor(); });
+  dialog.addEventListener("close", () => { if (editing) save.onclick(); if (editing) closeEditor(); });
   file.onchange = async () => {
     const chosen = file.files[0];
     file.value = "";

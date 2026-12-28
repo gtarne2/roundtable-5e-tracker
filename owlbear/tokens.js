@@ -5,6 +5,7 @@
 // Token names are the player-facing alias even while hidden: Owlbear does not show hidden
 // items to players, and the name is what they will see on reveal.
 import OBR, { buildImage, buildLabel, buildShape } from "./obr-sdk-3.1.0.js";
+import { tokenCells } from "./templates.js";
 
 export const LINK = "com.aurora-tracker/link";
 export const MARKER = "com.aurora-tracker/marker";
@@ -307,6 +308,18 @@ export async function savedPlaces(table) {
     if (point) places[row.id] = point;
   }
   return places;
+}
+
+/** The centre and width of every linked token, in grid squares, for the helper (R244). */
+export async function tokenPlaces(table) {
+  if (!(await OBR.scene.isReady())) return [];
+  const rows = new Set(table.encounter.rows.map((row) => row.id));
+  const items = await OBR.scene.items.getItems((item) => item.type === "IMAGE" && Boolean(linkOf(item, table.room_id)));
+  const dpi = await OBR.scene.grid.getDpi();
+  const squares = (pixels) => Math.round((pixels / dpi) * 100) / 100;
+  return items.filter((item) => rows.has(linkOf(item, table.room_id).row)).map((item) => ({
+    row: linkOf(item, table.room_id).row, x: squares(item.position.x), y: squares(item.position.y), size: Math.min(100, tokenCells(item)),
+  }));
 }
 
 /** Where each linked enemy token stands now, and its picture, for the helper (R109). */

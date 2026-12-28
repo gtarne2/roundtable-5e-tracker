@@ -1034,6 +1034,52 @@ fn only_the_host_calls_a_rest() {
 }
 
 #[test]
+fn a_new_rest_call_takes_the_place_of_one_nobody_answered() {
+    let db = Database::new();
+    let mut service = db.open();
+    let (room, first, second) = roster(&mut service, HostMode::Dm);
+    let mut call = |recipient, kind| {
+        let rest = Send {
+            action_id: Uuid::new_v4(),
+            recipient,
+            source: "Rest".into(),
+            effect: Effect::Rest(kind),
+        };
+        match run(&mut service, room, HOST, rest) {
+            Receipt::Offer { offer_id, .. } => offer_id,
+            other => panic!("{other:?}"),
+        }
+    };
+    let short = call(first, RestKind::Short);
+    let other = call(second, RestKind::Short);
+    let long = call(first, RestKind::Long);
+    let offers = service.poll(HOST, room, 0).unwrap().offers;
+    let status = |id| offers.iter().find(|o| o.offer_id == id).unwrap().status;
+    assert_eq!(status(short), Status::Withdrawn);
+    assert_eq!(status(other), Status::Pending);
+    assert_eq!(status(long), Status::Pending);
+}
+
+#[test]
+fn only_the_host_removes_a_player() {
+    let db = Database::new();
+    let mut service = db.open();
+    let (room, first, second) = roster(&mut service, HostMode::Dm);
+    let remove = |member_id| RemoveMember { member_id };
+    assert!(
+        service
+            .execute(FIRST, &command(room, remove(second)))
+            .is_err()
+    );
+    let gone = service.execute(HOST, &command(room, remove(Uuid::new_v4())));
+    assert!(gone.is_err());
+    run(&mut service, room, HOST, remove(first));
+    assert!(service.poll(FIRST, room, 0).is_err());
+    let left = service.poll(SECOND, room, 0).unwrap().members;
+    assert!(left.iter().all(|member| member.member_id != first));
+}
+
+#[test]
 fn only_the_host_awards_inspiration() {
     let db = Database::new();
     let mut service = db.open();

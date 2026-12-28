@@ -48,7 +48,7 @@ async function main() {
   const enemy = async name => (await state()).combat.rows.find(r => r.name === name).enemy;
   const log = async kind => (await state()).combat.log.filter(entry => entry.kind === kind);
   const undo = dm.locator("#dm-hp-undo"), said = dm.locator("#dm-initiative-status");
-  const offered = label => undo.getByText(label, {exact: true}).waitFor();
+  const offered = label => dm.getByRole("button", {name: label, exact: true}).waitFor();
   // The turn list's own HP box, so the selected creature stays as it is.
   const hit = async (name, amount, op = "Damage") => {
     const id = (await state()).combat.rows.find(r => r.name === name).id;
@@ -143,6 +143,11 @@ async function main() {
   await until("ten back", async () => (await hero("Lark")).current_hp === full - 3);
   await delay(1500);
   assert.equal((await hero("Lark")).current_hp, full - 3, "once");
+
+  // Healing past the maximum counts only what it gave.
+  await hit("Lark", 50, "Heal");
+  await until("full again", async () => (await hero("Lark")).current_hp === full);
+  await until("the log has what Lark regained", async () => (await log("heal")).at(-1).amount === 3);
 
   // Fireball: the area comes back with the choices the DM made, and applies again.
   await sheet.bringToFront();

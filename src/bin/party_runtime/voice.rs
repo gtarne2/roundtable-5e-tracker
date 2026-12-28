@@ -31,6 +31,8 @@ use std::{
 
 /// With no audio for this long, the recognizer gives its memory back.
 const IDLE: Duration = Duration::from_secs(5 * 60);
+/// The longest clip read at once, in seconds.
+const CLIP: f64 = 14.0;
 const TYPES: &str = "acid bludgeoning cold fire force lightning necrotic piercing poison psychic radiant slashing thunder";
 
 /// Something fetched once from its makers' GitHub release and checked before use.
@@ -102,8 +104,10 @@ enum Step {
         bytes: u64,
     },
     Unpacking,
+    /// `bytes` is what is still to download, or 0 when it is listening that failed.
     Failed {
         error: String,
+        bytes: u64,
     },
     /// Fetched, and not running.
     Off,
@@ -199,10 +203,15 @@ impl Ear {
             self.heard_until = now;
             return None;
         }
-        // If reading fell behind (a slow computer), carry on from what is recent.
-        let start = (self.edge - 1.2).max(now - 14.0).max(seconds(self.offset));
+        // If reading fell behind (a slow computer), take the oldest part first and the rest next
+        // time. Skipping to what is recent would lose who was attacked.
+        let start = (self.edge - 1.2).max(seconds(self.offset));
+        let now = now.min(start + CLIP);
         let from = sample(start).saturating_sub(self.offset);
-        let clip = &self.audio[from.min(self.audio.len())..];
+        let to = sample(now)
+            .saturating_sub(self.offset)
+            .min(self.audio.len());
+        let clip = &self.audio[from.min(to)..to];
         // Reading silence takes as long as reading speech, which a slow computer can't spare.
         let still = (clip.rchunks(RATE / 10))
             .take_while(|piece| loudness(piece) < 0.0015)
@@ -457,6 +466,7 @@ impl Voice {
                 Ok(()) => Step::Off,
                 Err(error) => Step::Failed {
                     error: error.to_string(),
+                    bytes: missing(&voice.directory),
                 },
             };
             voice.lock().step = step;
@@ -582,6 +592,7 @@ impl Voice {
                     run,
                     Step::Failed {
                         error: error.to_string(),
+                        bytes: 0,
                     },
                 );
             }
@@ -733,7 +744,9 @@ impl Voice {
         view["clock"] = json!(seconds(inner.received));
         view["heard"] = json!(ear.heard_until);
         view["read_time"] = json!(ear.read_time);
-        view["kept"] = json!(inner.kept);
+        // The filter lets go with the next piece of audio, so its list is behind for a moment.
+        let kept: &[String] = if inner.slow { &[] } else { &inner.kept };
+        view["kept"] = json!(kept);
         view["slow"] = json!(inner.slow);
         view["words"] = json!(words);
         view
@@ -977,6 +990,27 @@ mod tests {
         ear.hear(&vec![0.0; 5 * RATE]);
         let (start, now, clip) = ear.next().unwrap();
         assert_eq!((start, now, clip.len()), (0.0, 7.0, sample(2.6)));
+    }
+
+    #[test]
+    fn falling_behind_loses_no_words() {
+        // The filter hands over 17 seconds at once: talking from 1 to 6.5, and again from 15.
+        let mut ear = Ear::default();
+        for (length, volume) in [(1.0, 0.0), (5.5, 0.1), (8.5, 0.0), (2.0, 0.1)] {
+            ear.hear(&vec![volume; sample(length)]);
+        }
+        let (start, now, clip) = ear.next().unwrap();
+        assert_eq!((start, now, clip.len()), (0.0, CLIP, sample(7.1)));
+        ear.settle(now, vec![word(1.2, "attack"), word(5.9, "damage")]);
+        // The rest follows, and then it has caught up.
+        let (start, now, _) = ear.next().unwrap();
+        assert!(start < 15.0);
+        assert_eq!(now, 17.0);
+        ear.settle(now, vec![word(15.2, "nine")]);
+        assert!(ear.next().is_none());
+        let all = ear.words.iter().chain(&ear.tail);
+        let all: Vec<&str> = all.map(|w| w.2.as_str()).collect();
+        assert_eq!(all, ["attack", "damage", "nine"]);
     }
 
     #[test]

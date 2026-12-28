@@ -69,6 +69,10 @@ pub enum OfferCommand {
     Accept {
         offer_id: Uuid,
     },
+    Took {
+        offer_id: Uuid,
+        amount: u32,
+    },
     Decline {
         offer_id: Uuid,
     },
@@ -100,6 +104,7 @@ impl OfferCommand {
             }
             Self::Claim { offer_id } => Operation::Claim { offer_id },
             Self::Accept { offer_id } => Operation::Accept { offer_id },
+            Self::Took { offer_id, amount } => Operation::Took { offer_id, amount },
             Self::Decline { offer_id } => Operation::Decline { offer_id },
             Self::Withdraw { offer_id } => Operation::Withdraw { offer_id },
         })
@@ -152,6 +157,28 @@ impl Host {
                 command: op,
             },
         )
+    }
+    /// Keeps the Owlbear room for the next session (R251), or forgets it. The extension names it
+    /// every two seconds, so only a change is written. The service decides what a room name is.
+    pub fn remember_map(&mut self, map: Option<&str>) -> Result<(), Error> {
+        let room = self.saved.invite.room;
+        let map = match map {
+            Some(map) => {
+                self.service.set_map_room(room, map);
+                self.service.map_room(room).map(str::to_owned)
+            }
+            None => {
+                self.service.forget_map_room(room);
+                None
+            }
+        };
+        if self.saved.map_room != map {
+            let mut next = self.saved.clone();
+            next.map_room = map;
+            self.vault.save(&next)?;
+            self.saved = next;
+        }
+        Ok(())
     }
     pub fn expire_connections(&mut self) {
         let stale: Vec<_> = self
@@ -382,12 +409,16 @@ pub async fn start(
         }
     }
     vault.save(&saved)?;
+    if let Some(map) = &saved.map_room {
+        service.set_map_room(saved.invite.room, map);
+    }
     let host = Arc::new(Mutex::new(Host {
         service,
         saved,
         vault,
         leases: HashMap::new(),
     }));
+    finder::answer(&host.lock().await.saved.invite);
     let app = Router::new()
         .route("/v1/party", post(party))
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
@@ -408,15 +439,27 @@ pub async fn start(
     Ok(host)
 }
 
-#[derive(Clone)]
 pub struct Peer {
-    client: reqwest::Client,
-    url: String,
+    /// The client and address in use. They change when the DM's address does (R253).
+    route: std::sync::RwLock<(reqwest::Client, String)>,
     saved: Saved,
 }
 impl Peer {
     pub fn new(saved: Saved) -> Result<Self, Error> {
-        let endpoint = saved.invite.endpoint;
+        Ok(Self {
+            route: std::sync::RwLock::new(Self::route(&saved, saved.invite.endpoint)?),
+            saved,
+        })
+    }
+    /// Sends everything from now on to another address of the same room.
+    pub fn follow(&self, endpoint: std::net::SocketAddr) -> Result<(), Error> {
+        *self.route.write().unwrap() = Self::route(&self.saved, endpoint)?;
+        Ok(())
+    }
+    fn route(
+        saved: &Saved,
+        endpoint: std::net::SocketAddr,
+    ) -> Result<(reqwest::Client, String), Error> {
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -426,32 +469,26 @@ impl Peer {
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(6))
             .build()?;
-        Ok(Self {
+        Ok((
             client,
-            url: format!("https://aurora-party.invalid:{}/v1/party", endpoint.port()),
-            saved,
-        })
+            format!("https://aurora-party.invalid:{}/v1/party", endpoint.port()),
+        ))
     }
     pub async fn call(&self, id: Uuid, request: Request) -> Result<Value, String> {
         let packet = Packet::new(self.saved.invite.room, id, self.saved.credential, request);
-        let response = self
-            .client
-            .post(&self.url)
-            .json(&packet)
-            .send()
-            .await
-            .map_err(|e| {
-                let mut cause = std::error::Error::source(&e);
-                while let Some(err) = cause {
-                    if err.downcast_ref::<rustls::Error>().is_some()
-                        || err.to_string().contains("certificate")
-                    {
-                        return "Host identity could not be verified".to_string();
-                    }
-                    cause = err.source();
+        let (client, url) = self.route.read().unwrap().clone();
+        let response = client.post(&url).json(&packet).send().await.map_err(|e| {
+            let mut cause = std::error::Error::source(&e);
+            while let Some(err) = cause {
+                if err.downcast_ref::<rustls::Error>().is_some()
+                    || err.to_string().contains("certificate")
+                {
+                    return "Host identity could not be verified".to_string();
                 }
-                "Host unreachable".to_string()
-            })?;
+                cause = err.source();
+            }
+            "Host unreachable".to_string()
+        })?;
         if !response.status().is_success() {
             let text = response.text().await.unwrap_or_default();
             return Err(match text.as_str() {

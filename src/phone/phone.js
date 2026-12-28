@@ -343,6 +343,11 @@ async function accept(offer, apply) {
     if (!kept) return;
   }
   await deliver({kind: "offer", command: {kind: "accept", offer_id}});
+  // The fight's history counts what it did to these HP, not what was sent.
+  const moved = me.received[offer_id];
+  if (apply && moved && ["damage", "healing", "temporary_hp"].includes(offer.effect.kind)) {
+    deliver({kind: "offer", command: {kind: "took", offer_id, amount: Math.abs((moved.hp || 0) + (moved.temp || 0))}}).catch(() => {});
+  }
 }
 function applyOffer(offer) {
   const {kind, amount} = offer.effect;
@@ -527,7 +532,14 @@ function renderOrder(combat, running) {
   const key = JSON.stringify([rows(), combat?.current, running, [...waiting], me.hp, me.saves, me.conditions]);
   if (key === orderKey) return;
   orderKey = key;
-  $("order").replaceChildren(...rows().map(row => {
+  // A run of hidden enemies is one row, as on the sheet, so it doesn't say how many there are.
+  const hidden = row => row.score == null && row.key !== "owner" && !row.member_id && !row.guest && !Array.isArray(row.shared);
+  const acting = row => running && row.id === combat.current, shown = [];
+  for (const row of rows()) {
+    if (!shown.length || !hidden(row) || !hidden(shown.at(-1))) shown.push(row);
+    else if (acting(row)) shown[shown.length - 1] = row;
+  }
+  $("order").replaceChildren(...shown.map(row => {
     const kind = side(row), item = make("li");
     item.dataset.side = kind;
     if (running && !combat.rolling && (row.id === combat.current || row.with === combat.current)) { item.dataset.current = ""; item.setAttribute("aria-current", "true"); }

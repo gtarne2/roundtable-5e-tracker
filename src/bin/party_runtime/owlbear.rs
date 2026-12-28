@@ -5,7 +5,7 @@
 //! the pairing rules. It never binds to a LAN address.
 use aurora_combat_tracker::owlbear::{self, Pairing};
 use aurora_combat_tracker::party::initiative::AreaResult;
-use aurora_combat_tracker::party::{InsideReport, Principal, RoomService, SpotReport};
+use aurora_combat_tracker::party::{InsideReport, Place, Principal, RoomService, SpotReport};
 use axum::{
     Json, Router,
     body::Bytes,
@@ -43,6 +43,8 @@ pub struct Link {
     /// HP on tokens (R98), set in the DM dashboard's Settings and passed to the extension
     /// with the table. `None` until the dashboard sends them, so the extension keeps its own.
     markers: Arc<Mutex<Option<TokenMarkers>>>,
+    /// R251: opens the page that lives inside the dashboard. Only the dashboard learns it.
+    key: String,
 }
 
 /// Which optional HP markers Owlbear tokens show. Neither shows a number. The projector
@@ -157,7 +159,7 @@ impl Link {
     pub fn status(&self) -> Value {
         let pairing = self.pairing.lock().unwrap();
         let now = Instant::now();
-        json!({"port":self.port,"code":pairing.code(),"sessions":pairing.sessions(),
+        json!({"port":self.port,"code":pairing.code(),"map":format!("http://127.0.0.1:{}/obr/map/{}", self.port, self.key),"sessions":pairing.sessions(),
             "last_seen":pairing.last_seen(now),"markers":*self.markers.lock().unwrap()})
     }
     pub fn new_code(&self) -> Value {
@@ -237,9 +239,12 @@ pub async fn start(
         selection: Arc::default(),
         boxed: Arc::default(),
         markers: Arc::default(),
+        key: Uuid::new_v4().simple().to_string(),
     };
     let app = Router::new()
         .route("/obr/bridge", get(bridge))
+        .route("/obr/map/{key}", get(map))
+        .route("/obr/map/{key}/code", post(map_code))
         .route("/obr/api/{action}", post(api))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .with_state(link.clone());
@@ -249,16 +254,49 @@ pub async fn start(
     Ok(link)
 }
 
+/// R251: the bridge as a part of the dashboard, with the Open map button. The dashboard is a
+/// file, which a frame policy can't name, so the key in the address stands in for the policy.
+async fn map(State(link): State<Link>, Path(key): Path<String>, headers: HeaderMap) -> Response {
+    if key != link.key || !owlbear::host_allowed(header_text(&headers, header::HOST), link.port) {
+        return refuse(StatusCode::FORBIDDEN, "Open the map from the DM dashboard.");
+    }
+    let room = link.host.lock().await.saved.map_room.clone();
+    let page = owlbear::map_page(room.as_deref());
+    let mut response =
+        hardened(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response());
+    let headers = response.headers_mut();
+    headers.remove("x-frame-options");
+    let policy = PAGE_POLICY.replace("frame-ancestors 'none'", "font-src data:");
+    headers.insert("content-security-policy", policy.parse().unwrap());
+    response
+}
+
+/// The pairing code, for the dashboard's own page to hand to the extension in the map it opened.
+async fn map_code(
+    State(link): State<Link>,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if key != link.key
+        || !owlbear::host_allowed(header_text(&headers, header::HOST), link.port)
+        || !owlbear::api_origin_allowed(header_text(&headers, header::ORIGIN), link.port)
+    {
+        return refuse(StatusCode::FORBIDDEN, "Open the map from the DM dashboard.");
+    }
+    let code = link.pairing.lock().unwrap().code().to_owned();
+    let map_room = link.host.lock().await.saved.map_room.clone();
+    hardened(Json(json!({"code": code, "map_room": map_room})).into_response())
+}
+
+const PAGE_POLICY: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
 fn hardened(mut response: Response) -> Response {
     for (key, value) in [
         ("cache-control", "no-store"),
         ("x-content-type-options", "nosniff"),
         ("x-frame-options", "DENY"),
         ("referrer-policy", "no-referrer"),
-        (
-            "content-security-policy",
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-        ),
+        ("content-security-policy", PAGE_POLICY),
     ] {
         response.headers_mut().insert(key, value.parse().unwrap());
     }
@@ -296,6 +334,8 @@ struct ApiRequest {
     reports: Vec<InsideReport>,
     #[serde(default)]
     spots: Vec<SpotReport>,
+    #[serde(default)]
+    places: Vec<Place>,
     #[serde(default)]
     row: Option<Uuid>,
     #[serde(default)]
@@ -348,15 +388,23 @@ async fn api(
         );
     }
     let mut host = link.host.lock().await;
+    // Older extensions don't name their room, which says nothing about the one that is known.
+    if action == "table"
+        && !request.map_room.is_empty()
+        && let Err(error) = host.remember_map(Some(&request.map_room))
+    {
+        eprintln!("The map room was not saved: {error}");
+    }
     let result = match action.as_str() {
         "status" => Ok(json!({"room_id": link.room, "role": "dm", "paired": true})),
         "table" => table(&host.service, link.room).map(|mut view| {
             host.service.saw_map(link.room);
-            host.service.set_map_room(link.room, &request.map_room);
             view["selected"] = link.selection();
             view["markers"] = link.markers();
             // R164: an older helper refuses a spot with a map square, so the extension asks first.
             view["map_squares"] = true.into();
+            // R244: an older helper doesn't know the `places` request.
+            view["places"] = true.into();
             view
         }),
         "select" => Ok(link.select(request.row, "map")),
@@ -397,6 +445,12 @@ async fn api(
         "spots" => host
             .service
             .report_spots(Principal::LocalHost, link.room, request.spots)
+            .map(|()| json!({"ok": true}))
+            .map_err(Error::from),
+        // R244: where every token stands, so the dashboard understands "the guy next to Lark".
+        "places" => host
+            .service
+            .report_places(Principal::LocalHost, link.room, request.places)
             .map(|()| json!({"ok": true}))
             .map_err(Error::from),
         _ => return refuse(StatusCode::NOT_FOUND, "Unknown request."),

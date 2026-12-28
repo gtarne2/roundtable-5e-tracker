@@ -142,11 +142,14 @@ const hitReminders = (() => {
     return !use?.resourceKey || encounterTracker.spendResource(state, use.resourceKey, use.cost ?? 1);
   }
   const rageSaves = (state) => 10 + 5 * (state.progress?.relentlessRage || 0);
-  function rageHp(state, entry) {
-    if (!/\btwice your barbarian level\b/i.test(entry.text)) return 1;
+  function barbarianLevel() {
     // "Lvl 7 · Barbarian 5 / Fighter 2", or "Lvl 11 · Barbarian · ..." for a single class.
     const line = document.querySelector(".identity")?.textContent || "";
-    const level = Number((/barbarian (\d+)/i.exec(line) || /lvl (\d+)/i.exec(line))?.[1]);
+    return Number((/barbarian (\d+)/i.exec(line) || /lvl (\d+)/i.exec(line))?.[1]) || 0;
+  }
+  function rageHp(state, entry) {
+    if (!/\btwice your barbarian level\b/i.test(entry.text)) return 1;
+    const level = barbarianLevel();
     return level ? Math.min(2 * level, encounterTracker.hp(state)?.max ?? 2 * level) : 1;
   }
 
@@ -167,7 +170,7 @@ const hitReminders = (() => {
       kept.undone = true;
       settle(draft, kept.raw);
       return "taking the full damage";
-    }, {quiet: true, title: "If the resistance doesn't apply here."});
+    }, {quiet: true, title: list(hit.why) + " lowered it. Press this if that doesn't apply here."});
     else if (hit.why?.length) { /* Already halved, and a reaction followed. */ }
     else if (hit.part) found.push({form: "How much of it was " + list([...new Set(hit.part.types)]) + "?", label: hit.part.factor ? "Halve that part" : "Ignore that part", max: hit.raw, saves: true, run: (draft, amount) => {
       const kept = draft.progress.hit;
@@ -235,9 +238,10 @@ const hitReminders = (() => {
     }
 
     if (sheetSettings.get("remindDrop") && hit.after.current === 0 && encounterTracker.hp(state)?.current === 0 && !state.progress.deathSaves?.dead) {
-      const stay = (draft, name, hp = 1) => {
+      const stay = (draft, name, hp = 1, cost = {}) => {
         settle(draft, draft.progress.hit.taken, {stay: hp});
         draft.progress.hit.reacted = true;
+        draft.progress.hit.stayed = {name, ...cost};
         record(draft, name, "stayed up with " + hp + " HP");
         byId("encounter-status").textContent = name + ": you stay up with " + hp + " HP.";
         return "staying up with " + name;
@@ -245,7 +249,7 @@ const hitReminders = (() => {
       const ward = playerTraits.effectNamed(state, "Death Ward");
       if (ward) act("Death Ward · stay at 1 HP", (draft) => {
         playerTraits.effectNamed(draft, "Death Ward").ended = true;
-        return stay(draft, "Death Ward");
+        return stay(draft, "Death Ward", 1, {effect: ward.id});
       }, {saves: true, primary: true});
       for (const entry of standFast) {
         if (/^relentless rage$/.test(entry.id)) {
@@ -253,7 +257,7 @@ const hitReminders = (() => {
           const dc = rageSaves(state), hp = rageHp(state, entry);
           act("Relentless Rage · passed DC " + dc + " Con save · " + hp + " HP", (draft) => {
             draft.progress.relentlessRage = (draft.progress.relentlessRage || 0) + 1;
-            return stay(draft, "Relentless Rage", hp);
+            return stay(draft, "Relentless Rage", hp, {rage: true});
           }, {saves: true, primary: true, key: entry.key, title: "Roll a Constitution save, DC " + dc + ". The DC goes up by 5 each time until you rest."});
         } else {
           if (playbook.featureUse(entry.key, state)?.reason || state.progress.staysUsed?.includes(entry.key)) continue;
@@ -261,7 +265,7 @@ const hitReminders = (() => {
             const use = playbook.featureUse(entry.key, draft);
             if (use?.resourceKey) { if (!spendFeature(draft, entry)) return false; }
             else draft.progress.staysUsed = [...draft.progress.staysUsed || [], entry.key];
-            return stay(draft, entry.name);
+            return stay(draft, entry.name, 1, use?.resourceKey ? {pool: use.resourceKey, count: use.cost ?? 1} : {feature: entry.key});
           }, {saves: true, primary: true, key: entry.key});
         }
       }
@@ -425,11 +429,27 @@ const hitReminders = (() => {
   document.addEventListener("preview-encounter-change", render);
   document.addEventListener("sheet-settings-change", render);
   render();
+  /** The DM took the kept hit back, so what it cost to stay up or get up again comes back too. */
+  function tookBack(state, offer) {
+    const progress = state.progress, hit = progress?.hit;
+    if (!hit || hit.offer !== offer) return "";
+    const {stayed, tired} = hit, back = [];
+    if (stayed) {
+      if (stayed.effect) { const ward = effectControls.entries(state).find((effect) => effect.id === stayed.effect); if (ward) delete ward.ended; }
+      if (stayed.rage) progress.relentlessRage = Math.max(0, (progress.relentlessRage || 0) - 1);
+      if (stayed.pool) progress.used[stayed.pool] = Math.max(0, (progress.used[stayed.pool] || 0) - stayed.count);
+      if (stayed.feature) progress.staysUsed = (progress.staysUsed || []).filter((key) => key !== stayed.feature);
+      back.push(stayed.name);
+    }
+    if (tired) { characterTrackers.lessTired(state); back.push("a level of exhaustion"); }
+    delete progress.hit;
+    return back.length ? list(back) + " undone too" : "";
+  }
   function rested(state) {
     if (!state.progress) return;
     delete state.progress.relentlessRage;
     delete state.progress.staysUsed;
     delete state.progress.hit;
   }
-  return {arrive, land, reduce, fromOffer, typeWords, cast, rested, options};
+  return {arrive, land, reduce, fromOffer, typeWords, cast, rested, tookBack, barbarianLevel, options};
 })();
