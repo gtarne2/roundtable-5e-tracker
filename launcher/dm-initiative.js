@@ -1090,8 +1090,9 @@ function setupDmInitiative(request, refresh) {
     return button;
   }
   // Both presentations commit the final HP adjustment through the same room writer.
-  function applyEnemyHp(row, delta) { return writeEnemyHp(row, row.enemy.hp + delta); }
-  async function writeEnemyHp(row, value) {
+  function applyEnemyHp(row, delta) { return writeEnemyHp(row, row.enemy.hp + delta, -delta); }
+  // `dealt` is the whole hit, or healing below zero, so a later Undo can work it out again.
+  async function writeEnemyHp(row, value, dealt) {
     const enemy = row.enemy;
     const hp = Math.max(0, Math.min(enemy.max_hp ?? Number.MAX_SAFE_INTEGER, value));
     const next = {revealed:enemy.revealed, hp, max_hp:enemy.max_hp, ac:enemy.ac};
@@ -1103,7 +1104,7 @@ function setupDmInitiative(request, refresh) {
       next.conditions = [next.conditions, "Exhaustion"].filter(Boolean).join(", ");
     const board = room.combat;
     const source = enemy.hp != null && hp < enemy.hp && board.running && board.current && board.current !== row.id ? board.current : undefined;
-    return await change({kind:"enemy", id:row.id, score:row.score, enemy:next, ...(source ? {source} : {})}) ? hp : null;
+    return await change({kind:"enemy", id:row.id, score:row.score, enemy:next, ...(source ? {source} : {}), ...(dealt ? {dealt} : {})}) ? hp : null;
   }
   function quickHp(row, {draft = enemyDraft, compact = false, done} = {}) {
     const defenses = row.enemy.template?.monster.stats.defenses;
@@ -1340,7 +1341,7 @@ function setupDmInitiative(request, refresh) {
     const sent = last.sent.map(part => ({name:room.members?.find(m => m.member_id === part.member_id)?.name || "a player", ...part}));
     const count = rows.length + sent.length;
     const back = [...rows.map(step => step.told != null ? "tell " + step.name + " to take back " + step.told + " damage"
-      : step.name + " goes back to " + (step.from == null ? "no HP" : step.from + " HP")),
+      : step.name + " goes back to " + (step.then == null ? "no HP" : step.then + " HP")),
       ...sent.map(part => part.name + "'s sheet takes back " + part.amount + (part.temp ? " temporary HP" : part.healing ? " healing" : " damage"))];
     let label;
     if (count > 1) label = "Undo " + (last.what || "damage") + " on " + count + " creatures";
@@ -1354,28 +1355,32 @@ function setupDmInitiative(request, refresh) {
   }
   // R193: one press back to the creature whose turn just ended, while nothing else has moved it.
   // R243: one Undo at a time, for whichever came last. The other is next once that is done.
-  // It also waits under More enemy and turn options, for a typo noticed a turn later.
-  const undoSeen = new Map(), undoOther = el("dm-undo-other");
+  // Anything older waits in the History, which opens from the button beside it.
+  const undoSeen = new Map();
   let undoNext = "";
   function latestUndo() {
     const board = room?.combat;
     const waiting = [board?.turn_undo && "turn/" + board.id + "/" + board.round + "/" + board.current, board?.hp_undo && "hp/" + board.hp_undo.id].filter(Boolean);
     for (const key of waiting) if (!undoSeen.has(key)) undoSeen.set(key, undoSeen.size);
     undoNext = waiting.sort((a, b) => undoSeen.get(b) - undoSeen.get(a))[0]?.split("/")[0] || "";
-    undoOther.hidden = waiting.length < 2;
   }
-  undoOther.onclick = event => (undoNext === "turn" ? undoHp : undoTurn).onclick(event);
+  const turnUndoFrom = () => room?.combat?.rows.find(r => r.id === room.combat.turn_undo);
+  const TURN_BACK = "Timers, recharges and spent actions go back too; HP stays.";
   function renderTurnUndo() {
-    const from = room?.combat?.rows.find(r => r.id === room.combat.turn_undo);
+    const from = turnUndoFrom();
     undoTurn.hidden = !from || undoNext !== "turn";
     undoTurn.disabled = busy;
-    if (from && undoNext === "hp") undoOther.textContent = undoTurn.textContent;
-    if (from) undoTurn.title = "Go back to " + shownName(from) + "'s turn. Timers, recharges and spent actions go back too; HP stays.";
+    if (from) undoTurn.title = "Go back to " + shownName(from) + "'s turn. " + TURN_BACK;
+  }
+  // Both report what they did, or nothing when it didn't happen.
+  async function undoTheTurn() {
+    const from = turnUndoFrom();
+    if (!from || busy) return "";
+    return await change({kind:"undo_turn", to:room.combat.current}) ? "Back to " + shownName(from) + "'s turn." : "";
   }
   undoTurn.onclick = async event => {
-    const board = room?.combat, from = board?.rows.find(r => r.id === board.turn_undo);
-    if (!from || busy || event.detail > 1) return;
-    if (await change({kind:"undo_turn", to:board.current})) status.textContent = "Back to " + shownName(from) + "'s turn.";
+    const said = event.detail > 1 ? "" : await undoTheTurn();
+    if (said) status.textContent = said;
   };
   function renderHpUndo() {
     const last = room?.combat?.hp_undo;
@@ -1384,18 +1389,15 @@ function setupDmInitiative(request, refresh) {
     if (!last) return;
     const {label, back} = hpUndoText(last);
     undoHp.textContent = label;
-    if (undoNext === "turn") undoOther.textContent = label;
     undoHp.title = back.charAt(0).toUpperCase() + back.slice(1) + ".";
   }
-  undoHp.onclick = async event => {
-    const last = room?.combat?.hp_undo;
-    // The second click of a double click would land on the change before this one.
-    if (!last || busy || event.detail > 1) return;
+  async function undoChange(last) {
+    if (!last || busy) return "";
     const {back} = hpUndoText(last);
     const area = last.area && room.combat.areas?.find(a => a.id === last.area);
     // An area with choices to make is back in the queue: keep what the DM chose for each row.
     const settled = area ? [...area.results || [], ...area.settled || []] : [];
-    if (!await change({kind:"undo_hp", id:last.id})) return;
+    if (!await change({kind:"undo_hp", id:last.id})) return "";
     const reopened = room.combat.areas?.find(a => a.id === area?.id && !a.results);
     if (reopened) {
       for (const {row, amount, save} of settled) {
@@ -1413,7 +1415,117 @@ function setupDmInitiative(request, refresh) {
       if (row) forgetDamage(last.id, row.id, amount);
     }
     hitsBefore.delete(last.id);
-    status.textContent = "Undone" + (last.rows.length + last.sent.length > 1 ? " for " + (last.rows.length + last.sent.length) + " creatures" : ": " + back) + "." + (reopened ? " " + reopened.spell + " is waiting to be resolved again." : last.strike ? " You can enter that attack's damage again." : "");
+    const count = last.rows.length + last.sent.length;
+    return "Undone" + (count > 1 ? " for " + count + " creatures" : ": " + back) + "." + (reopened ? " " + reopened.spell + " is waiting to be resolved again." : last.strike ? " You can enter that attack's damage again." : "");
+  }
+  undoHp.onclick = async event => {
+    // The second click of a double click would land on the change before this one.
+    const said = event.detail > 1 ? "" : await undoChange(room?.combat?.hp_undo);
+    if (said) status.textContent = said;
+  };
+  // R243: the fight so far, newest first, from the log the recap is made of. A hit or healing the
+  // DM made has its own Undo, whatever came after it, and says what that leaves the creature with.
+  const historyBox = el("dm-history"), historyOpen = el("dm-history-open"), historyList = el("dm-history-list"), historyStatus = el("dm-history-status");
+  let historyKey = null;
+  const many = names => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names.at(-1);
+  function historyEntries() {
+    const board = room.combat, changes = new Map((board.hp_changes || []).map(c => [c.id, c])), entries = [];
+    for (const event of board.log || []) {
+      const last = entries.at(-1);
+      // One Fireball is one entry, with everyone it reached.
+      if (event.change && last?.id === event.change) last.events.push(event);
+      else entries.push({id:event.change, round:event.round, events:[event]});
+    }
+    // A change the log has no line for, such as HP typed in for the first time, comes after the
+    // change that was made before it.
+    let before = null;
+    for (const id of changes.keys()) {
+      if (!entries.some(entry => entry.id === id)) {
+        const at = before ? entries.findLastIndex(entry => entry.id === before) : -1;
+        entries.splice(at + 1, 0, {id, round:entries[Math.max(at, 0)]?.round ?? board.round, events:[]});
+      }
+      before = id;
+    }
+    return entries.map(entry => ({...entry, change:changes.get(entry.id)}));
+  }
+  function historyText({events, change:made}) {
+    const hits = events.filter(e => e.kind === "damage" || e.kind === "heal"), downs = events.filter(e => e.kind === "down").map(e => e.who.name);
+    const first = events[0];
+    if (!first) return {text:hpUndoText(made).label.replace(/^Undo (the )?/, "").replace(/^./, c => c.toUpperCase())};
+    if (hits.length) {
+      const by = hits[0].by?.name, text = many(hits.map(e => e.to.name + (e.kind === "damage" ? " took " + e.amount : e.temp ? " gained " + e.amount + " temporary HP" : " regained " + e.amount + " HP")));
+      return {text:text + (hits.length === 1 && hits[0].kind === "damage" ? " damage" : "") + (downs.length === 1 && hits.length === 1 ? " and dropped" : downs.length ? ". " + many(downs) + " dropped" : ""),
+        note:[hits[0].what, by && by !== hits[0].to.name ? "from " + by : ""].filter(Boolean).join(" ")};
+    }
+    const to = first.to?.length ? " on " + many(first.to.map(t => t.name)) : "";
+    if (first.kind === "down") return {text:many(downs) + " dropped"};
+    if (first.kind === "spell") return {text:first.by.name + (first.change ? " used " : " cast ") + first.spell + to};
+    if (first.kind === "reaction") return {text:first.by.name + " reacted" + (first.note ? ": " + first.note : "")};
+    if (first.kind === "lair") return {text:first.by.name + ": " + first.action};
+    return {text:first.who.name + ({fled:" fled", surrendered:" surrendered", ally:" changed sides"}[first.stance] || " is an enemy again")};
+  }
+  // What pressing Undo leaves behind, said before it is pressed.
+  function historyBack(made) {
+    const parts = made.rows.map(step => {
+      const row = room.combat.rows.find(r => r.id === step.row), name = shownName(row || {name:"?"});
+      if (step.told != null) return "tell " + name + " to take back " + step.told;
+      if (step.then == null) return name + " has no HP again";
+      return row?.enemy?.hp === step.then ? name + " stays at " + step.then + " HP" : row?.enemy?.hp === 0 ? name + " is back up at " + step.then + " HP" : name + " goes to " + step.then + " HP";
+    });
+    parts.push(...made.sent.map(part => (room.members?.find(m => m.member_id === part.member_id)?.name || "a player") + "'s sheet takes back " + part.amount));
+    return "Undo: " + many(parts);
+  }
+  function historyLine(text, note, undo, label) {
+    const line = make("li"), words = make("div", text);
+    if (note) words.append(make("small", note));
+    line.append(words);
+    if (undo) {
+      const button = Object.assign(make("button", "Undo"), {type:"button"});
+      button.setAttribute("aria-label", "Undo: " + label);
+      button.onclick = async event => {
+        if (event.detail > 1 || busy) return;
+        const said = await undo();
+        // Without an answer, the status line says why.
+        if (said) status.textContent = said;
+        historyStatus.textContent = status.textContent;
+      };
+      line.append(button);
+    }
+    return line;
+  }
+  function renderHistory() {
+    const board = room?.combat;
+    historyOpen.hidden = !board || !(board.log?.length || board.hp_changes?.length || turnUndoFrom());
+    if (!board && historyBox.open) historyBox.close();
+    if (!historyBox.open) { historyKey = null; return; }
+    const key = JSON.stringify([board.log, board.hp_changes, board.turn_undo, board.current, board.rows.map(r => [r.id, shownName(r), r.enemy?.hp])]);
+    if (key === historyKey) return;
+    historyKey = key;
+    const held = historyList.contains(document.activeElement);
+    const shown = [], from = turnUndoFrom(), now = board.rows.find(r => r.id === board.current);
+    if (from && now) {
+      const list = make("ol");
+      list.append(historyLine("It is " + shownName(now) + "'s turn", "Undo: back to " + shownName(from) + "'s turn. " + TURN_BACK, undoTheTurn, "the last Next Turn"));
+      shown.push(list);
+    }
+    let round = null, list;
+    for (const entry of historyEntries().reverse()) {
+      if (entry.round !== round) {
+        round = entry.round;
+        list = make("ol");
+        shown.push(make("h3", round ? "Round " + round : "Before the fight"), list);
+      }
+      const {text, note} = historyText(entry), made = entry.change;
+      list.append(historyLine(text, [note, made && historyBack(made)].filter(Boolean).join(" · "), made && (() => undoChange(room.combat.hp_changes.find(c => c.id === made.id))), text));
+    }
+    historyList.replaceChildren(...(shown.length ? shown : [make("p", "Nothing has happened yet.", "dm-settings-note")]));
+    // The pressed button is gone: keep the keyboard inside the list.
+    if (held) (historyList.querySelector("button") || historyBox.querySelector("form button")).focus();
+  }
+  historyOpen.onclick = () => {
+    historyStatus.textContent = "";
+    historyBox.showModal();
+    renderHistory();
   };
   // UX rework A: damage or healing for a player straight from their card. It reaches their
   // sheet like damage from the Owlbear token menu (R95), credited to whoever's turn it is.
@@ -1725,6 +1837,7 @@ function setupDmInitiative(request, refresh) {
     latestUndo();
     renderHpUndo();
     renderTurnUndo();
+    renderHistory();
     renderTurns();
     renderReminders();
     scene?.update(!panel.hidden);
@@ -2669,8 +2782,16 @@ function setupDmInitiative(request, refresh) {
   // `hitsBefore` holds what each undoable change (R173) found there.
   const hitsBefore = new Map();
   function forgetDamage(change, id, amount) {
-    const hits = hitsBefore.get(change)?.[id];
-    if (hits) { reminders.hits[id] = hits; keepReminders(); }
+    if (hitsBefore.get(change)?.[id]) {
+      // Later hits keep the types they brought (R243).
+      let types = null;
+      for (const [other, rows] of hitsBefore) {
+        if (other === change) types = rows[id].before;
+        else if (types && rows[id]) { rows[id].before = types; types = [...new Set([...types, ...rows[id].types])]; }
+      }
+      reminders.hits[id] = types;
+      keepReminders();
+    }
     const check = checks.findLast(check => check.row === id && check.damage === amount);
     if (check) { checks.splice(checks.indexOf(check), 1); renderChecks(); }
   }
@@ -2678,9 +2799,9 @@ function setupDmInitiative(request, refresh) {
     const change = room?.combat?.hp_undo?.id;
     if (change) {
       const found = hitsBefore.get(change) || {};
-      found[id] ||= reminders.hits[id] || [];
+      found[id] ||= {before:reminders.hits[id] || [], types:types.filter(Boolean)};
       hitsBefore.set(change, found);
-      if (hitsBefore.size > 20) hitsBefore.delete(hitsBefore.keys().next().value);
+      if (hitsBefore.size > 60) hitsBefore.delete(hitsBefore.keys().next().value);
     }
     reminders.hits[id] = [...new Set([...(reminders.hits[id] || []), ...types.filter(Boolean)])];
     // R188: the hit that took it down, for a save that counts the damage.
@@ -2739,6 +2860,7 @@ function setupDmInitiative(request, refresh) {
       for (const at of acting) {
         add(read(at, "start"));
         delete reminders.hits[at.id];
+        for (const found of hitsBefore.values()) delete found[at.id];
       }
       reminders.turn = turn;
       reminders.rows = acting.map(at => at.id);
@@ -3239,7 +3361,7 @@ function setupDmInitiative(request, refresh) {
     if (!name) queueMicrotask(() => el("monster-add").elements.prepName.focus());
   }
   el("dm-prepare-new").onclick = () => openPrepare(null);
-  // Keyboard shortcuts (R95): N runs Next Turn and D puts the cursor in the selected enemy's
+  // Keyboard shortcuts (R95): N runs Next Turn, H opens the history and D puts the cursor in the selected enemy's
   // damage box. They stay out of the way while typing, in a dialog, or with a modifier held.
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || panel.hidden) return;
@@ -3251,6 +3373,10 @@ function setupDmInitiative(request, refresh) {
       if (next.disabled) return;
       event.preventDefault();
       next.click();
+    } else if (key === "h") {
+      if (historyOpen.hidden || !historyOpen.offsetParent) return;
+      event.preventDefault();
+      historyOpen.click();
     } else if (key === "d") {
       const box = document.querySelector("#dm-enemy-detail .dm-hp-amount");
       if (!box || box.disabled) return;

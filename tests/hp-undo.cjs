@@ -69,22 +69,42 @@ async function main() {
   await dm.locator("[data-edit=next]").click();
   await until("the turn moves", async () => { const {combat} = await state(); return combat.rows.find(r => r.id === combat.current).name === "Lark"; });
   await shot(dm, "1-dm-undo");
-  // R243: one Undo at a time. Next Turn came last, so the HP waits under the turn's options.
+  // R243: one Undo at a time. Next Turn came last, so the HP waits in the history.
   assert.equal(await undo.isVisible(), false);
-  await dm.locator("summary", {hasText: "More enemy and turn options"}).click();
-  const later = dm.locator("#dm-undo-other");
-  await later.getByText("Undo 59 damage to Ogre", {exact: true}).waitFor();
-  await later.dblclick();
+  const history = dm.locator("#dm-history"), entry = text => history.locator("li").filter({hasText: text});
+  await dm.keyboard.press("h");
+  await entry("It is Lark's turn").getByRole("button", {name: "Undo: the last Next Turn", exact: true}).waitFor();
+  // The older hit says what it would leave, with the bigger one still counted.
+  await entry("Ogre took 9 damage").getByText("Ogre stays at 0 HP").waitFor();
+  await shot(dm, "2-history");
+  await entry("Ogre took 59 damage and dropped").getByText("Ogre is back up at 59 HP").waitFor();
+  await entry("Ogre took 59 damage and dropped").locator("button").dblclick();
   await until("the Ogre is back up", async () => (await enemy("Ogre")).hp === 59);
-  assert.equal(await said.textContent(), "Undone: Ogre goes back to 59 HP.");
-  await later.getByText("Undo 9 damage to Ogre", {exact: true}).waitFor();
-  await shot(dm, "2-dm-undone");
+  assert.equal(await history.locator("[role=status]").textContent(), "Undone: Ogre goes back to 59 HP.");
   const {combat} = await state();
   assert.equal(combat.rows.find(r => r.id === combat.current).name, "Lark", "the turn stays where it is");
   assert.deepEqual([(await log("down")).length, (await log("damage")).length], [0, 1]);
-  await later.click();
+  await history.getByRole("button", {name: "Close", exact: true}).click();
+
+  // A typo found late: 51 for 15, and a hit since that dropped it. The Ogre is up again, with
+  // everything of the later hit counted, not only the 8 HP it had left.
+  await hit("Ogre", 51);
+  await hit("Ogre", 12);
+  assert.deepEqual([(await enemy("Ogre")).hp, (await log("down")).length], [0, 1]);
+  await dm.locator("#dm-history-open").click();
+  await entry("Ogre took 51 damage").getByText("Ogre is back up at 47 HP").waitFor();
+  await entry("Ogre took 51 damage").locator("button").click();
+  await until("the later hit still counts", async () => (await enemy("Ogre")).hp === 47);
+  await entry("Ogre took 12 damage").waitFor();
+  assert.deepEqual([(await log("down")).length, (await log("damage")).map(e => e.amount)], [0, [9, 12]]);
+  await shot(dm, "2-dm-undone");
+  await entry("Ogre took 9 damage").locator("button").click();
+  await until("only the 12", async () => (await enemy("Ogre")).hp === 56);
+  await entry("Ogre took 12 damage").locator("button").click();
   await until("full HP", async () => (await enemy("Ogre")).hp === 68);
-  await later.waitFor({state: "hidden"});
+  await history.locator("li").filter({hasText: "Undo: Ogre"}).waitFor({state: "detached"});
+  await dm.keyboard.press("Escape");
+  await history.waitFor({state: "hidden"});
 
   // Healing goes back the same way.
   await hit("Ogre", 10);
@@ -142,6 +162,12 @@ async function main() {
   await area.getByRole("button", {name: "Apply", exact: true}).click();
   await until("Fireball lands", async () => (await goblins()).some((hp, i) => hp < standing[i]));
   await offered("Undo Fireball on 3 creatures");
+  // Older entries are still there, and the whole area is one of them.
+  await dm.keyboard.press("h");
+  const fireball = history.locator("li").filter({has: dm.getByText("Fireball from Lark")});
+  assert.match(await fireball.locator("div").textContent(), /^Goblin Boss took 14, Goblin Warrior 1 took 10 and Goblin Warrior 2 took 10\. Goblin Warrior 1 and Goblin Warrior 2 dropped/);
+  await shot(dm, "4-history-party");
+  await dm.keyboard.press("Escape");
   await undo.click();
   await area.getByText("Fireball").first().waitFor();
   assert.deepEqual(await goblins(), standing);

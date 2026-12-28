@@ -33,6 +33,7 @@
     <dl class="shortcut-list">
       <dt><kbd>N</kbd></dt><dd>Next turn</dd>
       <dt><kbd>D</kbd></dt><dd>Jump to the damage box of the selected creature</dd>
+      <dt><kbd>H</kbd></dt><dd>Open the fight's history, to look back or undo something</dd>
       <dt><kbd>Space</kbd></dt><dd>Press the button marked Space: damage or healing heard at the table, a player's damage waiting for Apply, or the end of a turn</dd>
       <dt><kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd></dt><dd>Search the rules, spells and monsters</dd>
       <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>In the rules search: move through the results</dd>
@@ -233,7 +234,7 @@
   <section class="dm-panel dm-encounter" id="dm-initiative" aria-labelledby="initiative-heading" hidden>
     <div class="dm-tracker">
       <div class="panel-heading">
-        <h2 id="initiative-heading"><svg class="icon" aria-hidden="true"><use href="#gi-crossed-swords"/></svg>Initiative</h2><span class="dm-undo"><button type="button" id="dm-turn-undo" hidden>Undo Next Turn</button><button type="button" id="dm-hp-undo" hidden></button></span><strong id="dm-round" class="dm-round"></strong>
+        <h2 id="initiative-heading"><svg class="icon" aria-hidden="true"><use href="#gi-crossed-swords"/></svg>Initiative</h2><span class="dm-undo"><button type="button" id="dm-turn-undo" hidden>Undo Next Turn</button><button type="button" id="dm-hp-undo" hidden></button><button type="button" id="dm-history-open" title="Everything that happened in this fight, with Undo (H)" aria-keyshortcuts="H" hidden>History</button></span><strong id="dm-round" class="dm-round"></strong>
       </div>
       <div class="dm-turn-controls">
         <button data-edit="next" class="dm-primary dm-next" title="Next Turn (N)" aria-keyshortcuts="N"><svg class="icon" aria-hidden="true"><use href="#gi-next-button"/></svg><span>Next Turn</span></button>
@@ -307,12 +308,19 @@
         </div>
         <div class="dm-toolbar dm-fixes" role="group" aria-label="Turn fixes">
           <span class="dm-group-label">Fix order</span>
-          <button data-edit="move_up">Move up in tie</button><button data-edit="correct">Correct current turn</button><button type="button" id="dm-undo-other" hidden></button>
+          <button data-edit="move_up">Move up in tie</button><button data-edit="correct">Correct current turn</button>
         </div>
       </details>
       <div class="dm-status-row"><p id="dm-initiative-status" class="dm-status" role="status"></p></div>
       <p id="dm-recap" class="dm-recap" hidden><button type="button" id="dm-recap-show">Show recap</button></p>
       <!-- Opened from Files in the header. It sits inside the panel so the panel's handlers reach it. -->
+      <dialog id="dm-history" class="dm-files-dialog" aria-labelledby="dm-history-title">
+        <header class="panel-heading"><h2 id="dm-history-title"><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>History</h2>
+          <form method="dialog"><button>Close</button></form></header>
+        <p class="dm-settings-note">Undo any hit or healing you made, not only the latest. What happened to that creature since is worked out again without it. Players undo their own changes on their sheets.</p>
+        <p id="dm-history-status" role="status"></p>
+        <div id="dm-history-list"></div>
+      </dialog>
       <dialog id="dm-files" class="dm-files-dialog" aria-labelledby="dm-files-title">
       <header class="panel-heading"><h2 id="dm-files-title"><svg class="icon" aria-hidden="true"><use href="#gi-scroll-unfurled"/></svg>Encounter files</h2>
         <form method="dialog"><button>Close</button></form></header>
