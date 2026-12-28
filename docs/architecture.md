@@ -24,6 +24,7 @@ The Windows Forms launcher invokes `combat-sheet` to generate a local player she
 | Phone companion | `src/bin/party_runtime/phone.rs` serves the page and its requests on the LAN. `src/phone/` holds the page. The switch and QR code are in `launcher/dm-dashboard.*`. | [Phone companion](#phone-companion) |
 | Practice fight | `src/bin/party_runtime/practice.rs` seats and plays the heroes in `content/practice/`. `launcher/dm-practice.js` is the dashboard's line, and `src/combat/practice-sheet.js` starts Lark's sheet fresh. | [Practice fight](#practice-fight) |
 | Listen to the table | `src/bin/party_runtime/voice.rs` (download, timed words, taught voices) and `voice_engine.rs` (the speech library), `launcher/table-talk.js` (words to hits and abilities), `launcher/dm-voice.js` (guesses and set-up), `launcher/dm-microphone.*`. | [Listen to the table](#listen-to-the-table) |
+| Record the session | `src/bin/party_runtime/recording.rs` (the MP3), `launcher/dm-recording.js` (the button and its window), `launcher/dm-microphone.*` (the microphone it shares with listening). | [Record the session](#record-the-session) |
 | Verification | `tests/` holds Rust integration tests and Playwright rehearsals. `tests/fixtures/` holds synthetic character, XML, and wire data. `launcher/build.cmd` assembles the Windows package. | [Development checks](development.md#validation-matrix) |
 
 For a UI rework, use the [multiplayer UI handoff](multiplayer-ui.md) to map the user flows to their owning files and browser scenarios.
@@ -311,6 +312,14 @@ An `AreaTemplate` with `centred` is a cube that sits on its aim (Web), where oth
 **More ways to say a hit (R245).** `apart` turns "X for 8 and Y for 6" into one plain sentence per hit before `read` sees it, so `read` only knows single hits. `asides` takes an opportunity attack out of the turn's text, and the dashboard reads that piece with the two sides swapped. Its answers are kept in `turn.reacted`, apart from the turn's own, because both are matched by their order. A hit that was halved or doubled out loud is dealt without its damage type, so the stat block's resistance isn't applied a second time.
 
 A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.
+
+### Record the session
+
+The recording (R261) and the listener read the same opened microphone, each through an audio context of its own: 48 kHz for the file, 16 kHz for the recognizer. One `getUserMedia` stream is shared and counted (`tableStream`), so starting or ending either one never touches the other, and Safari's window serves both.
+
+The helper makes the MP3, because browsers differ in what they can record: Firefox writes neither MP3 nor M4A. `rusty_mp3` is a Rust encoder under Apache-2.0; the usual ones (LAME, Shine) are LGPL. The file is mono, 96 kbit/s, about 43 MB an hour. In trials with table talk, 64 kbit/s cost the recognizer a few more words and 96 did not. It is constant-rate frames and nothing else. The encoder's first packet, which states a finished length, is dropped, so the file is complete at every moment and a later take can simply be appended. Every frame is 288 bytes, which is how a half-written last one is cut off and how the length is known without reading the file.
+
+The page numbers its samples and sends each second again until the helper confirms it, so a short outage loses nothing and nothing is saved twice. It keeps up to five minutes waiting. `recording.json` in the app's data folder names the latest file and whether the DM stopped it. A lock file beside it keeps two running copies of the app out of one recording. Sending hangs on the arriving sound and not on timers, which browsers slow down in a tab nobody looks at.
 
 ### Players without the app
 

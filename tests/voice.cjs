@@ -381,7 +381,7 @@ async function main() {
   heard = 0;
   const [small] = await Promise.all([context.waitForEvent("page"), listen.click()]);
   small.on("pageerror", error => errors.push("microphone: " + error.message));
-  await small.getByText("Roundtable is listening").waitFor();
+  await small.getByText("Roundtable is using the microphone").waitFor();
   await until("audio arrives from the window", () => heard > 1);
   if (shots) await small.screenshot({path: path.join(shots, "8-window.png")});
   await small.close();
