@@ -39,8 +39,9 @@ impl MapWindow {
         let mut command = Command::new(program);
         command
             .arg(format!("--user-data-dir={}", self.profile.display()))
+            // Owlbear's own words for its Cast button: ask to join by itself, with the tools hidden.
             .args(["--no-first-run", "--no-default-browser-check"])
-            .arg(format!("--app=https://www.owlbear.rodeo/room/{room}/Map"))
+            .arg(format!("--app=https://www.owlbear.rodeo/room/{room}/Map?name=Projector&join=true&presentation=true"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

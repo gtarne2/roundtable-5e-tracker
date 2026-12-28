@@ -142,10 +142,15 @@ if (MAP) {
   };
   addEventListener("hashchange", paint);
   paint();
+  // The dashboard learns the room when the DM pastes its link. It says so here, because opening a
+  // tab can't wait for an answer from the helper.
+  window.addEventListener("message", event => {
+    if (event.source === window.parent && event.data?.type === "roundtable-room" && /^[\w-]{0,64}$/.test(event.data.room)) MAP.room = event.data.room;
+  });
   let opened = 0;
   document.getElementById("map").onclick = () => {
     if (host && !host.closed) { window.open("", "roundtable-map"); return; }
-    host = window.open(MAP.room ? "https://www.owlbear.rodeo/room/" + MAP.room + "/Map" : "https://www.owlbear.rodeo/", "roundtable-map");
+    host = window.open(MAP.room ? "https://www.owlbear.rodeo/room/" + MAP.room + "/Map" : "https://www.owlbear.rodeo/profile", "roundtable-map");
     partner = null;
     opened = Date.now();
     tell(host ? "opening" : "blocked");

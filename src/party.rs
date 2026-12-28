@@ -492,7 +492,7 @@ impl RoomService {
         self.mapped.insert(room_id, Instant::now());
     }
 
-    /// The Owlbear room the DM's extension runs in (R167). Players' sheets put this ID in a
+    /// The DM's Owlbear room, as its address names it (R167, R251). Players' sheets put this ID in a
     /// link, so anything that doesn't look like one is ignored.
     pub fn set_map_room(&mut self, room_id: Uuid, map: &str) {
         let valid = (1..=64).contains(&map.len())

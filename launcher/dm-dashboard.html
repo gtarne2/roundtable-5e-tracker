@@ -219,7 +219,7 @@
     <div class="dm-owlbear-row">
       <h3 id="dm-owlbear-heading">Owlbear map</h3>
       <iframe id="dm-map" class="dm-map" title="Open map"></iframe>
-      <button type="button" id="dm-map-window" title="The map as players see it, in its own window. Drag it to the projector or TV and press F11; it stays a player and remembers the room.">Projector window</button>
+      <button type="button" id="dm-map-window" title="The map as players see it, in its own window. Drag it to the projector or TV and press F11. The first time, accept Projector's request to join in Owlbear.">Projector window</button>
       <span id="dm-owlbear-state" class="dm-owlbear-state" role="status"></span>
       <details class="dm-owlbear-more"><summary>Link by hand</summary>
         <div class="dm-owlbear-hand">
@@ -230,6 +230,12 @@
         </div>
       </details>
     </div>
+    <form id="dm-map-link" class="dm-map-link" hidden>
+      <label for="dm-map-address">One last thing: in Owlbear, click <strong>Invite Players</strong> to copy the room's link, and paste it here. Then the map opens by itself, and the projector window and the players' Map button know the room.</label>
+      <input id="dm-map-address" type="text" autocomplete="off" spellcheck="false" placeholder="https://www.owlbear.rodeo/room/…">
+      <button>Save</button>
+      <p role="alert" hidden></p>
+    </form>
     <p id="dm-owlbear-note" class="dm-owlbear-help" role="status" hidden><span></span> <button type="button" id="dm-owlbear-extension" hidden>Copy the extension's address</button></p>
   </section>
   <section class="dm-panel dm-party" aria-labelledby="party-overview-heading">

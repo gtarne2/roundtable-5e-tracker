@@ -91,7 +91,7 @@ function host() {
     await party.getByText("Lark").first().waitFor();
     if (shots) { fs.mkdirSync(shots, {recursive:true}); await board.screenshot({path:path.join(shots, "dm-dashboard.png")}); }
 
-    // R167: once the DM's Owlbear is linked, Map on the sheet opens that room, and only one tab of it.
+    // R167: once the DM has linked Owlbear and pasted the room's link, Map on the sheet opens that room, and only one tab of it.
     const map = sheet.locator("#open-map");
     assert(await map.isHidden(), "no Map button before an Owlbear room is linked");
     await context.route("https://www.owlbear.rodeo/**", route => route.fulfill({contentType:"text/html", body:"<title>Owlbear</title>"}));
@@ -99,7 +99,9 @@ function host() {
     const bridge = (action, body) => fetch(`http://127.0.0.1:${link.port}/obr/api/${action}`,
       {method:"POST", headers:{Origin:`http://127.0.0.1:${link.port}`, "content-type":"application/json"}, body:JSON.stringify(body)}).then(r => r.json());
     const {token} = await bridge("pair", {code:link.code});
-    await bridge("table", {token, map_room:"vmy8_kvFGl-XV"});
+    await bridge("table", {token, map_room:"1077345926"});
+    await board.locator("#dm-map-address").fill("https://www.owlbear.rodeo/room/vmy8_kvFGl-XV/Our%20Table");
+    await board.locator("#dm-map-link button").click();
     await map.waitFor();
     if (shots) await sheet.screenshot({path:path.join(shots, "sheet-map-button.png")});
     const [tab] = await Promise.all([context.waitForEvent("page"), map.click()]);

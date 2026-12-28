@@ -260,7 +260,14 @@ async fn map(State(link): State<Link>, Path(key): Path<String>, headers: HeaderM
     if key != link.key || !owlbear::host_allowed(header_text(&headers, header::HOST), link.port) {
         return refuse(StatusCode::FORBIDDEN, "Open the map from the DM dashboard.");
     }
-    let room = link.host.lock().await.saved.map_room.clone();
+    let room = link
+        .host
+        .lock()
+        .await
+        .saved
+        .map_link
+        .as_ref()
+        .map(|link| link.id.clone());
     let page = owlbear::map_page(room.as_deref());
     let mut response =
         hardened(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response());
@@ -284,7 +291,14 @@ async fn map_code(
         return refuse(StatusCode::FORBIDDEN, "Open the map from the DM dashboard.");
     }
     let code = link.pairing.lock().unwrap().code().to_owned();
-    let map_room = link.host.lock().await.saved.map_room.clone();
+    let map_room = link
+        .host
+        .lock()
+        .await
+        .saved
+        .map_link
+        .as_ref()
+        .map(|link| link.id.clone());
     hardened(Json(json!({"code": code, "map_room": map_room})).into_response())
 }
 
@@ -344,7 +358,7 @@ struct ApiRequest {
     rows: Vec<Uuid>,
     #[serde(default)]
     hits: Vec<AreaResult>,
-    /// The Owlbear room the extension runs in (R167). Older extensions don't send it.
+    /// What Owlbear calls the room towards extensions. Older extensions don't send it.
     #[serde(default)]
     map_room: String,
 }
@@ -389,7 +403,7 @@ async fn api(
     // Older extensions don't name their room, which says nothing about the one that is known.
     if action == "table"
         && !request.map_room.is_empty()
-        && let Err(error) = host.remember_map(Some(&request.map_room))
+        && let Err(error) = host.saw_map_tag(&request.map_room)
     {
         eprintln!("The map room was not saved: {error}");
     }

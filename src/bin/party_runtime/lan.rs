@@ -153,23 +153,38 @@ impl Host {
             },
         )
     }
-    /// Keeps the Owlbear room for the next session (R251), or forgets it. The extension names it
-    /// every two seconds, so only a change is written. The service decides what a room name is.
-    pub fn remember_map(&mut self, map: Option<&str>) -> Result<(), Error> {
+    /// Keeps the Owlbear room of a pasted link (R251), or forgets it.
+    pub fn remember_map(&mut self, id: Option<&str>) -> Result<(), Error> {
         let room = self.saved.invite.room;
-        let map = match map {
-            Some(map) => {
-                self.service.set_map_room(room, map);
-                self.service.map_room(room).map(str::to_owned)
-            }
-            None => {
-                self.service.forget_map_room(room);
-                None
-            }
+        match id {
+            Some(id) => self.service.set_map_room(room, id),
+            None => self.service.forget_map_room(room),
+        }
+        self.keep_map(id.map(|id| super::MapLink {
+            id: id.to_owned(),
+            tag: None,
+        }))
+    }
+    /// The extension names its room every two seconds, so only a change is written. A link to
+    /// another room than the one the DM opened would send players to the wrong map.
+    pub fn saw_map_tag(&mut self, tag: &str) -> Result<(), Error> {
+        let Some(link) = self.saved.map_link.clone() else {
+            return Ok(());
         };
-        if self.saved.map_room != map {
+        match link.tag.as_deref() {
+            Some(known) if known == tag => Ok(()),
+            Some(_) => self.remember_map(None),
+            None if tag.len() <= 64 => self.keep_map(Some(super::MapLink {
+                tag: Some(tag.to_owned()),
+                ..link
+            })),
+            None => Ok(()),
+        }
+    }
+    fn keep_map(&mut self, map_link: Option<super::MapLink>) -> Result<(), Error> {
+        if self.saved.map_link != map_link {
             let mut next = self.saved.clone();
-            next.map_room = map;
+            next.map_link = map_link;
             self.vault.save(&next)?;
             self.saved = next;
         }
@@ -404,8 +419,8 @@ pub async fn start(
         }
     }
     vault.save(&saved)?;
-    if let Some(map) = &saved.map_room {
-        service.set_map_room(saved.invite.room, map);
+    if let Some(link) = &saved.map_link {
+        service.set_map_room(saved.invite.room, &link.id);
     }
     let host = Arc::new(Mutex::new(Host {
         service,
