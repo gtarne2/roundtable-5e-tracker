@@ -13,7 +13,7 @@ module.exports = async function strikeWindows({launch,pageFor,open,api,lanPath})
   assert.equal(await lanPath(nativeInvite,"/v1/party",{version:1,room:nativeInvite.room,
     credential:randomUUID(),command_id:randomUUID(),request:{kind:"resume"}}),400);
   const v1Invite = "aurora-party." + Buffer.from(JSON.stringify({...nativeInvite,version:1})).toString("base64url");
-  await assert.rejects(launch("old-version","join",v1Invite),/Incompatible party version/);
+  await assert.rejects(launch("old-version","join",v1Invite),/different version/);
   const guest = await launch("guest","join",invite);
   let observer = await launch("observer","join",invite);
   const sheet = await pageFor("guest",guest,{localOnly:true});

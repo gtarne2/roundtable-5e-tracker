@@ -47,6 +47,7 @@ const deathSaves = (() => {
       else { marks.failures += 1; outcome = result + " · failure"; }
     } else if (result === "success") { marks.successes += 1; outcome = "success"; }
     else { marks.failures += 1; outcome = "failure"; }
+    marks.turn = state.progress.turnSequence || 0;
     const end = settle(marks);
     previewEncounter.log(state, "save", "Death save · " + outcome + end);
     status.textContent = "Death save: " + outcome + end + ".";

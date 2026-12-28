@@ -678,7 +678,7 @@ const playbook = (() => {
     byId("rest-heading").textContent = kind === "long" ? "Long rest" : "Short rest";
     const recovering = pools(state).filter((pool) => resets(pool.recovery, kind) || kind === "long" && pool.recovery === "dawn").map((pool) =>
       pool.dawnDie ? `${pool.name} (1d${pool.dawnDie}${pool.dawnBonus ? " + " + pool.dawnBonus : ""} at dawn)` : pool.rechargeDie ? `${pool.name} (1d${pool.rechargeDie} charges)` : pool.recovery === "one" && kind === "short" ? `${pool.name} (one use)` : pool.name);
-    byId("rest-summary").textContent = (tableRules.is("rests", "rulebook") ? "" : `Takes ${tableRules.rest(kind)[1]} at your table. `) + (recovering.length ? `Restores: ${recovering.join(", ")}.` : "No resources are set to recover on this rest.");
+    byId("rest-summary").textContent = (tableRules.is("rests", "rulebook") ? "" : `Takes ${tableRules.rest(kind)[1]} at your table. `) + (recovering.length ? `Restores: ${recovering.join(", ")}.` : "");
     byId("long-rest-choices").hidden = kind !== "long";
     const hp = encounterTracker.hp(state);
     const healing = byId("rest-form").elements.healing;
@@ -688,6 +688,7 @@ const playbook = (() => {
     byId("rest-hp").textContent = !hp ? "Set HP to track healing."
       : kind === "long" ? (hp.max == null ? "Set maximum HP to heal on a long rest." : `HP ${hp.current} → ${hp.max}`)
         : `Current HP ${hp.current}${hp.max == null ? "" : ` / ${hp.max}`}. Enter the total HP recovered after rolling Hit Dice.`;
+    byId("rest-down").hidden = hp?.current !== 0;
     if (kind === "long" && hp?.temporary > 0) {
       byId("rest-hp").textContent += ` · ${hp.temporary} temporary HP expires.`;
     }
@@ -799,7 +800,7 @@ const playbook = (() => {
       hitReminders.rested(state);
       recharge.push(...characterTrackers.applyRest(state, kind));
       byId("encounter-status").textContent = [kind === "long" ? "Long rest completed." : "Short rest completed.", ...recharge].join(" ");
-      return true;
+      return kind + " rest";
     });
     rest.close();
     // A rest the DM called (R90) is answered once the player has taken it.

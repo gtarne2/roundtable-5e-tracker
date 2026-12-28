@@ -249,7 +249,7 @@ async function run() {
     await action("card").click();
     await page.locator("#combat-scene").waitFor({state:"hidden"});
     assert.equal(await page.locator("#dm-order").inputValue(), "1");
-    assert.equal(await page.locator("iframe").count(), 1);
+    assert.equal(await page.locator("#combat-scene iframe").count(), 1);
     await scene.locator("body[data-paused]").waitFor({state:"attached"});
     const before = writes.length;
     board.rows.push(...Array.from({length:24}, (_, i) => enemy("extra" + i, 20)));
@@ -324,7 +324,7 @@ async function run() {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("roundtable-scene-dm-scene-test")).volume), "54");
     state.ended = true;
     await page.locator("#combat-scene").waitFor({state:"hidden"});
-    assert.equal(await page.locator("iframe").count(),0);
+    assert.equal(await page.locator("#combat-scene iframe").count(),0);
     assert.equal(writes.length, before + 1);
     assert.deepEqual(errors, []);
     console.log("DM scene passed. Live updates, consent, HP, reveal, rejection, next, 28 rows, second renderer and shutdown.");
@@ -1070,7 +1070,7 @@ async function runPlayer() {
       const combatTools = {originOf:()=>null,noteSpellAttack:()=>{},noteHitSpell:()=>{}};
       const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
       const sheetSettings = {get:key=>key==="trackActions"};
-      const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),hiddenEnemies:()=>false,mapLinked:()=>true,logCast:async()=>{},logHp:()=>{}}};
+      const partyInitiative = {reconnecting:()=>false,templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),hiddenEnemies:()=>false,mapLinked:()=>true,logCast:async()=>{},logHp:()=>{}}};
       const fired = [], created = [];
       const playbook = {isPrepared:key=>key!=="Water Walk", followupReason:()=>fired.length?"Used this turn":"",
         followups:()=>[{key:"cannon:8",name:"Eldritch Cannon: Protector",companion:8,variant:"protector",roll:"1d8",detail:"Allies within 10 feet gain temporary hit points."}],

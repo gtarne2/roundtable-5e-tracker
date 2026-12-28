@@ -75,7 +75,7 @@ async function main() {
   await until("the Ogre is hit", async () => (await enemy("Ogre")).hp === 65);
   assert.equal(await dm.locator("dialog[open]").count(), 0);
   assert.equal(await dm.locator("#dm-ticked").isVisible(), false, "the ticks are gone");
-  await dm.locator("#dm-hp-undo").getByText("Undo Damage on 3 creatures", {exact: true}).waitFor();
+  await dm.getByRole("button", {name: "Undo Damage on 3 creatures", exact: true}).waitFor();
   await dm.locator("#dm-hp-undo").click();
   await until("all three are back", async () => (await enemy("Ogre")).hp === 68);
   // A save or a type still gets the window, with the same creatures ticked.

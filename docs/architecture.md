@@ -104,6 +104,16 @@ A sheet's vitals carry `concentration_checks`, how many of its Constitution save
 
 `Offer.could` lists the damage types the credited creature's stat block can deal. It never says which one landed.
 
+### What a hit really took
+
+The DM's computer knows what was sent, only the sheet knows what it cost. After an offer changes HP, the sheet or phone sends `Took {offer_id, amount}` (R256), and `Fight::log_took` corrects that log entry, which the history and recap read. A declined or taken-back hit reports 0. Until the report comes, or from a player without the app, the log keeps the sent amount.
+
+### Leaving for good
+
+`RemoveMember` (R255) works only on an offline member and drops their seat and credential. The helper on that player's computer then gets a new identity when it joins again, because the old one is refused.
+
+A room has one open rest call at most. `close_rests` withdraws the older one when a new call or a fight begins (R257).
+
 ## Practice fight
 
 The practice fight (R156) is a real DM room, so it can't drift from the app it demonstrates. `Launch.mode` is `practice`: the helper binds to loopback, opens a new folder under `Practice` in the app data and clears the older ones, joins four members, adds the enemies through the same edits a dashboard sends and starts. Each hero is a task that talks to `lan::dispatch` like a sheet or phone, and gets a player's projection and authority.
@@ -290,11 +300,15 @@ The speech library is loaded at run time (`libloading`) from files `fetch_parts`
 
 A player's view carries their own noted abilities as `heard`, without hidden targets. `heard.js` matches the name to the sheet (also by half a name, since a sheet that shares only vitals hasn't told the DM its names) and `concentrationControls.castHeard` fills in and submits the normal cast dialog. The sheet's `cast` edit then takes over the DM's entry instead of adding one, and `drop_note` refuses it from there on. Save targets and healing stay blank in that cast, because the DM's dashboard hears those amounts. `space-key.js` runs on both pages: each names one waiting button, and only that one answers Space.
 
-`ends`, `conditions` and `saves` in `table-talk.js` read the other things said in a turn. A condition is answered by its place among the same statements in the turn, not by its target, because "the goblin" means someone else once a goblin drops. Conditions go through the same edits as the DM's own buttons. Saves are read from the words since the previous area was applied, and `setSave` takes each outcome once, so a pick the DM makes afterwards stays.
+`ends`, `conditions` and `saves` in `table-talk.js` read the other things said in a turn. A condition is answered by its place among the same statements in the turn, not by its target, because "the goblin" means someone else once a goblin drops. Conditions go through the same edits as the DM's own buttons. Saves are read from the words since the previous area was applied, and `setSave` leaves a creature alone once the DM has picked its outcome by hand.
 
 `spellings` takes a name out of the taught line by the words around it, and `respell` puts names back into the timed words before anything else reads them, so every reader gains from it. A match must be close, and may be rougher (0.66 against 0.84) only beside words like "hits" or "takes". In six invented names and four computer voices that found 98 of 144 names instead of 54, with 23 false names in 82,000 words of other text. Taught names and missed moments live in the dashboard's local storage. sherpa-onnx before 2.0 can loop forever on some audio with a phrase list; 2.0.4 limits the symbols per frame.
 
 An `AreaTemplate` with `centred` is a cube that sits on its aim (Web), where other cubes start at the caster (Thunderwave). The cast dialog sets it for cubes whose range is a distance.
+
+**Described creatures (R244).** `pointed` in `table-talk.js` puts names where a creature was only described, before `read`, `mends`, `conditions` and `abilities` see the text, so none of them needs to know about descriptions. Several fitting creatures become "Goblin 1 or Goblin 3", which `read` already treats as unclear, and nobody becomes "somebody". The extension reports every linked token's centre and width in grid squares with the bridge's `places` action. The helper announces `places` in its `table` answer, because an older helper refuses the action. Places stay in memory, reach only the DM's combat view, and go when the map link goes quiet. Side by side counts as next to someone; with nobody there, a creature within 15 feet that is clearly the closest does. "Big" compares token or stat block size and maximum HP (half again as much), and asks when the two disagree. Tokens move during a turn, so once a hit is dealt its descriptions keep the creature they meant (`turn.settled`).
+
+**More ways to say a hit (R245).** `apart` turns "X for 8 and Y for 6" into one plain sentence per hit before `read` sees it, so `read` only knows single hits. `asides` takes an opportunity attack out of the turn's text, and the dashboard reads that piece with the two sides swapped. Its answers are kept in `turn.reacted`, apart from the turn's own, because both are matched by their order. A hit that was halved or doubled out loud is dealt without its damage type, so the stat block's resistance isn't applied a second time.
 
 A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.
 
@@ -466,6 +480,8 @@ Standalone previews include the character XML needed for export. Pending edits l
 A Rust character session keeps the Aurora snapshot and its source paths alongside tracker-owned encounter state, layout, and pins. Re-import reads the same save path so a character rename leaves the session attached. The session loads the entire new snapshot before applying it. A failed read or parse leaves the previous snapshot, sources, and tracker state available for retry. Callers can supply an updated list of content files in Aurora load order.
 
 Pins for saved equipment, spells, build elements, and companions follow the exact Aurora content ID in the corresponding list. Pins for linked options follow IDs in the reachable definition catalog. An unresolved ID still qualifies while the refreshed save or catalog references it. Re-import removes pins whose targets disappear and returns them in their previous order. It preserves the order of the remaining pins, tracker-owned pins, and the encounter and layout values.
+
+`progress.importedMax` is the maximum HP the last import had. A new import raises or lowers the sheet's maximum only while the two still agree, so a maximum the player typed stays (R258).
 
 ## Combat sheet
 

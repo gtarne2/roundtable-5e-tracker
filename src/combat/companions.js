@@ -471,6 +471,8 @@ const companionControls = (() => {
     }
     for (const field of numberFields) entry[field] = number(data.get(field));
     if (!validTotal(form.elements.currentHp, entry.currentHp, entry.maxHp)) return;
+    // Only a maximum: it starts at full HP.
+    entry.currentHp ??= entry.maxHp;
     const duration = entry.remaining === null ? parseDuration(entry.duration) : null;
     entry.remaining ??= duration?.amount ?? null;
     entry.timerUnit = duration?.unit || data.get("timerUnit");

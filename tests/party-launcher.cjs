@@ -135,7 +135,7 @@ async function reviewOffers(host, hostPage, guest, guestPage, invite) {
     await form.locator("select[name=recipient]").selectOption(recipient);
     await form.locator("select[name=kind]").selectOption(kind);
     await form.getByLabel("Amount", {exact:true}).fill(String(amount));
-    await form.getByLabel("Source", {exact:true}).fill(source);
+    await form.getByLabel("From", {exact:true}).fill(source);
     await form.getByRole("button", {name:"Send to party member"}).click();
     await waitStatus(page, source, "Pending");
   }
@@ -479,8 +479,8 @@ async function main(){
   assert.equal(await lanPath(parsed,"/end"),404);
   assert.equal((await api(host,"state","https://example.invalid")).status,403);
   assert.equal((await api({url:host.url.replace(/[^/]+$/,"invalid")},"state")).status,403);
-  await assert.rejects(launch("wrong-version","join",encode({...parsed,version:9})),/Incompatible/);
-  await assert.rejects(launch("unreachable","join",encode({...parsed,endpoint:"127.0.0.1:1"})),/unreachable/);
+  await assert.rejects(launch("wrong-version","join",encode({...parsed,version:9})),/different version/);
+  await assert.rejects(launch("unreachable","join",encode({...parsed,endpoint:"127.0.0.1:1"})),/Can.t reach your DM/);
   let guest=await launch("guest","join",invite);
   const guestPage=await pageFor("guest",guest);
   await guestPage.getByText("Lark (you)",{exact:true}).waitFor();
@@ -513,7 +513,7 @@ async function main(){
 
   await hostPage.getByRole("button",{name:"Close invitations"}).click();
   await hostPage.getByRole("button",{name:"Open invitations"}).waitFor();
-  await assert.rejects(launch("late","join",invite),/Invitation closed/);
+  await assert.rejects(launch("late","join",invite),/no longer works/);
   await host.stop();
   await guestPage.getByText(/Reconnecting/).waitFor();
   host=await launch("host","resume");
@@ -533,26 +533,30 @@ async function main(){
   const id=()=>require("node:crypto").randomUUID();
   const hostCommand={version:different.version,room:different.room,command_id:id(),credential:id(),request:{kind:"create",mode:"dm"}};
   assert.equal(await lanPath(different,"/v1/party",hostCommand),422);
-  await assert.rejects(launch("guest","join",encode({...different,room:parsed.room})),/identity changed/i);
-  await assert.rejects(launch("fresh","join",encode({...parsed,endpoint:different.endpoint})),/identity/i);
+  await assert.rejects(launch("guest","join",encode({...different,room:parsed.room})),/no longer works/);
+  await assert.rejects(launch("fresh","join",encode({...parsed,endpoint:different.endpoint})),/no longer works/);
   guestPage.on("dialog",d=>d.accept());await guestPage.getByRole("button",{name:"Leave party"}).click();
-  await guestPage.locator("#party-controls").getByText("Left party",{exact:true}).waitFor();
+  await guestPage.locator("#party-controls").getByText(/^You left the party/).waitFor();
   await hostPage.getByRole("button",{name:"Open invitations"}).click();
   await hostPage.getByRole("button",{name:"Copy invite"}).waitFor();
   const replacement=(await (await api(host,"invite")).json()).invite;
   assert.notEqual(replacement,invite);
-  await assert.rejects(launch("still-closed","join",invite),/Invitation closed/);
+  await assert.rejects(launch("still-closed","join",invite),/no longer works/);
   await guest.stop();
   guest=await launch("guest","join",replacement);
   await open(guestPage,guest);
   await guestPage.getByText("Lark (you)",{exact:true}).waitFor();
   assert.notEqual((await (await api(guest,"state")).json()).self_id,original);
   hostPage.on("dialog",d=>d.accept());await hostPage.getByRole("button",{name:"End room"}).click();
-  await hostPage.getByText("Room closed",{exact:true}).waitFor();
-  await guestPage.getByText("Room closed",{exact:true}).waitFor();
+  await hostPage.getByText("This game has ended.",{exact:true}).waitFor();
+  await guestPage.getByText("This game has ended.",{exact:true}).waitFor();
   console.log("Packaged launcher components, TLS, scoped loopback controls, refresh, separate profiles, invite errors, reconnect, DM lobby, leave and close passed.");
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(async()=>{
+  // Pages keep polling until they close. A stub cut off while it fetches from a stopped helper would
+  // throw outside the test, failing a run that passed or hiding the real error.
+  for (const profile of profiles) for (const routed of [...profile.pages(), profile])
+    await routed.unrouteAll({behavior:"ignoreErrors"}).catch(()=>{});
   for (const p of processes.keys()) p.stdin.end();
   await Promise.all([...processes.values(), ...profiles.map(p=>p.close())]);
   // Only this run's mkdtemp directory. Leave failures for inspection.

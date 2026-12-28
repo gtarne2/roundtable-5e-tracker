@@ -69,6 +69,10 @@ pub enum OfferCommand {
     Accept {
         offer_id: Uuid,
     },
+    Took {
+        offer_id: Uuid,
+        amount: u32,
+    },
     Decline {
         offer_id: Uuid,
     },
@@ -100,6 +104,7 @@ impl OfferCommand {
             }
             Self::Claim { offer_id } => Operation::Claim { offer_id },
             Self::Accept { offer_id } => Operation::Accept { offer_id },
+            Self::Took { offer_id, amount } => Operation::Took { offer_id, amount },
             Self::Decline { offer_id } => Operation::Decline { offer_id },
             Self::Withdraw { offer_id } => Operation::Withdraw { offer_id },
         })

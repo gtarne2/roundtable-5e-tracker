@@ -58,9 +58,12 @@ const characterTrackers = (() => {
   }
   // R234: the house rule that being healed from 0 HP costs a level. Returns what to tell the player.
   function revived(state) {
-    return tableRules.is("revival", "exhaustion") && setExhaustion(state, exhaustion(state) + 1)
-      ? ` Back from 0 HP costs a level of exhaustion: now ${exhaustion(state)}.` : "";
+    if (!tableRules.is("revival", "exhaustion") || !setExhaustion(state, exhaustion(state) + 1)) return "";
+    // The hit that dropped them keeps it, in case the DM takes that hit back.
+    if (state.progress.hit) state.progress.hit.tired = true;
+    return ` Back from 0 HP costs a level of exhaustion: now ${exhaustion(state)}.`;
   }
+  const lessTired = (state) => setExhaustion(state, exhaustion(state) - 1);
   function setSpent(state, die, count) {
     const total = pool.find((entry) => entry.die === die)?.count || 0;
     const next = Math.max(0, Math.min(total, count));
@@ -196,7 +199,7 @@ const characterTrackers = (() => {
       if (exhaustion(state)) restBox.append(make("p", `Exhaustion ${exhaustion(state)} → ${exhaustion(state) - 1}.`));
       return;
     }
-    restBox.append(make("p", "Spend Hit Dice", "tracker-rest-title"));
+    restBox.append(make("p", "Spend Hit Dice" + (con ? ` · ${con > 0 ? "+" : "−"}${Math.abs(con)} Constitution on each` : ""), "tracker-rest-title"));
     const row = make("div", null, "tracker-rest-dice");
     for (const {die} of pool) {
       const label = make("label", "d" + die + " ");
@@ -272,7 +275,7 @@ const characterTrackers = (() => {
     const back = [];
     for (const input of slotInputs()) {
       const count = input.valueAsNumber || 0;
-      if (count && encounterTracker.restoreResource(state, input.dataset.recoverSlot, count)) back.push(`${count} level ${input.dataset.level}`);
+      if (count && encounterTracker.restoreResource(state, input.dataset.recoverSlot, count)) back.push(`${count} level ${input.dataset.level} ${count === 1 ? "slot" : "slots"}`);
     }
     if (!back.length) return [];
     const uses = recoveryPool(state);
@@ -317,5 +320,5 @@ const characterTrackers = (() => {
 
   document.addEventListener("preview-encounter-change", render);
   render();
-  return {revived, inspired, exhaustion, penalties, setInspiration, openRest, applyRest, inspirationName};
+  return {revived, lessTired, inspired, exhaustion, penalties, setInspiration, openRest, applyRest, inspirationName};
 })();

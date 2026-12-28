@@ -300,13 +300,14 @@ impl Room {
                 change.connection = ConnectionChange::Offline(id);
                 self.broadcast(&mut change, Event::RosterChanged);
             }
-            Leave if principal != Principal::LocalHost => {
-                change.deliveries.extend(self.fight.leave(id));
-                self.members.get_mut(&id).unwrap().active = false;
-                self.expire_pending(Some(id), &mut change);
-                self.stale_windows(false, false, Some(id), &mut change)?;
-                change.connection = ConnectionChange::Leave(id);
-                self.broadcast(&mut change, Event::RosterChanged);
+            Leave if principal != Principal::LocalHost => self.depart(id, &mut change)?,
+            RemoveMember { member_id }
+                if principal == Principal::LocalHost
+                    && self.mode == HostMode::Dm
+                    && *member_id != id
+                    && self.members.get(member_id).is_some_and(|m| m.active) =>
+            {
+                self.depart(*member_id, &mut change)?;
             }
             Close if principal == Principal::LocalHost => {
                 change.deliveries.extend(self.fight.close());
@@ -396,7 +397,23 @@ impl Room {
             | Withdraw { offer_id }
             | Accept { offer_id }
             | Decline { offer_id } => {
-                return self.transition(id, *offer_id, op);
+                let change = self.transition(id, *offer_id, op)?;
+                if matches!(op, Decline { .. }) {
+                    self.fight.log_took(id, *offer_id, 0);
+                }
+                return Ok(change);
+            }
+            Took { offer_id, amount } => {
+                let offer = (self.offers.get(offer_id))
+                    .filter(|offer| offer.recipient == id && offer.status == Status::Accepted)
+                    .ok_or(Rejection::Forbidden)?;
+                let (Effect::Damage(sent) | Effect::Healing(sent) | Effect::TemporaryHp(sent)) =
+                    offer.effect
+                else {
+                    return Err(Rejection::InvalidInput);
+                };
+                self.fight
+                    .log_took(id, *offer_id, (*amount).min(sent.get()));
             }
             Expire { offer_id } if principal == Principal::LocalHost => {
                 // A maintenance acknowledgment exposes no status to an unaddressed host.
@@ -559,7 +576,7 @@ impl Room {
                     &players,
                 )?);
                 if matches!(cmd.edit, Edit::Start) {
-                    self.close_rests(id, &mut change);
+                    self.close_rests(id, None, &mut change);
                 }
                 self.stale_windows(
                     matches!(cmd.edit, Edit::End | Edit::New | Edit::Import { .. })
@@ -604,10 +621,22 @@ impl Room {
         Ok(change)
     }
 
-    /// A rest nobody answered is over once a fight starts (R243).
-    fn close_rests(&mut self, dm: Uuid, change: &mut Change) {
+    fn depart(&mut self, id: Uuid, change: &mut Change) -> Result<(), Rejection> {
+        change.deliveries.extend(self.fight.leave(id));
+        self.members.get_mut(&id).unwrap().active = false;
+        self.expire_pending(Some(id), change);
+        self.stale_windows(false, false, Some(id), change)?;
+        change.connection = ConnectionChange::Leave(id);
+        self.broadcast(change, Event::RosterChanged);
+        Ok(())
+    }
+
+    /// A rest nobody answered is over once a fight starts (R243), or for one player once the
+    /// DM calls another.
+    fn close_rests(&mut self, dm: Uuid, player: Option<Uuid>, change: &mut Change) {
         for offer in self.offers.values_mut().filter(|offer| {
             offer.sender == dm
+                && player.is_none_or(|player| offer.recipient == player)
                 && offer.status == Status::Pending
                 && matches!(offer.effect, Effect::Rest(_))
         }) {
@@ -973,6 +1002,9 @@ impl Room {
             could: vec![],
         };
         let mut change = Change::new(Receipt::Offer { offer_id, status });
+        if matches!(effect, Effect::Rest(_)) {
+            self.close_rests(sender, Some(recipient), &mut change);
+        }
         change.addressed(&offer);
         self.offers.insert(offer_id, offer);
         Ok(change)

@@ -396,6 +396,36 @@ module.exports = async function monsterLibrary({launch,pageFor,open,api}) {
   assert.equal((await board()).current,savedBoth.current);
   assert.equal((await board()).round,savedBoth.round);
   assert.deepEqual((await board()).rows.map(r=>r.id),savedBoth.rows.map(r=>r.id));
+
+  // Add works while the packs are still loading, as with a shelf of imported books: the monster on
+  // screen goes in at once, and a custom enemy goes in when its turn comes.
+  let release, held = new Promise(done=>{release=done;});
+  await page.route("**/monsters/get",async route=>{await held; await route.continue();});
+  const enemies = async () => (await board()).rows.filter(row=>row.enemy).length;
+  const foes = await enemies();
+  await button("Monster library").click();
+  await el("#monster-pack:disabled").waitFor();
+  await el("#monster-search").fill("Paper Dart");
+  await el("#monster-add").getByRole("button",{name:"Add to encounter",exact:true}).click();
+  await library.waitFor({state:"hidden",timeout:5000});
+  assert.equal(await enemies(),foes+1);
+  await button("Custom enemy").click();
+  await el("#dm-custom-form [name=name]").fill("Late Arrival");
+  await el("#dm-custom-submit").click();
+  assert.equal(await el("#dm-custom-submit").isDisabled(),true);
+  release();
+  await el("#dm-custom").waitFor({state:"hidden",timeout:5000});
+  assert.deepEqual((await board()).rows.filter(row=>row.name==="Late Arrival").length,1);
+  assert.equal(await enemies(),foes+2);
+  // A file chosen while they load is reviewed afterwards. The picker can be open as a load starts.
+  held = new Promise(done=>{release=done;});
+  await button("Monster library").click();
+  await el("#monster-pack:disabled").waitFor();
+  await stage(newerUpdate);
+  release();
+  await el("#monster-import-preview").waitFor({timeout:5000});
+  await el("#monster-import-preview").getByRole("button",{name:"Cancel",exact:true}).click();
+  await page.unroute("**/monsters/get");
   assert.deepEqual(errors,[]);
   console.log("P07A/P07B passed v1/v2 pack round-trip and atomic validation, template-free and edition-specific roster resume, stable private snapshots, edition filters, Aurora linked XML and manual editing.");
 };

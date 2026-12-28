@@ -308,7 +308,7 @@ const renderDmParty = (() => {
     if (inspector) renderInspector(members.find(member => member.member_id === inspector));
     // R155: players who aren't using the app, in the order or waiting for the next fight.
     const guests = state?.ended ? [] : [...(state?.combat?.rows || []).filter(row => row.guest), ...(state?.combat?.guests || [])];
-    const next = JSON.stringify([state?.ended, Boolean(state), state?.network, ac.checked, members, guests]);
+    const next = JSON.stringify([state?.ended, state?.open, Boolean(state), state?.network, ac.checked, members, guests]);
     if (next === signature) return;
     signature = next;
     // R250: Start session asks nothing about the network, so what matters about it is said here.
@@ -321,7 +321,9 @@ const renderDmParty = (() => {
     rows.hidden = !members.length && !guests.length;
     empty.hidden = !rows.hidden;
     hint.hidden = Boolean(!rows.hidden || !state || state.ended);
-    empty.textContent = !state ? "Waiting for the party helper." : state.ended ? "Room closed." : "Waiting for players to join.";
+    hint.querySelector("[data-open]").hidden = state?.open === false;
+    hint.querySelector("[data-shut]").hidden = state?.open !== false;
+    empty.textContent = !state ? "Waiting for the party helper." : state.ended ? "This game has ended. Open the app to start a new one." : "Waiting for players to join.";
     const rowFor = member => lastState?.combat?.rows?.find(row => row.damage_recipient === member.member_id);
     const showInTurnPanel = member => showRow(rowFor(member));
     function showRow(row) {
@@ -359,7 +361,8 @@ const renderDmParty = (() => {
       }
       return card;
     }
-    rows.replaceChildren(...members.map(member => {
+    // By name, so a card stays put when someone joins or leaves.
+    rows.replaceChildren(...[...members].sort((a, b) => a.name.localeCompare(b.name)).map(member => {
       const card = node("article", null, "dm-member");
       card.dataset.member = member.member_id;
       card.dataset.presence = member.online ? "online" : "offline";
@@ -383,6 +386,19 @@ const renderDmParty = (() => {
       status.append(node("span", null, "dm-dot"), node("span", presence(member)));
       head.append(who, status);
       card.append(head);
+      // Someone who stopped playing, or a second copy of a player, leaves the room for good.
+      if (!member.online && !lastState.ended && !lastState.practice) {
+        const gone = node("button", "Remove", "dm-member-remove");
+        gone.type = "button";
+        gone.title = "Take " + member.name + " out of this game";
+        gone.onclick = async () => {
+          if (!window.confirm("Remove " + member.name + " from this game? They can join again with the invitation.")) return;
+          gone.disabled = true;
+          const answer = await fetch(document.body.dataset.partyUrl + "/remove_member", {method:"POST", cache:"no-store", referrerPolicy:"no-referrer", body:JSON.stringify(member.member_id)}).catch(() => null);
+          if (!answer?.ok) { gone.disabled = false; gone.textContent = "Couldn't remove"; }
+        };
+        status.append(gone);
+      }
       const vitals = member.inspection?.vitals;
       const foot = node("span", null, "dm-member-foot");
       if (vitals) {
@@ -666,9 +682,9 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   }
   document.getElementById("dm-owlbear-new").addEventListener("click", async () => show(await call("owlbear_code")));
   unpair.addEventListener("click", async () => {
-    const link = await call("owlbear_disconnect");
-    // A fresh page lets go of the open map, which would otherwise pair again at once.
+    // A fresh page lets go of the open map first, which would otherwise pair again at once.
     if (known) map.src = "about:blank";
+    const link = await call("owlbear_disconnect");
     opening = "";
     show(link);
   });

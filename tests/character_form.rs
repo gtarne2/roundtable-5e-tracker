@@ -142,6 +142,38 @@ fn a_caster_gets_slots_numbers_and_spell_texts() {
 }
 
 #[test]
+fn a_subclass_brings_its_always_prepared_spells() {
+    let spells = |name: &str, level: u8, typed: Value| -> Vec<String> {
+        character(
+            name,
+            json!({
+                "rules": "2024", "classes": [{"name": "Cleric", "subclass": "Life Domain", "level": level}],
+                "scores": [10, 10, 14, 8, 16, 12], "spells": typed,
+            }),
+        )
+        .spells
+        .iter()
+        .filter_map(|spell| spell.saved_name.clone())
+        .collect()
+    };
+    let five = spells("Dagna", 5, json!([{"name": "bless"}]));
+    for spell in ["Bless", "Cure Wounds", "Aid", "Mass Healing Word"] {
+        assert_eq!(
+            five.iter().filter(|name| *name == spell).count(),
+            1,
+            "{spell} in {five:?}"
+        );
+    }
+    assert!(!spells("Young", 3, json!([])).contains(&"Mass Healing Word".to_owned()));
+}
+
+#[test]
+fn a_character_without_a_class_saves_with_nothing_extra() {
+    let plain = character("Commoner", json!({"scores": [14, 10, 10, 10, 10, 10]}));
+    assert_eq!(plain.profile.stats.saves[0], Some(2));
+}
+
+#[test]
 fn names_are_understood_the_way_players_write_them() {
     let has = |rules: &str, class: &str, subclass: &str, feature: &str| {
         let form = json!({"rules": rules,

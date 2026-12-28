@@ -8,7 +8,7 @@
 
 use super::{Error, Launch, character_form, vault::Vault};
 use aurora_combat_tracker::{
-    import::{EXTENSIONS, made_here},
+    import::{EXTENSIONS, import_file, made_here},
     preview,
 };
 use axum::{
@@ -656,7 +656,7 @@ fn choose_files(directory: &Path) -> Result<Choice, Error> {
     // Only an Aurora save keeps its rules text in other files.
     while is("dnd5e") {
         let more = if sources.is_empty() {
-            ask::buttons(message, &["No content", "Choose folder…"])?
+            ask::buttons(message, &["I have none", "Choose folder…"])?
         } else {
             ask::buttons(
                 &format!("{} content folders chosen.", sources.len()),
@@ -708,7 +708,9 @@ fn choose_plan(save: &Path, saved: bool) -> Result<Option<Plan>, Error> {
 
 fn join_plan(save: &Path) -> Result<Option<Plan>, Error> {
     let stem = save.file_stem().unwrap_or_default().to_string_lossy();
-    let Some(name) = ask::text("Your display name in the party", &stem, "Next")? else {
+    let character = import_file(save, &[]).ok().and_then(|found| found.name);
+    let name = character.as_deref().unwrap_or(&stem);
+    let Some(name) = ask::text("Your name in the party", name, "Next")? else {
         return Ok(None);
     };
     let Some(invite) = ask::text("Paste the invitation from your DM", "", "Join")? else {

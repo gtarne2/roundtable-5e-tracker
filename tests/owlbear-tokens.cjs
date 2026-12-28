@@ -597,6 +597,9 @@ async function main() {
       assert(wolfSpot.spot.art === undefined, "art that is not an https URL is not kept");
       assert(spots.find((s) => s.row === "s1").spot.art.url === art.url, "uploaded art is kept");
       assert((await t.tokenSpots(setup(rows), null)).length === 0, "no scene tag, no spots");
+      // R244: every linked token's centre and width in squares.
+      const wolfPlace = (await t.tokenPlaces(setup(rows))).find((p) => p.row === wolfSpot.row);
+      assert(wolfPlace.x === 3 && wolfPlace.y === 4 && wolfPlace.size >= 1, "places are in grid squares " + JSON.stringify(wolfPlace));
 
       // R164: a fight file from another scene goes by the square on the same map picture.
       const map = (id, x, y, name, extra = {}) => sdk.scene.set(id, { id, type: "IMAGE", layer: "MAP", name, position: { x, y }, scale: { x: 1, y: 1 }, rotation: 0,

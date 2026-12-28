@@ -20,6 +20,15 @@ const buffReminders = (() => {
     const type = found.type(state);
     return {text: "+" + found.die + " " + spell.name.replace("Hunter's Mark", "Mark"), title: spell.name + ": " + found.die + (type ? " " + type : "") + " more on each hit against its target"};
   }
+  /** Rage's extra damage on a weapon row, or null: melee attacks with Strength. */
+  function rageDamage(state, name) {
+    if (!rage(state) || !name || combatTools.reachOf({name}) === "ranged") return null;
+    // Thrown, a weapon gets it only by the 2024 rules.
+    const melee = combatTools.reachOf({name}) === "either" && !modern(state);
+    const level = hitReminders.barbarianLevel();
+    const amount = level >= 16 ? 4 : level >= 9 ? 3 : 2;
+    return {text: "+" + amount + " Rage" + (melee ? " in melee" : ""), title: "Rage: " + amount + " more damage on each hit with a melee attack that uses Strength"};
+  }
   const foes = (state) => state.progress?.partyClock
     ? (partyInitiative.board()?.rows || []).filter((row) => partyInitiative.isEnemy(row) && row.score !== null && !row.lair_turn && !row.guest).map(({key, name, down}) => ({key, name, down}))
     : (state.progress?.actors || []).map((actor) => ({key: "actor:" + actor.id, name: actor.name, down: actor.hp === 0}));
@@ -36,9 +45,13 @@ const buffReminders = (() => {
   // ends with the turn after it began unless it is extended. The sheet only asks a player who
   // marks what they do; for the others it can't know whether they attacked.
   const rage = (state) => effectNamed(state, "Rage");
+  const rages = playerTraits.features.some((entry) => /^rage$/i.test(entry.name));
   function keepRage(state, why) {
     const effect = rage(state);
-    if (effect && (why === "attack" || !modern(state))) effect.kept = true;
+    if (why !== "attack" && modern(state)) return;
+    if (effect) effect.kept = true;
+    // What came before the Rage, since the last turn, counts too.
+    else if (rages) state.progress.rageKept = true;
   }
   function endRage(state) {
     const effect = rage(state);
@@ -47,10 +60,11 @@ const buffReminders = (() => {
     delete state.progress.rageAsk;
   }
   function turnEnds(state) {
-    const effect = rage(state), progress = state.progress, used = progress.economyUsed?.owner || {};
+    const effect = rage(state), progress = state.progress, used = progress.economyUsed?.owner || {}, earlier = progress.rageKept;
+    delete progress.rageKept;
     if (!effect) return;
     const began = effect.entered === (progress.turnSequence || 0) - 1;
-    const kept = effect.kept || modern(state) && (began || used["bonus-action"]);
+    const kept = effect.kept || earlier || modern(state) && (began || used["bonus-action"]);
     delete effect.kept;
     if (!kept && (used.action || used["bonus-action"]) && sheetSettings.get("remindRage")) progress.rageAsk = true;
   }
@@ -171,5 +185,5 @@ const buffReminders = (() => {
   document.addEventListener("sheet-settings-change", render);
   render();
 
-  return {quarry, extraDie, fallen, keepRage, turnEnds, turnStarts, upNext};
+  return {quarry, rageDamage, extraDie, fallen, keepRage, turnEnds, turnStarts, upNext};
 })();

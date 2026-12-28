@@ -52,6 +52,13 @@ async function main() {
       await page.waitForFunction(() => previewEncounter.current().progress.lastAttack);
     };
 
+    // Rage's extra damage shows on melee weapons while it lasts.
+    const raging = () => row("Test Axe").locator(".option-roll-extra", {hasText: "+3 Rage"}).count();
+    await fresh();
+    assert.equal(await raging(), 0);
+    await fresh({effects: [{name: "Rage"}]});
+    assert.equal(await raging(), 1);
+
     const panel = page.locator("#all-options > #buff-reminders");
     const look = () => page.evaluate(() => { const now = previewEncounter.current(); return {hp: encounterTracker.hp(now), focus: now.focus.active?.name || null,
       on: effectControls.entries(now).filter(effect => effectControls.active(effect) && effect.target === "owner").map(effect => effect.name)}; });

@@ -3,7 +3,7 @@
 // it over a BroadcastChannel, because they close often.
 import OBR, { buildEffect } from "./obr-sdk-3.1.0.js";
 import { BridgeClient } from "./bridge-client.js";
-import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, syncTokens, tokenSpots, unlinkToken } from "./tokens.js";
+import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, syncTokens, tokenPlaces, tokenSpots, unlinkToken } from "./tokens.js";
 import { boxTicks, boxedRows } from "./box.js";
 import { autoMatch } from "./players.js";
 import { insideReports, listenForDraws, syncTemplates } from "./template-sync.js";
@@ -17,6 +17,7 @@ import { flashTokens, startHeartbeats } from "./moment-effects.js";
 const RESEND_MS = 10000;
 let lastInside = { key: "", at: 0 };
 let lastSpots = { key: "", at: 0 };
+let lastPlaces = { key: "", at: 0 };
 let insideTimer = null;
 
 const POLL_MS = 2000;
@@ -56,6 +57,7 @@ async function syncMap() {
     if (spotNote.until > Date.now()) state.mapNotes = [...state.mapNotes, spotNote.text];
     await reportInside();
     await reportSpots();
+    await reportPlaces();
     state.mapError = null;
   } catch (error) {
     state.mapError = error.message || String(error);
@@ -86,12 +88,23 @@ async function reportSpots() {
   lastSpots = { key, at: Date.now() };
 }
 
+// R244: where everyone stands, so the DM's dashboard understands "the guy next to Lark".
+async function reportPlaces() {
+  if (!state.table?.places || !client || !client.paired) return;
+  const places = await tokenPlaces(state.table);
+  const key = JSON.stringify(places);
+  if (key === lastPlaces.key && Date.now() - lastPlaces.at < RESEND_MS) return;
+  await client.request("places", { places });
+  lastPlaces = { key, at: Date.now() };
+}
+
 // A template or token moved: update the suggestion once a drag pauses.
 function insideSoon() {
   clearTimeout(insideTimer);
   insideTimer = setTimeout(() => {
     reportInside().catch(() => {});
     reportSpots().catch(() => {});
+    reportPlaces().catch(() => {});
   }, 150);
 }
 

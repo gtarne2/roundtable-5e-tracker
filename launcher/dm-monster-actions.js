@@ -634,6 +634,8 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests, cast
   }
   el("dm-action-cancel").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { if (!dialog.open) draft = null; });
+  // What was refused is being changed, so the refusal goes.
+  form.addEventListener("input", () => { status.textContent = ""; });
   form.onsubmit = async event => {
     event.preventDefault();
     const pending = draft;
@@ -1249,6 +1251,11 @@ function setupMonsterActions(el, change, selectRow, areaDamage, tellGuests, cast
         if (overLimit()) throw Error(overLimit());
         const strikes = entries.map(strike => strike.read());
         const sends = entries.map(strike => strike.damage()).filter(send => send && send.amount !== 0);
+        // One roll for everyone in the area: a target nobody decided for would silently take nothing.
+        if (pooled && sends.length) {
+          const open = strikes.findIndex(strike => strike.target && !["save_failure", "save_success"].includes(strike.outcome));
+          if (open >= 0) throw Error("Choose Failed or Saved for " + (rows.find(target => target.id === strikes[open].target)?.name || "every target") + ".");
+        }
         if (sends.some(send => !Number.isInteger(send.amount) || send.amount < 1)) throw Error("Damage must be a whole number of 1 or more.");
         readAction.followUps = sends.map(send => ({kind:"finalize_damage", action_id:id, strike_id:send.strike, decision:{kind:"final", amount:send.amount}}));
         return {kind:"record", action:{id, rule:power.id, strikes, note:note.value.trim()}};

@@ -86,6 +86,33 @@
     return body;
   }
 
+  // A new maximum in the character file reaches HP that is already being tracked, and the damage
+  // taken stays. The state remembers which maximum it has counted, so Undo can't leave it behind.
+  const fileMax = encounterTracker.hp({})?.max ?? null;
+  previewEncounter.reconcile((state) => {
+    const progress = state.progress;
+    if (fileMax == null || progress?.hp?.max == null) return;
+    const change = fileMax - (progress.importedMax ?? fileMax);
+    progress.importedMax = fileMax;
+    if (!change) return;
+    // In a beast's shape the character's own HP wait elsewhere.
+    const own = beastShape.kept(state), hp = own || progress.hp;
+    const max = Math.max(1, hp.max + change);
+    const next = {max, current: hp.current && Math.min(max, Math.max(1, hp.current + change))};
+    if (own) Object.assign(own, next);
+    else progress.hp = {...hp, ...next};
+  });
+  if (fileMax != null && ![undefined, fileMax].includes(previewEncounter.current().progress?.importedMax)) previewEncounter.transact(() => true, {undo: false});
+  // An Aurora save names its rules without holding them. Say so where the gaps show.
+  const lost = imported.definitions.filter((row) => !row[3]).length;
+  if (lost && lost > imported.definitions.length / 2 && /^(—|Unavailable)?$/.test(imported.stats.get("hp") || "")) {
+    const note = document.createElement("p"), details = document.createElement("button");
+    note.className = "content-missing";
+    note.append("This character's rules are in Aurora's content folder, usually Documents\\5e Character Builder\\custom. Without it, HP, speed and most spells are missing here. Add that folder where you started Roundtable, then open the character again. ");
+    Object.assign(details, {type: "button", className: "quiet-button", textContent: "What's missing", onclick: () => show(imported, null)});
+    note.append(details);
+    document.querySelector(".command-bar").after(note);
+  }
   byId("view-import-report").onclick = () => show(imported, null);
   refresh.onclick = async () => {
     if (!supported) {
@@ -109,6 +136,17 @@
   const edit = byId("edit-character");
   edit.hidden = !supported || !("characterForm" in document.body.dataset);
   let editing = false, checking = false;
+  // The same button beside the name on the Character page, where a player looks for it.
+  if (!edit.hidden) {
+    const here = Object.assign(document.createElement("button"), {type: "button", className: "quiet-button identity-edit", textContent: "Edit character"});
+    here.onclick = async () => {
+      here.disabled = true;
+      await edit.onclick();
+      byId("encounter-status").textContent = status.textContent;
+      here.disabled = false;
+    };
+    document.querySelector(".identity h1").parentElement.append(here);
+  }
   edit.onclick = async () => {
     edit.disabled = true;
     try {

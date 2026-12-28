@@ -5,7 +5,7 @@
 //! the pairing rules. It never binds to a LAN address.
 use aurora_combat_tracker::owlbear::{self, Pairing};
 use aurora_combat_tracker::party::initiative::AreaResult;
-use aurora_combat_tracker::party::{InsideReport, Principal, RoomService, SpotReport};
+use aurora_combat_tracker::party::{InsideReport, Place, Principal, RoomService, SpotReport};
 use axum::{
     Json, Router,
     body::Bytes,
@@ -333,6 +333,8 @@ struct ApiRequest {
     #[serde(default)]
     spots: Vec<SpotReport>,
     #[serde(default)]
+    places: Vec<Place>,
+    #[serde(default)]
     row: Option<Uuid>,
     #[serde(default)]
     amount: u32,
@@ -399,6 +401,8 @@ async fn api(
             view["markers"] = link.markers();
             // R164: an older helper refuses a spot with a map square, so the extension asks first.
             view["map_squares"] = true.into();
+            // R244: an older helper doesn't know the `places` request.
+            view["places"] = true.into();
             view
         }),
         "select" => Ok(link.select(request.row, "map")),
@@ -439,6 +443,12 @@ async fn api(
         "spots" => host
             .service
             .report_spots(Principal::LocalHost, link.room, request.spots)
+            .map(|()| json!({"ok": true}))
+            .map_err(Error::from),
+        // R244: where every token stands, so the dashboard understands "the guy next to Lark".
+        "places" => host
+            .service
+            .report_places(Principal::LocalHost, link.room, request.places)
             .map(|()| json!({"ok": true}))
             .map_err(Error::from),
         _ => return refuse(StatusCode::NOT_FOUND, "Unknown request."),

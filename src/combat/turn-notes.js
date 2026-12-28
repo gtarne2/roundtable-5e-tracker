@@ -20,6 +20,8 @@ const turnNotes = (() => {
   /** What the spells already cast this turn mean for this one: {badge, rule}, or null. */
   function spellLimit(state, timing, level) {
     const done = state.progress?.castTurn;
+    // Between fights there are no turns to limit.
+    if (state.progress?.partyClock && !partyInitiative.board()?.running) return null;
     if (!sheetSettings.get("remindSpells") || done?.turn !== turn(state) || !ownTurn(state)) return null;
     if (state.focus?.rules === "2024") {
       return done.slot && level !== 0 ? {badge: "Slot used", rule: "You can spend only one spell slot on a spell each turn, and you have."} : null;

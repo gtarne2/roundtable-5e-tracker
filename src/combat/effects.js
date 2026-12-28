@@ -619,7 +619,7 @@ const effectControls = (() => {
     }
     const mods = cleanMods(Object.fromEntries(MOD_KEYS.map((key) => [key, Number(data.get("mod-" + key)) || 0])));
     return { name, notes: data.get("notes").trim(), target: data.get("target"), mods,
-      category: data.get("category") === "condition" ? "condition" : "effect",
+      category: data.get("category") === "condition" || buffCondition(name.toLowerCase()) ? "condition" : "effect",
       anchor: ["start", "end"].includes(kind) ? data.get("anchor") : "", kind, remaining,
       ended: false, endedByRest: false, targetRemoved: false, anchorRemoved: false };
   }

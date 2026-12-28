@@ -68,6 +68,7 @@ internal sealed class TrackerLauncher : Form
     private readonly Stopwatch lifecycleTick = Stopwatch.StartNew();
     private readonly Stopwatch hostProbe = new Stopwatch();
     private bool checkingHost;
+    private bool quitting;
     private readonly NotifyIcon tray = new NotifyIcon { Text = "Roundtable: 5e Tracker" };
     private string SettingsPath { get { return Path.Combine(appData, "last-import.txt"); } }
     private string BestiaryPath { get { return Path.Combine(appData, "bestiary-sources.txt"); } }
@@ -172,12 +173,23 @@ internal sealed class TrackerLauncher : Form
                 MessageBox.Show(error.Message, "Could not reopen the DM dashboard", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         });
-        trayMenu.Items.Add("Exit refresh service", null, delegate { Close(); });
+        trayMenu.Items.Add("Quit Roundtable", null, delegate {
+            if (HostingAsDm && MessageBox.Show("This closes your game for the players too. Resume DM room brings it back next time.", "Quit Roundtable?",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            Quit();
+        });
         tray.ContextMenuStrip = trayMenu;
         tray.DoubleClick += delegate { ShowLauncher(); };
         var lifecycle = new System.Windows.Forms.Timer { Interval = 1000 };
         lifecycle.Tick += async delegate { await CheckLifecycle(activate); };
         lifecycle.Start();
+        // Closing the window leaves an open game or sheet running from the tray.
+        FormClosing += delegate(object sender, FormClosingEventArgs args) {
+            if (quitting || args.CloseReason != CloseReason.UserClosing || bridge == null && practiceBridge == null) return;
+            args.Cancel = true;
+            Hide();
+            tray.ShowBalloonTip(5000, "Roundtable is still running", "Your open pages keep working. Right-click here to quit.", ToolTipIcon.Info);
+        };
         FormClosed += delegate {
             lifecycle.Dispose();
             if (bridge != null) bridge.Dispose();
@@ -302,7 +314,7 @@ internal sealed class TrackerLauncher : Form
         {
             if (!practiceBridge.IsIdle) return;
             DisposePractice();
-            if (!Visible && bridge == null) { Close(); return; }
+            if (!Visible && bridge == null) { Quit(); return; }
         }
         if (Visible || bridge == null || !bridge.IsIdle || checkingHost) return;
 
@@ -326,7 +338,18 @@ internal sealed class TrackerLauncher : Form
             finally { checkingHost = false; }
         }
         if (!IsDisposed && !Visible && selection.Enabled && currentBridge == bridge &&
-            currentParty == party && currentBridge.IsIdle && practiceBridge == null) Close();
+            currentParty == party && currentBridge.IsIdle && practiceBridge == null) Quit();
+    }
+
+    private bool HostingAsDm
+    {
+        get { return hostedParty != null || party != null && party.Role == "dm"; }
+    }
+
+    private void Quit()
+    {
+        quitting = true;
+        Close();
     }
 
     private static void OpenBrowser(string path)
@@ -355,8 +378,9 @@ internal sealed class TrackerLauncher : Form
             return false;
         }
         // An Aurora save usually needs its content too, and the sheet would open without it.
+        // Asked once: the next press goes on without.
         if (content.Items.Count > 0 || !characterPath.EndsWith(".dnd5e", StringComparison.OrdinalIgnoreCase)) return true;
-        status.Text = "Using custom Aurora content? Add its folder above, then try again.";
+        status.Text = "Does it use Aurora content files? Add their folder above. If not, press the button again.";
         return false;
     }
 

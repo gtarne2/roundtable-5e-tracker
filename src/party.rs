@@ -72,6 +72,9 @@ pub struct RoomService {
     /// Where each enemy's token stands on the DM's tabletop, by room and row (R109). Like
     /// `inside`, memory only; the dashboard sends them along when it saves a prepared fight.
     spots: BTreeMap<Uuid, BTreeMap<Uuid, initiative::MapSpot>>,
+    /// Where every token stands, in grid squares, by room (R244). Memory only, for the DM's own
+    /// dashboard, which reads "the guy next to Lark" from it.
+    places: BTreeMap<Uuid, Vec<Place>>,
     /// Rooms whose DM shows Bloodied (R135). The dashboard sends the choice again after a
     /// restart, so it stays in memory; until then nobody sees it.
     bloodied: BTreeSet<Uuid>,
@@ -91,6 +94,16 @@ const MAP_QUIET: Duration = Duration::from_secs(15);
 pub struct SpotReport {
     pub row: Uuid,
     pub spot: initiative::MapSpot,
+}
+
+/// Where one creature's token stands: its centre and width, in grid squares.
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Place {
+    pub row: Uuid,
+    pub x: f64,
+    pub y: f64,
+    pub size: f64,
 }
 
 /// Rows a map template covers, from the DM's tabletop extension.
@@ -135,6 +148,7 @@ impl RoomService {
             live: Connections::new(),
             inside: BTreeMap::new(),
             spots: BTreeMap::new(),
+            places: BTreeMap::new(),
             bloodied: BTreeSet::new(),
             mapped: BTreeMap::new(),
             map_rooms: BTreeMap::new(),
@@ -376,6 +390,10 @@ impl RoomService {
                     .is_some_and(|at| at.elapsed() < MAP_QUIET)
                 {
                     combat["map_linked"] = true.into();
+                    // Old places would point at the wrong creature, so they go with the link.
+                    if let Some(places) = self.places.get(&room_id).filter(|_| dm) {
+                        combat["places"] = serde_json::json!(places);
+                    }
                 }
                 // R167: kept when the bridge goes quiet, because the Owlbear room is still there.
                 if let Some(map) = self.map_rooms.get(&room_id) {
@@ -698,6 +716,31 @@ impl RoomService {
             .map(|r| (r.row, r.spot))
             .collect();
         self.spots.insert(room_id, spots);
+        Ok(())
+    }
+
+    /// Replace the DM tabletop's record of where every token stands (R244). DM-only. Creatures
+    /// that are not in the encounter, or numbers that look wrong, are dropped.
+    pub fn report_places(
+        &mut self,
+        principal: Principal,
+        room_id: Uuid,
+        mut places: Vec<Place>,
+    ) -> Result<(), PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        if places.len() > MAX_SPOT_REPORTS {
+            return Err(Rejection::InvalidInput.into());
+        }
+        places.retain(|p| {
+            [p.x, p.y].iter().all(|n| n.is_finite() && n.abs() < 1e6)
+                && (0.1..=100.0).contains(&p.size)
+                && room.fight.has_row(p.row)
+        });
+        self.places.insert(room_id, places);
         Ok(())
     }
 

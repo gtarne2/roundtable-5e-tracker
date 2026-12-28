@@ -409,6 +409,8 @@
     const bonusGroup = byId("bonus-action");
     const stillOpen = folded && shown === "action" && bonusGroup && !actionEconomy.reason(state, "owner", "bonus-action");
     for (const group of groups) {
+      const nothing = group.querySelector("[data-group-empty]");
+      nothing?.classList.toggle("view-hidden", shown === "traits");
       group.classList.toggle("view-hidden", !["all", "traits", group.id].includes(shown) && !(stillOpen && group === bonusGroup));
     }
     let foldedCount = 0;

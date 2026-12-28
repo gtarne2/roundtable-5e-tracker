@@ -121,7 +121,7 @@ function initiativeWriter(request) {
     send.innerHTML = `<label>Party member <select name="recipient" required></select></label>
       <label>Offer <select name="kind"><option value="healing">Healing</option><option value="temporary_hp">Temporary HP</option></select></label>
       <label>Amount <input name="amount" type="number" min="1" max="4294967295" required></label>
-      <label>Source <input name="source" maxlength="120" required></label>
+      <label>From <input name="source" maxlength="120" placeholder="Potion, spell… (optional)"></label>
       <button type="submit">Send to party member</button>`;
     offers.setAttribute("aria-label", "Party offers");
     panel.append(send, offers);
@@ -172,8 +172,8 @@ function initiativeWriter(request) {
     if (busy) return;
     const fields = send.elements;
     const room = view?.room_id;
-    const source = fields.source.value.trim();
-    if (!room || !source) return;
+    const source = fields.source.value.trim() || (fields.kind.value === "healing" ? "Healing" : "Temporary HP");
+    if (!room) return;
     const command = {kind: "send", recipient: fields.recipient.value, source,
       effect: {kind: fields.kind.value, amount: fields.amount.valueAsNumber}};
     const signature = JSON.stringify([room, command]);
@@ -273,6 +273,7 @@ function initiativeWriter(request) {
     if (acknowledge) {
       try { await writeOffer(room, {kind: "accept", offer_id}); }
       catch { throw new Error("Offer saved locally. The receipt will retry when the party is reachable."); }
+      if (HP_KINDS.includes(offer.effect.kind) && choice === "apply") tellTook(offer_id, room);
     }
   }
 
@@ -312,7 +313,20 @@ function initiativeWriter(request) {
     if (!by || !by.hp?.from || JSON.stringify([by.hp.from.current, by.hp.to.current]) === JSON.stringify([hit.before.current, hit.after.current])) return;
     by.hp = {from: {...by.hp.from, ...hit.before}, to: {...by.hp.to, ...hit.after}};
     saveAppliedBy();
+    tellTook(hit.offer);
+    notice("You take " + hit.taken + " of " + hit.raw + " damage · HP " + hit.before.current + " → " + hit.after.current,
+      () => takenBack.includes(hit.offer));
   });
+  // The fight's history and recap count what the offer did here, not what was sent.
+  const told = new Map();
+  function tellTook(offer, room = view?.room_id) {
+    const hp = appliedBy.get(offer)?.hp, sum = side => side.current + (side.temporary || 0);
+    const amount = hp?.from ? Math.abs(sum(hp.from) - sum(hp.to)) : 0;
+    if (!room || told.get(offer) === amount) return;
+    told.set(offer, amount);
+    // Only a number in the history: an older DM's app may not know it.
+    writeOffer(room, {kind: "took", offer_id: offer, amount}).catch(() => {});
+  }
   const TAKEN_BACK = "aurora-party-taken-back";
   let takenBack = [];
   // Another tab of this sheet may have added to it.
@@ -350,6 +364,7 @@ function initiativeWriter(request) {
     const id = offer.offer_id, by = appliedBy.get(id);
     const amount = offer.effect.amount + " " + (offer.effect.kind === "temporary_hp" ? "temporary HP" : offer.effect.kind);
     const before = encounterTracker.hp(previewEncounter.current());
+    let too = "";
     if (previewEncounter.undoEntry()?.id !== by.entry || !await previewEncounter.undo(by.entry)) {
       const saved = await previewEncounter.withWriter(() => {
         readTakenBack();
@@ -358,6 +373,7 @@ function initiativeWriter(request) {
           const hp = hpGivenBack(encounterTracker.hp(draft), by.hp);
           if (!hp) return false;
           (draft.progress ||= previewEncounter.emptyProgress()).hp = hp;
+          too = hitReminders.tookBack(draft, id);
           previewEncounter.log(draft, offer.effect.kind === "damage" ? "healing" : "damage", "The DM took back " + amount);
           return "taking back " + amount;
         });
@@ -367,7 +383,7 @@ function initiativeWriter(request) {
       if (saved !== "durable") throw new Error("Could not take back " + amount + ".");
     }
     const now = encounterTracker.hp(previewEncounter.current());
-    notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : ""));
+    notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : "") + (too ? " · " + too : ""));
   }
   // R189: what a condition from the DM asks of the player.
   const fromDm = buff => buff.escape_dc ? "Escape DC " + buff.escape_dc + ": use your action for an Athletics or Acrobatics check" : "";
@@ -437,22 +453,25 @@ function initiativeWriter(request) {
   }
   // R90: the DM calls a rest. Take it opens this sheet's rest dialog; once the player confirms
   // there, the offer is accepted. No rest declines it.
-  let calledRest = null;
   function restButtons(offer, state, add) {
     const kind = offer.effect.amount === "long" ? "long" : "short";
     add("Take " + kind + " rest", async () => {
-      calledRest = {offer, room: state.room_id};
       document.querySelector('#rest-picker [data-rest="' + kind + '"]').click();
     }, true);
     // R243: one No, whether they have rested already or don't want to. The DM's line moves on.
     add("No rest", () => decide(state.room_id, offer, offer.status === "pending" ? "decline" : "handled"));
   }
-  document.addEventListener("sheet-rest-taken", event => {
-    const called = calledRest;
-    calledRest = null;
-    if (!called || called.offer.effect.amount !== event.detail.kind) return;
+  document.addEventListener("sheet-rest-taken", async event => {
+    // Something else may be on its way, such as time the DM let pass. A rest isn't dropped for it.
+    while (busy) await new Promise(resolve => setTimeout(resolve, 50));
+    // The rest the DM waits for counts however the player got to it, and a call made since
+    // replaces the one they pressed.
+    const waiting = (view?.offers || []).find(offer => offer.effect.kind === "rest" && offer.recipient === view.self_id
+      && offer.effect.amount === event.detail.kind && ["pending", "claimed"].includes(offer.status));
+    const called = waiting && !view.ended ? {offer: waiting, room: view.room_id} : null;
+    if (!called) return;
     perform(() => decide(called.room, called.offer, "handled").then(() => {
-        notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.");
+        notice((event.detail.kind === "long" ? "Long" : "Short") + " rest taken. The DM can see you're done.", () => partyInitiative.board()?.running);
       }));
   });
   function renderRail(state, addressed, members) {
@@ -558,6 +577,18 @@ function initiativeWriter(request) {
   }
   document.addEventListener("preview-encounter-change", () => { if (view) renderRail(view, view.offers || [], view.members || []); });
 
+  // The DM's list is about this fight: what was settled before it stays out.
+  function pastDamage(state, open) {
+    if (!state.combat) return [];
+    const {id, ended = false} = state.combat;
+    let kept = null;
+    try { kept = JSON.parse(localStorage.getItem("aurora-dm-past-damage") || "null"); } catch {}
+    if (kept?.id === id && kept.ended === ended) return kept.offers;
+    const fresh = kept?.room === state.room_id && (kept.id !== id || kept.ended && !ended);
+    const offers = fresh ? (state.offers || []).filter(offer => offer.effect.kind === "damage" && !open(offer)).map(offer => offer.offer_id) : kept?.id === id ? kept.offers : [];
+    try { localStorage.setItem("aurora-dm-past-damage", JSON.stringify({room: state.room_id, id, ended, offers})); } catch {}
+    return offers;
+  }
   function renderOffers(state) {
     const members = state.members || [];
     const recipients = members.filter(member => member.member_id !== state.self_id && member.member_id !== state.dm_id);
@@ -571,10 +602,11 @@ function initiativeWriter(request) {
         new Option(partyActions.memberLabel(member) + (member.online ? "" : " · Offline"), member.member_id)));
       if (recipients.some(member => member.member_id === previous)) field.value = previous;
     }
-    const addressed = (state.offers || []).filter(offer => offer.effect.kind === "damage"
+    const open = offer => ["pending", "claimed"].includes(offer.status) || offer.reversal_requested;
+    const past = hasSheet ? [] : pastDamage(state, offer => ["pending", "claimed"].includes(offer.status));
+    const addressed = (state.offers || []).filter(offer => offer.effect.kind === "damage" && !past.includes(offer.offer_id)
       || hasSheet && ["healing", "temporary_hp", "grant", "buff", "rest", "inspiration", "time"].includes(offer.effect.kind));
     if (!hasSheet) offers.parentElement.hidden = !addressed.length;
-    const open = offer => ["pending", "claimed"].includes(offer.status) || offer.reversal_requested;
     const earlier = addressed.filter(offer => !open(offer)).reverse();
     // The DM's pop-out scrolls, so it lists every offer (playtest 5).
     const listed = [...addressed.filter(open), ...(showEarlier || !hasSheet ? earlier : earlier.slice(0, 3))];
@@ -698,12 +730,14 @@ function initiativeWriter(request) {
         const damage = automatic.effect.kind === "damage";
         if (damage) {
           // The sheet asks for the concentration save itself.
-          outcome = outcome.replace(/ · Concentration save DC \d+/, "");
+          outcome = outcome.replace(/ · Concentration save DC \d+/, "")
+            // The line has room for three lines; Take all, under it, says why it is less.
+            .replace(/^(you take \d+) \([^·]*\)/, "$1");
         }
         decide(state.room_id, automatic, "apply")
           .then(() => {
             // Damage that has been taken back is no longer news.
-            notice((damage ? "" : "Applied automatically · ") + text + (outcome ? " · " + outcome : ""),
+            notice(text + (outcome ? " · " + outcome : ""),
               damage ? () => takenBack.includes(automatic.offer_id) : null);
           })
           .catch(error => { if (!lostTouch(error)) autoFailed.add(automatic.offer_id); feedback.textContent = error.message; })
@@ -780,6 +814,11 @@ function initiativeWriter(request) {
           await navigator.clipboard.writeText(result.invite);
           feedback.textContent = "Invitation copied.";
           if (!hasSheet) setTimeout(() => { if (feedback.textContent === "Invitation copied.") feedback.textContent = ""; }, 4000);
+        } else if (action === "rotate") {
+          const {invite} = await request("invite");
+          await navigator.clipboard.writeText(invite);
+          feedback.textContent = "New invitation copied. The old one no longer works.";
+          setTimeout(() => { if (/^New invitation/.test(feedback.textContent)) feedback.textContent = ""; }, 8000);
         } else feedback.textContent = "";
         await refresh();
       } catch (error) { feedback.textContent = error.message; }
@@ -820,7 +859,9 @@ function initiativeWriter(request) {
         document.dispatchEvent(new CustomEvent("dm-room", {detail: state}));
       }
       if (hasSheet) partyActions.setRoom(state);
-      status.textContent = state.state + (state.role === "dm" ? " as DM" : "")
+      status.textContent = (state.state === "Membership unavailable" ? "You're no longer in this game. To come back, use Join a party with the invitation from your DM."
+        : state.state === "Left party" ? "You left the party. To come back, use Join a party with the invitation from your DM."
+        : state.state === "Room closed" ? "This game has ended." + (hasSheet ? "" : " Open the app to start a new one.") : state.state) + (state.role === "dm" && !state.ended ? " as DM" : "")
         + (/^Reconnecting.*Host unreachable/.test(state.state) ? ". If the DM is hosting again and this stays, ask them for a new invitation." : "");
       roster.replaceChildren(...(state.members || []).map(member => {
         const item = document.createElement("li");
@@ -849,7 +890,7 @@ function initiativeWriter(request) {
       last = key; actions.replaceChildren();
       // Nobody can join a practice fight (R156), so it has no invitation or room controls.
       if (state.ended || state.practice) return;
-      if (state.role === "guest") button("Leave party","leave","Leave this party?");
+      if (state.role === "guest") button("Leave party","leave","Leave this party? To come back you need the DM's invitation again.");
       else if (state.role === "host" || state.role === "dm") {
         if (state.open) button("Copy invite","invite");
         // The DM's header keeps one row (playtest 6): the rarer room controls fold into a Room menu.
@@ -879,7 +920,7 @@ function initiativeWriter(request) {
           tv.onclick = () => window.openSmartTv(request);
           menu.append(tv);
         }
-        button("End room","end","End membership for everyone in this room?",menu);
+        button("End room","end","End this game for good? Everyone leaves, and a new game needs a new invitation. To stop for tonight, just close this page: Resume DM room brings it all back.",menu);
         menu.lastElementChild.classList.add("dm-danger-quiet");
       }
     } catch {
@@ -891,7 +932,7 @@ function initiativeWriter(request) {
       else renderDmParty(null);
       if (hasSheet) partyActions.setRoom(null);
       renderOffers({ended: true});
-      status.textContent = "Party helper disconnected. Resume from the launcher.";
+      status.textContent = hasSheet ? "Not connected any more. Use Rejoin last party where you started Roundtable." : "Not connected any more. Use Resume DM room where you started Roundtable.";
       connection("offline");
       roster.replaceChildren(); actions.replaceChildren(); last = "";
     }
@@ -973,7 +1014,11 @@ function fightRecap(log, round = 1) {
         } else if (!entry.by) unattributed += entry.amount;
       } else {
         person(entry.to).taken += entry.amount;
-        if (entry.by?.enemy) enemies.set(entry.by.name, (enemies.get(entry.by.name) || 0) + entry.amount);
+        if (entry.by?.enemy) {
+          // By creature: several can share "A hidden creature".
+          const foe = enemies.get(entry.by.id) || [entry.by.name, 0];
+          enemies.set(entry.by.id, [entry.by.name, foe[1] + entry.amount]);
+        }
         else if (!entry.by) otherToParty += entry.amount;
       }
     } else if (entry.kind === "heal" && entry.temp) {
@@ -1020,7 +1065,7 @@ function fightRecap(log, round = 1) {
   if (enemies.size) lines.push("Enemy damage to the party: " + [...enemies].sort((a, b) => b[1] - a[1]).map(([name, n]) => name + " " + n).join(" · "));
   if (otherToParty) lines.push("Other damage to the party: " + otherToParty);
   if (lairs.length) lines.push("Lair actions: " + count(lairs));
-  return {rounds, defeated, others, people, enemyDamage, enemies: [...enemies].sort((a, b) => b[1] - a[1]), lines, text: lines.join("\n")};
+  return {rounds, defeated, others, people, enemyDamage, enemies: [...enemies.values()].sort((a, b) => b[1] - a[1]), lines, text: lines.join("\n")};
 }
 
 // End-of-fight pop-up (R101): the recap as award tiles and a party table with the top value in
@@ -1106,7 +1151,7 @@ const recapPopup = (() => {
     const hit = leaders(people, who => who.best?.amount || 0);
     if (hit) {
       const best = hit.who[0].best;
-      add("Biggest hit", hit, hit.who.length === 1 ? (best.what ? best.what + " on " : "on ") + best.to : "");
+      add("Biggest hit", hit, hit.who.length === 1 ? (best.what && !/^(area )?damage$/i.test(best.what) ? best.what + " on " : "on ") + best.to.replace(/^A (?=hidden )/, "a ") : "");
     }
     add("Most finishing blows", leaders(people, who => who.downs.length));
     add("Took the most damage", leaders(people, who => who.taken), "", "hurt");
