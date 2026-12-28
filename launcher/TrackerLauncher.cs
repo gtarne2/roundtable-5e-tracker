@@ -87,6 +87,12 @@ internal sealed class TrackerLauncher : Form
             catch (AbandonedMutexException) { ownsInstance = true; }
             if (!ownsInstance)
             {
+                var other = OtherCopy();
+                if (other != null)
+                    MessageBox.Show("Another copy of Roundtable is still open, so this one can't start. It runs from:\n\n" +
+                        other + "\n\nTo use this copy, close that one first. If its icon is by the clock, right-click it and choose Quit Roundtable. Then open this one again. " +
+                        "Your room comes back with Start session.",
+                        "Roundtable: 5e Tracker", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 activate.Set();
                 return;
             }
@@ -99,6 +105,29 @@ internal sealed class TrackerLauncher : Form
             }
             finally { instance.ReleaseMutex(); }
         }
+    }
+
+    // The folder of a running copy that isn't this one, such as last week's download. Opening a new
+    // version beside it would otherwise quietly bring the old one forward.
+    private static string OtherCopy()
+    {
+        using (var self = Process.GetCurrentProcess())
+        {
+            var path = Application.ExecutablePath;
+            foreach (var process in Process.GetProcessesByName(self.ProcessName))
+                using (process)
+                {
+                    if (process.Id == self.Id || process.SessionId != self.SessionId) continue;
+                    try
+                    {
+                        var running = process.MainModule.FileName;
+                        if (!string.Equals(running, path, StringComparison.OrdinalIgnoreCase)) return Path.GetDirectoryName(running);
+                    }
+                    catch (System.ComponentModel.Win32Exception) { }
+                    catch (InvalidOperationException) { }
+                }
+        }
+        return null;
     }
 
     private TrackerLauncher(EventWaitHandle activate)
