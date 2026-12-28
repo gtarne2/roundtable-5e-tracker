@@ -65,7 +65,7 @@ const tableTalk = (() => {
   const near = (a, b) => a === b || (b.length > 3 && a[0] === b[0] && distance(a, b) <= (b.length > 7 ? 2 : 1));
 
   // How a name sounds, so "Brengar" and "Bringer" find Brynngar and "Carax" finds Kharax.
-  const sound = w => w.replace(/'/g, '').replace(/ph/g, 'f').replace(/([kgct])h/g, '$1').replace(/ck|c|q/g, 'k').replace(/x/g, 'ks')
+  const sound = w => w.replace(/'/g, '').replace(/ph/g, 'f').replace(/([kgct])h/g, '$1').replace(/c(?=[eiy])/g, 's').replace(/ck|c|q/g, 'k').replace(/x/g, 'ks')
     .replace(/[aeiouy]+/g, 'a').replace(/(.)\1+/g, '$1');
   // Only the consonants, so "cobble" finds Kobold and "Hopkoplin" finds Hobgoblin.
   const bones = w => sound(w).replace(/a/g, '');
@@ -112,7 +112,7 @@ const tableTalk = (() => {
           if (after === 'too' || (after === 'to' && i + n + 1 === ws.length)) after = 2;
           // "Goblin 2, 18" can come out as "goblin 218".
           if (typeof after === 'number' && after > 9 && number !== null && !numbers.has(after) && numbers.has(+String(after)[0])) after = +String(after)[0];
-          s = Math.max(s, number === null ? 4 : after === number ? 5 : typeof after === 'number' && enemies.some(e => e.name.endsWith(' ' + after)) ? 0 : 2);
+          s = Math.max(s, number === null ? typeof after === 'number' && numbers.has(after) ? 4 : 5 : after === number ? 5 : typeof after === 'number' && enemies.some(e => e.name.endsWith(' ' + after)) ? 0 : 2);
         }
         if (typeof ws[i] === 'string' && parts.length > 1 && parts.some(p => p.length > 3 && near(ws[i], p))) s = Math.max(s, 1);
       }
@@ -162,10 +162,15 @@ const tableTalk = (() => {
       if (found.length === 1 && last && state === 'done' && !question && (correcting || REPAIR.test(ws[0])) && blow < 0 && ws.every(w => typeof w === 'number' || FILLER.has(w) || REPAIR.test(w) || /^(on|to|the|against)$/.test(w) || named.some(n => near(w, n) || alike(w, n))) && !/\bdamage\b/.test(line)) {
         last.targets = target = found; correcting = false; return;
       }
-      if (found.length && (strong || !firm || takes || instead)) {
+      // "I attack the goblin. The one in front of me." is one of the goblins.
+      const narrows = found.length === 1 && target.length > 1 && !target.all && target.includes(found[0]) && !question;
+      if (found.length && (strong || !firm || takes || instead || narrows)) {
         target = found; firm = strong;
         if ((strong || takes) && found.length === 1 && !/\bboth\b/.test(line)) area = false;
       }
+
+      // A new target that nobody could make out isn't the last one.
+      if (strong && !found.length && ws.includes('somebody')) { target = []; firm = false; }
 
       // Harm to a player, healing, and talk about other times are not hits on an enemy.
       const other = (enemyTurn ? /\b(we|i|i'm|i'll) (take|took|taking|only take)\b/ : /\b(you|he|she|they|we|i|i'm) (take|takes|took|taking)\b|\b(to|on) (you|me)\b/).test(line) || /\bheal\w*|\bback\b.*\bhp\b|hit points?|\bhp\b|\b(would|would've|could|last time|if)\b|\b(feet|foot|dc|ac|left|armou?r class)\b/.test(line)
@@ -583,6 +588,144 @@ const tableTalk = (() => {
     });
     return out;
   }
+  // ---- Creatures that are described, not named ----
+  const HEADS = 'bad guy|big bad|guy|one|dude|man|fella|fellow|creature|enemy|target|monster|thing|person|boy|ally|friend';
+  const BIG = 'biggest|bigger|big|largest|larger|large|huge|giant|massive', TOUGH = 'strongest|stronger|strong|toughest|tougher|tough|beefiest|beefy|scariest|scary|main';
+  const SMALL = 'smallest|smaller|small|littlest|little|tiniest|tiny|weakest|weaker|weak', HURT = 'hurt|wounded|injured|bloodied|bloody|damaged|dying';
+  const ME = /^(me|myself|you|yourself)\b/i, THEM = /^(him|her|it|them|himself|herself|itself)\b/i;
+  // Squares between two tokens: 0 is side by side. A tiny creature still has a square.
+  const gap = (a, b) => Math.max(Math.abs(a.place.x - b.place.x), Math.abs(a.place.y - b.place.y)) - (Math.max(1, a.place.size) + Math.max(1, b.place.size)) / 2;
+  const lowest = (list, value, within) => { const least = Math.min(...list.map(value)); return list.filter(one => value(one) - least < within); };
+  function beside(anchor, list, nearest) {
+    const placed = anchor?.place ? list.filter(one => one.place) : [];
+    if (!placed.length) return [];
+    const touching = placed.filter(one => gap(anchor, one) < 0.5);
+    if (touching.length && !nearest) return touching;
+    // Nobody is right beside: only someone who is clearly the closest, within 15 feet, is meant.
+    const close = lowest(placed, one => gap(anchor, one), nearest ? 0.5 : 1);
+    return nearest || close.length === 1 && gap(anchor, close[0]) < 3.5 ? close : [];
+  }
+  const SIZES = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
+  const bulk = one => Math.max(...(String(one.size || '').toLowerCase().match(/[a-z]+/g) || []).map(size => SIZES.indexOf(size)), one.place?.size > 1.5 ? Math.round(one.place.size) + 1 : -1);
+  // The one that stands out: `more` says how clearly one beats another.
+  const standout = (list, more) => list.filter(one => list.every(other => other === one || more(one, other)));
+  function mighty(list, adjective) {
+    const small = new RegExp('^(' + SMALL + ')$').test(adjective), turn = more => small ? (a, b) => more(b, a) : more;
+    const size = standout(list, turn((a, b) => bulk(b) >= 0 && bulk(a) > bulk(b)));
+    const power = standout(list, turn((a, b) => a.max && b.max ? a.max >= b.max * 1.5 && !(a.challenge < b.challenge) : a.challenge > b.challenge * 1.5));
+    // "Big" is what the table sees, "tough" is the stat block. When they point at two creatures, both are asked about.
+    const looks = new RegExp('^(' + BIG + '|small\\w*|little|littlest|tin\\w+)$').test(adjective);
+    const best = looks ? [...new Set([...size, ...power])] : power.length ? power : size;
+    if (best.length || list.some(one => bulk(one) < 0)) return best;
+    // Three goblins and two ogres: "the little guy" is one of the goblins.
+    return lowest(list, small ? bulk : one => -bulk(one), 1);
+  }
+  // Puts names where a creature was only described: "the guy in front of me", "the target next to
+  // Selene", "the big guy", "the hurt one", "the one I just hit". foes and friends: who can be meant,
+  // as [{ name, place: { x, y, size } in squares, size, challenge, hp, max }]. actor is one of the
+  // friends. struck: who the actor hit last. hitBy(name): who hit them last. settled: descriptions
+  // already answered, by key. Gives { text, found: [{ key, said, names }] }: one name, a few with "or"
+  // between them, or "somebody" when nobody fits, which the DM is asked about.
+  function pointed(text, { foes = [], friends = [], actor = '', enemyTurn = false, struck = '', hitBy = () => '', settled = new Map() } = {}) {
+    const everyone = [...friends, ...foes], self = friends.find(one => one.name === actor), found = [], seen = new Map();
+    const kinds = [...new Set(everyone.flatMap(one => { const plain = one.name.toLowerCase().replace(/\s+\d+$/, ''); return [plain, ...plain.split(/[^a-z']+/).filter(word => word.length > 3)]; }))]
+      .sort((a, b) => b.length - a.length).map(word => word.replace(/[^a-z' ]/g, '.'));
+    const head = '(' + [HEADS, ...kinds].join('|') + ')', adjectives = '((?:(?:really|very|' + [BIG, TOUGH, SMALL, HURT].join('|') + ')\\s+)*)';
+    const link = "(?:(?:that's|that is|who's|who is|that|which is|is|right|just|directly|standing|sitting|over|up|all)\\s+)*";
+    const anchor = "([a-z'’]+(?:\\s+[a-z0-9'’]+){0,3})";
+    const near = '(in front of|next (?:to|two|too|2)|besides?|adjacent to|behind|by|near|close to|closest to|nearest to|nearest|on top of|on|attacking|fighting)';
+    const the = '\\b(?:the|that|this)\\s+';
+    // Whoever `words` starts with, and how much of it that took.
+    const whose = said => {
+      if (ME.test(said)) return { one: self, length: said.match(ME)[0].length };
+      if (THEM.test(said)) return enemyTurn ? { one: self, length: said.match(THEM)[0].length } : null;
+      const parts = said.split(/(\s+)/), skip = /^(the|our)$/i.test(parts[0]) ? 2 : 0;
+      let best = null;
+      for (let n = skip + 1; n <= parts.length; n += 2) {
+        const who = mentioned(words(parts.slice(skip, n).join('')).map(word => typeof word === 'string' ? word.replace(/'s$/, '') : word), everyone);
+        if (who.length === 1 && (!best || who[0] !== best.one)) best = { one: who[0], length: parts.slice(0, n).join('').length };
+        // "Goblin 2" takes its number along.
+        else if (best && who.length === 1 && /^\d+$/.test(parts[n - 1])) best.length = parts.slice(0, n).join('').length;
+      }
+      return best;
+    };
+    const scope = (before, kind) => {
+      const line = before.split(/[.?!;]/).at(-1);
+      let list = MENDS.test(line.toLowerCase()) || /\b(give|gives|bless)\b/i.test(line) ? friends.filter(one => one !== self) : foes;
+      if (kind && !new RegExp('^(' + HEADS + ')$', 'i').test(kind)) return list.filter(one => one.name.toLowerCase().includes(kind.toLowerCase()));
+      // "I attack the goblin. The one in front of me."
+      const last = before.match(/([^.?!;]*)[.?!;,]\s*$/)?.[1], group = last ? mentioned(words(last), list) : [];
+      return group.length > 1 ? list.filter(one => group.includes(one)) : list;
+    };
+    const describe = (list, said) => {
+      for (const word of (said || '').toLowerCase().match(/[a-z]+/g) || []) {
+        if (list.length < 2 || /^(really|very)$/.test(word)) continue;
+        if (new RegExp('^(' + HURT + ')$').test(word)) {
+          const half = list.filter(one => one.max && one.hp <= one.max / 2);
+          list = half.length ? half : list.filter(one => one.max && one.hp < one.max);
+        } else list = mighty(list, word);
+      }
+      return list;
+    };
+    // `pick` gives who a match means, or null to leave the words alone.
+    const swap = (pattern, pick) => {
+      text = text.replace(new RegExp(pattern, 'gi'), (...match) => {
+        const whole = match[0], at = match.findIndex((part, i) => i && typeof part === 'number'), before = match[at + 1].slice(0, match[at]);
+        const got = pick(match, before, match[at + 1].slice(match[at] + whole.length));
+        if (!got) return whole;
+        const said = whole.slice(0, got.length ?? whole.length), id = said.toLowerCase(), nth = (seen.get(id) || 0) + 1, key = id + '/' + nth;
+        seen.set(id, nth);
+        const names = settled.get(key) || (got.of.length === 1 ? got.of : got.list.length < got.of.length ? got.list : []).map(one => one.name);
+        found.push({ key, said, names });
+        return (names.join(' or ') || (got.kind ? 'the ' + got.kind : 'somebody')) + whole.slice(said.length);
+      });
+    };
+    const generic = kind => new RegExp('^(' + HEADS + ')$', 'i').test(kind || 'one') ? '' : kind;
+    // "The guy in front of me, Goblin 2": the name says it better.
+    const named = (after, list) => { const next = after.match(/^\s*,\s*([^.,?!;]*)/)?.[1]; return next && next.split(/\s+/).length < 4 && mentioned(words(next), list).length === 1; };
+
+    swap('(?:' + the + adjectives + head + '\\s+' + link + '|\\b(?:whoever|whatever)(?:\\s+is|[\'’]s)?\\s+' + link + ')' + near + '\\s+' + anchor, ([whole, adjective, kind, how, tail], before, after) => {
+      const who = whose(tail);
+      if (!who) return null;
+      const length = whole.length - tail.length + who.length, of = scope(before, kind).filter(one => one !== who.one);
+      if (named(whole.slice(length) + after, of)) return { list: [], of: [], length };
+      return { list: describe(beside(who.one, of, /^(closest|nearest)/i.test(how)), adjective), of, length, kind: generic(kind) };
+    });
+    swap(the + '(closest|nearest|furthest|farthest)(?:\\s+' + head + ')?(?:\\s+(?:to|from)\\s+' + anchor + ')?(?=\\W|$)', ([whole, how, kind, tail], before) => {
+      const who = tail ? whose(tail) : { one: self, length: 0 };
+      if (!who) return null;
+      const of = scope(before, kind).filter(one => one !== who.one), placed = who.one?.place ? of.filter(one => one.place) : [];
+      return { list: /^[cn]/i.test(how) ? beside(who.one, of, true) : placed.length ? lowest(placed, one => -gap(who.one, one), 0.5) : [], of, length: whole.length - (tail?.length || 0) + who.length, kind: generic(kind) };
+    });
+    swap(the + head + "\\s+(?:(?:that's|that is|who's|who is|over|way)\\s+)*(closest|nearest|furthest away|farthest away|furthest|farthest|in the back)(?=\\W|$)", ([, kind, how], before) => {
+      const of = scope(before, kind).filter(one => one !== self), placed = self?.place ? of.filter(one => one.place) : [];
+      return { list: /^[cn]/i.test(how) ? beside(self, of, true) : placed.length ? lowest(placed, one => -gap(self, one), 0.5) : [], of, kind: generic(kind) };
+    });
+    swap(the + head + "\\s+(?:(?:that|who)\\s+)?(?:just\\s+|already\\s+)?(?:hit|attacked|shot|stabbed|bit|hurt|got)\\s+" + anchor, ([whole, kind, tail], before) => {
+      const who = whose(tail);
+      if (!who) return null;
+      const of = scope(before, kind), name = hitBy(who.one?.name);
+      return { list: of.filter(one => one.name === name), of, length: whole.length - tail.length + who.length, kind: generic(kind) };
+    });
+    const again = (kind, before) => { const of = scope(before, kind); return { list: of.filter(one => one.name === struck), of, kind: generic(kind) }; };
+    swap(the + 'same\\s+' + head + '(?=\\W|$)', ([, kind], before) => again(kind, before));
+    swap(the + head + '\\s+(?:that\\s+)?(?:i|you)\\s+(?:just\\s+|already\\s+)?(?:hit|attacked|shot|stabbed|hurt|got)(?:\\s+(?:before|earlier|already|last (?:time|turn|round)))?(?=\\W|$)', ([, kind], before) => again(kind, before));
+    swap('\\b(?:him|her|it)(?=\\s+again\\b)', (match, before) => struck && !mentioned(words(before), foes).length ? again('', before) : null);
+    swap(the + 'other\\s+' + head + '(?=\\W|$)', ([, kind], before) => {
+      const of = scope(before, kind), said = mentioned(words(before), foes), last = said.length === 1 ? said[0].name : struck;
+      return last && of.some(one => one.name === last) ? { list: of.filter(one => one.name !== last), of, kind: generic(kind) } : null;
+    });
+    swap(the + head + "\\s+(?:that's|that is|who's|who is)\\s+(?:already\\s+|almost\\s+|nearly\\s+|pretty\\s+|really\\s+)*(" + HURT + '|dead)(?=\\W|$)', ([, kind], before) => {
+      const of = scope(before, kind); return { list: describe(of, 'hurt'), of, kind: generic(kind) };
+    });
+    swap(the + '(?:(?:really|very)\\s+)?((?:(?:' + [BIG, TOUGH, SMALL, HURT].join('|') + ')\\s+)+)' + head + '(?=\\W|$)', ([, adjective, kind], before, after) => {
+      const of = scope(before, kind);
+      return named(after, of) ? null : { list: describe(of, adjective), of, kind: generic(kind) };
+    });
+    swap(the + '(?:big bad|boss|leader|chief)(?=\\W|$)', (match, before) => { const of = scope(before, ''); return { list: describe(of, 'tough'), of }; });
+    return { text, found };
+  }
+
   // ---- Names said the way this group says them ----
   const plain = text => String(text).toLowerCase().replace(/[’]/g, "'").replace(/'s\b/g, '').replace(/[^a-z]/g, '');
   // Words the game needs, which no name may take over.
@@ -625,6 +768,6 @@ const tableTalk = (() => {
     }
     return out;
   }
-  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves, spellings, respell };
+  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves, spellings, respell, pointed };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;

@@ -154,8 +154,17 @@ async function main() {
     if (body.role === "dm" && lark) {
       (body.combat.templates ||= []).push({id: "aura", spell: "Protector aura", shape: "emanation", size: 10, member_id: lark.member_id, inside: [row("Lark").id, row("Rowan").id]});
     }
+    // R244: on the map the Ogre stands beside Lark and the goblins are far off.
+    if (body.role === "dm" && body.combat) body.combat.places = body.combat.rows.map((one, i) => ({row: one.id, ...(one.name === "Lark" ? {x: 5.5, y: 5.5, size: 1} : one.name === "Ogre" ? {x: 7, y: 6, size: 2} : {x: 30.5 + i, y: 20.5, size: 1})}));
     return route.fulfill({response, json: body});
   });
+  // A creature that is only described: the card shows who is meant, and from which words.
+  say("I swing at the guy right in front of me. 16? Hits. 4 damage.");
+  await card("4 to Ogre?").getByText("“the guy right in front of me” · Lark's turn").waitFor();
+  await shot("4-described");
+  await delay(300);
+  await press("4 to Ogre?", "No");
+  await until("the described hit is dismissed", async () => !await card("4 to Ogre?").count());
   const [sheet] = await Promise.all([context.waitForEvent("page"), dm.locator("#dm-practice-sheet").click()]);
   sheet.on("pageerror", error => errors.push("sheet: " + error.message));
   await sheet.waitForURL(/practice-sheet\.html$/);

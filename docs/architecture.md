@@ -278,6 +278,8 @@ A player's view carries their own noted abilities as `heard`, without hidden tar
 
 An `AreaTemplate` with `centred` is a cube that sits on its aim (Web), where other cubes start at the caster (Thunderwave). The cast dialog sets it for cubes whose range is a distance.
 
+**Described creatures (R244).** `pointed` in `table-talk.js` puts names where a creature was only described, before `read`, `mends`, `conditions` and `abilities` see the text, so none of them needs to know about descriptions. Several fitting creatures become "Goblin 1 or Goblin 3", which `read` already treats as unclear, and nobody becomes "somebody". The extension reports every linked token's centre and width in grid squares with the bridge's `places` action. The helper announces `places` in its `table` answer, because an older helper refuses the action. Places stay in memory, reach only the DM's combat view, and go when the map link goes quiet. Side by side counts as next to someone; with nobody there, a creature within 15 feet that is clearly the closest does. "Big" compares token or stat block size and maximum HP (half again as much), and asks when the two disagree. Tokens move during a turn, so once a hit is dealt its descriptions keep the creature they meant (`turn.settled`).
+
 A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.
 
 ### Players without the app

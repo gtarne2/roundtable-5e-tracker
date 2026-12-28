@@ -223,6 +223,55 @@ for (const [text, want] of [
   ['I will. Run and hit him for 8.', 'I will. Run and hit him for 8.'],
 ]) assert.strictEqual(respelled(text), want, text);
 
+// R244: creatures that are described instead of named. Selene stands east of Eggwig, each with a
+// goblin beside them; the ogre is 4 squares from the third goblin.
+{
+  const at = (x, y, size = 1) => ({ x: x + size / 2, y: y + size / 2, size });
+  const goblin = (n, x, hp = 7) => ({ name: 'Goblin ' + n, size: 'Small', challenge: 0.25, hp, max: 7, place: at(x, 5) });
+  const ogre = { name: 'Ogre', size: 'Large', challenge: 2, hp: 59, max: 59, place: at(15, 9, 2) };
+  const scene = {
+    foes: [goblin(1, 6), goblin(2, 11, 3), goblin(3, 20), ogre], actor: 'Eggwig', struck: 'Goblin 3',
+    friends: [{ name: 'Eggwig', hp: 20, max: 20, place: at(5, 5) }, { name: 'Selene', hp: 5, max: 20, place: at(10, 5) }, { name: 'Kharax', hp: 20, max: 20, place: at(4, 5) }],
+    hitBy: name => name === 'Selene' ? 'Goblin 2' : 'Goblin 1',
+  };
+  const hit = (text, context = {}) => {
+    const all = { ...scene, ...context }, { text: named } = talk.pointed(text, all);
+    return talk.read(named + ' Does a 17 hit? Hits. 8 damage.', all.foes, all.friends.map(f => f.name), { settled: true, actor: all.actor, enemyTurn: all.enemyTurn }).map(h => h.targets.map(t => t.name).join(' / ') || '?').join(', ');
+  };
+  for (const [text, want, context] of [
+    ["I'm attacking the guy right in front of me.", 'Goblin 1'],
+    ["Okay, I'm going to attack the target next to Celine.", 'Goblin 2'],
+    ["Okay, I'm going to hit the big guy.", 'Ogre'],
+    ["I'm gonna shoot the guy standing next two Selene with my bow.", 'Goblin 2'],
+    ['I attack whoever is next to Selene.', 'Goblin 2'],
+    ["I attack the goblin that's fighting Selene.", 'Goblin 2'],
+    ['I attack the goblin. The one in front of me.', 'Goblin 1'],
+    ['I attack the closest enemy.', 'Goblin 1'],
+    ['I shoot the one furthest away.', 'Goblin 3'],
+    ['I shoot the little guy.', 'Goblin 1 / Goblin 2 / Goblin 3'],
+    ['I attack the hurt one.', 'Goblin 2'],
+    ['I attack the same guy as before.', 'Goblin 3'],
+    ['I attack him again.', 'Goblin 3'],
+    ['I shoot the one that hit Selene.', 'Goblin 2'],
+    // A name said as well wins, and "by the door" is not a creature.
+    ['I shoot the guy in front of me, Goblin 2.', 'Goblin 2'],
+    ['I attack the guy by the door.', '?'],
+    // More than one fits: only those are asked about.
+    ['I attack the guy in front of me.', 'Goblin 1 / Goblin 2', { foes: [goblin(1, 6), { ...goblin(2, 11), place: at(4, 4) }, goblin(3, 20), ogre] }],
+    // Nobody fits, or no map: never the creature that was only named to point.
+    ['I attack the guy next to Selene.', '?', { foes: scene.foes.map(({ place, ...foe }) => foe) }],
+    ['I attack the guy in front of me.', '?', { foes: [goblin(1, 14), goblin(3, 20)] }],
+    ['The big guy again.', 'Ogre', { foes: scene.foes.map(({ place, ...foe }) => foe) }],
+    ['I attack the big guy.', '?', { foes: [goblin(1, 6), goblin(2, 11)] }],
+    // Only one enemy is left.
+    ['I attack the guy in front of me.', 'Ogre', { foes: [ogre] }],
+    ['The ogre swings at the guy next to him.', 'Selene', { foes: scene.friends, friends: [{ ...ogre, place: at(11, 5, 2) }], actor: 'Ogre', enemyTurn: true, struck: '' }],
+  ]) assert.strictEqual(hit(text, context), want, text);
+  // Healing means an ally, and an answer already given stays when the tokens move.
+  assert.strictEqual(talk.pointed('I heal the guy next to me for 8.', scene).text, 'I heal Kharax for 8.');
+  assert.strictEqual(talk.pointed('I attack the guy in front of me.', { ...scene, settled: new Map([['the guy in front of me/1', ['Goblin 3']]]) }).text, 'I attack Goblin 3.');
+}
+
 // A long turn is read again several times a second, so a repeat must cost next to nothing.
 const turn = 'Okay, I swing at the bugbear. Does a 17 hit? It hits. 8 slashing damage. Then I cast healing word on Kharax for 7. Did anyone want more chips? '.repeat(8);
 const many = Array.from({ length: 500 }, (_, i) => `Spell of Number ${i}`), reread = () => talk.abilities(turn, { own: sheets.Eggwig, rules: many, creatures: rows([...foes, ...party]), actor: 'Eggwig' });
