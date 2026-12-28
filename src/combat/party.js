@@ -461,7 +461,9 @@ function initiativeWriter(request) {
     // R243: one No, whether they have rested already or don't want to. The DM's line moves on.
     add("No rest", () => decide(state.room_id, offer, offer.status === "pending" ? "decline" : "handled"));
   }
-  document.addEventListener("sheet-rest-taken", event => {
+  document.addEventListener("sheet-rest-taken", async event => {
+    // Something else may be on its way, such as time the DM let pass. A rest isn't dropped for it.
+    while (busy) await new Promise(resolve => setTimeout(resolve, 50));
     // The rest the DM waits for counts however the player got to it, and a call made since
     // replaces the one they pressed.
     const waiting = (view?.offers || []).find(offer => offer.effect.kind === "rest" && offer.recipient === view.self_id

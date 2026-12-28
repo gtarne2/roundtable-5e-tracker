@@ -249,7 +249,7 @@ async function run() {
     await action("card").click();
     await page.locator("#combat-scene").waitFor({state:"hidden"});
     assert.equal(await page.locator("#dm-order").inputValue(), "1");
-    assert.equal(await page.locator("iframe").count(), 1);
+    assert.equal(await page.locator("#combat-scene iframe").count(), 1);
     await scene.locator("body[data-paused]").waitFor({state:"attached"});
     const before = writes.length;
     board.rows.push(...Array.from({length:24}, (_, i) => enemy("extra" + i, 20)));
@@ -324,7 +324,7 @@ async function run() {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("roundtable-scene-dm-scene-test")).volume), "54");
     state.ended = true;
     await page.locator("#combat-scene").waitFor({state:"hidden"});
-    assert.equal(await page.locator("iframe").count(),0);
+    assert.equal(await page.locator("#combat-scene iframe").count(),0);
     assert.equal(writes.length, before + 1);
     assert.deepEqual(errors, []);
     console.log("DM scene passed. Live updates, consent, HP, reveal, rejection, next, 28 rows, second renderer and shutdown.");

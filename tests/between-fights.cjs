@@ -131,7 +131,7 @@ async function main() {
   await rest("long");
   await dialog.getByRole("button", {name: "Complete rest"}).click();
   await said.getByText(/Long rest: .*Lark.* done\.$/).waitFor();
-  assert.equal(await sheet.getByText("The DM calls a long rest").count(), 0);
+  await until("the call left the sheet", async () => await sheet.getByText("The DM calls a long rest").count() === 0);
   await shot(dm, "5-rests");
   assert.deepEqual(errors, []);
 }

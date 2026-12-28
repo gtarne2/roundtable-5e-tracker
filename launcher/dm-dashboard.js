@@ -661,9 +661,9 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   }
   document.getElementById("dm-owlbear-new").addEventListener("click", async () => show(await call("owlbear_code")));
   unpair.addEventListener("click", async () => {
-    const link = await call("owlbear_disconnect");
-    // A fresh page lets go of the open map, which would otherwise pair again at once.
+    // A fresh page lets go of the open map first, which would otherwise pair again at once.
     if (known) map.src = "about:blank";
+    const link = await call("owlbear_disconnect");
     opening = "";
     show(link);
   });
