@@ -29,7 +29,10 @@ const actionEconomy = (() => {
   function reason(state, actor, kind, force = false) {
     if (!Object.hasOwn(names, kind) || !force && (state.progress?.active === false || !tracking(state, actor)) || override(state, actor, kind)) return "";
     const current = state.progress?.current || encounterTracker.turns(state)[0]?.key;
-    if (kind !== "reaction" && turnKey(state, actor) !== current) return actor === "owner" ? "Not your turn." : "Not its turn.";
+    // Without the DM's computer the sheet can't know whose turn it is, so it leaves that to the table.
+    if (kind !== "reaction" && actor === "owner" && state.progress?.partyClock && encounterTracker.hp(state)?.current === 0) return "You're at 0 HP.";
+    const lost = state.progress?.partyClock && partyInitiative.reconnecting();
+    if (kind !== "reaction" && !lost && turnKey(state, actor) !== current) return actor === "owner" ? "Not your turn." : "Not its turn.";
     return state.progress?.economyUsed?.[actor]?.[kind] ? `${names[kind]} already used.` : "";
   }
 

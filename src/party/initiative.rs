@@ -2318,6 +2318,9 @@ impl Fight {
                 }
                 view
             }).collect(), dm, false)});
+        if self.ended {
+            view["ended"] = json!(true);
+        }
         if let Some(due) = &self.rolling {
             // Players hear only about their own rows, so a hidden enemy stays hidden.
             view["rolling"] = json!(
@@ -3729,6 +3732,24 @@ impl Fight {
                 what,
             },
         );
+    }
+
+    /// What an offer really did to a player's HP, once their sheet has counted resistance and
+    /// the HP they had. Until then the log holds what was sent.
+    pub(super) fn log_took(&mut self, member: Uuid, offer: Uuid, took: u32) {
+        let sent = |change: &&HpChange| change.sent.iter().any(|sent| sent.offer == offer);
+        let change = (self.hp_changes.iter().find(sent)).map_or(offer, |change| change.id);
+        for entry in &mut self.log {
+            if let LogEvent::Damage { to, amount, .. } | LogEvent::Heal { to, amount, .. } =
+                &mut entry.event
+                && entry.change == Some(change)
+                && to.member == Some(member)
+                && *amount != took
+            {
+                *amount = took;
+                self.revision += 1;
+            }
+        }
     }
 
     /// Healing or temporary HP one player sends another (R94, R101).

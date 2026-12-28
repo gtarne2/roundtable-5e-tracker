@@ -253,7 +253,7 @@ async function main() {
   await until("the others get it", async () => await temp("Brannoc") === 8);
   assert.equal(await temp("Lark"), 0);
   assert.ok((await log("heal")).some(entry => entry.temp && entry.amount === 8));
-  await dm.locator("#dm-hp-undo").getByText(/temporary HP on/).waitFor();
+  await dm.getByRole("button", {name: /temporary HP on/}).waitFor();
   // Conditions go on an enemy's card and a player's sheet, and come off again.
   const row = async name => (await state()).combat.rows.find(row => row.name === name);
   const answer = async (text, shotName) => { await card(text).locator("[data-space]").waitFor(); if (shotName) await shot(shotName); await delay(600); await dm.keyboard.press(" "); await card(text).waitFor({state: "detached"}); };

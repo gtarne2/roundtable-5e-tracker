@@ -126,10 +126,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
         )
         .unwrap();
         if group.options.is_empty() {
-            html.push_str("<p class=\"empty\">No options in this group.</p>");
-        }
-        if group.action == ActionGroup::Other {
-            html.push_str("<p class=\"empty\">Options with another casting time or no identified activation.</p>");
+            html.push_str("<p class=\"empty\" data-group-empty>Nothing here.</p>");
         }
         for option in &group.options {
             start_card(&mut html, Some("option-row"), option.pin_key.as_deref());
@@ -373,6 +370,28 @@ fn render_import_report(html: &mut String, sheet: &CombatSheet) {
         escape(html, value.as_deref().unwrap_or("Unavailable"));
         html.push_str("</span>");
     }
+    // A change to any of these counts as a change to the character.
+    let rolls = &sheet.profile.rolls;
+    for (key, value) in SKILLS
+        .into_iter()
+        .zip(rolls.skills)
+        .map(|((name, _), roll)| (name, roll.total()))
+        .chain([("Initiative", rolls.initiative.total())])
+    {
+        if let Some(value) = value {
+            write!(html, "<span data-import-stat=\"{key}\">{value:+}</span>").unwrap();
+        }
+    }
+    for (key, value) in stats.modifiers.iter().enumerate() {
+        if let Some(value) = value {
+            write!(
+                html,
+                "<span data-import-stat=\"{} modifier\">{value:+}</span>",
+                SAVE_KEYS[key]
+            )
+            .unwrap();
+        }
+    }
     html.push_str("</div>");
     html.push_str("<script type=\"application/json\" id=\"import-definitions\">[");
     for (index, definition) in sheet.definitions.iter().enumerate() {
@@ -402,7 +421,7 @@ fn render_currency(html: &mut String, currency: Option<&AuroraCurrency>) {
     for ((tag, label), balance) in DENOMINATIONS.into_iter().zip(currency.balances) {
         write!(
             html,
-            "<label>{label}<input id=\"{tag}-amount\" type=\"number\" min=\"0\" max=\"{}\" step=\"1\" inputmode=\"numeric\" required",
+            "<label>{label}<input id=\"{tag}-amount\" type=\"text\" data-max=\"{}\" inputmode=\"numeric\" autocomplete=\"off\" title=\"Type the new amount, or +20 or -5\"",
             AuroraCurrency::MAX
         )
         .unwrap();
@@ -415,10 +434,12 @@ fn render_currency(html: &mut String, currency: Option<&AuroraCurrency>) {
     }
     // Only an Aurora save can be written back out.
     if currency.filename.is_empty() {
-        html.push_str("</div></fieldset></form>");
+        html.push_str(
+            "</div><p id=\"currency-save-status\" role=\"status\"></p></fieldset></form>",
+        );
         return;
     }
-    html.push_str("</div><div class=\"currency-save\"><button type=\"submit\">Export Aurora copy</button><p id=\"currency-save-status\" role=\"status\"></p></div></fieldset></form>");
+    html.push_str("</div><div class=\"currency-save\"><button type=\"button\" id=\"export-currency\">Export Aurora copy</button></div><p id=\"currency-save-status\" role=\"status\"></p></fieldset></form>");
     html.push_str("<script type=\"application/json\" id=\"aurora-currency-file\">[");
     json_string(html, &currency.filename);
     html.push_str(",[");

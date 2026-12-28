@@ -98,6 +98,16 @@ A sheet's vitals carry `concentration_checks`, how many of its Constitution save
 
 `Offer.could` lists the damage types the credited creature's stat block can deal. It never says which one landed.
 
+### What a hit really took
+
+The DM's computer knows what was sent, only the sheet knows what it cost. After an offer changes HP, the sheet or phone sends `Took {offer_id, amount}` (R256), and `Fight::log_took` corrects that log entry, which the history and recap read. A declined or taken-back hit reports 0. Until the report comes, or from a player without the app, the log keeps the sent amount.
+
+### Leaving for good
+
+`RemoveMember` (R255) works only on an offline member and drops their seat and credential. The helper on that player's computer then gets a new identity when it joins again, because the old one is refused.
+
+A room has one open rest call at most. `close_rests` withdraws the older one when a new call or a fight begins (R257).
+
 ## Practice fight
 
 The practice fight (R156) is a real DM room, so it can't drift from the app it demonstrates. `Launch.mode` is `practice`: the helper binds to loopback, opens a new folder under `Practice` in the app data and clears the older ones, joins four members, adds the enemies through the same edits a dashboard sends and starts. Each hero is a task that talks to `lan::dispatch` like a sheet or phone, and gets a player's projection and authority.
@@ -456,6 +466,8 @@ Standalone previews include the character XML needed for export. Pending edits l
 A Rust character session keeps the Aurora snapshot and its source paths alongside tracker-owned encounter state, layout, and pins. Re-import reads the same save path so a character rename leaves the session attached. The session loads the entire new snapshot before applying it. A failed read or parse leaves the previous snapshot, sources, and tracker state available for retry. Callers can supply an updated list of content files in Aurora load order.
 
 Pins for saved equipment, spells, build elements, and companions follow the exact Aurora content ID in the corresponding list. Pins for linked options follow IDs in the reachable definition catalog. An unresolved ID still qualifies while the refreshed save or catalog references it. Re-import removes pins whose targets disappear and returns them in their previous order. It preserves the order of the remaining pins, tracker-owned pins, and the encounter and layout values.
+
+`progress.importedMax` is the maximum HP the last import had. A new import raises or lowers the sheet's maximum only while the two still agree, so a maximum the player typed stays (R258).
 
 ## Combat sheet
 

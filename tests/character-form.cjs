@@ -162,7 +162,11 @@ function start(job) {
         await page.getByRole("button", {name: "Edit character"}).click();
         const other = await context.newPage();
         await other.goto(await opened);
-        await other.getByLabel("Max Hit Points").fill("44");
+        // HP already spent stays spent, a pasted "now/max" counts as the max, and a new skill counts.
+        await page.evaluate(() => encounterTracker.update(progress => { const hp = encounterTracker.hp({progress}); progress.hp = {...hp, current: hp.current - 7}; return "7 damage"; }));
+        assert.equal(await page.evaluate(() => encounterTracker.hp(previewEncounter.current()).current), 31);
+        await other.getByRole("button", {name: /^Arcana/}).click();
+        await other.getByLabel("Max Hit Points").fill("38/44");
         await other.getByLabel("Weapon").nth(1).fill("Quarterstaff");
         await other.keyboard.press("Enter");
         await other.getByRole("button", {name: "Save changes"}).click();
@@ -170,6 +174,7 @@ function start(job) {
         await other.close();
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         await page.locator(".option-title", {hasText: "Quarterstaff"}).first().waitFor({state: "attached"});
+        await page.waitForFunction(() => { const hp = encounterTracker.hp(previewEncounter.current()); return hp.max === 44 && hp.current === 37; });
         await shot("6-sheet-after-edit");
       } finally { service.kill(); }
     }

@@ -102,8 +102,10 @@ enum Step {
         bytes: u64,
     },
     Unpacking,
+    /// `bytes` is what is still to download, or 0 when it is listening that failed.
     Failed {
         error: String,
+        bytes: u64,
     },
     /// Fetched, and not running.
     Off,
@@ -457,6 +459,7 @@ impl Voice {
                 Ok(()) => Step::Off,
                 Err(error) => Step::Failed {
                     error: error.to_string(),
+                    bytes: missing(&voice.directory),
                 },
             };
             voice.lock().step = step;
@@ -582,6 +585,7 @@ impl Voice {
                     run,
                     Step::Failed {
                         error: error.to_string(),
+                        bytes: 0,
                     },
                 );
             }

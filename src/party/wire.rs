@@ -54,6 +54,10 @@ pub enum Operation {
     Disconnect,
     Resume,
     Leave,
+    /// The DM takes a player out of the room, such as a second copy of someone.
+    RemoveMember {
+        member_id: Uuid,
+    },
     Close,
     Send {
         action_id: Uuid,
@@ -66,6 +70,11 @@ pub enum Operation {
     },
     Accept {
         offer_id: Uuid,
+    },
+    /// What accepted damage or healing really did to the player's HP, for the fight's history.
+    Took {
+        offer_id: Uuid,
+        amount: u32,
     },
     Decline {
         offer_id: Uuid,

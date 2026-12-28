@@ -427,7 +427,8 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     if (field) field.oninput = () => { form[id] = field.value; changed(); };
   }
   for (const id of ["armorClass", "maxHp", "speed", "initiative", "spellDc", "spellAttack"]) {
-    byId(id).oninput = (event) => { form[id] = whole(event.target.value); changed(); };
+    // "38/44" is how a paper sheet has it: 44 is the maximum.
+    byId(id).oninput = (event) => { form[id] = whole(id === "maxHp" ? event.target.value.split("/").at(-1) : event.target.value); changed(); };
   }
   const pickRace = (name) => { form.race = name; changed(); };
   combo(byId("race"), (query) => search(plainNames(names().ancestries), query), {pick: pickRace});
@@ -451,7 +452,13 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
       const field = (label, input) => make("label", {}, make("span", {textContent: label}), input);
       const row = make("div", {className: "row class-row"}, make("div", {}, field("Class", name)), make("div", {}, field("Subclass", subclass)), field("Level", level),
         index ? remove("this class", () => { form.classes.splice(index, 1); classes(); changed(); }) : "");
-      combo(name, (query) => search(names().classes, query), {pick: (value) => { entry.name = value; changed(); }});
+      combo(name, (query) => search(names().classes, query), {pick: (value) => {
+        // A subclass of the old class doesn't come along to another one.
+        const known = (name) => names().classes.find((one) => key(one.name) === key(name));
+        const old = known(entry.name), now = known(value);
+        if (old && now && old !== now && plainNames(old.subclasses || []).some((option) => key(option.name ?? option) === key(entry.subclass))) entry.subclass = subclass.value = "";
+        entry.name = value; changed();
+      }});
       combo(subclass, (query) => search(plainNames(names().classes.find((known) => key(known.name) === key(entry.name))?.subclasses || []), query),
         {pick: (value) => { entry.subclass = value; changed(); }});
       level.oninput = () => { entry.level = Math.max(0, whole(level.value) || 0); changed(); };
@@ -481,6 +488,13 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     byId("scores").insertBefore(top, byId("scores").querySelector(".save"));
     byId("scores").append(save);
     score.oninput = () => { form.scores[index] = whole(score.value); changed(); };
+    // A modifier typed where the score goes becomes the score that gives it.
+    score.onchange = () => {
+      if (!/^\s*[+−-]/.test(score.value) || form.scores[index] == null) return;
+      form.scores[index] = 10 + 2 * form.scores[index];
+      score.value = form.scores[index];
+      changed();
+    };
     trained.onchange = () => { form.saves[index].trained = trained.checked; changed(); };
     total.oninput = () => { form.saves[index].total = whole(total.value); changed(); };
     return {score, modifier, trained, total};
@@ -598,7 +612,7 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
       // Divine Smite is a spell in 2024 and a class feature in 2014.
       if (!known && numbers?.features.some((given) => key(given) === key(name))) { twice = name; continue; }
       if (form.spells.some((spell) => key(spell.name) === key(name))) continue;
-      form.spells.push(known ? {name: known[0], level: null, time: ""} : {name, level: 1, time: "Action"});
+      form.spells.push(known ? {name: known[0], level: null, time: ""} : {name, level: null, time: "Action"});
     }
     spells();
     changed();
@@ -610,11 +624,12 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
       ?? data.names[form.rules === "2014" ? 2024 : 2014].spells.find(([name]) => key(name) === key(spell.name))?.[1];
     const groups = new Map();
     for (const spell of form.spells) {
-      const known = level(spell), at = known ?? spell.level ?? 1;
+      const known = level(spell), at = known ?? spell.level ?? "?";
       const chip = make("span", {className: "chip"}, spell.name);
       if (known == null) {
-        const pick = choice(`Level of ${spell.name}`, Array.from({length: 10}, (_, index) => [String(index), levelName(index)]), String(at),
+        const pick = choice(`Level of ${spell.name}`, [...at === "?" ? [["?", "Level?"]] : [], ...Array.from({length: 10}, (_, index) => [String(index), levelName(index)])], String(at),
           (value) => { spell.level = Number(value); spells(); changed(); });
+        if (at === "?") pick.dataset.unset = spell.name;
         chip.title = "Not in the free rules, so its text stays in your book.";
         const guess = near(spell.name, names().spells.map(([name]) => name));
         if (guess) chip.append(make("span", {className: "hint", style: "margin: 0 0 0 9px"}, make("button", {type: "button", textContent: guess + "?", title: "Did you mean " + guess + "?", onclick: () => {
@@ -629,8 +644,8 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
       if (!groups.has(at)) groups.set(at, []);
       groups.get(at).push(chip);
     }
-    byId("spells").replaceChildren(...[...groups].sort((a, b) => a[0] - b[0]).flatMap(([at, chips]) =>
-      [make("dt", {textContent: at ? levelName(at) : "Cantrips"}), make("dd", {}, ...chips)]));
+    byId("spells").replaceChildren(...[...groups].sort((a, b) => (a[0] === "?" ? -1 : a[0]) - (b[0] === "?" ? -1 : b[0])).flatMap(([at, chips]) =>
+      [make("dt", {textContent: at === "?" ? "Which level?" : at ? levelName(at) : "Cantrips"}), make("dd", {}, ...chips)]));
   }
   const slotBoxes = Array.from({length: 9}, (_, index) => {
     const box = make("input", {inputMode: "numeric", autocomplete: "off", placeholder: "0"});
@@ -750,11 +765,19 @@ footer > div { max-width: 1120px; margin: auto; padding: 12px 28px; display: fle
     byId("own-slots").hidden = Boolean(all.length);
     const given = [...numbers.features, ...numbers.traits];
     checks();
-    byId("given").textContent = given.length ? "Added for you from the free rules: " + given.join(", ") + "." : "";
+    byId("given").textContent = (given.length ? "Added for you from the free rules: " + given.join(", ") + "." : "")
+      + (numbers.always.length ? " Always prepared: " + numbers.always.join(", ") + "." : "");
   }
 
   // ---- Saving
   async function save(then) {
+    const unset = document.querySelector("[data-unset]");
+    if (unset) {
+      status(`Pick the level of ${unset.dataset.unset}. It isn't in the free rules.`, true);
+      unset.setAttribute("aria-invalid", "true");
+      unset.focus();
+      return;
+    }
     byId("save").disabled = byId("join").disabled = true;
     try {
       const answer = await send("save", {form, then});

@@ -12,26 +12,42 @@ function setupReferencePages(rows) {
     const aurora = byId("aurora-currency-file");
     const [filename, template] = aurora ? JSON.parse(aurora.textContent) : [];
     const fields = [...currencyForm.querySelectorAll("input")];
-    const imported = fields.map((field) => field.valueAsNumber);
+    const amount = (field) => /^\d+$/.test(field.value) ? Number(field.value) : NaN;
+    const imported = fields.map(amount);
     const status = byId("currency-save-status");
     const edits = {...sessionView.get("currencyEdits")};
     fields.forEach((field, index) => {
       if (Object.hasOwn(edits, field.id) && edits[field.id] === String(imported[index])) delete edits[field.id];
       if (Object.hasOwn(edits, field.id)) field.value = edits[field.id];
     });
-    currencyForm.addEventListener("input", (event) => {
+    // Coins found or spent: "+20", "-5" or "15+20" does the sum. Anything else puts back what was there.
+    const last = new Map(fields.map((field) => [field, field.value]));
+    currencyForm.addEventListener("change", (event) => {
       if (status) status.textContent = "";
       const field = event.target;
       if (!fields.includes(field)) return;
+      const typed = field.value.replace(/[\s,]/g, "").replace(/[−–]/g, "-"), before = Number(last.get(field)) || 0;
+      const terms = /^[+-]?\d+([+-]\d+)*$/.test(typed) ? typed.match(/[+-]?\d+/g).map(Number) : null;
+      const total = terms && terms.reduce((sum, term) => sum + term, /^[+-]/.test(typed) ? before : 0);
+      if (status && total == null && field.value !== last.get(field)) status.textContent = "Type a number, or +20 or -5.";
+      else if (status && total < 0) status.textContent = "That's more than you have.";
+      field.value = total == null || total < 0 || total > Number(field.dataset.max) ? last.get(field) : String(total);
+      last.set(field, field.value);
+      keep(field);
+    });
+    // A plain number counts as it is typed, so closing the page straight away doesn't lose it.
+    currencyForm.addEventListener("input", (event) => {
+      if (fields.includes(event.target) && /^\d+$/.test(event.target.value) && Number(event.target.value) <= Number(event.target.dataset.max)) keep(event.target);
+    });
+    function keep(field) {
       if (field.value === String(imported[fields.indexOf(field)])) delete edits[field.id];
       else edits[field.id] = field.value;
       sessionView.set("currencyEdits", {...edits});
       sessionView.save();
-    });
-    currencyForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!aurora) return;
-      const balances = fields.map((field) => field.valueAsNumber);
+    }
+    currencyForm.addEventListener("submit", (event) => event.preventDefault());
+    byId("export-currency")?.addEventListener("click", () => {
+      const balances = fields.map(amount);
       const parts = template.map((part) => {
         if (typeof part === "string") return part;
         const [coin, original] = part;
@@ -92,6 +108,16 @@ function setupReferencePages(rows) {
       const tools = row.querySelector(".option-execute").cloneNode(true);
       chargedItems.render(tools, previewEncounter.current());
       item.append(tools);
+    }
+    const use = row.querySelector("[data-use]");
+    if (use) {
+      const here = node("button", use.textContent);
+      here.type = "button";
+      here.onclick = () => use.click();
+      const sync = () => { here.disabled = use.disabled; here.title = use.title; };
+      document.addEventListener("preview-encounter-change", () => setTimeout(sync));
+      sync();
+      item.append(here);
     }
     if (!facts && !description) item.append(node("p", "No item details were available in the import."));
     sheetReference.addOptionLinks(item, row.dataset.sheetEntry);

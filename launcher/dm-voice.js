@@ -470,6 +470,7 @@ function setupTableVoice(fight) {
     el("dm-voice-progress").hidden = !fetching;
     if (helper.step === "fetching") el("dm-voice-progress").value = helper.done / helper.bytes; else el("dm-voice-progress").removeAttribute("value");
     tell("dm-voice-setup-note", helper.step === "unavailable" ? "Listening isn't available on this kind of computer."
+      : helper.step === "failed" ? "The download didn't finish. Check the internet connection, and that this computer has " + megabytes(helper.bytes * 2) + " MB free, then try again."
       : helper.step === "fetching" ? megabytes(helper.done) + " of " + megabytes(helper.bytes) + " MB" : helper.step === "unpacking" ? "Unpacking. This can take a minute."
       : "It needs a free speech recognizer that runs on this computer: a one-time download of about " + megabytes(helper.bytes || 0) + " MB.");
     tell("dm-voice-toggle", on ? "Stop listening" : "Start listening");
@@ -480,7 +481,7 @@ function setupTableVoice(fight) {
     tell("dm-voice-kept-count", missed.length + (missed.length === 1 ? " missed moment" : " missed moments") + " kept, as words only.");
     tell("dm-voice-said", !on ? "" : quiet ? "It's very quiet. Move the microphone closer, or pick another one."
       : (view?.slow ? "This computer is too busy to tell voices apart, so it hears everyone. " : "") + (view?.words?.length ? "Heard: " + view.words.slice(-14).map(word => word[2]).join(" ") : "Say something to check it."));
-    tell("dm-voice-problem", problem || (helper.step === "failed" ? helper.error : ""));
+    tell("dm-voice-problem", problem || (helper.step === "failed" && !helper.bytes ? helper.error : ""));
     const known = helper.people || [], key = JSON.stringify([people(), known, Boolean(teaching || naming)]);
     if (key === peopleDrawn) return;
     peopleDrawn = key;

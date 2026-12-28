@@ -184,6 +184,23 @@ internal sealed class PartySession : IDisposable
         return new { mode = "practice", profile = "dm", name = "DM", scenes };
     }
 
+    // The character's own name: the first <name> of an Aurora save, or a JSON file's "name".
+    private static string CharacterName(string path)
+    {
+        try {
+            var text = File.ReadAllText(path);
+            var found = path.EndsWith(".dnd5e", StringComparison.OrdinalIgnoreCase)
+                ? System.Text.RegularExpressions.Regex.Match(text, "<name>([^<]+)</name>").Groups[1].Value
+                : path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    ? (new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(text) as Dictionary<string, object> ?? new Dictionary<string, object>())
+                        .Where(pair => pair.Key == "name").Select(pair => pair.Value as string).FirstOrDefault() : null;
+            found = WebUtility.HtmlDecode(found ?? "").Trim();
+            if (found.Length > 0 && found.Length <= 120) return found;
+        }
+        catch (IOException) {} catch (UnauthorizedAccessException) {} catch (ArgumentException) {} catch (InvalidOperationException) {}
+        return Path.GetFileNameWithoutExtension(path);
+    }
+
     internal static object Choose(Form parent, string mode, string character, string[] bestiary)
     {
         bool dm = mode == "dm" || mode == "resume-dm";
@@ -191,12 +208,12 @@ internal sealed class PartySession : IDisposable
         using (var form = new Form {Text="Party",Icon=parent.Icon,ClientSize=new Size(470,218),FormBorderStyle=FormBorderStyle.FixedDialog,
             MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}) {
             bool resuming = mode.StartsWith("resume");
-            var name = new TextBox { Text = dm ? "DM" : Path.GetFileNameWithoutExtension(character), MaxLength = 120 };
+            var name = new TextBox { Text = dm ? "DM" : CharacterName(character), MaxLength = 120 };
             var invite = new TextBox();
             var adapter = new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
             var addresses = new List<IPAddress>();
             if (resuming) {
-                adapter.Items.Add("Saved host adapter");
+                adapter.Items.Add("The same as last time");
                 addresses.Add(null);
             }
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up)
@@ -206,21 +223,24 @@ internal sealed class PartySession : IDisposable
                     adapter.Items.Add(nic.Name+" ("+addr.Address+")"); addresses.Add(addr.Address);
                 }
             if (addresses.Count>0) adapter.SelectedIndex=0;
-            string[] labels={"Display name","Host adapter","Invitation"};
-            Control[] inputs={name,adapter,invite};
-            for(int i=0;i<inputs.Length;i++) {
-                var label=new Label {Text=labels[i]}; label.SetBounds(12,15+i*47,103,24);
-                inputs[i].SetBounds(118,12+i*47,334,28);
-                form.Controls.Add(label); form.Controls.Add(inputs[i]);
-            }
-            name.Enabled = !resuming;
-            adapter.Enabled = mode != "join";
-            invite.Enabled = mode == "join";
+            // Only what this way in needs.
+            bool joining = mode == "join";
+            int row = 12;
+            Action<string, Control> ask = (text, input) => {
+                var label=new Label {Text=text}; label.SetBounds(12,row+3,103,24);
+                input.SetBounds(118,row,334,28);
+                form.Controls.Add(label); form.Controls.Add(input);
+                row += 47;
+            };
+            if (!resuming) ask("Your name", name);
+            if (joining) ask("Invitation", invite);
+            else ask("Network", adapter);
             var ok=new Button {Text=mode.StartsWith("resume")?"Resume":mode=="join"?"Join":"Host",DialogResult=DialogResult.OK};
-            ok.SetBounds(345,166,106,32); form.Controls.Add(ok);form.AcceptButton=ok;
+            ok.SetBounds(345,row+4,106,32); form.Controls.Add(ok);form.AcceptButton=ok;
+            form.ClientSize = new Size(470, row+48);
             if (form.ShowDialog(parent) != DialogResult.OK) return null;
-            if (adapter.Enabled && adapter.SelectedIndex < 0) throw new IOException("No IPv4 adapter available.");
-            var address = adapter.Enabled ? addresses[adapter.SelectedIndex] : null;
+            if (!joining && adapter.SelectedIndex < 0) throw new IOException("This PC isn't on a network. Connect to your Wi-Fi first.");
+            var address = joining ? null : addresses[adapter.SelectedIndex];
             return new {
                 mode = resuming ? "resume" : mode,
                 profile = dm ? "dm" : "sheet:" + Path.GetFullPath(character).ToUpperInvariant(),

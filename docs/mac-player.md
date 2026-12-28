@@ -103,8 +103,8 @@ character** instead.
   Privacy & Security → Local Network**. If you are not on the DM's network, everyone (DM included) needs to be signed in to the
   DM's [Tailscale](https://tailscale.com/download) network, and the DM must host on the Tailscale
   adapter. See the multiplayer section of the main [README](../README.md).
-- **"Invalid invitation" or "Incompatible party version":** ask the DM for a fresh invitation,
-  and make sure your app and the DM's come from the same build.
+- **"That isn't the whole invitation":** ask the DM to press **Copy invite** again and paste all of it.
+- **"Your DM has a different version of the app":** both apps must come from the same build.
 - Errors also go to `~/Library/Application Support/Aurora Combat Tracker/player-service.log`,
   or `dm-service.log` when hosting.
 - Your party bindings, previews and settings live in

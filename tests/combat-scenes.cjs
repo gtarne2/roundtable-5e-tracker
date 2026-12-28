@@ -1070,7 +1070,7 @@ async function runPlayer() {
       const combatTools = {originOf:()=>null,noteSpellAttack:()=>{},noteHitSpell:()=>{}};
       const layoutPreferences = {pinnedResources:()=>["Spell slot:1"]};
       const sheetSettings = {get:key=>key==="trackActions"};
-      const partyInitiative = {templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),hiddenEnemies:()=>false,mapLinked:()=>true,logCast:async()=>{},logHp:()=>{}}};
+      const partyInitiative = {reconnecting:()=>false,templates:{available:()=>true,targets:()=>order.rows.filter(row=>row.score!=null),hiddenEnemies:()=>false,mapLinked:()=>true,logCast:async()=>{},logHp:()=>{}}};
       const fired = [], created = [];
       const playbook = {isPrepared:key=>key!=="Water Walk", followupReason:()=>fired.length?"Used this turn":"",
         followups:()=>[{key:"cannon:8",name:"Eldritch Cannon: Protector",companion:8,variant:"protector",roll:"1d8",detail:"Allies within 10 feet gain temporary hit points."}],

@@ -278,6 +278,11 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
       option.dataset.pack = source.pack.info.id;
       return option;
     }));
+    if (!visible.length && entries.length) {
+      const none = new Option(packChoice.value === ALL ? "No monster matches" : "No match here. Choose All packs above.");
+      none.disabled = true;
+      matches.replaceChildren(none);
+    }
     // `selected` is a pack::monster key, or a bare monster ID after saving a template.
     const index = visible.findIndex(e => entryKey(e.source, e.monster) === selected || e.monster.id === selected);
     matches.selectedIndex = visible.length ? Math.max(0, index) : -1;
@@ -700,6 +705,8 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
     target.replaceChildren(new Option("This encounter", ""), ...fights.map(n => new Option("Prepared fight: " + n, n)),
       new Option("Nothing, just save it", "__save"));
     target.value = keepSaved && [...target.options].some(o => o.value === chosen) ? chosen : "";
+    // From the library it goes where the library was adding, never into the fight on the table by surprise.
+    if (keepSaved && el("monster-target").value) target.value = fights.find(n => n === el("monster-target").value) || "__save";
     customLabel();
   }
   function customLabel() {
@@ -814,8 +821,10 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
       }
       customDialog.close();
       if (library.open) {
-        await reload(CUSTOM_PACK.id, monster.id);
-        status.textContent = (target === "__save" ? "Saved " : "Added ") + monster.name + ".";
+        // The list stays on all packs, so the next search still finds everything.
+        if (packChoice.value === ALL) search.value = "";
+        await reload(packChoice.value === ALL ? ALL : CUSTOM_PACK.id, monster.id);
+        status.textContent = (target === "__save" ? "Saved " : "Added ") + monster.name + (target && target !== "__save" ? " to " + target : "") + ".";
       }
     }, event.submitter);
   };

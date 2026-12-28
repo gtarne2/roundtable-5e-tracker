@@ -161,6 +161,7 @@ function setupDmInitiative(request, refresh) {
         const pick = board.running && lairPick(row, board.round);
         sub.push(pick ? "This round: " + pick : "Lair action on 20, after ties");
       }
+      if (row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient)?.online === false) sub.push("Offline");
       if (row.stance) sub.push(STANCES[row.stance]);
       // In a group's shared turn, who is still to act.
       if (actsNow(row) && (row.with || row.group) && !defeated && row.actions && !row.actions.action) sub.push("Acted");
@@ -545,8 +546,10 @@ function setupDmInitiative(request, refresh) {
     // Players added automatically who still roll their own initiative (playtest 5).
     const rollOwn = dmSettings.get("autoSeat") && !dmSettings.get("autoRoll");
     el("dm-waiting-title").textContent = rollOwn ? "Waiting for initiative" : "Not in the order yet";
+    // Sheets ask once there is something to fight (R243).
+    const asked = rows.some(row => isFoe(row) || row.lair);
     el("dm-waiting-hint").textContent = !members.length ? "Type the number they rolled." : rollOwn
-      ? "Their sheet asks them to roll. You can also type their number."
+      ? (asked ? "Their sheet asks them to roll." : "Their sheet asks them to roll once you add enemies.") + " You can also type their number."
       : "They can roll from their sheet, or type their number.";
     const typed = new Map([...waitingList.querySelectorAll("input[data-seat]")].map(input => [input.dataset.seat, input.value]));
     const focused = document.activeElement?.closest?.("#dm-waiting-list [data-seat]")?.dataset.seat;
@@ -1389,7 +1392,10 @@ function setupDmInitiative(request, refresh) {
     if (!last) return;
     const {label, back} = hpUndoText(last);
     undoHp.textContent = label;
-    undoHp.title = back.charAt(0).toUpperCase() + back.slice(1) + ".";
+    // Shorter words read better than half a sentence: "Undo 9 damage", then "Undo". The title has all.
+    for (const short of [label.replace(/ (?:on|to) .*/, ""), "Undo"]) if (undoHp.scrollWidth > undoHp.clientWidth + 1) undoHp.textContent = short;
+    undoHp.setAttribute("aria-label", label);
+    undoHp.title = label + ". " + back.charAt(0).toUpperCase() + back.slice(1) + ".";
   }
   async function undoChange(last) {
     if (!last || busy) return "";
@@ -1472,7 +1478,7 @@ function setupDmInitiative(request, refresh) {
       if (step.then == null) return name + " has no HP again";
       return row?.enemy?.hp === step.then ? name + " stays at " + step.then + " HP" : row?.enemy?.hp === 0 ? name + " is back up at " + step.then + " HP" : name + " goes to " + step.then + " HP";
     });
-    parts.push(...made.sent.map(part => (room.members?.find(m => m.member_id === part.member_id)?.name || "a player") + "'s sheet takes back " + part.amount));
+    parts.push(...made.sent.map(part => (room.members?.find(m => m.member_id === part.member_id)?.name || "a player") + "'s sheet takes it back"));
     return "Undo: " + many(parts);
   }
   function historyLine(text, note, undo, label) {
@@ -1516,7 +1522,9 @@ function setupDmInitiative(request, refresh) {
         shown.push(make("h3", round ? "Round " + round : "Before the fight"), list);
       }
       const {text, note} = historyText(entry), made = entry.change;
-      list.append(historyLine(text, [note, made && historyBack(made)].filter(Boolean).join(" · "), made && (() => undoChange(room.combat.hp_changes.find(c => c.id === made.id))), text));
+      // Damage and healing a player put in themselves is theirs to take back.
+      const theirs = made ? [] : [...new Set(entry.events.filter(e => ["damage", "heal"].includes(e.kind) && !e.to.enemy).map(e => e.to.name))];
+      list.append(historyLine(text, [note, theirs.length && "Undo it on " + many(theirs.map(name => name + "'s")) + " sheet", made && historyBack(made)].filter(Boolean).join(" · "), made && (() => undoChange(room.combat.hp_changes.find(c => c.id === made.id))), text));
     }
     historyList.replaceChildren(...(shown.length ? shown : [make("p", "Nothing has happened yet.", "dm-settings-note")]));
     // The pressed button is gone: keep the keyboard inside the list.
@@ -1779,7 +1787,7 @@ function setupDmInitiative(request, refresh) {
     // UX rework C: with "Screen that follows the fight" on, the panel shows one phase's tools
     // (set-up, fight, after) and hides, rather than greys, a tool that can't act right now.
     for (const b of panel.querySelectorAll("[data-edit]")) b.classList.toggle("dm-cannot", !allowed[b.dataset.edit]);
-    const ended = !board.running && board.rows.some(r => isFoe(r) || r.lair) && typeof fightRecap === "function" && Boolean(fightRecap(board.log));
+    const ended = Boolean(board.ended) && board.rows.some(r => isFoe(r) || r.lair);
     panel.dataset.phase = board.running ? "fight" : ended ? "after" : "setup";
     document.body.toggleAttribute("data-fight-view", Boolean(board.running && dmSettings.get("focusedScreen")));
     panel.toggleAttribute("data-focused", Boolean(dmSettings.get("focusedScreen")));
@@ -2202,6 +2210,9 @@ function setupDmInitiative(request, refresh) {
     const hp = max_hp === null ? null : editingGuest ? number(f.hp) ?? max_hp : max_hp;
     if (hp > max_hp) { guestNote.textContent = "Current HP can't be more than max HP."; f.hp.focus(); return; }
     const others = [...room.combat.rows.filter(r => r.guest), ...benched()].filter(guest => guest.id !== editingGuest);
+    if (!editingGuest && (room.members || []).some(member => member.member_id !== room.self_id && member.name.toLowerCase() === name.toLowerCase())) {
+      guestNote.textContent = name + " has already joined with their own sheet. Give this one another name."; f.name.focus(); return;
+    }
     if (others.some(guest => guest.enemy.name.toLowerCase() === name.toLowerCase())) { guestNote.textContent = "There is already a " + name + ". Give this one another name."; f.name.focus(); return; }
     await refresh();
     const edit = {kind:"guest", name, class:f.class.value || null, hp, max_hp, ac:number(f.ac), passive_perception:number(f.passive_perception), score:number(f.score)};
@@ -3192,7 +3203,7 @@ function setupDmInitiative(request, refresh) {
   // R90: party rests. One button sends a rest offer to every player with the same action ID;
   // each sheet takes the rest with its own choices and answers. The line below shows who's done.
   const restBox = el("dm-rest"), restStatus = el("dm-rest-status");
-  let restBusy = false;
+  let restBusy = false, timePassed = "";
   // Offers come back in no particular order, so remember which call is the latest.
   let lastRest = null;
   try { lastRest = localStorage.getItem("aurora-dm-last-rest"); } catch {}
@@ -3210,7 +3221,8 @@ function setupDmInitiative(request, refresh) {
     const latest = rests.find(offer => offer.action_id === lastRest);
     if (!latest || restBusy) return;
     // Once everyone has answered, the next fight clears the line.
-    if (room.combat?.running && !rests.some(offer => ["pending", "claimed"].includes(offer.status))) {
+    const open = rests.some(offer => ["pending", "claimed"].includes(offer.status));
+    if (room.combat?.running && !open) {
       restStatus.textContent = lastRest = "";
       return;
     }
@@ -3218,7 +3230,7 @@ function setupDmInitiative(request, refresh) {
     const name = id => room.members?.find(m => m.member_id === id)?.name || "A player who left";
     const group = statuses => batch.filter(offer => statuses.includes(offer.status)).map(offer => name(offer.recipient));
     const done = group(["accepted"]), waiting = group(["pending", "claimed"]), skipped = group(["declined"]);
-    restStatus.textContent = (latest.effect.amount === "long" ? "Long rest" : "Short rest") + ": "
+    restStatus.textContent = (timePassed && timePassed + " ") + (latest.effect.amount === "long" ? "Long rest" : "Short rest") + ": "
       + [done.length ? done.join(", ") + " done" : "", waiting.length ? "waiting on " + waiting.join(", ") : "",
         skipped.length ? skipped.join(", ") + " skipped" : ""].filter(Boolean).join(" · ") + ".";
   }
@@ -3260,11 +3272,12 @@ function setupDmInitiative(request, refresh) {
     const amount = Number(button.dataset.passTime);
     restBusy = true;
     renderRest();
+    // Time takes the place of a rest that is done with. One still being taken stays on the line.
+    if (!room.offers?.some(offer => offer.action_id === lastRest && ["pending", "claimed"].includes(offer.status))) lastRest = null;
     const failed = await offerParty(crypto.randomUUID(), "Time", {kind: "time", amount});
     if (room.combat?.rows.some(row => row.enemy?.timers?.some(timer => timer.remaining))) await change({kind: "advance", amount, rounds: false});
     restBusy = false;
-    lastRest = null;
-    restStatus.textContent = button.textContent + " passed." + unreached(failed);
+    restStatus.textContent = timePassed = button.textContent + " passed." + unreached(failed);
     await refresh();
   });
   restBox.addEventListener("click", async event => {
@@ -3272,6 +3285,7 @@ function setupDmInitiative(request, refresh) {
     if (!kind || restBusy || !room) return;
     const action_id = crypto.randomUUID();
     lastRest = action_id;
+    timePassed = "";
     try { localStorage.setItem("aurora-dm-last-rest", action_id); } catch {}
     restBusy = true;
     renderRest();
@@ -3438,7 +3452,7 @@ function setupDmInitiative(request, refresh) {
     currentEnemy = activeEnemy?.id;
     wasRunning = board.running;
     renderSaved(board);
-    el("dm-round").textContent = board.running ? "Round " + board.round : "Encounter inactive";
+    el("dm-round").textContent = board.running ? "Round " + board.round : board.ended ? "Fight over" : "Not started";
     followBox();
     controls();
     followMap();

@@ -56,7 +56,7 @@ impl Invite {
     fn der(&self) -> Result<Vec<u8>, Error> {
         let der = B64.decode(&self.certificate)?;
         if B64.encode(Sha256::digest(&der)) != self.fingerprint {
-            return Err("Host identity changed".into());
+            return Err(join_problem("Host identity could not be verified".into()).into());
         }
         Ok(der)
     }
@@ -67,17 +67,26 @@ impl Invite {
         )
     }
     fn decode(text: &str) -> Result<Self, Error> {
-        if text.len() > 8192 {
-            return Err("Invalid invitation".into());
-        }
-        let bytes = B64.decode(
-            text.trim()
-                .strip_prefix("aurora-party.")
-                .ok_or("Invalid invitation")?,
-        )?;
-        let invite: Self = serde_json::from_slice(&bytes)?;
+        // A chat app can wrap the line, and people copy the words around it.
+        let read = |words: &[&str]| {
+            let code = (words.concat().chars())
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+                .collect::<String>();
+            serde_json::from_slice::<Self>(&B64.decode(code).ok()?).ok()
+        };
+        let invite = text
+            .split_once("aurora-party.")
+            .filter(|(_, rest)| rest.len() <= 8192)
+            .and_then(|(_, rest)| {
+                let words = rest.split_whitespace().take(200).collect::<Vec<_>>();
+                (1..=words.len()).rev().find_map(|end| read(&words[..end]))
+            })
+            .ok_or(
+                "That isn't the whole invitation. Ask your DM to press Copy invite again, and \
+                 paste everything it copied. It starts with aurora-party.",
+            )?;
         if invite.version != VERSION {
-            return Err("Incompatible party version".into());
+            return Err("Your DM has a different version of the app. Install the same one.".into());
         }
         invite.der()?;
         Ok(invite)
@@ -488,6 +497,14 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     h.saved = next;
                     return Ok(json!({"ok":true}));
                 }
+                "remove_member" => {
+                    let member_id = serde_json::from_slice(body)?;
+                    return Ok(json!(h.command(
+                        Principal::LocalHost,
+                        Uuid::new_v4(),
+                        Operation::RemoveMember { member_id },
+                    )?));
+                }
                 "end" => {
                     h.command(Principal::LocalHost, Uuid::new_v4(), Operation::Close)?;
                 }
@@ -511,12 +528,37 @@ async fn rejoin(peer: &lan::Peer, saved: &Saved) -> Result<(), String> {
                 name: saved.name.clone(),
             };
             peer.call(saved.join_id, request).await?;
+            // The same answer comes back for a seat the DM has since taken away.
+            peer.call(Uuid::new_v4(), lan::Request::Resume).await?;
         }
         result => {
             result?;
         }
     }
     Ok(())
+}
+
+/// What a player reads when the invitation doesn't get them in.
+fn join_problem(error: String) -> String {
+    match error.as_str() {
+        "Host unreachable" => "Can't reach your DM's computer. Check that you're on the same \
+            Wi-Fi and that the DM has the game open. If they started a new one, ask for a new \
+            invitation."
+            .into(),
+        "Host identity could not be verified" | "Invitation closed or replaced" => {
+            "This invitation no longer works. Ask your DM for a new one.".into()
+        }
+        "Membership unavailable" => {
+            "You're no longer in this game. To come back, use Join a party with the invitation \
+             from your DM."
+                .into()
+        }
+        "Room closed" => "The DM has ended this game. Ask for a new invitation.".into(),
+        "Incompatible party version" => {
+            "Your DM has a different version of the app. Install the same one.".into()
+        }
+        _ => error,
+    }
 }
 
 async fn guest(
@@ -538,7 +580,8 @@ async fn guest(
                 name: saved.name.clone(),
             },
         )
-        .await?;
+        .await
+        .map_err(join_problem)?;
     } else {
         match rejoin(&peer, &saved).await {
             Ok(()) => {}
@@ -553,7 +596,7 @@ async fn guest(
                 *status.lock().await =
                     json!({"state":format!("Reconnecting · {e}"),"role":"guest"});
             }
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(join_problem(e).into()),
         }
     }
     vault.save(&saved)?;
@@ -704,22 +747,32 @@ async fn start(
     let vault = Vault::new(&directory, cfg.profile)?;
     let (mut saved, new) = match mode.as_str() {
         "resume" => (
-            vault
-                .load(None)?
-                .ok_or("No saved party for this character")?,
+            vault.load(None)?.ok_or(
+                "There's no party to go back to with this character. Use Join a party with \
+                     the invitation from your DM.",
+            )?,
             false,
         ),
         "join" => {
             let invite = Invite::decode(&cfg.invite)?;
             if let Some(mut old) = vault.load(Some(invite.room))? {
                 if old.invite.fingerprint != invite.fingerprint {
-                    return Err("Host identity changed".into());
+                    return Err(join_problem("Host identity could not be verified".into()).into());
                 }
                 if old.key.is_some() {
-                    return Err("This profile owns the room".into());
+                    return Err("You are hosting this party with this character.".into());
                 }
                 old.invite = invite;
-                (old, false)
+                // Someone who left or was removed comes back with the invitation as a new member.
+                let peer = lan::Peer::new(old.clone())?;
+                let gone =
+                    matches!(rejoin(&peer, &old).await, Err(e) if e == "Membership unavailable");
+                if gone {
+                    vault.retire(old.invite.room, old.join_id)?;
+                    old.name = cfg.name;
+                    (old.credential, old.join_id) = (Uuid::new_v4(), Uuid::new_v4());
+                }
+                (old, gone)
             } else {
                 (
                     Saved {
@@ -892,4 +945,40 @@ async fn start(
     // The launcher treats a practice fight as its own kind of room: it ends with its pages.
     let role = if practising { "practice" } else { &role };
     Ok((json!({"url":url,"role":role}), server))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_invitation_survives_a_chat_app() {
+        let certificate = b"synthetic certificate";
+        let invite = Invite {
+            version: VERSION,
+            room: Uuid::from_u128(7),
+            endpoint: "192.168.1.20:4000".parse().unwrap(),
+            secret: Uuid::from_u128(8),
+            certificate: B64.encode(certificate),
+            fingerprint: B64.encode(Sha256::digest(certificate)),
+        }
+        .encode();
+        let (start, end) = invite.split_at(70);
+        for text in [
+            invite.clone(),
+            format!("Join here: \"{invite}\" see you!"),
+            format!("{invite} see you at seven"),
+            format!("{start}\r\n  {end}\n"),
+        ] {
+            assert_eq!(
+                Invite::decode(&text).unwrap().room,
+                Uuid::from_u128(7),
+                "{text}"
+            );
+        }
+        for text in ["", "GQKM7G", start, end] {
+            let error = Invite::decode(text).err().unwrap().to_string();
+            assert!(error.contains("Copy invite"), "{error}");
+        }
+    }
 }
