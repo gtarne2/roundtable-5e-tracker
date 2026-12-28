@@ -93,8 +93,8 @@ async function main() {
   await dm.locator("#dm-voice-people li").first().getByRole("button", {name: "Teach"}).click();
   await dm.locator("#dm-voice-teach-line").waitFor();
   await shot("2-teach");
-  // The eight seconds are counted in audio, which a busy computer delivers more slowly.
-  await until("the voice is known", () => people[0] === "@DM", 40);
+  // That is eight seconds of audio, which a busy computer needs longer to hand over.
+  await until("the voice is known", () => people[0] === "@DM", 30);
   await dm.locator("#dm-voice-people li").first().getByText("Voice known").waitFor();
   await dm.locator("#dm-voice-toggle").click();
   await listen.getByText("Listening", {exact: true}).waitFor({state: "attached"});
@@ -298,12 +298,14 @@ async function main() {
   await group.getByRole("button", {name: "Send"}).click();
   const outcome = name => dm.getByLabel("Outcome for " + name, {exact: true});
   await outcome("Ogre").waitFor();
+  await outcome("Goblin Warrior 1").selectOption("succeeded");
   say("That's 10 fire damage. Goblin 1 fails, goblin 2 saves. The Ogre saves.");
-  await until("the saves are filled in", async () => await outcome("Goblin Warrior 1").inputValue() === "failed" && await outcome("Goblin Warrior 2").inputValue() === "succeeded" && await outcome("Ogre").inputValue() === "succeeded");
+  await until("the saves are filled in", async () => await outcome("Goblin Warrior 2").inputValue() === "succeeded" && await outcome("Ogre").inputValue() === "succeeded");
   await outcome("Goblin Warrior 2").selectOption("failed");
   say("Everyone else fails.");
   await until("the boss is filled in", async () => await outcome("Goblin Boss").inputValue() === "failed");
   assert.equal(await outcome("Goblin Warrior 2").inputValue(), "failed", "the DM's own pick stays");
+  assert.equal(await outcome("Goblin Warrior 1").inputValue(), "succeeded", "so does one made before the words were heard");
   assert.equal(await card("10 fire").count(), 0, "the area's damage isn't offered twice");
   await shot("9-saves");
 
