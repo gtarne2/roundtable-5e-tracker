@@ -184,6 +184,12 @@ internal sealed class PartySession : IDisposable
         return new { mode = "practice", profile = "dm", name = "DM", scenes };
     }
 
+    // R263: the DM's maps and fights, without a room anyone can join.
+    internal static object Plan(string[] bestiary)
+    {
+        return new { mode = "plan", profile = "dm", name = "DM", bestiary };
+    }
+
     // The character's own name: the first <name> of an Aurora save, or a JSON file's "name".
     private static string CharacterName(string path)
     {

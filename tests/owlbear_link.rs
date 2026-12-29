@@ -443,7 +443,7 @@ fn bridge_checks_pin_the_loopback_origin_and_host() {
     assert!(page.contains("const ORIGINS = [\"https://gtarne2.github.io\"]"));
     assert!(
         page.contains(
-            "const ACTIONS = [\"pair\",\"status\",\"table\",\"inside\",\"select\",\"hp\",\"spots\",\"box\",\"hits\",\"places\"]"
+            "const ACTIONS = [\"pair\",\"status\",\"table\",\"inside\",\"select\",\"hp\",\"spots\",\"box\",\"hits\",\"places\",\"place_scene\",\"place_keep\",\"place_report\",\"place_ask\",\"place_picked\"]"
         )
     );
     assert!(!page.contains("__ORIGINS__") && !page.contains("__ACTIONS__"));

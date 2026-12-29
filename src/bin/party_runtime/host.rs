@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 const SERVICE: &str = "dm-service";
 const PRACTICE: &str = "practice-service";
+const PLAN: &str = "plan-service";
 /// The room outlives its dashboard while players are connected. With nobody connected and no
 /// dashboard for this long, the service ends. The room can still be resumed.
 const ABANDONED: Duration = Duration::from_secs(30 * 60);
@@ -60,6 +61,8 @@ pub(super) fn launch(directory: &Path) -> Result<(), Error> {
         },
     };
     stop(directory);
+    // The session takes over the maps, and the port Owlbear looks for. A plan is saved as it is made.
+    player::stop_previous(directory, PLAN);
     let ready = player::start_service(directory, SERVICE, "--host-service", &Room { bind })?;
     println!("{ready}");
     player::open_browser(&player::page(&ready)?);
@@ -69,6 +72,14 @@ pub(super) fn launch(directory: &Path) -> Result<(), Error> {
 /// R156: the practice fight, with no questions. Opening it again starts a new one.
 pub(super) fn practice(directory: &Path) -> Result<(), Error> {
     let ready = player::start_service(directory, PRACTICE, "--practice-service", &())?;
+    println!("{ready}");
+    player::open_browser(&player::page(&ready)?);
+    Ok(())
+}
+
+/// R263: the DM's maps and fights, without a room.
+pub(super) fn plan(directory: &Path) -> Result<(), Error> {
+    let ready = player::start_service(directory, PLAN, "--plan-service", &())?;
     println!("{ready}");
     player::open_browser(&player::page(&ready)?);
     Ok(())
@@ -95,6 +106,10 @@ pub(super) async fn open(directory: PathBuf, job: Room) -> Result<(), Error> {
 
 pub(super) async fn open_practice(directory: PathBuf) -> Result<(), Error> {
     serve(directory, PRACTICE, "practice", Vec::new()).await
+}
+
+pub(super) async fn open_plan(directory: PathBuf) -> Result<(), Error> {
+    serve(directory, PLAN, "plan", Vec::new()).await
 }
 
 async fn serve(
@@ -175,7 +190,8 @@ fn finished(state: &Value, map: &Value, unseen: Duration) -> bool {
         return true;
     }
     // The practice heroes are always there, so only its pages keep a practice fight going.
-    if state["practice"].is_object() {
+    // Nobody else ever uses a plan.
+    if state["practice"].is_object() || state["planning"] == true {
         return unseen >= player::IDLE;
     }
     let playing = state["members"].as_array().is_some_and(|members| {
@@ -413,6 +429,8 @@ mod tests {
         let mut practice = room(true);
         practice["practice"] = json!({"hero":"Lark"});
         assert!(finished(&practice, &Value::Null, short));
+        let plan = json!({"ended":false,"room_id":"r","planning":true,"members":[]});
+        assert!(finished(&plan, &json!({"last_seen":1}), short));
     }
 
     #[test]

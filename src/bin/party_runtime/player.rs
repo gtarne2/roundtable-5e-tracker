@@ -58,8 +58,8 @@ struct Service {
 /// `aurora-party player` asks with dialogs, then hands the party and refresh services to a
 /// background copy of itself and exits. The app can then be opened again at any time (macOS
 /// only activates an app that is still running), and opening it again replaces the old service.
-/// `--service` (a player's sheet), `--host-service` (a DM room) and `--practice-service` (R156)
-/// are that background copy: it reads its job from stdin. They are separate, so one Mac can
+/// `--service` (a player's sheet), `--host-service` (a DM room), `--practice-service` (R156)
+/// and `--plan-service` (R263) are that background copy: it reads its job from stdin. They are separate, so one Mac can
 /// host and also play, and a practice fight leaves both alone.
 pub fn run(service: Option<&str>) -> Result<(), Error> {
     let directory = crate::app_data()?;
@@ -82,6 +82,10 @@ pub fn run(service: Option<&str>) -> Result<(), Error> {
         Some("--practice-service") => {
             return runtime()?.block_on(super::host::open_practice(directory));
         }
+        #[cfg(not(windows))]
+        Some("--plan-service") => {
+            return runtime()?.block_on(super::host::open_plan(directory));
+        }
         Some(other) => return Err(format!("Unknown option {other}").into()),
     }
     #[cfg(not(windows))]
@@ -89,6 +93,7 @@ pub fn run(service: Option<&str>) -> Result<(), Error> {
         Some(Role::Dm) => return super::host::launch(&directory),
         Some(Role::Player) => {}
         Some(Role::Practice) => return super::host::practice(&directory),
+        Some(Role::Plan) => return super::host::plan(&directory),
         None => return Ok(()),
     }
     let (save, sources) = match choose_files(&directory)? {
@@ -193,13 +198,15 @@ enum Role {
     Dm,
     Player,
     Practice,
+    Plan,
 }
 
 /// The first question. Return picks what this Mac did last time. A list, because a Mac dialog
-/// holds three buttons and there are three answers besides Cancel.
+/// holds three buttons and there are four answers besides Cancel.
 #[cfg(not(windows))]
 fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
     const DM: &str = "Start session as DM";
+    const PLAN: &str = "Plan fights";
     const PLAYER: &str = "Open my character";
     const PRACTICE: &str = "Try a practice fight";
     let file = directory.join(LAST_ROLE);
@@ -212,13 +219,14 @@ fn choose_role(directory: &Path) -> Result<Option<Role>, Error> {
     let choice = ask::list(
         "Are you running the game or playing a character?\n\n\
          New here? A practice fight comes with a party and monsters, and needs no files.",
-        &[DM, PLAYER, PRACTICE].map(String::from),
-        if was_dm { 0 } else { 1 },
+        &[DM, PLAN, PLAYER, PRACTICE].map(String::from),
+        if was_dm { 0 } else { 2 },
     )?;
     let (role, name) = match choice.as_deref() {
         Some(DM) => (Role::Dm, "dm"),
         Some(PLAYER) => (Role::Player, "player"),
         Some(PRACTICE) => return Ok(Some(Role::Practice)),
+        Some(PLAN) => return Ok(Some(Role::Plan)),
         _ => return Ok(None),
     };
     let _ = fs::write(file, name);

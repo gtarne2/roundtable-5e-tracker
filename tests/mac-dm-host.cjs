@@ -100,8 +100,10 @@ function host() {
       {method:"POST", headers:{Origin:`http://127.0.0.1:${link.port}`, "content-type":"application/json"}, body:JSON.stringify(body)}).then(r => r.json());
     const {token} = await bridge("pair", {code:link.code});
     await bridge("table", {token, map_room:"1077345926"});
+    await board.locator("#dm-maps-open").click();
     await board.locator("#dm-map-address").fill("https://www.owlbear.rodeo/room/vmy8_kvFGl-XV/Our%20Table");
     await board.locator("#dm-map-link button").click();
+    await board.locator("#dm-maps-close").click();
     await map.waitFor();
     if (shots) await sheet.screenshot({path:path.join(shots, "sheet-map-button.png")});
     const [tab] = await Promise.all([context.waitForEvent("page"), map.click()]);

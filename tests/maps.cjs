@@ -129,7 +129,7 @@ async function room(browser, errors) {
   page.setDefaultTimeout(10_000);
   return {context, page};
 }
-const shot = (page, name) => shots && page.screenshot({path: path.join(shots, name + ".png")});
+const shot = async (page, name) => shots && await delay(400) !== null && page.screenshot({path: path.join(shots, name + ".png")});
 /** Opens Owlbear with the dashboard's own button, and hands back the extension's page there. */
 async function openMap(context, page) {
   const button = page.frameLocator("#dm-map").getByRole("button");
