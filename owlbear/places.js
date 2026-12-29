@@ -281,7 +281,8 @@ export async function pickPlaces(what) {
       return { name: scene.name, map: pictureOf(items, dpi), scene: { items, grid: scene.grid, fog: scene.fog, metadata: {} } };
     });
   }
-  return (await OBR.assets.downloadImages(true, "", "MAP")).map((picture) => {
+  // Owlbear refuses an empty search word, so none is given.
+  return (await OBR.assets.downloadImages(true, undefined, "MAP")).map((picture) => {
     const item = buildImage(picture.image, picture.grid).name(picture.name).layer("MAP").locked(true).scale(picture.scale).rotation(picture.rotation).build();
     return { name: picture.name, map: pictureOf([item], dpi), scene: { items: [item], ...PLAIN } };
   });

@@ -42,7 +42,10 @@ const changed = () => { for (const fn of store.itemListeners) fn(); };
 export default {
   onReady: (fn) => { setTimeout(fn, 0); },
   action: {setBadgeText: none, setBadgeBackgroundColor: none},
-  assets: {downloadImages: async () => copy(store.picks), downloadScenes: async () => []},
+  assets: {
+    // As the real one answers.
+    downloadImages: async (many, search) => { if (search === "") throw new Error('"defaultSearch" is not allowed to be empty'); return copy(store.picks); },
+    downloadScenes: async () => []},
   broadcast: {sendMessage: none, onMessage: off},
   contextMenu: {create: none},
   party: {getPlayers: async () => []},
