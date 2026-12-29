@@ -317,7 +317,7 @@ async function playing(browser, data, folder, errors) {
 
   // The fight: its map, its enemies on their spots, the party at its start.
   await maps.click();
-  // R268: daylight for the map that is up, and only for that one.
+  // R269: daylight for the map that is up, and only for that one.
   const light = dialog.getByRole("radiogroup", {name: "City:"});
   assert(await light.getByLabel("Dark").isChecked());
   await light.getByLabel("Daylight").check();

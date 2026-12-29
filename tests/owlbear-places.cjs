@@ -95,7 +95,7 @@ const ROOM = "11111111-1111-4111-8111-111111111111";
     assert.deepEqual([sewers.map.columns, sewers.map.rows], [30, 20]);
     shelf.set("sewers", {id: "sewers", name: "Sewers", kind: "fight", party: [5, 5], map: sewers.map, scene: sewers.scene});
     assert.equal((await p.openPlace())[0], null, "a scene opened by hand is no place yet");
-    // R268: it was in daylight, which becomes the new map's own, and nobody takes it into the sewers.
+    // R269: it was in daylight, which becomes the new map's own, and nobody takes it into the sewers.
     await p.keepDaylight({daylight: true});
     assert.deepEqual(await p.openPlace(), [null, true]);
     s.items.set("lark", {id: "lark", type: "IMAGE", layer: "CHARACTER", visible: true, position: {x: 75, y: 75}, metadata: {[LINK]: {room: ROOM, row: "p1", kind: "player", created: true}, "com.aurora-tracker/light": 1000}, image: {url: "https://example.test/lark.png", mime: "image/png", width: 256, height: 256}, grid: {dpi: 256, offset: {x: 128, y: 128}}, scale: {x: 1, y: 1}, rotation: 0});

@@ -105,7 +105,7 @@ pub(super) struct Place {
     kind: Kind,
     #[serde(default)]
     notes: String,
-    /// R268: in daylight players see as far as the walls allow, and otherwise by their own light.
+    /// R269: in daylight players see as far as the walls allow, and otherwise by their own light.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     daylight: bool,
     /// Set by the Owlbear extension only.
@@ -186,7 +186,7 @@ pub(super) struct Sent {
     scene: Value,
     #[serde(default)]
     map: Option<Picture>,
-    /// R268: a scene the DM opened by hand, and set to daylight before it became a place.
+    /// R269: a scene the DM opened by hand, and set to daylight before it became a place.
     #[serde(default)]
     daylight: bool,
 }
@@ -258,7 +258,7 @@ impl Places {
         Ok(drawn.optional()?.ok_or("That map is gone.")?)
     }
 
-    /// R268: whether it is daylight there. A map that is gone is dark, like any new one.
+    /// R269: whether it is daylight there. A map that is gone is dark, like any new one.
     pub(super) fn daylight(&self, id: Uuid) -> Result<bool, Error> {
         Ok(Self::find(&self.open()?, id)?.is_some_and(|place| place.daylight))
     }
@@ -415,7 +415,7 @@ pub(super) struct Table {
     /// The picker that is open in Owlbear now.
     picking: Option<Ask>,
     picked: Value,
-    /// R268: whether the open scene is in daylight, when it isn't a place and keeps that itself.
+    /// R269: whether the open scene is in daylight, when it isn't a place and keeps that itself.
     open_daylight: bool,
     /// What the DM just chose for it, until the scene says the same.
     want_daylight: Option<bool>,
@@ -459,7 +459,7 @@ impl Table {
         json!({"order": self.order, "ask": self.ask})
     }
 
-    /// R268: the open scene isn't a place and says how light it is. Answers how light it should be.
+    /// R269: the open scene isn't a place and says how light it is. Answers how light it should be.
     pub(super) fn open_scene(&mut self, daylight: bool) -> bool {
         self.open_daylight = daylight;
         self.want_daylight.take_if(|want| *want == daylight);
@@ -592,7 +592,7 @@ fn dispatch(local: &Local, action: &str, body: &[u8]) -> Result<Value, Error> {
             table.order = order.clone();
             Ok(order.map_or(json!({"id": null}), |order| json!(order)))
         }
-        // R268: for an open scene that isn't a place. A place is saved with its own choice.
+        // R269: for an open scene that isn't a place. A place is saved with its own choice.
         "light" => {
             let Light { daylight } = serde_json::from_slice(body)?;
             link.maps.lock().unwrap().want_daylight = Some(daylight);

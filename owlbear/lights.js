@@ -9,7 +9,7 @@ export const LIGHT = "com.aurora-tracker/light";
 /** What a torch lights, bright and dim together. */
 const TORCH_FEET = 40;
 
-/** R268: in daylight only walls end what they see. No map is this wide. */
+/** R269: in daylight only walls end what they see. No map is this wide. */
 const DAYLIGHT_FEET = 1000;
 
 const feetFor = (row) => Math.max(TORCH_FEET, Number(row.look?.darkvision) || 0);

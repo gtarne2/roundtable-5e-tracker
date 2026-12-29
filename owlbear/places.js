@@ -233,14 +233,14 @@ const PLAIN = { grid: { type: "SQUARE", measurement: "CHEBYSHEV", scale: "5ft" }
 
 /**
  * The place on the open scene, or null; undefined when no scene is open. Then whether a scene that
- * isn't a place is in daylight (R268).
+ * isn't a place is in daylight (R269).
  */
 export async function openPlace() {
   if (!(await OBR.scene.isReady())) return [undefined, false];
   const metadata = await OBR.scene.getMetadata(), mark = metadata?.[PLACE];
   return [mark && !mark.moving && mark.id || null, metadata?.[DAYLIGHT] === true];
 }
-/** R268: a scene the DM opened by hand remembers itself whether it is in daylight. */
+/** R269: a scene the DM opened by hand remembers itself whether it is in daylight. */
 export async function keepDaylight({ daylight }) {
   if (daylight === undefined || !(await OBR.scene.isReady())) return;
   const metadata = await OBR.scene.getMetadata();

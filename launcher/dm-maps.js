@@ -130,7 +130,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     }));
     if (!state.places.length) grid.append(make("p", "No maps yet. Press Plan fights to add the maps you have in Owlbear and set up who waits there.", "dm-muted"));
   }
-  // R268: how light it is on the map that is up. A scene the DM opened by hand has no place, and
+  // R269: how light it is on the map that is up. A scene the DM opened by hand has no place, and
   // remembers it itself.
   const placeUp = () => state.places.find(place => place.id === (state.linked ? state.showing : current()));
   function drawLight() {

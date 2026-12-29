@@ -298,7 +298,7 @@ async function main() {
     await scene((o, door) => { o.own = [door]; o.poke(); }, door);
     await until("everyone has a light", async () => (await lamps()).length === heroes.length);
     assert.ok((await lamps()).every((l) => l.attenuationRadius === 40 * 30 + 75));
-    // R268: in daylight they see far beyond, up to the walls, and past the DM's own lamp.
+    // R269: in daylight they see far beyond, up to the walls, and past the DM's own lamp.
     const reach = async () => (await lamps()).map((l) => l.attenuationRadius);
     await post("places/light", {daylight: true});
     await until("daylight", async () => { await scene((o) => o.poke()); return (await reach()).length === heroes.length && (await reach()).every((r) => r === 1000 * 30 + 75); });
