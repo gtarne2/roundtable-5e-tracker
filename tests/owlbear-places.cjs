@@ -55,7 +55,7 @@ const ROOM = "11111111-1111-4111-8111-111111111111";
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roundtable-places-"));
   try {
-    for (const name of ["tokens.js", "templates.js", "template-art.js", "inside.js", "places.js"]) fs.copyFileSync(path.join(extension, name), path.join(dir, name));
+    for (const name of ["tokens.js", "templates.js", "template-art.js", "inside.js", "places.js", "reach.js"]) fs.copyFileSync(path.join(extension, name), path.join(dir, name));
     fs.writeFileSync(path.join(dir, "obr-sdk-3.1.0.js"), SDK);
     fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
     const {s} = await import(pathToFileURL(path.join(dir, "obr-sdk-3.1.0.js")).href);

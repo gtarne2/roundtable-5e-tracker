@@ -443,6 +443,12 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     .call(Uuid::new_v4(), lan::Request::Token { look })
                     .await?);
             }
+            "reach" => {
+                let reach = serde_json::from_slice(body).map_err(|_| "Invalid range")?;
+                return Ok(peer
+                    .call(Uuid::new_v4(), lan::Request::Reach { reach })
+                    .await?);
+            }
             "leave" => {
                 peer.call(Uuid::new_v4(), lan::Request::Leave).await?;
             }

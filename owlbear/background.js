@@ -12,6 +12,7 @@ import { TEMPLATE } from "./templates.js";
 import { TURN_BAR, TURN_BAR_POPOVER, barBox, loadPlace, loadShare, turnBar } from "./turn-order.js";
 import { KILL, KillWatch, MOMENTS, moment, momentSettings } from "./moments.js";
 import { followPlaces, openPlace, pickPlaces, switchPlace } from "./places.js";
+import { syncReaches } from "./reach.js";
 import { flashTokens, startHeartbeats } from "./moment-effects.js";
 
 // Send inside reports when they change, and now and then in case the helper restarted.
@@ -55,6 +56,7 @@ async function syncMap() {
     await syncTokens(state.table);
     state.onMap = await linkedRows(state.table.room_id);
     state.mapNotes = await syncTemplates(state.table);
+    await syncReaches(state.table);
     if (elsewhere) spotNote = { until: Date.now() + 120000, text: `${elsewhere === 1 ? "One token was" : `${elsewhere} tokens were`} saved on another map, so ${elsewhere === 1 ? "it went" : "they went"} in the middle of your view. If that map is another scene, open it and press Add all to map.` };
     if (spotNote.until > Date.now()) state.mapNotes = [...state.mapNotes, spotNote.text];
     await reportInside();

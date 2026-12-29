@@ -264,6 +264,7 @@ const concentrationControls = (() => {
       const entry = saved === "durable" && (placement || spellSend) ? previewEncounter.undoEntry()?.id : null;
       const record = entry ? {} : null;
       if (record) casts.set(entry, record);
+      if (saved) mapReach.clear();
       if (castName) partyInitiative.templates.logCast(castName).catch(() => {});
       if (selfHeal) partyInitiative.templates.logHp(true, selfHeal);
       if (spellSend) {

@@ -74,6 +74,8 @@ pub(super) struct Presence {
     pub publication_revision: u64,
     /// The player's map token look, while they are connected.
     pub token: Option<TokenLook>,
+    /// R264: the range this player shows on the map, and the turn they pressed it in.
+    pub reach: Option<(Reach, super::initiative::TurnMark)>,
 }
 
 // Indexed by (room, member). Ephemeral even when the SQLite database is durable.

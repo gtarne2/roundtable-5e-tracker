@@ -513,6 +513,30 @@ impl TokenLook {
     }
 }
 
+/// R264: how far an attack or spell reaches, while its player shows it on the map.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Reach {
+    pub name: String,
+    pub feet: u32,
+    /// A weapon's long range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long: Option<u32>,
+}
+
+impl Reach {
+    pub const MAX_FEET: u32 = 2000;
+
+    pub fn valid(&self) -> bool {
+        (1..=120).contains(&self.name.chars().count())
+            && !self.name.chars().any(char::is_control)
+            && (1..=Self::MAX_FEET).contains(&self.feet)
+            && self
+                .long
+                .is_none_or(|long| (self.feet..=Self::MAX_FEET).contains(&long))
+    }
+}
+
 /// Each publication replaces the whole previous value, including on downgrade.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "sharing", rename_all = "snake_case", deny_unknown_fields)]

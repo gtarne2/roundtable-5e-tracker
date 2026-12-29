@@ -1247,6 +1247,9 @@ fn join_kin(rows: &mut Vec<Row>, from: usize) {
 }
 
 /// Every row whose turn it is while `current` has it.
+/// The fight, whether it runs, the round and whose turn it is.
+pub(super) type TurnMark = (Uuid, bool, u32, Option<Uuid>);
+
 fn acting(rows: &[Row], current: Option<Uuid>) -> BTreeSet<Uuid> {
     rows.iter()
         .position(|r| Some(r.id) == current)
@@ -2758,6 +2761,16 @@ impl Fight {
             self.position = saved;
         }
         Ok(())
+    }
+
+    /// R264: a range on the map lasts until this changes.
+    pub(super) fn turn_mark(&self) -> TurnMark {
+        (
+            self.id,
+            self.running,
+            self.position.round,
+            self.position.current,
+        )
     }
 
     /// Map-facing projection for the DM's virtual tabletop link (Owlbear Rodeo): row IDs,

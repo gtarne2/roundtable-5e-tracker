@@ -1,6 +1,6 @@
 const partyInitiative = (() => {
   let view, left = null, lastHeard = "";
-  let sendEdit = null, refreshView = null;
+  let sendEdit = null, refreshView = null, ask = null;
   const clearing = new Set();
   // R167: the DM's Owlbear room in its own tab. A second click returns to that tab, so the map
   // isn't loaded again. The tab gets no handle on the sheet.
@@ -117,6 +117,7 @@ const partyInitiative = (() => {
     const send = initiativeWriter(request);
     sendEdit = send;
     refreshView = refresh;
+    ask = request;
     const epoch = previewEncounter.restoreEpoch();
     let busy = false;
     let choices = "";
@@ -205,6 +206,7 @@ const partyInitiative = (() => {
     const sync = async state => {
       const hadBoard = Boolean(board());
       view = state;
+      mapReach.render();
       // R110: a portrait that arrives or changes redraws the turn list.
       const portraits = portraitKey();
       if (portraits !== lastPortraits) { lastPortraits = portraits; document.dispatchEvent(new Event("preview-encounter-change")); }
@@ -957,6 +959,11 @@ const partyInitiative = (() => {
     if (!view.combat.joined && left === view.room_id + "/" + view.combat.id) return null;
     return view.combat;
   }
+  // R264: a range on the DM's map, around this player's token. Null takes it away.
+  async function showReach(reach) {
+    await ask("reach", reach);
+    await refreshView();
+  }
   // Other players in the room, for the combat rail. The DM is left out.
   function companionsAtTable() {
     if (!board()) return [];
@@ -976,5 +983,5 @@ const partyInitiative = (() => {
   window.portraitToken?.onChange(() => document.dispatchEvent(new Event("preview-encounter-change")));
   const portraitKey = () => JSON.stringify([(view?.members || []).map(member => [member.member_id, member.look?.class, member.look?.portrait?.length]),
     window.portraitToken?.url?.()?.length]);
-  return {rows, setup, release, remember, board, reconnecting, players: companionsAtTable, templates, isEnemy, ownSave, lookFor, portraitKey, untilMyTurnEnds};
+  return {rows, setup, release, remember, board, reconnecting, players: companionsAtTable, templates, isEnemy, ownSave, lookFor, portraitKey, untilMyTurnEnds, showReach, railError};
 })();

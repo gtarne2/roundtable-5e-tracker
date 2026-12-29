@@ -244,6 +244,33 @@ fn table_view_shows_only_what_players_may_see() {
     assert_eq!(player(&service)["look"]["portrait"], portrait);
     service.execute(PLAYER, &command(room, Resume)).unwrap();
     assert_eq!(player(&service)["look"]["portrait"], portrait);
+    // R264: a range the player shows sits on their row until the turn, or the player, moves on.
+    let reaches = |service: &RoomService| {
+        service.table_view(HOST, room).unwrap()["encounter"]["reaches"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let bow = Reach {
+        name: "Longbow".into(),
+        feet: 150,
+        long: Some(600),
+    };
+    service.show_reach(PLAYER, room, Some(bow.clone())).unwrap();
+    let shown = reaches(&service);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0]["row"], player(&service)["id"]);
+    assert_eq!(shown[0]["reach"]["long"], 600);
+    for (feet, long) in [(0, None), (2001, None), (150, Some(60))] {
+        let bad = Reach {
+            feet,
+            long,
+            ..bow.clone()
+        };
+        assert!(service.show_reach(PLAYER, room, Some(bad)).is_err());
+    }
+    service.show_reach(PLAYER, room, None).unwrap();
+    assert!(reaches(&service).is_empty());
     // R110: the DM's poll carries the portrait; a player's carries only a tag, and the
     // portraits request hands over the pictures themselves.
     let member = |view: &RoomView| {

@@ -329,6 +329,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("playbook.js"));
     html.push_str(include_str!("player-traits.js"));
     html.push_str(include_str!("hit-reminders.js"));
+    html.push_str(include_str!("map-reach.js"));
     html.push_str(include_str!("buff-reminders.js"));
     html.push_str(include_str!("weapon-mastery.js"));
     html.push_str(include_str!("beast-shape.js"));

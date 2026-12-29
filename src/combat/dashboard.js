@@ -348,6 +348,7 @@
     inspector.append(article);
     inspector.dataset.viewScroll = key;
     updateAction(article, previewEncounter.current());
+    mapReach.render();
     sessionView.restoreScroll(inspector);
     combatTools.placeStrike();
   }
