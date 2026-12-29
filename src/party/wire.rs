@@ -499,7 +499,9 @@ impl TokenLook {
         self.class.chars().count() <= Self::MAX_CLASS
             && !self.class.chars().any(char::is_control)
             && self.aura.is_none_or(|bonus| (1..=20).contains(&bonus))
-            && self.darkvision.is_none_or(|feet| (5..=1000).contains(&feet))
+            && self
+                .darkvision
+                .is_none_or(|feet| (5..=1000).contains(&feet))
             && self.portrait.as_ref().is_none_or(|url| {
                 url.len() <= Self::MAX_PORTRAIT
                     && [

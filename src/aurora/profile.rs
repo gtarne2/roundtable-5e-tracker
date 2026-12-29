@@ -600,3 +600,25 @@ fn movement(modifiers: &[&ContentElement]) -> Option<String> {
     }
     (!labels.is_empty()).then(|| labels.join(" · "))
 }
+
+#[cfg(test)]
+mod darkvision {
+    use super::CharacterProfile;
+
+    #[test]
+    fn reads_how_far_from_any_source() {
+        let far = |senses: &[&str]| {
+            CharacterProfile {
+                senses: senses.iter().map(|s| (*s).to_owned()).collect(),
+                ..Default::default()
+            }
+            .darkvision()
+        };
+        assert_eq!(far(&[]), None);
+        assert_eq!(far(&["Blindsight 10 ft."]), None);
+        assert_eq!(far(&["Darkvision"]), Some(60));
+        assert_eq!(far(&["Superior Darkvision", "Darkvision"]), Some(120));
+        assert_eq!(far(&["Passive Perception 14, Darkvision 90 ft."]), Some(90));
+        assert_eq!(far(&["Darkvision 60 ft.", "Darkvision 120 ft."]), Some(120));
+    }
+}

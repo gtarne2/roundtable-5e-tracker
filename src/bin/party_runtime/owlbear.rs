@@ -523,9 +523,12 @@ async fn api(
         "reveal" => {
             let rows = request.rows.iter().take(100);
             rows.map(|&row| {
-                let op =
-                    host.service
-                        .map_reveal(Principal::LocalHost, link.room, row, request.revealed)?;
+                let op = host.service.map_reveal(
+                    Principal::LocalHost,
+                    link.room,
+                    row,
+                    request.revealed,
+                )?;
                 host.command(Principal::LocalHost, Uuid::new_v4(), op)
             })
             .collect::<Result<Vec<_>, _>>()

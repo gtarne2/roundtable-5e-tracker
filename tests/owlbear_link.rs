@@ -229,7 +229,7 @@ fn table_view_shows_only_what_players_may_see() {
         class: "Artificer".into(),
         portrait: Some(portrait.into()),
         aura: Some(4),
-        darkvision: None,
+        darkvision: Some(120),
     };
     service.set_token_look(PLAYER, room, look).unwrap();
     let player = |service: &RoomService| {
@@ -242,6 +242,7 @@ fn table_view_shows_only_what_players_may_see() {
             .clone()
     };
     assert_eq!(player(&service)["look"]["class"], "Artificer");
+    assert_eq!(player(&service)["look"]["darkvision"], 120);
     assert_eq!(player(&service)["look"]["portrait"], portrait);
     service.execute(PLAYER, &command(room, Resume)).unwrap();
     assert_eq!(player(&service)["look"]["portrait"], portrait);
@@ -342,7 +343,7 @@ fn table_view_shows_only_what_players_may_see() {
             class: "Paladin".into(),
             portrait: None,
             aura: Some(0),
-            darkvision: None,
+            darkvision: Some(0),
         },
         TokenLook {
             class: "x".repeat(41),

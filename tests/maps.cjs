@@ -40,7 +40,7 @@ export const buildLabel = () => builder("LABEL", {}), buildCurve = () => builder
 const pick = (filter) => [...store.scene.values()].filter((i) => Array.isArray(filter) ? filter.includes(i.id) : filter ? filter(i) : true);
 const none = async () => {}, off = () => () => {};
 const props = (name) => Object.fromEntries(Object.keys(store[name]).flatMap((k) => [["get" + k, async () => k === "Scale" ? {raw: store[name][k], parsed: {multiplier: 5, unit: "ft"}} : store[name][k]], ["set" + k, async (v) => { store[name][k] = v; }]]));
-const changed = () => { for (const fn of store.itemListeners) fn(); };
+const changed = () => { for (const fn of store.itemListeners) fn(copy(pick())); };
 export default {
   onReady: (fn) => { setTimeout(fn, 0); },
   action: {setBadgeText: none, setBadgeBackgroundColor: none},

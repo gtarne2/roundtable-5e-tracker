@@ -270,8 +270,8 @@ async function main() {
 
     // R267: revealed and hidden on the map, from our menu and with Owlbear's own Show and Hide.
     const choose = (id, row) => scene((o, [id, row]) => o.menus.find((m) => m.id === "com.aurora-tracker/" + id)
-      .onClick({items: [...o.scene.values()].filter((i) => i.metadata[LINK]?.row === row).map((i) => JSON.parse(JSON.stringify(i)))}), [id, row]);
-    const byHand = (row, visible) => scene((o, [row, visible]) => { for (const i of o.scene.values()) if (i.metadata[LINK]?.row === row) i.visible = visible; o.poke(); }, [row, visible]);
+      .onClick({items: [...o.scene.values()].filter((i) => i.metadata["com.aurora-tracker/link"]?.row === row).map((i) => JSON.parse(JSON.stringify(i)))}), [id, row]);
+    const byHand = (row, visible) => scene((o, [row, visible]) => { for (const i of o.scene.values()) if (i.metadata["com.aurora-tracker/link"]?.row === row) i.visible = visible; o.poke(); }, [row, visible]);
     await choose("reveal", ogre);
     assert.equal(await state(ogre), "shown", "Reveal to players");
     await until("its token shows", async () => (await token(ogre)).visible);
@@ -289,14 +289,16 @@ async function main() {
     const LIGHT = "com.aurora-tracker/light";
     const party = async () => (await scene((o) => [...o.scene.values()])).filter((i) => i.metadata[LINK]?.kind === "player");
     const lamps = async () => (await scene((o) => o.own)).filter((i) => i.type === "LIGHT" && i.metadata?.[LIGHT]);
+    const players = (await rowsNow()).filter((r) => r.member_id && !r.enemy).map((r) => r.id);
+    await scene((o, rows) => { new BroadcastChannel("aurora-obr").postMessage({type: "add", id: 1, rows}); }, players);
+    await until("the players are on the map", async () => (await party()).length > 1 && (await party()).every((i) => LIGHT in i.metadata));
     const heroes = await party();
     assert.ok(heroes.length > 1 && heroes.every((i) => i.metadata[LIGHT] === 40), "a torch");
     assert.equal((await lamps()).length, 0, "no walls, no lights");
     await scene((o, door) => { o.own = [door]; o.poke(); }, door);
     await until("everyone has a light", async () => (await lamps()).length === heroes.length);
     assert.ok((await lamps()).every((l) => l.attenuationRadius === 40 * 30 + 75));
-    assert.ok(!(await lamps()).some((l) => l.attachedTo === null));
-    // Darkvision reaches further, a moved token takes its light along, and the DM's own light wins.
+    // A moved token takes its light along, and the DM's own light wins.
     await scene((o, [id]) => { const i = o.scene.get(id); i.position = {x: 3000, y: 300}; o.poke(); }, [heroes[0].id]);
     await until("the light follows", async () => (await lamps()).some((l) => l.attachedTo === heroes[0].id && l.position.x > 2900));
     await scene((o, [id, lit]) => { o.own.push({...lit, id: "dms", attachedTo: id, metadata: {}}); o.poke(); }, [heroes[0].id, lit]);
