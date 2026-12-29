@@ -221,6 +221,28 @@ pub(super) fn read_profile(
     }
 }
 
+impl CharacterProfile {
+    /// R266: how many feet they see in the dark. "Darkvision" alone is the usual 60.
+    pub fn darkvision(&self) -> Option<u16> {
+        self.senses
+            .iter()
+            .flat_map(|sense| sense.split([',', ';']))
+            .filter_map(|sense| {
+                let sense = sense.to_lowercase();
+                let after = &sense[sense.find("darkvision")?..];
+                let digits: String = after
+                    .chars()
+                    .skip_while(|c| !c.is_ascii_digit())
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                let usual = if sense.contains("superior") { 120 } else { 60 };
+                Some(digits.parse().unwrap_or(usual))
+            })
+            .filter(|feet| (5..=1000).contains(feet))
+            .max()
+    }
+}
+
 fn reference_names(
     summary: &[SavedReference<'_, '_>],
     definitions: &BTreeMap<String, Option<ContentDefinition>>,

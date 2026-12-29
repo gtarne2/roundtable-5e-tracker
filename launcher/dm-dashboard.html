@@ -184,6 +184,11 @@
         <p class="dm-waiting-hint">Off by default, so HP stays secret. Neither shows numbers. Owlbear follows these while it is linked; players' sheets need no link.</p>
       </fieldset>
       <fieldset class="dm-settings-group">
+        <legend>Light on the map</legend>
+        <label><input type="checkbox" data-dm-setting="tokenLights"> Players' tokens carry a light</label>
+        <p class="dm-waiting-hint">Only on a map with walls. It reaches 40 feet, or as far as their darkvision. A light you add to a token in Owlbear is used instead.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
         <legend>Moments on the map and table screen</legend>
         <label><input type="checkbox" data-dm-setting="tokenKills"> Kill moments: a felled enemy's token flashes and the turn bar says who felled it</label>
         <label><input type="checkbox" data-dm-setting="tokenVictory"> Victory on the turn bar when the last enemy falls</label>
@@ -313,7 +318,7 @@
       <label class="dm-plan-wide">Name players see <input id="dm-plan-alias" maxlength="80" autocomplete="off"></label>
       <label>HP <input id="dm-plan-hp" type="number" min="1" max="9999" inputmode="numeric"></label>
       <label>AC <input id="dm-plan-ac" type="number" min="0" max="99" inputmode="numeric"></label>
-      <label>Starts <select id="dm-plan-start"><option value="hidden">Hidden</option><option value="visible">Visible</option></select></label>
+      <label>Starts <select id="dm-plan-start"><option value="hidden">Hidden</option><option value="seen">When seen</option><option value="visible">Visible</option></select></label>
       <label>Arrives <select id="dm-plan-arrives"></select></label>
     </div>
     <div id="dm-plan-stats" class="monster-stat-block" tabindex="0"></div>

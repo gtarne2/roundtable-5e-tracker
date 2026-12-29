@@ -342,6 +342,27 @@ export async function settleTokens(ids) {
   await OBR.scene.items.updateItems(ids, (drafts) => { for (const draft of drafts) delete draft.metadata[LINK]?.loose; });
 }
 
+const shownOtherwise = (item) => item.type === "IMAGE" && item.metadata?.[LINK]?.kind === "enemy" && item.visible !== item.metadata[LINK].revealed;
+/**
+ * R267: enemies the DM showed or hid with Owlbear's own Show and Hide, as {item, row, revealed}.
+ * Only while the tracker still says what the token last followed; otherwise the tracker is newer.
+ * Hiding a dead enemy's token only tidies the map.
+ */
+export async function shownByHand(table) {
+  if (!table.reveals || !(await OBR.scene.isReady())) return [];
+  const rows = new Map(table.encounter.rows.map((row) => [row.id, row]));
+  const items = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, table.room_id)) && shownOtherwise(item));
+  return items.map((item) => ({ item: item.id, link: linkOf(item, table.room_id), visible: item.visible }))
+    .filter(({ link, visible }) => rows.has(link.row) && Boolean(rows.get(link.row).revealed) === link.revealed && (visible || !rows.get(link.row).down))
+    .map(({ item, link, visible }) => ({ item, row: link.row, revealed: visible }));
+}
+/** Whether the DM may just have shown or hidden a token by hand. */
+export const anyShownByHand = (items) => items.some(shownOtherwise);
+/** The tracker refused it, so the token goes back to what the tracker says. */
+export async function undoByHand(ids) {
+  await OBR.scene.items.updateItems(ids, (drafts) => { for (const draft of drafts) draft.visible = draft.metadata[LINK].revealed; });
+}
+
 /** Where each linked enemy token stands now, and its picture, for the helper (R109). */
 export async function tokenSpots(table, scene) {
   if (!scene) return [];
@@ -495,6 +516,7 @@ async function unlinkOrDelete(items, room) {
         const label = draft.metadata[LINK]?.label;
         if (label && draft.text && !draft.text.plainText) Object.assign(draft.text, textFor(label));
         delete draft.metadata[LINK];
+        delete draft.metadata["com.aurora-tracker/light"];
       }
     });
   }

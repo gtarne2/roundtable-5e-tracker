@@ -1037,6 +1037,8 @@ pub struct Planned {
 pub enum Start {
     #[default]
     Hidden,
+    /// Joins the map and the list once a player can see its token (R265).
+    Seen,
     Visible,
 }
 
@@ -1100,6 +1102,7 @@ fn muster(groups: &[MusterGroup]) -> Result<Position, Rejection> {
         for (row, planned) in added.iter_mut().zip(&group.each) {
             if let Participant::Enemy(enemy) = &mut row.actor {
                 enemy.revealed = planned.start == Start::Visible;
+                enemy.when_seen = planned.start == Start::Seen;
                 if let Some(alias) = &planned.alias {
                     enemy.alias = alias.trim().to_string();
                 }
@@ -4087,7 +4090,6 @@ impl Fight {
         self.running
     }
 
-    /// True for an enemy row in the current order (R109 map spots).
     /// The edit for the ones among `rows` that players see now for the first time (R265).
     pub(super) fn seen(&self, rows: &[Uuid]) -> Option<FightEdit> {
         let ids: Vec<Uuid> = (self.position.rows.iter())
@@ -4097,6 +4099,16 @@ impl Fight {
         (!ids.is_empty()).then(|| self.edit_now(Edit::Seen { ids }))
     }
 
+    /// The edit for an enemy shown or hidden on the map (R267).
+    pub(super) fn map_reveal(&self, id: Uuid, revealed: bool) -> FightEdit {
+        self.edit_now(Edit::Reveal {
+            id,
+            revealed,
+            when_seen: false,
+        })
+    }
+
+    /// True for an enemy row in the current order (R109 map spots).
     pub(super) fn has_enemy(&self, id: Uuid) -> bool {
         self.position
             .rows

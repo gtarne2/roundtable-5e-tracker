@@ -43,7 +43,7 @@ window.partyAvatar = (() => {
 // other mix is Custom, so nothing can claim a profile it no longer follows.
 const dmSettings = (() => {
   const KEY = "aurora-dm-settings-v1";
-  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true, recapPopup: true, listen: false, record: false,
+  const DEFAULTS = {focusedScreen: true, autoSaves: true, assistDefault: false, quickHit: false, rollMonsterInit: false, rollMonsterConcentration: false, openMore: false, autoSeat: true, autoRoll: false, rollHp: false, tokenBloodied: false, tokenHpBars: false, tokenKills: true, tokenVictory: true, tokenDying: true, tokenLights: true, recapPopup: true, listen: false, record: false,
     ...tableRules.reminders("dm", "data-dm-setting")};
   const BASE = {autoSaves: true, assistDefault: false, quickHit: false, autoSeat: true, autoRoll: false, rollHp: false, rollMonsterInit: false, rollMonsterConcentration: false};
   const PROFILES = {
@@ -578,7 +578,7 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   // whenever the helper's copy differs, such as after a helper restart.
   // R113: the projector moments ride along with the markers.
   const markers = () => ({bloodied: dmSettings.get("tokenBloodied"), hp_bars: dmSettings.get("tokenHpBars"),
-    kill_moments: dmSettings.get("tokenKills"), victory: dmSettings.get("tokenVictory"), dying_pulse: dmSettings.get("tokenDying")});
+    kill_moments: dmSettings.get("tokenKills"), victory: dmSettings.get("tokenVictory"), dying_pulse: dmSettings.get("tokenDying"), lights: dmSettings.get("tokenLights")});
   async function syncMarkers(link) {
     const want = markers();
     if (link.markers && Object.keys(want).every(key => link.markers[key] === want[key])) return;

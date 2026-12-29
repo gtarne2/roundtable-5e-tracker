@@ -964,11 +964,13 @@ function setupTokenLook(request) {
       const look = await window.portraitToken.look();
       const signature = JSON.stringify([session, look]);
       if (signature !== sent) {
-        // R204: a paladin's aura, which a DM on an older version would refuse along with the look.
-        const aura = saveNotes.ownAura();
-        try { await request("token", aura ? {...look, aura} : look); }
+        // R204: a paladin's aura, and R266: darkvision. A DM on an older version would refuse them
+        // along with the look.
+        const aura = saveNotes.ownAura(), darkvision = Number(document.body.dataset.darkvision);
+        const more = {...(aura ? {aura} : {}), ...(darkvision ? {darkvision} : {})};
+        try { await request("token", {...look, ...more}); }
         catch (error) {
-          if (!aura) throw error;
+          if (!aura && !darkvision) throw error;
           await request("token", look);
         }
         sent = signature;

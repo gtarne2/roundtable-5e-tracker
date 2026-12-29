@@ -229,6 +229,7 @@ fn table_view_shows_only_what_players_may_see() {
         class: "Artificer".into(),
         portrait: Some(portrait.into()),
         aura: Some(4),
+        darkvision: None,
     };
     service.set_token_look(PLAYER, room, look).unwrap();
     let player = |service: &RoomService| {
@@ -341,21 +342,25 @@ fn table_view_shows_only_what_players_may_see() {
             class: "Paladin".into(),
             portrait: None,
             aura: Some(0),
+            darkvision: None,
         },
         TokenLook {
             class: "x".repeat(41),
             portrait: None,
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("https://example.test/me.png".into()),
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("data:image/svg+xml;base64,PHN2Zz4=".into()),
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
@@ -364,11 +369,13 @@ fn table_view_shows_only_what_players_may_see() {
                 "A".repeat(TokenLook::MAX_PORTRAIT)
             )),
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("data:image/png;base64,AA\"><script>".into()),
             aura: None,
+            darkvision: None,
         },
     ] {
         assert!(matches!(
@@ -470,7 +477,7 @@ fn bridge_checks_pin_the_loopback_origin_and_host() {
     assert!(page.contains("const ORIGINS = [\"https://gtarne2.github.io\"]"));
     assert!(
         page.contains(
-            "const ACTIONS = [\"pair\",\"status\",\"table\",\"inside\",\"select\",\"hp\",\"spots\",\"box\",\"hits\",\"places\",\"place_scene\",\"place_keep\",\"place_report\",\"place_ask\",\"place_picked\"]"
+            "const ACTIONS = [\"pair\",\"status\",\"table\",\"inside\",\"select\",\"hp\",\"spots\",\"box\",\"hits\",\"seen\",\"reveal\",\"places\",\"place_scene\",\"place_keep\",\"place_report\",\"place_ask\",\"place_picked\"]"
         )
     );
     assert!(!page.contains("__ORIGINS__") && !page.contains("__ACTIONS__"));

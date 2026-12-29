@@ -270,7 +270,7 @@ pub const BRIDGE_ACTIONS: &[&str] = &[
     "spots",
     "box",
     "hits",
-    "seen",
+    "seen","reveal",
     "places",
     "place_scene",
     "place_keep",

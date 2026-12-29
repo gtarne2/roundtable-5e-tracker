@@ -476,6 +476,9 @@ pub struct TokenLook {
     /// R204: what a paladin's Aura of Protection adds to the saves of allies near them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub aura: Option<u8>,
+    /// R266: how far they see in the dark, in feet, for the light on their token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub darkvision: Option<u16>,
 }
 
 impl TokenLook {
@@ -496,6 +499,7 @@ impl TokenLook {
         self.class.chars().count() <= Self::MAX_CLASS
             && !self.class.chars().any(char::is_control)
             && self.aura.is_none_or(|bonus| (1..=20).contains(&bonus))
+            && self.darkvision.is_none_or(|feet| (5..=1000).contains(&feet))
             && self.portrait.as_ref().is_none_or(|url| {
                 url.len() <= Self::MAX_PORTRAIT
                     && [

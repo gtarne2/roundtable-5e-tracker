@@ -68,6 +68,9 @@ pub struct TokenMarkers {
     pub victory: bool,
     #[serde(default = "on")]
     pub dying_pulse: bool,
+    /// R266: players' tokens carry a light on maps with walls.
+    #[serde(default = "on")]
+    pub lights: bool,
 }
 
 fn on() -> bool {
@@ -82,6 +85,7 @@ impl Default for TokenMarkers {
             kill_moments: true,
             victory: true,
             dying_pulse: true,
+            lights: true,
         }
     }
 }
@@ -376,6 +380,8 @@ struct ApiRequest {
     #[serde(default)]
     healing: bool,
     #[serde(default)]
+    revealed: bool,
+    #[serde(default)]
     rows: Vec<Uuid>,
     #[serde(default)]
     hits: Vec<AreaResult>,
@@ -465,6 +471,8 @@ async fn api(
             view["map_squares"] = true.into();
             // R244: an older helper doesn't know the `places` request.
             view["places"] = true.into();
+            // R267: showing or hiding a token in Owlbear may change the tracker.
+            view["reveals"] = true.into();
             view["maps"] = link.maps.lock().unwrap().poll(request.showing);
             view
         }),
@@ -510,6 +518,19 @@ async fn api(
                     None => Ok(()),
                 })
                 .map(|()| json!({"ok": true}))
+        }
+        // R267: revealed or hidden on the map itself.
+        "reveal" => {
+            let rows = request.rows.iter().take(100);
+            rows.map(|&row| {
+                let op =
+                    host.service
+                        .map_reveal(Principal::LocalHost, link.room, row, request.revealed)?;
+                host.command(Principal::LocalHost, Uuid::new_v4(), op)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(|_| json!({"ok": true}))
+            .map_err(|_| "Only a named enemy in the turn order can be shown.".into())
         }
         "inside" => host
             .service

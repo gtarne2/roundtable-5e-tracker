@@ -253,6 +253,7 @@ impl Practice {
                 class: player.hero.class.clone(),
                 portrait: None,
                 aura: None,
+                darkvision: None,
             };
             player.ask(lan::Request::Token { look }).await?;
         }

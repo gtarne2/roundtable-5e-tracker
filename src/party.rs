@@ -399,6 +399,7 @@ impl RoomService {
                             class: look.class.clone(),
                             portrait: if dm { look.portrait.clone() } else { None },
                             aura: None,
+                            darkvision: None,
                         }),
                     aura: presence.and_then(|p| p.token.as_ref()?.aura),
                     portrait_tag: presence
@@ -692,6 +693,22 @@ impl RoomService {
             return Err(Rejection::InvalidInput.into());
         }
         Ok(room.fight.seen(rows).map(Operation::Initiative))
+    }
+
+    /// R267: the command that reveals or hides an enemy from its token on the map.
+    pub fn map_reveal(
+        &self,
+        principal: Principal,
+        room_id: Uuid,
+        row: Uuid,
+        revealed: bool,
+    ) -> Result<Operation, PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        Ok(Operation::Initiative(room.fight.map_reveal(row, revealed)))
     }
 
     /// R240: temporary HP from the DM, as an offer to a player's sheet. The dashboard tracks none

@@ -408,7 +408,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     if (key === "alias") nameTokens(); else if (key === "start" || key === "arrives") drawBoard();
   }
   const about = (foes, n) => {
-    const set = each(foes)[n], said = [set.start !== "visible" && "hidden", set.arrives != null && (set.arrives ? "in " : "") + when(set.arrives)].filter(Boolean).join(", ");
+    const set = each(foes)[n], said = [set.start === "seen" ? "shows when seen" : set.start !== "visible" && "hidden", set.arrives != null && (set.arrives ? "in " : "") + when(set.arrives)].filter(Boolean).join(", ");
     return namesOf(foes)[n] + (said ? " (" + said + ")" : "");
   };
   function nameTokens() {
@@ -541,11 +541,11 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       if (late.length) words.append(make("small", late.map(arrives => each(foes).filter(set => set.arrives === arrives).length + " " + (arrives ? "in " : "") + when(arrives)).join(", "), "dm-plan-late"));
       const count = make("span", null, "dm-plan-count");
       count.append(step("−", "One fewer", -1), make("b", foes.count), step("+", "One more", 1));
-      const visible = each(foes).filter(set => set.start === "visible").length, eye = make("button", null, "dm-plan-eye");
+      const visible = each(foes).filter(set => set.start === "visible").length, seen = each(foes).filter(set => set.start === "seen").length, eye = make("button", null, "dm-plan-eye");
       eye.type = "button";
       eye.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#gi-' + (visible ? "eyeball" : "invisible") + '"/></svg>';
-      eye.append(visible === foes.count ? "Visible" : visible ? visible + " of " + foes.count + " visible" : "Hidden");
-      eye.title = visible === foes.count ? "Players see " + (visible > 1 ? "them" : "it") + " as soon as the map is up. Press to hide." : "Hidden from players until you reveal " + (foes.count > 1 ? "them" : "it") + ". Press to start visible.";
+      eye.append(visible === foes.count ? "Visible" : visible ? visible + " of " + foes.count + " visible" : seen === foes.count ? "When seen" : seen ? seen + " of " + foes.count + " when seen" : "Hidden");
+      eye.title = visible === foes.count ? "Players see " + (visible > 1 ? "them" : "it") + " as soon as the map is up. Press to hide." : seen === foes.count ? "Players see " + (seen > 1 ? "each one" : "it") + " once its token is in their view on the map. Press to start visible." : "Hidden from players until you reveal " + (foes.count > 1 ? "them" : "it") + ". Press to start visible.";
       eye.dataset.eye = foes.id;
       eye.onclick = () => {
         look(foes);

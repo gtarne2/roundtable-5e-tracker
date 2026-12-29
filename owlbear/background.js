@@ -3,7 +3,7 @@
 // it over a BroadcastChannel, because they close often.
 import OBR, { buildEffect } from "./obr-sdk-3.1.0.js";
 import { BridgeClient } from "./bridge-client.js";
-import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, settleTokens, syncTokens, tokenPlaces, tokenSpots, unlinkToken, waitingTokens } from "./tokens.js";
+import { LINK, addTokens, anyShownByHand, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, settleTokens, shownByHand, syncTokens, tokenPlaces, tokenSpots, undoByHand, unlinkToken, waitingTokens } from "./tokens.js";
 import { boxTicks, boxedRows } from "./box.js";
 import { look } from "./sight.js";
 import { autoMatch } from "./players.js";
@@ -14,6 +14,7 @@ import { TURN_BAR, TURN_BAR_POPOVER, barBox, loadPlace, loadShare, turnBar } fro
 import { KILL, KillWatch, MOMENTS, moment, momentSettings } from "./moments.js";
 import { followPlaces, openPlace, pickPlaces, switchPlace } from "./places.js";
 import { syncReaches } from "./reach.js";
+import { startLights, syncLights } from "./lights.js";
 import { flashTokens, startHeartbeats } from "./moment-effects.js";
 
 // Send inside reports when they change, and now and then in case the helper restarted.
@@ -55,7 +56,9 @@ async function syncMap() {
     const matches = autoMatch(state.table.room_id, await OBR.party.getPlayers(), state.table.encounter.rows);
     await adoptPlayerTokens(state.table, matches);
     const elsewhere = await placeNewRows(state.table);
+    await followHands();
     await syncTokens(state.table);
+    await syncLights(state.table);
     state.onMap = await linkedRows(state.table.room_id);
     state.mapNotes = await syncTemplates(state.table);
     await syncReaches(state.table);
@@ -70,6 +73,37 @@ async function syncMap() {
   } finally {
     syncing = false;
   }
+}
+
+// R267: reveal or hide enemies from the map, with our menu or with Owlbear's own Show and Hide.
+const tell = (text) => OBR.notification.show(text, "WARNING").catch(() => {});
+async function reveal(rows, revealed) {
+  try {
+    await client.request("reveal", { rows, revealed });
+  } catch (error) {
+    // The extension updates by itself, so the tracker on the DM's computer can be older.
+    throw error.message === "Unknown request." ? new Error("Update Roundtable on this computer to reveal enemies from the map.") : error;
+  }
+  for (const row of state.table.encounter.rows) if (rows.includes(row.id)) { row.revealed = revealed; delete row.when_seen; }
+}
+async function followHands() {
+  if (!client?.paired) return;
+  const changed = await shownByHand(state.table);
+  for (const revealed of [true, false]) {
+    const some = changed.filter((change) => change.revealed === revealed);
+    if (!some.length) continue;
+    try { await reveal([...new Set(some.map((change) => change.row))], revealed); }
+    catch (error) {
+      await undoByHand(some.map((change) => change.item));
+      tell(error.message);
+    }
+  }
+}
+async function revealFromMenu(items, revealed) {
+  const rows = items.map((item) => state.table && linkOf(item, state.table.room_id)).filter((link) => link?.kind === "enemy").map((link) => link.row);
+  if (!rows.length || !client?.paired) return tell("Link the tracker first.");
+  try { await reveal([...new Set(rows)], revealed); } catch (error) { return tell(error.message); }
+  await refresh();
 }
 
 async function reportInside() {
@@ -472,6 +506,15 @@ function createMenus() {
       });
     },
   });
+  // R267: a hidden enemy is the only thing with `revealed` false, so a box may hold others too.
+  for (const [id, label, icon, revealed, filter] of [
+    ["reveal", "Reveal to players", "icon-show.svg", true, { some: [{ key: ["metadata", LINK, "revealed"], value: false }] }],
+    ["hide", "Hide from players", "icon-hide.svg", false, { every: [{ key: ["metadata", LINK, "kind"], value: "enemy" }, { key: ["metadata", LINK, "revealed"], value: true }] }],
+  ]) OBR.contextMenu.create({
+    id: `com.aurora-tracker/${id}`,
+    icons: [{ icon: `${BASE}${icon}`, label, filter: { roles: ["GM"], ...filter } }],
+    onClick: (context) => revealFromMenu(context.items, revealed),
+  });
   // R165: the same for a box dragged around several tokens. "some" rather than "every", since a
   // box also picks up drawings and spell areas; the page keeps to the linked creatures.
   OBR.contextMenu.create({
@@ -506,6 +549,7 @@ OBR.onReady(async () => {
   state.role = await OBR.player.getRole();
   createRulesMenu();
   startHeartbeats().catch(() => {});
+  startLights();
   followPlaces();
   keepTemplateArt(OBR, buildEffect, TEMPLATE);
   if (state.role === "GM") {
@@ -516,7 +560,13 @@ OBR.onReady(async () => {
     });
     createMenus();
     setInterval(refresh, POLL_MS);
-    OBR.scene.items.onChange(() => { insideSoon(); sightSoon(); });
+    let byHand = null;
+    OBR.scene.items.onChange((items) => {
+      insideSoon();
+      sightSoon();
+      if (byHand || !state.table?.reveals || !anyShownByHand(items)) return;
+      byHand = setTimeout(() => { byHand = null; syncMap().catch(() => {}); }, 150);
+    });
     // Walls and lights are this screen's own items; Dynamic Fog moves them with the tokens.
     OBR.scene.local.onChange(() => sightSoon());
     OBR.scene.fog.onChange(() => sightSoon());
