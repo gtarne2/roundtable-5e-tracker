@@ -1,5 +1,6 @@
 pub mod character_form;
 mod clipboard;
+mod door;
 mod finder;
 #[cfg(not(windows))]
 mod host;
@@ -122,6 +123,25 @@ struct Saved {
     /// Every Owlbear room whose link is known, so a DM with several gives each only once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     map_links: Vec<MapLink>,
+}
+impl Saved {
+    /// A player who hasn't been in this room yet.
+    fn guest(name: String, invite: Invite) -> Self {
+        Self {
+            role: "guest".into(),
+            name,
+            key: None,
+            invite,
+            credential: Uuid::new_v4(),
+            join_id: Uuid::new_v4(),
+            invites_open: false,
+            code: None,
+            phone_code: None,
+            tv_port: None,
+            map_link: None,
+            map_links: Vec::new(),
+        }
+    }
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct MapLink {
@@ -412,7 +432,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
         if action == "state" {
             let mut view = status.clone();
             if let Side::Guest(peer) = &s.side
-                && view["state"] != lan::REFUSED
+                && view["state"] != door::REFUSED
             {
                 let reconciliation = peer.call(Uuid::new_v4(), lan::Request::Reconcile).await?;
                 view["offers"] = reconciliation["offers"].clone();
@@ -455,7 +475,8 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     .await?);
             }
             // Someone still at the door has no seat to give up.
-            "leave" if status["state"] == lan::KNOCKING => {}
+            "leave"
+                if (status["state"].as_str()).is_some_and(|s| s.starts_with(door::KNOCKING)) => {}
             "leave" => {
                 peer.call(Uuid::new_v4(), lan::Request::Leave).await?;
             }
@@ -478,7 +499,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     };
                     // The practice heroes answer while they hold their own lock, so let go first.
                     let (role, open) = (h.saved.role.clone(), h.saved.invites_open);
-                    let (knocks, short) = (h.knocking(), h.findable);
+                    let (knocks, short) = (h.door.waiting(), h.findable);
                     drop(h);
                     let (practice, offers) = match &s.practice {
                         Some(practice) => {
@@ -487,7 +508,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                         None => (Value::Null, view.offers),
                     };
                     return Ok(
-                        json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"knocks":knocks,"short_invite":short,"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
+                        json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"knocks":knocks,"short_invite":short,"game":short.then(|| finder::game(s.room)),"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
                             "network":s.network,
                             "planning":s.planning,
                             "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection()),
@@ -581,7 +602,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                         admit: bool,
                     }
                     let answer: Answer = serde_json::from_slice(body)?;
-                    h.answer_knock(answer.id, answer.admit)?;
+                    h.door.answer(answer.id, answer.admit)?;
                     return Ok(json!({"ok":true}));
                 }
                 "rotate" | "seal" => {
@@ -678,7 +699,7 @@ async fn open_rooms(own: Vec<Ipv4Addr>) -> Value {
     let found = finder::rooms(&own).await.into_iter();
     json!(
         found
-            .map(|(computer, invite)| json!({"computer":computer,"invite":invite.encode()}))
+            .map(|invite| json!({"game":finder::game(invite.room),"invite":invite.encode()}))
             .collect::<Vec<_>>()
     )
 }
@@ -706,18 +727,26 @@ async fn guest(
     let mut saved = saved;
     let peer = Arc::new(lan::Peer::new(saved.clone())?);
     let mut seated = true;
-    let mut knocking = false;
-    // Persist the identity before admission so a lost first acknowledgment is retryable.
+    // R268: a game from the list, where the DM lets the player in.
+    let mut asking = (new && saved.invite.secret.is_nil()).then(door::Asking::default);
     if new {
-        vault.pending(&saved)?;
-        match peer.call(saved.join_id, join_request(&saved)).await {
-            // R268: the sheet opens and keeps asking until the DM answers.
-            Err(e) if e == lan::KNOCKING => {
-                knocking = true;
-                *status.lock().await = json!({"state":e,"role":"guest"});
+        // Persist the identity before admission so a lost first acknowledgment is retryable. At a
+        // game from the list the player asks anew, and a fake one must leave nothing behind.
+        if asking.is_none() {
+            vault.pending(&saved)?;
+        }
+        let answer = match &mut asking {
+            Some(asking) => asking.step(&peer, &saved).await.map(|()| Value::Null),
+            None => peer.call(saved.join_id, join_request(&saved)).await,
+        };
+        match answer {
+            // The sheet opens and keeps asking until the DM answers.
+            Err(e) if e == door::KNOCKING => {
+                let state = asking.as_ref().map(door::Asking::status);
+                *status.lock().await = json!({"state":state,"role":"guest"});
             }
             // R253: last week's invitation still works when only the DM's address changed.
-            Err(e) if e == "Host unreachable" => {
+            Err(e) if asking.is_none() && e == "Host unreachable" => {
                 let Some(endpoint) = finder::find(&saved.invite).await else {
                     return Err(join_problem(e).into());
                 };
@@ -729,6 +758,7 @@ async fn guest(
             }
             result => {
                 result.map_err(join_problem)?;
+                asking = None;
             }
         }
     } else {
@@ -761,7 +791,7 @@ async fn guest(
         }
     }
     // A player still at the door has no party to come back to yet.
-    if !knocking {
+    if asking.is_none() {
         vault.save(&saved)?;
     }
     let binding_vault = vault.clone();
@@ -771,12 +801,12 @@ async fn guest(
         // R110: portraits by member, refetched only when a poll shows a different tag.
         let mut portraits: HashMap<Uuid, (String, String)> = HashMap::new();
         let mut unreachable = 0_u32;
-        while knocking {
+        while let Some(door) = &mut asking {
             tokio::time::sleep(Duration::from_secs(1)).await;
             if status.lock().await["ended"] == true {
                 return;
             }
-            let answer = client.call(saved.join_id, join_request(&saved)).await;
+            let answer = door.step(&client, &saved).await;
             let mut state = status.lock().await;
             if state["ended"] == true {
                 return;
@@ -784,12 +814,13 @@ async fn guest(
             match answer {
                 Ok(_) => {
                     let _ = binding_vault.save(&saved);
-                    knocking = false;
+                    asking = None;
                 }
                 // The DM's computer may be back in a moment.
-                Err(e) if e == lan::KNOCKING || e == "Host unreachable" => {}
+                Err(e) if e == door::KNOCKING || e == "Host unreachable" => {
+                    *state = json!({"state":door.status(),"role":"guest"});
+                }
                 Err(e) => {
-                    let _ = binding_vault.retire(saved.invite.room, saved.join_id);
                     *state =
                         json!({"state":join_problem(e),"ended":true,"room_id":saved.invite.room});
                 }
@@ -1008,17 +1039,23 @@ async fn start(
         ),
         "join" => {
             let invite = match finder::read_code(&cfg.invite) {
-                Some((address, key)) => finder::open(address, &key).await.ok_or(
-                    "Nobody answered that invitation. Check that you're on the same Wi-Fi as \
-                     your DM and that the DM has the game open. If it still doesn't work, ask \
-                     your DM to press Copy invite again.",
-                )?,
+                Some((address, key)) => finder::open(address, &key).await?,
                 None => Invite::decode(&cfg.invite)?,
             };
             if invite.version != VERSION {
                 return Err(join_problem("Incompatible party version".into()).into());
             }
-            if let Some(mut old) = vault.load(Some(invite.room))? {
+            let mut old = vault.load(Some(invite.room))?;
+            // A certificate taken from the list was only trusted. An invitation knows better.
+            if let Some(known) = &old
+                && known.invite.fingerprint != invite.fingerprint
+                && known.invite.secret.is_nil()
+                && !invite.secret.is_nil()
+            {
+                vault.retire(known.invite.room, known.join_id)?;
+                old = None;
+            }
+            if let Some(mut old) = old {
                 if old.invite.fingerprint != invite.fingerprint {
                     return Err(join_problem("Host identity could not be verified".into()).into());
                 }
@@ -1037,23 +1074,7 @@ async fn start(
                 }
                 (old, gone)
             } else {
-                (
-                    Saved {
-                        role: "guest".into(),
-                        name: cfg.name,
-                        key: None,
-                        invite,
-                        credential: Uuid::new_v4(),
-                        join_id: Uuid::new_v4(),
-                        invites_open: false,
-                        code: None,
-                        phone_code: None,
-                        tv_port: None,
-                        map_link: None,
-                        map_links: Vec::new(),
-                    },
-                    true,
-                )
+                (Saved::guest(cfg.name, invite), true)
             }
         }
         "host" | "dm" => {

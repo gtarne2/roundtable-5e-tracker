@@ -744,9 +744,9 @@ fn choose_room() -> Result<Option<String>, Error> {
         } else {
             let mut labels: Vec<String> = Vec::new();
             for room in rooms {
-                let computer = room["computer"].as_str().unwrap_or_default();
-                let label = format!("Game on {computer}");
-                // Two computers can share a name.
+                let game = room["game"].as_str().unwrap_or_default();
+                let label = game.to_owned();
+                // Two games can share a name.
                 let same = labels.iter().filter(|known| known.starts_with(&label));
                 let label = match same.count() {
                     0 => label,

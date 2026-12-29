@@ -111,7 +111,8 @@ async function door(data, folder, browser) {
   const dm = await session(data, [lan]);
   const {room_id} = await dm.call("state");
   const [game] = games();
-  assert(game?.computer, "the game is on the list");
+  assert(game?.game, "the game is on the list");
+  assert.equal(game.game, (await dm.call("state")).game, "under the name the DM sees");
   const {secret, room} = JSON.parse(Buffer.from(game.invite.replace("aurora-party.", ""), "base64url"));
   assert.equal(room, room_id);
   assert(/^[0-]+$/.test(secret), "the list gives no secret away");
@@ -121,8 +122,9 @@ async function door(data, folder, browser) {
   const bar = page.locator("#dm-knocks"), joined = async name => (await dm.call("state")).members.some(m => m.name === name && m.online);
   const join = (name, invite) => helper(path.join(folder, "door-" + name), {mode: "join", profile: "sheet:" + name, name, invite});
   const lark = await join("Lark", game.invite), rook = await join("Rook", game.invite);
-  assert.equal((await lark.call("state")).state, "Waiting for your DM to let you in");
-  await bar.getByText("Lark wants to join").waitFor();
+  const waits = (await lark.call("state")).state;
+  assert.match(waits, /^Waiting for your DM to let you in\. Your number is \d{4}\.$/);
+  await bar.getByText("Lark wants to join. Does their sheet say " + waits.match(/\d{4}/)[0]).waitFor();
   await bar.getByText("Rook wants to join").waitFor();
   assert(!await joined("Lark"), "nobody gets in by themselves");
   if (shots) { await delay(500); await page.screenshot({path: path.join(shots, "5-door.png")}); }
@@ -163,16 +165,17 @@ async function door(data, folder, browser) {
   await dm.call("rotate");
   const fresh = (await dm.call("invite")).invite;
   assert.notEqual(fresh, invite);
+  // Helpers say why on stderr, so ask one directly.
+  const refusal = code => spawnSync(bin, ["serve"], {encoding: "utf8", timeout: 20_000, env: {...process.env, HOME: folder, XDG_DATA_HOME: folder, LOCALAPPDATA: folder},
+    input: JSON.stringify({mode: "join", profile: "sheet:late", name: "Late", invite: code}) + "\n"}).stderr;
+  assert.match(refusal(invite), /That code doesn't work/, "a replaced code is over");
+  for (let guess = 0; guess < 4; guess++) refusal(invite);
+  assert.match(refusal(fresh), /Too many wrong codes/, "nobody gets to keep guessing");
   await dm.call("seal");
   assert.deepEqual(games(), [], "a closed game is off the list");
   await page.close();
   await dm.stop();
-  // Helpers say why on stderr, so ask one directly.
-  for (const dead of [invite, fresh]) {
-    const {stderr} = spawnSync(bin, ["serve"], {encoding: "utf8", timeout: 20_000, env: {...process.env, HOME: folder, XDG_DATA_HOME: folder, LOCALAPPDATA: folder},
-      input: JSON.stringify({mode: "join", profile: "sheet:late", name: "Late", invite: dead}) + "\n"});
-    assert.match(stderr, /Nobody answered that invitation/);
-  }
+  for (const dead of [invite, fresh]) assert.match(refusal(dead), /Nobody answered that code/);
 }
 
 async function map(data, folder, browser) {

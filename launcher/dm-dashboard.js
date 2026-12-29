@@ -308,7 +308,7 @@ const renderDmParty = (() => {
     if (inspector) renderInspector(members.find(member => member.member_id === inspector));
     // R155: players who aren't using the app, in the order or waiting for the next fight.
     const guests = state?.ended ? [] : [...(state?.combat?.rows || []).filter(row => row.guest), ...(state?.combat?.guests || [])];
-    const next = JSON.stringify([state?.ended, state?.open, Boolean(state), state?.network, ac.checked, members, guests]);
+    const next = JSON.stringify([state?.ended, state?.open, Boolean(state), state?.network, state?.game, ac.checked, members, guests]);
     if (next === signature) return;
     signature = next;
     // R250: Start session asks nothing about the network, so what matters about it is said here.
@@ -317,6 +317,10 @@ const renderDmParty = (() => {
     network.textContent = state?.network === "none"
       ? "This computer isn't on a network, so players can't join. Connect to Wi-Fi and start the session again."
       : "This computer's network address changed. Players' apps find you by themselves; if one can't, send them Copy invite.";
+    // R268: what this game is called on their list.
+    const game = document.createElement(state?.game ? "strong" : "span");
+    game.textContent = state?.game || "this game";
+    document.getElementById("dm-game-name").replaceChildren(game);
     const focused = document.activeElement.dataset.inspectMember;
     rows.hidden = !members.length && !guests.length;
     empty.hidden = !rows.hidden;

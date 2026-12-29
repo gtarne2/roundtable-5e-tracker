@@ -120,9 +120,9 @@ function initiativeWriter(request) {
     const key = JSON.stringify(waiting);
     if (key === knocksShown) return;
     knocksShown = key;
-    knocks.replaceChildren(...waiting.map(({id, name}) => {
-      const row = document.createElement("p"), who = document.createElement("strong");
-      who.textContent = name;
+    knocks.replaceChildren(...waiting.map(({id, name, number}) => {
+      const row = document.createElement("p"), who = document.createElement("strong"), digits = document.createElement("strong");
+      who.textContent = name; digits.textContent = number + "?";
       const answers = [["Let in", true], ["No", false]].map(([label, admit]) => {
         const b = document.createElement("button");
         b.type = "button"; b.textContent = label;
@@ -136,7 +136,8 @@ function initiativeWriter(request) {
         };
         return b;
       });
-      row.append(who, " wants to join ", ...answers);
+      // A fake game on the same Wi-Fi can pass a player on, but not with the same number.
+      row.append(who, " wants to join. Does their sheet say ", digits, ...answers);
       return row;
     }));
   }
@@ -903,7 +904,7 @@ function initiativeWriter(request) {
       const waiting = (state.offers || []).filter(offer => offer.recipient === state.self_id
         && (offer.status === "pending" || offer.status === "claimed") && !(hasSheet && landing(offer))).length;
       connection(state.state === "Left party" ? "left" : state.ended ? "closed" : /^(Connecting|Reconnecting|Waiting for your DM)/.test(state.state) ? "pending" : "online", hasSheet ? waiting : 0,
-        /^Waiting for your DM/.test(state.state) ? "Waiting for DM" : /didn't let you in/.test(state.state) ? "Not let in" : "");
+        /^Waiting for your DM/.test(state.state) ? "Waiting for DM · " + (/\d{4}/.exec(state.state) || [""])[0] : /didn't let you in/.test(state.state) ? "Not let in" : "");
       await initiative(state).catch(error => { feedback.textContent = error.message; });
       renderKnocks(state);
       announcements.hidden = !state.announcements?.length;

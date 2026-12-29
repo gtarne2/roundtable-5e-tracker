@@ -6,11 +6,10 @@
 //! that room can tell it is meant. The answer is a hint and proves nothing: the player still
 //! connects over TLS and checks the certificate from the invitation.
 //!
-//! Two more questions replace the long invitation (R268). Anyone may ask which games are open; the
-//! answer holds no secret, so the DM lets in who asks to join (`lan.rs`). Or the player has the
-//! short code, which holds the DM's address and a key. Both sides prove they know the key, which
-//! vouches for the certificate in the answer. A host answers only while invitations are open.
-use super::{B64, Invite, lan, phone};
+//! One more question replaces the long invitation (R268): which games are open? The answer holds no
+//! secret and proves nothing. What a player needs beside it, a yes from the DM or the short code, is
+//! settled with that computer over TLS (`door.rs`). A host answers only while invitations are open.
+use super::{B64, Invite, door, lan};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -25,11 +24,12 @@ const PORT: u16 = 47833;
 const ASK: &str = "aurora-find.1";
 const HERE: &str = "aurora-here.1";
 const LIST: &str = "aurora-list.1";
-const CODE: &str = "aurora-code.1";
 const ROOM: &str = "aurora-room.1";
 /// Under what every network carries in one piece, Tailscale included.
 const QUESTION: usize = 1200;
 const PACKET: usize = 1500;
+/// Answers one search keeps.
+const MOST: usize = 24;
 const SEARCH: Duration = Duration::from_millis(1500);
 
 /// The word both sides can work out from the room and the number in the question.
@@ -68,7 +68,6 @@ pub(super) async fn answer(host: &lan::Shared) -> bool {
         return false;
     };
     let host = host.clone();
-    let computer = phone::computer_name().unwrap_or_default().trim().to_owned();
     tokio::spawn(async move {
         let mut buffer = [0; PACKET];
         loop {
@@ -82,8 +81,8 @@ pub(super) async fn answer(host: &lan::Shared) -> bool {
                 let host = host.lock().await;
                 let saved = &host.saved;
                 reply(&saved.invite, text).or_else(|| {
-                    let key = saved.code.as_ref().filter(|_| saved.invites_open)?;
-                    describe(&saved.invite, key, &computer, text)
+                    let open = saved.invites_open;
+                    open.then(|| describe(&saved.invite, text)).flatten()
                 })
             };
             if let Some(answer) = answer {
@@ -190,7 +189,6 @@ fn pad(mut question: String) -> String {
 /// What a host says about its room.
 #[derive(Serialize, Deserialize)]
 struct Room {
-    computer: String,
     version: u16,
     room: Uuid,
     endpoint: SocketAddr,
@@ -198,97 +196,135 @@ struct Room {
 }
 
 impl Room {
-    fn invite(self, secret: Uuid) -> Option<(String, Invite)> {
+    fn invite(self) -> Option<Invite> {
         let der = B64.decode(&self.certificate).ok()?;
-        let invite = Invite {
+        Some(Invite {
             version: self.version,
             room: self.room,
             endpoint: self.endpoint,
-            secret,
+            secret: Uuid::nil(),
             fingerprint: B64.encode(Sha256::digest(&der)),
             certificate: self.certificate,
-        };
-        // Whatever else is on the network names the computer, so keep it short and plain.
-        let computer = self.computer.chars().filter(|c| !c.is_control());
-        Some((computer.take(60).collect(), invite))
+        })
     }
 }
 
-/// The answer to someone who asks for open games, or who has this room's code.
-fn describe(invite: &Invite, key: &Key, computer: &str, text: &str) -> Option<String> {
+/// The answer to someone who asks for open games.
+fn describe(invite: &Invite, text: &str) -> Option<String> {
     let mut words = text.split(' ');
     let (kind, nonce) = (words.next()?, words.next()?);
-    if nonce.len() != 32 {
+    if kind != LIST || nonce.len() != 32 {
         return None;
     }
-    let known = match kind {
-        LIST => false,
-        CODE if words.next()? == key.seal(CODE, nonce, "") => true,
-        _ => return None,
-    };
     let room = Room {
-        computer: computer.to_owned(),
         version: invite.version,
         room: invite.room,
         endpoint: invite.endpoint,
         certificate: invite.certificate.clone(),
     };
-    let room = serde_json::to_string(&room).ok()?;
-    let seal = match known {
-        true => key.seal(ROOM, nonce, &room),
-        false => "-".into(),
-    };
-    let answer = format!("{ROOM} {nonce} {seal} {room}");
+    let answer = format!("{ROOM} {nonce} {}", serde_json::to_string(&room).ok()?);
     (answer.len() <= text.len()).then_some(answer)
 }
 
-/// The seal and the room of an answer to this question.
-fn described<'a>(nonce: &str, text: &'a str) -> Option<(&'a str, &'a str)> {
-    let mut words = text.splitn(4, ' ');
-    let (kind, asked) = (words.next()?, words.next()?);
-    let (seal, room) = (words.next()?, words.next()?);
-    (kind == ROOM && asked == nonce).then_some((seal, room))
+/// The room in an answer to this question.
+fn described(nonce: &str, text: &str) -> Option<Invite> {
+    let mut words = text.splitn(3, ' ');
+    let (kind, asked, room) = (words.next()?, words.next()?, words.next()?);
+    let room = (kind == ROOM && asked == nonce).then_some(room)?;
+    serde_json::from_str::<Room>(room).ok()?.invite()
 }
 
-/// Every open game on these networks, with the computer it runs on. The invitations have no
-/// secret, so joining with one asks the DM.
-pub(super) async fn rooms(own: &[Ipv4Addr]) -> Vec<(String, Invite)> {
+const FIRST: [&str; 32] = [
+    "Amber",
+    "Ancient",
+    "Brass",
+    "Brave",
+    "Bright",
+    "Copper",
+    "Crimson",
+    "Dancing",
+    "Dusty",
+    "Emerald",
+    "Frosty",
+    "Gilded",
+    "Golden",
+    "Grey",
+    "Hidden",
+    "Humming",
+    "Ivory",
+    "Laughing",
+    "Lucky",
+    "Merry",
+    "Misty",
+    "Mossy",
+    "Quiet",
+    "Roaring",
+    "Scarlet",
+    "Silver",
+    "Sleepy",
+    "Starry",
+    "Stormy",
+    "Velvet",
+    "Wandering",
+    "Winter",
+];
+const SECOND: [&str; 32] = [
+    "Badger", "Barrel", "Basilisk", "Beacon", "Bear", "Candle", "Cauldron", "Compass", "Crown",
+    "Dragon", "Falcon", "Fox", "Goblet", "Griffin", "Hammer", "Harp", "Hound", "Kraken", "Lantern",
+    "Lute", "Mimic", "Moon", "Oak", "Owl", "Phoenix", "Pony", "Raven", "Shield", "Stag", "Tankard",
+    "Unicorn", "Wizard",
+];
+
+/// What the list and the DM's dashboard call a game, the same every week. It is worked out from the
+/// room, so a computer's or a person's name never goes out on the network.
+pub(super) fn game(room: Uuid) -> String {
+    let digest = Sha256::digest(room.as_bytes());
+    let pick = |words: &[&'static str; 32], byte: u8| words[usize::from(byte) % 32];
+    format!("{} {}", pick(&FIRST, digest[0]), pick(&SECOND, digest[1]))
+}
+
+/// Asks for open games from this address and collects the answers. Two that differ only in the
+/// certificate both stay, since one of them may be a fake.
+async fn collect(ip: Ipv4Addr, places: Vec<Ipv4Addr>) -> Vec<Invite> {
+    let mut found: Vec<Invite> = Vec::new();
+    let Ok(socket) = UdpSocket::bind((ip, 0)).await else {
+        return found;
+    };
+    let _ = socket.set_broadcast(true);
     let nonce = nonce();
     let question = pad(format!("{LIST} {nonce}"));
+    listen(&socket, &question, &places, SEARCH, |text| {
+        if found.len() < MOST {
+            found.extend(described(&nonce, text));
+            unique(&mut found);
+        }
+        false
+    })
+    .await;
+    found
+}
+
+fn unique(rooms: &mut Vec<Invite>) {
+    let mut seen = std::collections::HashSet::new();
+    rooms.retain(|room| seen.insert((room.fingerprint.clone(), room.endpoint)));
+}
+
+/// Every open game on these networks. The invitations have no secret, so joining with one asks
+/// the DM.
+pub(super) async fn rooms(own: &[Ipv4Addr]) -> Vec<Invite> {
     let mut searches = tokio::task::JoinSet::new();
     // One socket for each network. Otherwise a virtual one can take the broadcast.
     let own = own.iter().filter(|ip| !ip.is_loopback()).copied();
     for ip in std::iter::once(Ipv4Addr::UNSPECIFIED).chain(own) {
-        let (nonce, question) = (nonce.clone(), question.clone());
-        searches.spawn(async move {
-            let mut found = Vec::new();
-            let Ok(socket) = UdpSocket::bind((ip, 0)).await else {
-                return found;
-            };
-            let _ = socket.set_broadcast(true);
-            let mut places = vec![Ipv4Addr::BROADCAST];
-            if !ip.is_unspecified() {
-                places.extend([neighbours(ip), ip]);
-            }
-            listen(&socket, &question, &places, SEARCH, |text| {
-                let room = described(&nonce, text).and_then(|(_, room)| {
-                    let room: Room = serde_json::from_str(room).ok()?;
-                    room.invite(Uuid::nil())
-                });
-                found.extend(room);
-                false
-            })
-            .await;
-            found
-        });
-    }
-    let mut all: Vec<(String, Invite)> = Vec::new();
-    for (computer, invite) in searches.join_all().await.into_iter().flatten() {
-        if !all.iter().any(|(_, known)| known.room == invite.room) {
-            all.push((computer, invite));
+        let mut places = vec![Ipv4Addr::BROADCAST];
+        if !ip.is_unspecified() {
+            places.extend([neighbours(ip), ip]);
         }
+        searches.spawn(collect(ip, places));
     }
-    all.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut all: Vec<Invite> = searches.join_all().await.into_iter().flatten().collect();
+    unique(&mut all);
+    all.sort_by_key(|room| (game(room.room), room.endpoint));
     all
 }
 
@@ -301,14 +337,8 @@ impl Key {
         let random = Uuid::new_v4().into_bytes(); // Its first six bytes are all random.
         Self(std::array::from_fn(|i| random[i]))
     }
-    /// What a player with the code sends to join, as the secret of a long invitation.
-    pub(super) fn secret(&self) -> Uuid {
-        let digest = Sha256::digest([b"aurora-secret.1".as_slice(), &self.0].concat());
-        Uuid::from_slice(&digest[..16]).unwrap()
-    }
-    fn seal(&self, kind: &str, nonce: &str, text: &str) -> String {
-        let inner = Sha256::digest(format!("{kind} {nonce} {text}"));
-        B64.encode(Sha256::digest([self.0.as_slice(), &inner].concat()))
+    pub(super) fn bytes(&self) -> &[u8] {
+        &self.0
     }
 }
 
@@ -365,21 +395,23 @@ pub(super) fn read_code(text: &str) -> Option<(Ipv4Addr, Key)> {
 }
 
 /// The invitation a short code stands for, from the computer it names or, when that has a new
-/// address, from the network around it.
-pub(super) async fn open(address: Ipv4Addr, key: &Key) -> Option<Invite> {
-    let nonce = nonce();
-    let question = pad(format!("{CODE} {nonce} {}", key.seal(CODE, &nonce, "")));
+/// address, from the network around it. Anyone may answer, so every answer has to prove the code.
+pub(super) async fn open(address: Ipv4Addr, key: &Key) -> Result<Invite, String> {
     let mut places = around(address).await;
     places.insert(0, address);
-    ask(&question, places, Duration::from_secs(3), |text| {
-        let (seal, room) = described(&nonce, text)?;
-        if seal != key.seal(ROOM, &nonce, room) {
-            return None;
+    let mut found = collect(Ipv4Addr::UNSPECIFIED, places).await;
+    found.sort_by_key(|room| room.endpoint.ip() != address);
+    let mut problem = "Nobody answered that code. Check that you're on the same Wi-Fi as your DM \
+        and that the DM has the game open. If it still doesn't work, ask your DM to press Copy \
+        invite again."
+        .to_owned();
+    for room in found.into_iter().take(8) {
+        match door::open(room, key.bytes()).await {
+            Ok(invite) => return Ok(invite),
+            Err(error) => problem = super::join_problem(error),
         }
-        let room: Room = serde_json::from_str(room).ok()?;
-        Some(room.invite(key.secret())?.1)
-    })
-    .await
+    }
+    Err(problem)
 }
 
 /// Everyone on a home network, whose addresses differ only in the last number.
@@ -436,39 +468,24 @@ mod tests {
     }
 
     #[test]
-    fn a_list_shows_the_room_but_no_secret() {
-        let (invite, key, nonce) = (hosted(), Key::new(), nonce());
+    fn a_list_shows_the_room_but_no_secret_and_no_names() {
+        let (invite, nonce) = (hosted(), nonce());
         let question = pad(format!("{LIST} {nonce}"));
-        // The longest name a computer can have.
-        let answer = describe(&invite, &key, &"W".repeat(63), &question).unwrap();
+        let answer = describe(&invite, &question).unwrap();
         assert!(answer.len() <= question.len());
         assert!(!answer.contains(&invite.secret.to_string()));
-        assert!(!answer.contains(&key.secret().to_string()));
-        let (_, room) = described(&nonce, &answer).unwrap();
-        let (_, found) = serde_json::from_str::<Room>(room)
-            .unwrap()
-            .invite(Uuid::nil())
-            .unwrap();
+        let told: serde_json::Value =
+            serde_json::from_str(answer.splitn(3, ' ').nth(2).unwrap()).unwrap();
+        let told: Vec<_> = told.as_object().unwrap().keys().collect();
+        assert_eq!(told, ["certificate", "endpoint", "room", "version"]);
+        let found = described(&nonce, &answer).unwrap();
         assert_eq!(
-            (found.room, found.fingerprint),
-            (invite.room, invite.fingerprint.clone())
+            (found.room, &found.fingerprint, found.secret),
+            (invite.room, &invite.fingerprint, Uuid::nil())
         );
         let short = format!("{LIST} {nonce}");
-        assert!(
-            describe(&invite, &key, "den", &short).is_none(),
-            "amplifies"
-        );
-    }
-
-    #[test]
-    fn only_the_code_opens_its_room() {
-        let (invite, key, nonce) = (hosted(), Key::new(), nonce());
-        let ask = |key: &Key| pad(format!("{CODE} {nonce} {}", key.seal(CODE, &nonce, "")));
-        let answer = describe(&invite, &key, "den", &ask(&key)).unwrap();
-        let (seal, room) = described(&nonce, &answer).unwrap();
-        assert_eq!(seal, key.seal(ROOM, &nonce, room));
-        assert_ne!(seal, Key::new().seal(ROOM, &nonce, room));
-        assert!(describe(&invite, &key, "den", &ask(&Key::new())).is_none());
+        assert!(describe(&invite, &short).is_none(), "amplifies");
+        assert_eq!(game(invite.room), game(found.room));
     }
 
     #[test]

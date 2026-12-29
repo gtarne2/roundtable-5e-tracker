@@ -1,6 +1,11 @@
 use super::*;
-use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
-use std::{collections::HashMap, time::Instant};
+use axum::{
+    Json, Router,
+    extract::{ConnectInfo, State},
+    http::StatusCode,
+    routing::post,
+};
+use std::{collections::HashMap, net::IpAddr, time::Instant};
 use tokio::sync::Mutex;
 
 #[derive(Serialize, Deserialize)]
@@ -39,6 +44,21 @@ pub enum Request {
     /// R264: show a range around the player's token, or nothing.
     Reach {
         reach: Option<Reach>,
+    },
+    /// R268: asks the DM to be let in. `commit` binds the number `Wait` shows (`door.rs`).
+    Knock {
+        name: String,
+        commit: String,
+    },
+    Wait {
+        nonce: String,
+    },
+    /// R268: the two steps from a short code to the long invitation.
+    Code {
+        message: String,
+    },
+    Prove {
+        proof: String,
     },
     /// R110: every member's portrait, fetched when a poll shows a changed `portrait_tag`.
     Portraits,
@@ -150,54 +170,14 @@ pub struct Host {
     pub saved: Saved,
     pub vault: Vault,
     leases: HashMap<Uuid, Instant>,
-    pub knocks: Vec<Knock>,
+    /// R268: players without a long invitation.
+    pub door: super::door::Door,
     /// Whether this computer answers players who have the short code (R268).
     pub findable: bool,
 }
 pub type Shared = Arc<Mutex<Host>>;
 
 impl Host {
-    /// Asks the DM about this player, or tells what the DM answered.
-    fn knock(&mut self, id: Uuid, name: &str) -> Result<(), &'static str> {
-        self.knocks.retain(|knock| {
-            let kept = match knock.admitted {
-                Some(_) => KNOCK_KEPT,
-                None => KNOCK_HEARD,
-            };
-            knock.seen.elapsed() < kept
-        });
-        if let Some(knock) = self.knocks.iter_mut().find(|knock| knock.id == id) {
-            knock.seen = Instant::now();
-            return match knock.admitted {
-                Some(true) => Ok(()),
-                Some(false) => Err(REFUSED),
-                None => Err(KNOCKING),
-            };
-        }
-        let name: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
-        let waiting = self.knocks.iter().filter(|knock| knock.admitted.is_none());
-        if !name.trim().is_empty() && waiting.count() < KNOCKS {
-            self.knocks.push(Knock {
-                id,
-                name: name.trim().into(),
-                seen: Instant::now(),
-                admitted: None,
-            });
-        }
-        Err(KNOCKING)
-    }
-    /// Who is waiting for the DM's answer now.
-    pub fn knocking(&self) -> Vec<Value> {
-        (self.knocks.iter())
-            .filter(|knock| knock.admitted.is_none() && knock.seen.elapsed() < KNOCK_HEARD)
-            .map(|knock| json!({"id": knock.id, "name": knock.name}))
-            .collect()
-    }
-    pub fn answer_knock(&mut self, id: Uuid, admit: bool) -> Result<(), &'static str> {
-        let knock = self.knocks.iter_mut().find(|knock| knock.id == id);
-        knock.ok_or("They stopped asking")?.admitted = Some(admit);
-        Ok(())
-    }
     pub fn command(
         &mut self,
         who: Principal,
@@ -304,31 +284,69 @@ fn message(err: PartyError) -> &'static str {
     }
 }
 pub type Failure = (StatusCode, &'static str);
-async fn party(State(state): State<Shared>, Json(p): Json<Packet>) -> Result<Json<Value>, Failure> {
+const CLOSED: &str = "Invitation closed or replaced";
+async fn party(
+    State(state): State<Shared>,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    Json(p): Json<Packet>,
+) -> Result<Json<Value>, Failure> {
     if p.version != VERSION {
         return Err((StatusCode::BAD_REQUEST, "Incompatible party version"));
     }
     if p.room != state.lock().await.saved.invite.room {
         return Err((StatusCode::NOT_FOUND, "Room unavailable"));
     }
-    dispatch(state, p).await
+    match p.request {
+        Request::Knock { .. }
+        | Request::Wait { .. }
+        | Request::Code { .. }
+        | Request::Prove { .. } => door(state, from.ip(), p).await,
+        _ => dispatch(state, p).await,
+    }
 }
 
-/// R268: someone who picked this game from the list of open ones, without an invitation.
-pub struct Knock {
-    id: Uuid,
-    name: String,
-    seen: Instant,
-    admitted: Option<bool>,
+/// Players who come without a long invitation (R268).
+async fn door(state: Shared, from: IpAddr, p: Packet) -> Result<Json<Value>, Failure> {
+    let mut host = state.lock().await;
+    let host = &mut *host;
+    let saved = &host.saved;
+    if !saved.invites_open {
+        return Err((StatusCode::FORBIDDEN, CLOSED));
+    }
+    let id = member_key(p.credential);
+    let no = |why| (StatusCode::FORBIDDEN, why);
+    Ok(Json(match p.request {
+        Request::Knock { name, commit } => {
+            let own = from.is_loopback() || from == saved.invite.endpoint.ip();
+            let nonce = host.door.knock(id, from, own, &name, commit).map_err(no)?;
+            json!({"nonce": nonce})
+        }
+        Request::Wait { nonce } => {
+            let fingerprint = &saved.invite.fingerprint;
+            let name = host
+                .door
+                .wait(id, p.command_id, &nonce, fingerprint)
+                .map_err(no)?;
+            host.command(
+                Principal::Paired(id),
+                p.command_id,
+                Operation::Join { name },
+            )
+            .map_err(|e| (StatusCode::CONFLICT, message(e)))?;
+            host.leases.insert(id, Instant::now());
+            json!({"ok": true})
+        }
+        Request::Code { message } => {
+            let code = saved.code.as_ref().ok_or(no(CLOSED))?;
+            let reply = (host.door)
+                .exchange(id, from, code.bytes(), &saved.invite, &message)
+                .map_err(no)?;
+            json!({"message": reply})
+        }
+        Request::Prove { proof } => host.door.prove(id, &proof).map_err(no)?,
+        _ => return Err((StatusCode::BAD_REQUEST, "Party request rejected")),
+    }))
 }
-/// What the player's helper hears while the DM decides, and when the answer is no.
-pub const KNOCKING: &str = "Waiting for your DM to let you in";
-pub const REFUSED: &str = "Your DM didn't let you in. Ask them, then join again.";
-/// Players ask every second. Someone silent for this long has given up.
-const KNOCK_HEARD: Duration = Duration::from_secs(6);
-/// The answer is kept this long, in case the player's helper didn't hear it.
-const KNOCK_KEPT: Duration = Duration::from_secs(10 * 60);
-const KNOCKS: usize = 12;
 
 /// The identity the room keeps for a credential, so the credential itself is never stored.
 pub fn member_key(credential: Uuid) -> Uuid {
@@ -352,19 +370,18 @@ pub async fn dispatch(state: Shared, p: Packet) -> Result<Json<Value>, Failure> 
     }
     match p.request {
         Request::Join { invite, name } => {
-            let saved = &host.saved;
-            let invited = invite == saved.invite.secret.to_string()
-                || (saved.code.as_ref()).is_some_and(|key| invite == key.secret().to_string());
-            let asking = invite == Uuid::nil().to_string();
-            if !saved.invites_open || !(invited || asking) {
-                return Err((StatusCode::FORBIDDEN, "Invitation closed or replaced"));
-            }
-            if asking {
-                host.knock(id, &name)
-                    .map_err(|wait| (StatusCode::FORBIDDEN, wait))?;
+            if !host.saved.invites_open || invite != host.saved.invite.secret.to_string() {
+                return Err((StatusCode::FORBIDDEN, CLOSED));
             }
             host.command(who, p.command_id, Operation::Join { name })
                 .map_err(failed)?;
+        }
+        // `door` answers these, which only a sheet's helper sends.
+        Request::Knock { .. }
+        | Request::Wait { .. }
+        | Request::Code { .. }
+        | Request::Prove { .. } => {
+            return Err((StatusCode::BAD_REQUEST, "Party request rejected"));
         }
         Request::Resume => {
             host.command(who, p.command_id, Operation::Resume)
@@ -541,7 +558,7 @@ pub async fn start(
         saved,
         vault,
         leases: HashMap::new(),
-        knocks: Vec::new(),
+        door: Default::default(),
         findable: false,
     }));
     let findable = finder::answer(&host).await;
@@ -552,7 +569,11 @@ pub async fn start(
         .with_state(host.clone());
     let server = axum_server::from_tcp_rustls(listener, tls)?;
     tokio::spawn(async move {
-        if server.serve(app.into_make_service()).await.is_err() {
+        if server
+            .serve(app.into_make_service_with_connect_info::<SocketAddr>())
+            .await
+            .is_err()
+        {
             std::process::exit(1);
         }
     });
@@ -626,9 +647,8 @@ impl Peer {
                 | "Incompatible party version"
                 | "Window no longer open"
                 | "Invitation closed or replaced"
-                | "Resume required"
-                | KNOCKING
-                | REFUSED => text,
+                | "Resume required" => text,
+                answer if super::door::ANSWERS.contains(&answer) => text,
                 _ => "Party request failed".into(),
             });
         }

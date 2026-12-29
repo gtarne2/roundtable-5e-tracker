@@ -247,7 +247,7 @@ internal sealed class PartySession : IDisposable
         return new List<Dictionary<string, string>>();
     }
 
-    // Leaves the list alone while nothing changed, and keeps the game the player picked. The first
+    // Leaves the list alone while nothing changed, and keeps the game the player picked. The only
     // one found is picked for them, unless they are typing an invitation.
     private static void ShowGames(ListBox list, List<Dictionary<string, string>> known, List<Dictionary<string, string>> now, bool pick)
     {
@@ -257,10 +257,10 @@ internal sealed class PartySession : IDisposable
         known.Clear();
         known.AddRange(now);
         list.Items.Clear();
-        foreach (var game in now) list.Items.Add("Game on " + game["computer"]);
+        foreach (var game in now) list.Items.Add(game["game"]);
         var same = known.FindIndex(g => g["invite"] == chosen);
         if (same >= 0) list.SelectedIndex = same;
-        else if (pick && now.Count > 0) list.SelectedIndex = 0;
+        else if (pick && now.Count == 1) list.SelectedIndex = 0;
     }
 
     internal static object Choose(Form parent, string mode, string character, string[] bestiary)
@@ -320,7 +320,7 @@ internal sealed class PartySession : IDisposable
                         var now = await OpenGames();
                         if (!form.Visible || form.IsDisposed) return;
                         ShowGames(games, found, now, invite.Text.Trim().Length == 0);
-                        searching.Text = found.Count > 0 ? "Your DM lets you in." :
+                        searching.Text = found.Count > 0 ? "Your DM sees the name of the game too, and lets you in." :
                             "No open games on your network yet. Your DM has to start the session, on the same Wi-Fi.";
                         ready();
                         await Task.Delay(1500);

@@ -131,7 +131,7 @@ fn local_name() -> Option<String> {
 }
 
 #[cfg(windows)]
-pub(super) fn computer_name() -> Option<String> {
+fn computer_name() -> Option<String> {
     use windows_sys::Win32::System::SystemInformation::{
         ComputerNameDnsHostname, GetComputerNameExW,
     };
@@ -147,7 +147,7 @@ pub(super) fn computer_name() -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn computer_name() -> Option<String> {
+fn computer_name() -> Option<String> {
     // The Bonjour name, which can differ from the host name.
     let output = std::process::Command::new("/usr/sbin/scutil")
         .args(["--get", "LocalHostName"])
@@ -157,7 +157,7 @@ pub(super) fn computer_name() -> Option<String> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-pub(super) fn computer_name() -> Option<String> {
+fn computer_name() -> Option<String> {
     std::fs::read_to_string("/proc/sys/kernel/hostname").ok()
 }
 

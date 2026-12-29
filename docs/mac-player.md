@@ -49,8 +49,8 @@ hosting keeps running.
    from different homes.
 2. The DM dashboard opens in the browser. The first time, your players choose
    **Join a party** on Windows, or **Open my character → Join a party** on a Mac, and pick your game
-   from the list. Click **Let in** at the top of the dashboard. If your game isn't on their list,
-   send them the code from **Copy invite**. After that they only choose **Rejoin last party**.
+   from the list. Click **Let in** at the top of the dashboard if their sheet shows the same
+   number. If your game isn't on their list, send them the code from **Copy invite**. After that they only choose **Rejoin last party**.
 3. Playing on an Owlbear map? Click **Open map** at the top of the dashboard.
 4. If macOS asks whether Roundtable may accept incoming connections, click **Allow**. It only asks
    when the Mac's firewall is on.
