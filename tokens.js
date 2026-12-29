@@ -192,7 +192,7 @@ function placeholder(kind, prefix = "token-") {
   };
 }
 
-function buildToken(row, room, position, art, forceHidden = false, kept = null) {
+export function buildToken(row, room, position, art, forceHidden = false, kept = null) {
   const usual = artFor(row, art);
   // R109: a prepared fight's token comes back with the picture and size it had when saved.
   const chosen = kept || usual;
@@ -214,7 +214,7 @@ function buildToken(row, room, position, art, forceHidden = false, kept = null) 
     .visible(!hidden)
     .locked(false)
     .rotation(kept?.rotation || 0)
-    .metadata({ [LINK]: { room, row: row.id, kind: row.kind, created: true, revealed: !hidden, art: tag } })
+    .metadata({ [LINK]: { room, row: row.id, kind: row.kind, created: true, revealed: !hidden, art: tag, ...(row.kind === "player" ? { seat: row.seat || row.id } : {}) } })
     .build();
   return built;
 }
@@ -353,6 +353,19 @@ export function linkOf(item, room) {
   return link && link.room === room ? link : null;
 }
 
+/**
+ * R263: everyone who may have a token, by row. A player who isn't in the turn order has a seat,
+ * with an ID of its own, so their token stays on the map before, between and after fights.
+ */
+export const tableRows = (table) => new Map([...(table.encounter.seats || []), ...table.encounter.rows].map((row) => [row.id, row]));
+/** The row a token stands for now. A player's row is a new one in every fight; the player isn't. */
+export function rowOf(link, rows) {
+  if (!link || rows.has(link.row)) return rows.get(link?.row) || null;
+  if (link.kind !== "player") return null;
+  const seat = link.seat || link.row;
+  return [...rows.values()].find((row) => row.kind === "player" && (row.seat || row.id) === seat) || null;
+}
+
 /** Linked token IDs by row ID, for the popover. */
 export async function linkedRows(room) {
   const items = await OBR.scene.items.getItems((item) => Boolean(item.metadata?.[LINK]));
@@ -473,7 +486,7 @@ export async function linkToken(itemId, room, row) {
     for (const draft of drafts) {
       // R104: the token's own label moves into our name marker, above the rings and badges.
       const label = draft.text?.plainText || draft.name || "";
-      draft.metadata[LINK] = { room, row: row.id, kind: row.kind, created: false, revealed, ...(label ? { label } : {}) };
+      draft.metadata[LINK] = { room, row: row.id, kind: row.kind, created: false, revealed, ...(row.kind === "player" ? { seat: row.seat || row.id } : {}), ...(label ? { label } : {}) };
       if (draft.text?.plainText) Object.assign(draft.text, textFor(""));
       if (row.kind === "enemy") draft.visible = revealed;
     }
@@ -521,9 +534,25 @@ async function markersFor(ids) {
 export async function syncTokens(table) {
   if (!(await OBR.scene.isReady())) return;
   const room = table.room_id;
-  const rows = new Map(table.encounter.rows.map((row) => [row.id, row]));
-  const linked = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, room)));
+  const rows = tableRows(table);
+  let linked = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, room)));
   if (!linked.length) return;
+
+  // R263: a player who joined the order, or left it, keeps the token they have. Tokens from
+  // before R263 learn whose they are.
+  const held = new Set(linked.map((item) => linkOf(item, room).row)), moved = new Map();
+  for (const item of linked) {
+    const link = linkOf(item, room), row = link.kind === "player" && rowOf(link, rows);
+    if (!row || (row.id === link.row ? link.seat === (row.seat || row.id) : held.has(row.id))) continue;
+    held.add(row.id);
+    moved.set(item.id, { row: row.id, seat: row.seat || row.id });
+  }
+  if (moved.size) {
+    await OBR.scene.items.updateItems([...moved.keys()], (drafts) => {
+      for (const draft of drafts) draft.metadata[LINK] = { ...draft.metadata[LINK], ...moved.get(draft.id) };
+    });
+    linked = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, room)));
+  }
 
   // R155: a player without the app keeps their token between fights.
   const waiting = new Set(table.encounter.bench || []);
