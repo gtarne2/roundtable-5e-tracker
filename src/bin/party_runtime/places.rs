@@ -116,6 +116,12 @@ pub(super) struct Place {
     /// The fight the DM left here, among its room's saved rosters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paused: Option<Paused>,
+    /// Nobody was fighting when the DM left, so only its enemies come back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    settled: bool,
+    /// The room that has this place's enemies on its table, also after they were cleared away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    out: Option<Uuid>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -296,7 +302,7 @@ impl Places {
             |row| row.get(0),
         )?;
         place.id = Uuid::new_v4();
-        place.paused = None;
+        (place.paused, place.settled, place.out) = (None, false, None);
         place.name = format!("{} (copy)", place.name.chars().take(73).collect::<String>());
         Self::add(&db, &place, scene.as_deref())?;
         Ok(json!({"id": place.id}))
@@ -353,6 +359,8 @@ impl Places {
             foes: Vec::new(),
             party: None,
             paused: None,
+            settled: false,
+            out: None,
         };
         Self::add(db, &place, Some(scene))?;
         Ok(place.id)
