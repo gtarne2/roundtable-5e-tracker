@@ -6,8 +6,19 @@
 import OBR from "../../obr-sdk-3.1.0.js";
 
 export const PLACE = "com.aurora-tracker/lab-place";
-/** Large places go in several messages; the trial measures what one message can hold. */
-export const CHUNK = 100;
+/** Owlbear counts messages, not items: 501 items in one message is fine, six quick ones are not. */
+export const CHUNK = 1000;
+/** Owlbear answers "Too many requests" when a room is busy. Wait and ask again. */
+export const slowed = { times: 0 };
+export async function patient(ask) {
+  for (let wait = 200; ; wait *= 1.6) {
+    try { return await ask(); } catch (error) {
+      if (wait > 8000 || !/too many requests|ratelimit/i.test(`${error?.name} ${error?.message} ${error?.error?.name} ${error?.error?.message}`)) throw error;
+      slowed.times += 1;
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+}
 
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
@@ -48,13 +59,13 @@ async function writeGrid(want) {
   if (want.style.lineOpacity !== now.style.lineOpacity) set.push(() => grid.setOpacity(want.style.lineOpacity));
   if (want.style.lineType !== now.style.lineType) set.push(() => grid.setLineType(want.style.lineType));
   if (want.style.lineWidth !== now.style.lineWidth) set.push(() => grid.setLineWidth(want.style.lineWidth));
-  for (const change of set) await change();
+  for (const change of set) await patient(change);
 }
 async function writeFog(want) {
   if (!want) return;
   const { fog } = OBR.scene;
-  if (await fog.getFilled() !== want.filled) await fog.setFilled(want.filled);
-  if (await fog.getColor() !== want.style.color) await fog.setColor(want.style.color);
+  if (await fog.getFilled() !== want.filled) await patient(() => fog.setFilled(want.filled));
+  if (await fog.getColor() !== want.style.color) await patient(() => fog.setColor(want.style.color));
 }
 
 /** What is on the scene right now. */
@@ -68,7 +79,7 @@ const others = (metadata) => Object.fromEntries(Object.entries(metadata || {}).f
 async function writeMetadata(want = {}) {
   const now = others(await OBR.scene.getMetadata());
   const update = { ...Object.fromEntries(Object.keys(now).map((key) => [key, undefined])), ...want };
-  if (Object.keys(update).length) await OBR.scene.setMetadata(update);
+  if (Object.keys(update).length) await patient(() => OBR.scene.setMetadata(update));
 }
 
 /** Fog shapes, walls and lights decide what players may see, so they are handled apart. */
@@ -92,10 +103,10 @@ export function mapIds(items) {
 export async function show(next, chunk = CHUNK) {
   const { items } = OBR.scene, began = performance.now(), times = {};
   const lap = (name) => { times[name] = Math.round(performance.now() - began); };
-  const remove = async (ids) => { for (const part of chunks(ids, chunk)) await items.deleteItems(part); };
-  const add = async (list) => { for (const part of chunks(list, chunk)) await items.addItems(part); };
+  const remove = async (ids) => { for (const part of chunks(ids, chunk)) await patient(() => items.deleteItems(part)); };
+  const add = async (list) => { for (const part of chunks(list, chunk)) await patient(() => items.addItems(part)); };
   const setVisible = async (ids, visible) => {
-    for (const part of chunks(ids, chunk)) await items.updateItems(part, (drafts) => { for (const item of drafts) item.visible = visible; });
+    for (const part of chunks(ids, chunk)) await patient(() => items.updateItems(part, (drafts) => { for (const item of drafts) item.visible = visible; }));
   };
   const idsOf = (list) => list.map((item) => item.id);
   const before = await capture();
@@ -118,7 +129,7 @@ export async function show(next, chunk = CHUNK) {
     await writeMetadata(next.metadata);
     const ids = mapIds(next.items);
     const bounds = ids.length ? await items.getItemBounds(ids) : null;
-    await OBR.scene.setMetadata({ [PLACE]: { at: Date.now(), bounds } });
+    await patient(() => OBR.scene.setMetadata({ [PLACE]: { at: Date.now(), bounds } }));
     await setVisible(idsOf(rest.filter((item) => item.visible)), true);
     lap("shown");
   } catch (error) {

@@ -1,5 +1,5 @@
 import OBR, { buildImage, buildLine } from "../../obr-sdk-3.1.0.js";
-import { capture, freshIds, mapIds, readGrid, show } from "./places.js";
+import { capture, freshIds, mapIds, patient, readGrid, show, slowed } from "./places.js";
 
 const LAB = new URL(".", import.meta.url).href, ICONS = new URL("../../", import.meta.url).href;
 const DPI = 150, el = (id) => document.getElementById(id);
@@ -62,6 +62,7 @@ async function act(work) {
   try {
     if (await OBR.player.getRole() !== "GM") throw new Error("only the GM can run this.");
     if (!await OBR.scene.isReady()) throw new Error("open a scene first.");
+    if (el("later").checked) await wait(8000);
     await work();
   } catch (error) { say("Stopped: " + (error?.message || error?.error?.message || JSON.stringify(error))); }
   busy = false;
@@ -83,6 +84,7 @@ const near = (a, b) => Math.abs(a - b) < 1;
 
 async function trial() {
   report.length = 0;
+  slowed.times = 0;
   build();
   open = null;
   original = await capture();
@@ -100,7 +102,7 @@ async function trial() {
     return `${Math.round(100 * Math.max((b.x - a.x) / w, (b.y - a.y) / h))}% of the screen`;
   });
   const marker = places.get("City").items[1].id;
-  await check("move a marker", async () => { await OBR.scene.items.updateItems([marker], (items) => { for (const item of items) item.position = { x: 1000, y: 900 }; }); });
+  await check("move a marker", async () => { await patient(() => OBR.scene.items.updateItems([marker], (items) => { for (const item of items) item.position = { x: 1000, y: 900 }; })); });
   await check("switch to the fight", async () => { const t = await go("Throne room"); return `${t.done} ms`; });
   await check("hidden enemies stay hidden", async () => {
     const now = await OBR.scene.items.getItems();
@@ -115,11 +117,9 @@ async function trial() {
     return `${t.done} ms`;
   });
   await wait(1200);
-  await check("501 items, 100 at a time", async () => { const t = await go("500 drawings"); return `${t.done} ms`; });
+  await check("501 items", async () => { const t = await go("500 drawings"); return `${t.done} ms`; });
   await wait(1200);
   await check("back again", async () => { const t = await go("City"); return `${t.done} ms`; });
-  await wait(1200);
-  await check("501 items in one message", async () => { const t = await go("500 drawings", 1000); return `${t.done} ms`; });
   await wait(1200);
   await check("ten quick switches", async () => {
     const all = [];
@@ -127,6 +127,7 @@ async function trial() {
     return `${Math.min(...all)} to ${Math.max(...all)} ms`;
   });
   await check("nothing left over", async () => { const now = await OBR.scene.items.getItems(); must(now.length === 5, `${now.length} items`); });
+  say(`Owlbear asked us to slow down ${slowed.times} times`);
   await check("put the scene back", async () => {
     const before = original.items.length;
     await back();
