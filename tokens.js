@@ -192,7 +192,7 @@ function placeholder(kind, prefix = "token-") {
   };
 }
 
-export function buildToken(row, room, position, art, forceHidden = false, kept = null) {
+export function buildToken(row, room, position, art, forceHidden = false, kept = null, loose = false) {
   const usual = artFor(row, art);
   // R109: a prepared fight's token comes back with the picture and size it had when saved.
   const chosen = kept || usual;
@@ -214,7 +214,7 @@ export function buildToken(row, room, position, art, forceHidden = false, kept =
     .visible(!hidden)
     .locked(false)
     .rotation(kept?.rotation || 0)
-    .metadata({ [LINK]: { room, row: row.id, kind: row.kind, created: true, revealed: !hidden, art: tag, ...(row.kind === "player" ? { seat: row.seat || row.id } : {}) } })
+    .metadata({ [LINK]: { room, row: row.id, kind: row.kind, created: true, revealed: !hidden, art: tag, ...(row.kind === "player" ? { seat: row.seat || row.id } : {}), ...(loose && row.kind === "enemy" ? { loose: { x: position.x, y: position.y } } : {}) } })
     .build();
   return built;
 }
@@ -320,6 +320,47 @@ export async function tokenPlaces(table) {
   return items.filter((item) => rows.has(linkOf(item, table.room_id).row)).map((item) => ({
     row: linkOf(item, table.room_id).row, x: squares(item.position.x), y: squares(item.position.y), size: Math.min(100, tokenCells(item)),
   }));
+}
+
+/**
+ * R265: enemies whose tokens wait to be seen. `loose` ones still lie where they were put down in
+ * the middle of the DM's view, so being out in the open says nothing about them yet.
+ */
+export async function waitingTokens(table) {
+  const waiting = new Set(table.encounter.rows.filter((row) => row.kind === "enemy" && row.when_seen).map((row) => row.id));
+  if (!waiting.size || !(await OBR.scene.isReady())) return { items: [], tokens: [], dpi: 0 };
+  const [items, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.grid.getDpi()]);
+  const tokens = items.filter((item) => item.type === "IMAGE" && waiting.has(linkOf(item, table.room_id)?.row)).map((item) => {
+    const { centre, diameter, scale } = tokenCircle(item, dpi), { row, loose } = linkOf(item, table.room_id);
+    return { id: item.id, row, centre, size: diameter * scale, loose: Boolean(loose) && Math.hypot(item.position.x - loose.x, item.position.y - loose.y) < 1 };
+  });
+  return { items, tokens, dpi };
+}
+
+/** R265: these tokens have been under the fog, so from now on coming into view counts. */
+export async function settleTokens(ids) {
+  await OBR.scene.items.updateItems(ids, (drafts) => { for (const draft of drafts) delete draft.metadata[LINK]?.loose; });
+}
+
+const shownOtherwise = (item) => item.type === "IMAGE" && item.metadata?.[LINK]?.kind === "enemy" && item.visible !== item.metadata[LINK].revealed;
+/**
+ * R267: enemies the DM showed or hid with Owlbear's own Show and Hide, as {item, row, revealed}.
+ * Only while the tracker still says what the token last followed; otherwise the tracker is newer.
+ * Hiding a dead enemy's token only tidies the map.
+ */
+export async function shownByHand(table) {
+  if (!table.reveals || !(await OBR.scene.isReady())) return [];
+  const rows = new Map(table.encounter.rows.map((row) => [row.id, row]));
+  const items = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, table.room_id)) && shownOtherwise(item));
+  return items.map((item) => ({ item: item.id, link: linkOf(item, table.room_id), visible: item.visible }))
+    .filter(({ link, visible }) => rows.has(link.row) && Boolean(rows.get(link.row).revealed) === link.revealed && (visible || !rows.get(link.row).down))
+    .map(({ item, link, visible }) => ({ item, row: link.row, revealed: visible }));
+}
+/** Whether the DM may just have shown or hidden a token by hand. */
+export const anyShownByHand = (items) => items.some(shownOtherwise);
+/** The tracker refused it, so the token goes back to what the tracker says. */
+export async function undoByHand(ids) {
+  await OBR.scene.items.updateItems(ids, (drafts) => { for (const draft of drafts) draft.visible = draft.metadata[LINK].revealed; });
 }
 
 /** Where each linked enemy token stands now, and its picture, for the helper (R109). */
@@ -441,7 +482,8 @@ export async function addTokens(table, rowIds, { hidden = false, near = null, pl
       const cells = Math.max(1, sizes[index]);
       const odd = cells % 2 === 1;
       const spot = await OBR.scene.grid.snapPosition({ x: x + (cells * dpi) / 2, y: centre.y }, 1, !odd, odd);
-      items.push(buildToken(row, room, spot, art, hidden));
+      // R265: it lies wherever the DM was looking, which is not yet its place in the room.
+      items.push(buildToken(row, room, spot, art, hidden, null, true));
       x += cells * dpi;
     }
   }
@@ -474,6 +516,7 @@ async function unlinkOrDelete(items, room) {
         const label = draft.metadata[LINK]?.label;
         if (label && draft.text && !draft.text.plainText) Object.assign(draft.text, textFor(label));
         delete draft.metadata[LINK];
+        delete draft.metadata["com.aurora-tracker/light"];
       }
     });
   }
