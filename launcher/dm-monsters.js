@@ -353,6 +353,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
 
   el("dm-open-library").onclick = () => {
     library.showModal();
+    showTarget();
     joinGroup();
     search.focus();
     search.select();
@@ -626,7 +627,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
   function showTarget() {
     const target = add.elements.target;
     el("monster-target-name").hidden = target.value !== "__new";
-    el("monster-add-label").textContent = target.value === "" ? "Add to encounter" : target.value === "__new" ? "Add to new fight" : "Add to " + target.value;
+    el("monster-add-label").textContent = target.value === "" ? document.body.hasAttribute("data-plan") ? "Add to this fight" : "Add to encounter" : target.value === "__new" ? "Add to new fight" : "Add to " + target.value;
   }
   add.elements.target.onchange = () => { showTarget(); joinGroup(); };
   add.elements.score.addEventListener("input", () => { el("monster-joins").hidden = true; });

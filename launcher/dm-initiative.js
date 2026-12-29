@@ -1894,10 +1894,16 @@ function setupDmInitiative(request, refresh) {
   }
 
   // Refresh first so an add from a dialog that sat open uses the latest revision.
-  setupMonsterLibrary(request, async edit => { await refresh(); return change(edit); },
+  setupMonsterLibrary(request, async edit => {
+      // R263: on the plan page the library fills the fight being planned.
+      if (maps.takes(edit)) return true;
+      await refresh();
+      return change(edit);
+    },
     // The same name in another pack, such as the other edition's Wolf, is another kind.
     (name, pack) => tableRules.is("reinforcements", "group") ? room?.combat?.rows.find(row => isFoe(row) && kindOf(row) === name
       && (!row.enemy.template || row.enemy.template.pack.id === pack))?.score : null);
+  const maps = setupDmMaps({request, change, room: () => room, difficultyOf: enemies => table.difficultyOf(enemies), party: next => table.party(next), say: text => { status.textContent = text; }});
   if (typeof setupDmRules === "function") setupDmRules(request);
   const table = setupDmTable({change, shownName, status, spellText, saveBonus, saveRules, resistance, resistLabel, resist, addCondition, conditionsOf: enemy => [...conditionList(enemy), ...(enemy.timers || []).filter(t => t.remaining).map(t => t.name)]});
   // Remember whether the DM keeps the selected enemy's stat block open.
@@ -3401,7 +3407,7 @@ function setupDmInitiative(request, refresh) {
   // Keyboard shortcuts (R95): N runs Next Turn, H opens the history and D puts the cursor in the selected enemy's
   // damage box. They stay out of the way while typing, in a dialog, or with a modifier held.
   document.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || panel.hidden) return;
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || panel.hidden || document.body.hasAttribute("data-plan")) return;
     const target = event.target;
     if (target.closest?.("input, textarea, select, [contenteditable], dialog") || document.querySelector("dialog[open]")) return;
     const key = event.key.toLowerCase();
@@ -3447,6 +3453,7 @@ function setupDmInitiative(request, refresh) {
     ]);
     renderAreas();
     table.render(room);
+    maps.render(room);
     if (signature === next) {
       followMap();
       followBox();

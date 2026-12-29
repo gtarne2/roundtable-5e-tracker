@@ -4,7 +4,7 @@
 // into the scene that is already open and takes the last one's out. Only one map is loaded at a
 // time, and nobody can scroll over to a map they should not see yet.
 import OBR, { buildImage } from "./obr-sdk-3.1.0.js";
-import { LINK, MARKER, SCENE, buildToken, linkOf, loadArt } from "./tokens.js";
+import { LINK, MARKER, SCENE, buildToken, linkOf, loadArt, rowOf, tableRows } from "./tokens.js";
 import { TEMPLATE, tokenCells } from "./templates.js";
 
 /** On the scene: which place is open, and where every screen should look. */
@@ -169,20 +169,22 @@ function hanging(items, ids) {
 function arrange(place, now, table, dpi) {
   const room = table.room_id;
   const { map } = place;
-  const rows = new Set([...table.encounter.rows.map((row) => row.id), ...(table.encounter.bench || [])]);
+  const rows = tableRows(table), bench = new Set(table.encounter.bench || []);
+  /** Who a token is for: the same for a player in every fight. */
+  const who = (item) => { const link = linkOf(item, room); return rowOf(link, rows)?.id || (bench.has(link?.row) ? link.row : null); };
   const ours = (item) => item.metadata?.[MARKER] || item.metadata?.[TEMPLATE];
   const stale = (item) => {
     const link = item.metadata?.[LINK];
-    return link?.created && (link.room !== room || !rows.has(link.row));
+    return link?.created && (link.room !== room || !who(item));
   };
   const saved = place.scene?.items || [];
-  const here = new Map(saved.filter((item) => isParty(item, room)).map((item) => [linkOf(item, room).row, item]));
+  const here = new Map(saved.filter((item) => isParty(item, room) && who(item)).map((item) => [who(item), item]));
   const out = hanging(saved, saved.filter((item) => ours(item) || stale(item)).map((item) => item.id));
 
-  const party = now.filter((item) => isParty(item, room) && rows.has(linkOf(item, room).row));
-  const seen = new Set(party.map((item) => linkOf(item, room).row));
+  const party = now.filter((item) => isParty(item, room) && who(item));
+  const seen = new Set(party.map(who));
   const art = loadArt();
-  for (const row of table.encounter.rows) {
+  for (const row of rows.values()) {
     if (row.kind === "player" && !seen.has(row.id) && !here.has(row.id)) party.push(buildToken(row, room, { x: 0, y: 0 }, art));
   }
   const coming = [];
@@ -190,15 +192,17 @@ function arrange(place, now, table, dpi) {
   // The same share of the screen on every such map, whatever its squares say.
   const small = long * 0.035;
   const cell = place.kind === "map" ? small * 1.15 : dpi;
-  const free = party.filter((item) => !here.has(linkOf(item, room).row));
+  const free = party.filter((item) => !here.has(who(item)));
   const across = Math.ceil(Math.sqrt(free.length));
-  const start = map ? { x: map.left + (place.party?.[0] ?? map.columns / 2) * dpi, y: map.top + (place.party?.[1] ?? map.rows / 2) * dpi } : { x: 0, y: 0 };
+  // Without a starting point of its own: a fight begins at the left edge, as the plan page draws it.
+  const edge = map && (place.kind === "map" ? map.columns / 2 : Math.min(2, map.columns / 2));
+  const start = map ? { x: map.left + (place.party?.[0] ?? edge) * dpi, y: map.top + (place.party?.[1] ?? map.rows / 2) * dpi } : { x: 0, y: 0 };
   const spot = (index) => {
     const at = { x: start.x + (index % across - (across - 1) / 2) * cell, y: start.y + (Math.floor(index / across) - (Math.ceil(free.length / across) - 1) / 2) * cell };
     return place.kind === "map" ? at : { x: (Math.floor(at.x / dpi) + 0.5) * dpi, y: (Math.floor(at.y / dpi) + 0.5) * dpi };
   };
   for (const token of party) {
-    const before = here.get(linkOf(token, room).row);
+    const before = here.get(who(token));
     const full = token.metadata[FULL] || token.scale;
     const { [FULL]: _, ...metadata } = token.metadata;
     const next = { ...token, position: before?.position || spot(free.indexOf(token)), scale: full, metadata };

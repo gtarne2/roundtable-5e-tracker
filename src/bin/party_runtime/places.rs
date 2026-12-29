@@ -94,6 +94,16 @@ pub(super) struct Place {
     /// Where the party starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     party: Option<Square>,
+    /// The fight the DM left here, among its room's saved rosters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paused: Option<Paused>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Paused {
+    room: Uuid,
+    name: String,
 }
 
 fn on_map(square: &Square) -> bool {
@@ -203,6 +213,16 @@ impl Places {
         Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
     }
 
+    /// Whether a place has a scene to show.
+    fn drawn(&self, id: Uuid) -> Result<bool, Error> {
+        let drawn = self.open()?.query_row(
+            "SELECT scene IS NOT NULL FROM places_v1 WHERE id = ?1",
+            [id.to_string()],
+            |row| row.get(0),
+        );
+        Ok(drawn.optional()?.ok_or("That map is gone.")?)
+    }
+
     fn add(db: &Connection, place: &Place, scene: Option<&str>) -> Result<(), Error> {
         let count: u32 = db.query_row("SELECT COUNT(*) FROM places_v1", [], |row| row.get(0))?;
         if count >= MAX_PLACES {
@@ -253,6 +273,7 @@ impl Places {
             |row| row.get(0),
         )?;
         place.id = Uuid::new_v4();
+        place.paused = None;
         place.name = format!("{} (copy)", place.name.chars().take(73).collect::<String>());
         Self::add(&db, &place, scene.as_deref())?;
         Ok(json!({"id": place.id}))
@@ -308,6 +329,7 @@ impl Places {
             map: sent.picture(),
             foes: Vec::new(),
             party: None,
+            paused: None,
         };
         Self::add(db, &place, Some(scene))?;
         Ok(place.id)
@@ -343,6 +365,8 @@ pub(super) struct Table {
     last: Value,
     /// The place on the open scene, as the extension last said.
     showing: Option<Uuid>,
+    /// The place the DM last pressed, also when no Owlbear is open.
+    active: Option<Uuid>,
     /// The DM asked for Owlbear's file picker.
     ask: Option<Ask>,
     /// The picker that is open in Owlbear now.
@@ -379,6 +403,10 @@ impl Table {
     /// The extension's poll. `showing` is None from one that doesn't know about places.
     pub(super) fn poll(&mut self, showing: Option<Option<Uuid>>) -> Value {
         if let Some(showing) = showing {
+            // Another scene, opened by hand, may be a place too.
+            if showing.is_some() && showing != self.showing && self.order.is_none() {
+                self.active = showing;
+            }
             self.showing = showing;
         }
         json!({"order": self.order, "ask": self.ask})
@@ -476,7 +504,7 @@ fn dispatch(local: &Local, action: &str, body: &[u8]) -> Result<Value, Error> {
             let list = places.list()?;
             let table = link.maps.lock().unwrap();
             Ok(
-                json!({"places": list, "showing": table.showing.filter(|_| link.heard()),
+                json!({"places": list, "showing": table.showing.filter(|_| link.heard()), "active": table.active,
                 "order": table.order, "last": table.last, "asking": table.ask.as_ref().or(table.picking.as_ref()), "picked": table.picked,
                 "linked": link.heard()}),
             )
@@ -492,18 +520,17 @@ fn dispatch(local: &Local, action: &str, body: &[u8]) -> Result<Value, Error> {
         }
         "show" => {
             let place = id()?;
-            let known = Places::find(&places.open()?, place)?.is_some();
-            if !known {
-                return Err("That map is gone.".into());
-            }
-            let order = Order {
+            let mut table = link.maps.lock().unwrap();
+            // A fight without a map is only its enemies, and Owlbear stays as it is.
+            let drawn = places.drawn(place)?;
+            let order = drawn.then(|| Order {
                 id: Uuid::new_v4(),
                 place,
-            };
-            let mut table = link.maps.lock().unwrap();
+            });
             table.last = Value::Null;
-            table.order = Some(order.clone());
-            Ok(json!(order))
+            table.active = Some(place);
+            table.order = order.clone();
+            Ok(order.map_or(json!({"id": null}), |order| json!(order)))
         }
         "cancel" => {
             let mut table = link.maps.lock().unwrap();

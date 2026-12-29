@@ -18,6 +18,12 @@ pub(super) struct Member {
     pub active: bool,
 }
 
+impl Member {
+    pub fn is_host(&self) -> bool {
+        self.principal == Principal::LocalHost
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Room {
     pub mode: HostMode,

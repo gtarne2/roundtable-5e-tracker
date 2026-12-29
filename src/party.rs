@@ -10,6 +10,7 @@ pub mod wire;
 use model::{ConnectionChange, Connections, Presence, Room};
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -139,6 +140,13 @@ fn add_sheet_status(row: &mut serde_json::Value, vitals: &Vitals) {
     if !vitals.conditions.is_empty() {
         row["conditions"] = serde_json::json!(vitals.conditions);
     }
+}
+
+/// R263: what a player's token calls them between fights. Everyone in the Owlbear room can read a
+/// token's notes, so it isn't the member's own ID.
+fn seat(room: Uuid, member: Uuid) -> Uuid {
+    let hash = Sha256::digest([room.as_bytes().as_slice(), member.as_bytes()].concat());
+    uuid::Builder::from_random_bytes(hash[..16].try_into().unwrap()).into_uuid()
 }
 
 impl RoomService {
@@ -431,12 +439,30 @@ impl RoomService {
             return Err(Rejection::Forbidden.into());
         }
         let mut encounter = room.fight.table_view();
+        // R263: players in the room who aren't in the order, whose tokens are on the map anyway.
+        let ordered = |member: &Uuid| {
+            let rows = encounter["rows"].as_array().into_iter().flatten();
+            rows.filter(|row| row["kind"] == "player")
+                .any(|row| row["member_id"] == member.to_string())
+        };
+        let seats: Vec<serde_json::Value> = room
+            .members
+            .iter()
+            .filter(|(id, m)| m.active && !m.is_host() && !ordered(id))
+            .map(|(id, m)| {
+                let look = self.live.get(&(room_id, *id)).and_then(|p| p.token.as_ref());
+                serde_json::json!({"id": seat(room_id, *id), "kind": "player", "member_id": id, "name": m.name, "look": look})
+            })
+            .collect();
+        encounter["seats"] = serde_json::json!(seats);
         // Player tokens use the class and portrait each connected player's sheet sent.
         if let Some(rows) = encounter["rows"].as_array_mut() {
             for row in rows.iter_mut().filter(|row| row["kind"] == "player") {
-                let look = row["member_id"]
-                    .as_str()
-                    .and_then(|id| id.parse::<Uuid>().ok())
+                let member = row["member_id"].as_str().and_then(|id| id.parse().ok());
+                if let Some(member) = member {
+                    row["seat"] = serde_json::json!(seat(room_id, member));
+                }
+                let look = member
                     .and_then(|member| self.live.get(&(room_id, member)))
                     .and_then(|presence| presence.token.as_ref());
                 // R155: a player without the app has no sheet, and carries its own look.
