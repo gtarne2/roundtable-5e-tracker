@@ -510,7 +510,9 @@ fn character_page_lists_hit_dice_abilities_first_and_trackers() {
     assert!(html.contains("id=\"character-trackers\""));
     assert!(html.contains("data-hit-dice=\"8:3\""));
     // Abilities come before skills, in one list.
-    let abilities = html.find("aria-label=\"Ability checks\"").unwrap();
+    let abilities = html
+        .find("aria-label=\"Ability checks\"")
+        .unwrap();
     assert!(abilities < html.find("id=\"character-skills\"").unwrap());
     assert!(html.contains("data-open-roll=\"saves|Constitution\""));
     // Empty facts are left out instead of reading "Unavailable".
@@ -522,10 +524,7 @@ fn character_page_lists_hit_dice_abilities_first_and_trackers() {
 fn character_page_groups_features_by_where_they_come_from() {
     let html = render_html(&sheet());
     for origin in ["Race", "Class"] {
-        assert!(
-            html.contains(&format!("data-origin=\"{origin}\"")),
-            "{origin}"
-        );
+        assert!(html.contains(&format!("data-origin=\"{origin}\"")), "{origin}");
     }
     assert!(html.contains("id=\"character-options\""));
     assert!(html.contains("id=\"purse\""));

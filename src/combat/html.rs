@@ -283,12 +283,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(
         "<section class=\"sheet-page\" id=\"character-dialog\" data-view-scroll=\"character\" aria-labelledby=\"character-page-title\" hidden><h2 id=\"character-page-title\">Character</h2>",
     );
-    render_character_reference(
-        &mut html,
-        &sheet.profile,
-        sheet.slot_recovery,
-        sheet.edition,
-    );
+    render_character_reference(&mut html, &sheet.profile, sheet.slot_recovery, sheet.edition);
     render_full_sheet(&mut html, &sheet.profile);
     html.push_str("</section>\
         <section class=\"sheet-page\" id=\"features-page\" data-view-scroll=\"features\" aria-labelledby=\"features-title\" hidden><div class=\"sheet-heading\"><h2 id=\"features-title\">Features &amp; Traits</h2><button type=\"button\" id=\"manage-feature-groups\">Organize groups</button></div><div id=\"feature-groups\"></div></section>\

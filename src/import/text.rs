@@ -75,7 +75,11 @@ pub(super) fn summary(nodes: &[ContentNode]) -> Option<String> {
             break;
         }
     }
-    let sentence = if end == 0 { text } else { &text[..end] };
+    let sentence = if end == 0 {
+        text
+    } else {
+        &text[..end]
+    };
     if sentence.is_empty() {
         return None;
     }
