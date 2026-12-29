@@ -22,7 +22,7 @@ const pick = (f) => [...s.items.values()].filter((i) => Array.isArray(f) ? f.inc
 // After every single change: a map picture without its own fog. Hidden ones count too, because
 // a screen signed in as the GM still draws hidden items faintly.
 const watch = () => { for (const i of s.items.values()) if (i.layer === "MAP" && i.needs && !(s.items.has(i.needs) && s.fog.Filled)) (s.leaks ??= []).push(i.id); };
-const props = (store) => Object.fromEntries(Object.keys(store).flatMap((k) => [["get" + k, async () => k === "Scale" ? {raw: store[k]} : store[k]], ["set" + k, async (v) => { store[k] = v; watch(); }]]));
+const props = (store) => Object.fromEntries(Object.keys(store).flatMap((k) => [["get" + k, async () => k === "Scale" ? {raw: store[k]} : store[k]], ["set" + k, async (v) => { if (v === undefined) throw new Error(k + " is required"); store[k] = v; watch(); }]]));
 const view = {scale: 1, x: 0, y: 0};
 export default {
   onReady: (fn) => setTimeout(fn, 0),
@@ -85,7 +85,7 @@ export default {
     assert.deepEqual(await room.evaluate(() => [...obr.items.keys()]), ["mine", "ring"], "a refused switch changes nothing");
 
     // A scene picked from the DM's own Owlbear files keeps its attachments together.
-    await room.evaluate(() => { obr.fail = null; window.scenes = [{name: "Mine", fog: {filled: true, style: {color: "#111111"}}, grid: {type: "SQUARE", measurement: "CHEBYSHEV", scale: "10ft", style: {lineColor: "LIGHT", lineOpacity: 1, lineType: "DASHED", lineWidth: 3}},
+    await room.evaluate(() => { obr.fail = null; window.scenes = [{name: "Mine", fog: {filled: true, style: {color: "#111111"}}, grid: {type: "SQUARE", measurement: "CHEBYSHEV", scale: "10ft", style: {lineColor: "LIGHT", lineOpacity: 1, lineType: "DASHED"}},
       items: [{id: "b", attachedTo: "a", layer: "ATTACHMENT"}, {id: "a", layer: "MAP"}]}]; });
     await panel.click("#scenes");
     await panel.click("text=Mine (2 items)");

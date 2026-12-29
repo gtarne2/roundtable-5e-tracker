@@ -1,5 +1,5 @@
 import OBR, { buildImage, buildLine } from "../../obr-sdk-3.1.0.js";
-import { capture, freshIds, mapIds, patient, readGrid, show, slowed } from "./places.js?v=5";
+import { capture, freshIds, mapIds, patient, readGrid, show, slowed } from "./places.js?v=6";
 
 const LAB = new URL(".", import.meta.url).href, ICONS = new URL("../../", import.meta.url).href;
 const DPI = 150, el = (id) => document.getElementById(id);
