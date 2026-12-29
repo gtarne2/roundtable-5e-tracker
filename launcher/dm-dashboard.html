@@ -5,7 +5,7 @@
     <span class="dm-brand-mark"><svg class="icon" aria-hidden="true"><use href="#gi-dice-twenty-faces-twenty"/></svg></span>
     <div><p class="product-name">Roundtable: 5e Tracker</p><h1 id="dm-page-title">DM dashboard</h1></div>
   </div>
-  <button type="button" id="dm-plan-back" class="dm-primary" hidden>Back to the table</button><div class="dm-topbar-tools"><button type="button" id="dm-record-open" class="dm-voice-open dm-record-open" aria-pressed="false" hidden><i aria-hidden="true"></i><span id="dm-record-label">Record</span></button><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-maps-open" title="Switch the map in Owlbear, with its enemies" hidden>Maps</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
+  <button type="button" id="dm-plan-back" class="dm-primary" hidden>Back to the table</button><div class="dm-topbar-tools"><button type="button" id="dm-record-open" class="dm-voice-open dm-record-open" aria-pressed="false" hidden><i aria-hidden="true"></i><span id="dm-record-label">Record</span></button><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><span id="dm-map-top" hidden><iframe class="dm-map" title="Open map"></iframe></span><button type="button" id="dm-maps-open" title="Switch the map in Owlbear, with its enemies" hidden>Maps</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
 <section id="dm-practice" class="dm-practice" aria-label="Practice fight" hidden>
   <p aria-live="polite"><strong id="dm-practice-who"></strong> <q id="dm-practice-line"></q> <span id="dm-practice-how"></span></p>
@@ -244,7 +244,7 @@
   <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
     <div class="dm-owlbear-row">
       <h3 id="dm-owlbear-heading">Owlbear</h3>
-      <iframe id="dm-map" class="dm-map" title="Open map"></iframe>
+      <iframe id="dm-map" class="dm-map" title="Open map"></iframe><button type="button" id="dm-map-show" class="dm-accent" hidden>Show map</button>
       <button type="button" id="dm-map-window" title="The map as players see it, in its own window. Drag it to the projector and press F11, or cast its tab from the browser's menu. The first time, accept Projector's request to join in Owlbear.">Projector window</button>
       <span id="dm-owlbear-state" class="dm-owlbear-state" role="status"></span>
       <details class="dm-owlbear-more"><summary>Link by hand</summary>
@@ -262,10 +262,11 @@
       <button>Save</button>
       <p role="alert" hidden></p>
     </form>
-    <p id="dm-owlbear-note" class="dm-owlbear-help" role="status" hidden><span></span> <button type="button" id="dm-owlbear-extension" hidden>Copy the extension's address</button></p>
+    <p id="dm-owlbear-note" class="dm-owlbear-help" role="status" hidden><span></span> <button type="button" hidden>Copy the extension's address</button></p>
   </section>
   </div>
 </dialog>
+<p id="dm-map-note" class="dm-map-note" role="status" hidden><span></span> <button type="button" hidden>Copy the extension's address</button></p>
 <main id="dm-plan" class="dm-plan" hidden>
   <section class="dm-panel dm-plan-list" aria-labelledby="dm-plan-list-title">
     <div class="panel-heading"><h2 id="dm-plan-list-title">Maps and fights</h2></div>
@@ -294,17 +295,28 @@
       <button type="button" id="dm-plan-library">Monster library</button>
       <button type="button" id="dm-plan-custom">Custom enemy</button>
       <div id="dm-plan-difficulty" class="dm-plan-difficulty" hidden>
-        <p><strong id="dm-plan-rating"></strong> <span id="dm-plan-xp"></span></p>
+        <p><strong id="dm-plan-rating"></strong> <span id="dm-plan-xp"></span> <span id="dm-plan-health"></span></p>
         <div class="dm-plan-party">For <label><input id="dm-plan-size" type="number" min="1" max="12" inputmode="numeric"> players</label> at <label>level <input id="dm-plan-level" type="number" min="1" max="20" inputmode="numeric"></label></div>
       </div>
     </div>
-    <label class="dm-plan-field">Notes only you see <textarea id="dm-plan-notes" rows="4" maxlength="5000"></textarea></label>
+    <label class="dm-plan-field">Notes only you see <textarea id="dm-plan-notes" rows="5" maxlength="5000" placeholder="Tactics, what the villain says, traps, treasure. You see them beside the fight."></textarea></label>
     <div class="dm-plan-end"><button type="button" id="dm-plan-show" class="dm-primary" hidden>Show this map now</button><button type="button" id="dm-plan-copy">Make a copy</button><button type="button" id="dm-plan-delete" class="dm-danger-quiet">Delete</button></div>
   </section>
   <section class="dm-panel dm-plan-board" aria-labelledby="dm-plan-board-title">
     <div class="panel-heading"><h2 id="dm-plan-board-title">Where they start</h2><span id="dm-plan-saved" class="dm-muted" role="status"></span></div>
     <div id="dm-plan-map" class="dm-plan-map"></div>
     <p id="dm-plan-hint" class="dm-waiting-hint"></p>
+  </section>
+  <section class="dm-panel dm-plan-block" id="dm-plan-block" aria-label="Stat block" hidden>
+    <div id="dm-plan-each" class="dm-plan-each">
+      <div id="dm-plan-which" class="dm-plan-which" role="group" aria-label="Which ones to change"></div>
+      <label class="dm-plan-wide">Name players see <input id="dm-plan-alias" maxlength="80" autocomplete="off"></label>
+      <label>HP <input id="dm-plan-hp" type="number" min="1" max="9999" inputmode="numeric"></label>
+      <label>AC <input id="dm-plan-ac" type="number" min="0" max="99" inputmode="numeric"></label>
+      <label>Starts <select id="dm-plan-start"><option value="hidden">Hidden</option><option value="visible">Visible</option></select></label>
+      <label>Arrives <select id="dm-plan-arrives"></select></label>
+    </div>
+    <div id="dm-plan-stats" class="monster-stat-block" tabindex="0"></div>
   </section>
 </main>
 <main class="dm-shell">
@@ -344,6 +356,8 @@
         <p id="dm-end-check-text"></p>
         <div class="dm-controls"><button type="button" id="dm-end-confirm" class="dm-danger">End it now</button><button type="button" id="dm-end-keep">Keep fighting</button></div>
       </div>
+      <ul id="dm-waves" class="dm-waves" aria-label="Reinforcements" hidden></ul>
+      <details id="dm-fight-notes" class="dm-fight-notes" open hidden><summary>Your notes</summary><p></p></details>
       <div id="dm-start-check" class="dm-start-check" role="alert" hidden>
         <p id="dm-start-check-text"></p>
         <div class="dm-controls"><button type="button" id="dm-start-anyway" class="dm-secondary">Roll for them and start</button><button type="button" id="dm-start-wait">Wait</button></div>

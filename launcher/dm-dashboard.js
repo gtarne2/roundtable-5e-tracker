@@ -561,9 +561,12 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   const port = document.getElementById("dm-owlbear-port");
   const unpair = document.getElementById("dm-owlbear-disconnect");
   const help = panel.querySelector(".dm-owlbear-hand .dm-owlbear-help");
-  const map = document.getElementById("dm-map");
-  const note = document.getElementById("dm-owlbear-note");
-  const extension = document.getElementById("dm-owlbear-extension");
+  // Open map is at the top of the dashboard, and in the Maps window too. `opener` is the one that
+  // was pressed: it holds the Owlbear tab, so the other steps aside.
+  const map = document.getElementById("dm-map"), top = document.querySelector("#dm-map-top iframe");
+  const maps = [map, top], shown = document.getElementById("dm-map-show");
+  const notes = [document.getElementById("dm-owlbear-note"), document.getElementById("dm-map-note")];
+  let opener = null;
   const helpMarkup = help.innerHTML;
   async function call(action, body) {
     const response = await fetch(url + "/" + action, {method:"POST", cache:"no-store", referrerPolicy:"no-referrer",
@@ -590,13 +593,15 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     const style = getComputedStyle(document.documentElement);
     const look = new URLSearchParams({fg: style.getPropertyValue("--text").trim(), gold: style.getPropertyValue("--gold").trim()});
     const address = known + "#" + look;
-    if (known && map.getAttribute("src") !== address) map.src = address;
+    if (known) for (const frame of maps) if (frame.getAttribute("src") !== address) frame.src = address;
   }
   new MutationObserver(paint).observe(document.documentElement, {attributes: true, attributeFilter: ["data-palette"]});
   function say(text, offerExtension) {
-    note.hidden = !text;
-    if (note.firstElementChild.textContent !== text) note.firstElementChild.textContent = text;
-    extension.hidden = !offerExtension;
+    for (const note of notes) {
+      note.hidden = !text;
+      if (note.firstElementChild.textContent !== text) note.firstElementChild.textContent = text;
+      note.querySelector("button").hidden = !offerExtension;
+    }
   }
   function explain(link, linked) {
     if (linked) {
@@ -604,22 +609,25 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
       return say(Date.now() - projected < 45000 ? "Projector is asking to join. Accept it in your Owlbear tab. That's only needed the first time." : "");
     }
     if (opening === "blocked") return say("The browser blocked the map. Allow pop-ups for this page, then press Open map again.");
-    if (opening === "apart") return say("Owlbear was kept apart from Roundtable, so the map didn't link itself. Close that tab and press Open map again, or use Link by hand.");
+    if (opening === "apart") return say("Owlbear was kept apart from Roundtable, so the map didn't link itself. Close that tab and press Open map again, or use Link by hand in Maps.");
     if (opening === "closed") return say("The map isn't linked any more. Press Open map and pick your room again.");
     if (opening === "missing") return say("Is the room open? The first time, also add Roundtable to it: in Owlbear's Extensions, choose Add Extension and paste its address.", true);
     if (opening === "opening") return say("In Owlbear, open your profile and pick your room. It links by itself.");
     say("");
   }
   window.addEventListener("message", event => {
-    if (event.source !== map.contentWindow || event.data?.type !== "roundtable-map") return;
+    const from = maps.find(frame => frame.contentWindow === event.source);
+    if (!from || event.data?.type !== "roundtable-map") return;
     opening = event.data.state;
+    opener = ["blocked", "closed", "apart"].includes(opening) ? null : from;
     if (opening === "apart") panel.querySelector(".dm-owlbear-more").open = true;
     refresh();
   });
-  extension.onclick = async () => {
-    try { await navigator.clipboard.writeText(extensionAddress); extension.textContent = "Copied"; }
-    catch { extension.textContent = extensionAddress; }
+  for (const button of notes.map(note => note.querySelector("button"))) button.onclick = async () => {
+    try { await navigator.clipboard.writeText(extensionAddress); button.textContent = "Copied"; }
+    catch { button.textContent = extensionAddress; }
   };
+  shown.onclick = () => { if (!frontOwlbear()) say("The map is in your Owlbear tab."); };
   // R252: the players' view for a projector, in a browser window that never signs in as the DM.
   const projector = document.getElementById("dm-map-window");
   projector.onclick = async () => {
@@ -654,6 +662,9 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
     // Paired but silent is worth showing in the middle of a fight, so it isn't put away (R243).
     state.dataset.linked = linked ? "true" : link.sessions > 0 ? "lost" : "false";
     state.textContent = linked ? "Linked" : link.sessions > 0 ? "Not open" : "Not linked";
+    top.hidden = linked || opener === map;
+    map.hidden = linked || opener === top;
+    shown.hidden = !map.hidden;
     projector.hidden = !link.map_room;
     // Owlbear doesn't tell extensions the room's address. The helper sees the DM copy it, once per
     // room, and the box is there for a computer that doesn't let it.
@@ -684,7 +695,8 @@ function dmCharacterSections(vitals, details, {folded = false, withVitals = true
   document.getElementById("dm-owlbear-new").addEventListener("click", async () => show(await call("owlbear_code")));
   unpair.addEventListener("click", async () => {
     // A fresh page lets go of the open map first, which would otherwise pair again at once.
-    if (known) map.src = "about:blank";
+    if (known) for (const frame of maps) frame.src = "about:blank";
+    opener = null;
     const link = await call("owlbear_disconnect");
     opening = "";
     show(link);

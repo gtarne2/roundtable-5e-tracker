@@ -2,7 +2,7 @@
 //!
 //! They belong to the DM and not to a room, so Plan fights and a session read the same file. Every
 //! request opens it again: both can be running at once.
-use aurora_combat_tracker::monsters::Snapshot;
+use aurora_combat_tracker::{monsters::Snapshot, party::initiative::Start};
 use axum::{
     Json, Router,
     body::Bytes,
@@ -75,6 +75,25 @@ struct Foes {
     lair: bool,
     #[serde(default)]
     spots: Vec<Option<Square>>,
+    /// What the DM set for each one. Missing ones are as printed, hidden, and there from the start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    each: Vec<Each>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Each {
+    #[serde(default)]
+    start: Start,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alias: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hp: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ac: Option<i32>,
+    /// The round it arrives in. Zero waits until the DM brings it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrives: Option<u32>,
 }
 
 /// A place as the dashboard reads and writes it. The scene stays in a column of its own.
@@ -131,7 +150,11 @@ impl Place {
             && self.party.iter().all(on_map)
             && self.foes.iter().all(|foes| {
                 (1..=100).contains(&foes.count)
-                    && foes.spots.len() <= foes.count as usize
+                    && foes.spots.len().max(foes.each.len()) <= foes.count as usize
+                    && foes
+                        .each
+                        .iter()
+                        .all(|one| one.alias.as_ref().is_none_or(|a| a.len() <= 400))
                     && foes.spots.iter().flatten().all(on_map)
                     && foes.template.validate().is_ok()
             });
