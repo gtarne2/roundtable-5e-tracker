@@ -24,7 +24,7 @@ use std::{
 };
 use uuid::Uuid;
 
-use super::{Error, lan, vault};
+use super::{Error, lan, places, vault};
 
 #[derive(Clone)]
 pub struct Link {
@@ -45,6 +45,9 @@ pub struct Link {
     markers: Arc<Mutex<Option<TokenMarkers>>>,
     /// R251: opens the page that lives inside the dashboard. Only the dashboard learns it.
     key: String,
+    /// R263: the DM's maps, and which one is on its way to the open scene.
+    pub(super) places: places::Places,
+    pub(super) maps: Arc<Mutex<places::Table>>,
 }
 
 /// Which optional HP markers Owlbear tokens show. Neither shows a number. The projector
@@ -230,6 +233,7 @@ pub async fn start(
     room: Uuid,
     store: PathBuf,
     port: u16,
+    places: places::Places,
 ) -> Result<Link, Error> {
     let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
         Ok(listener) => listener,
@@ -247,13 +251,15 @@ pub async fn start(
         boxed: Arc::default(),
         markers: Arc::default(),
         key: Uuid::new_v4().simple().to_string(),
+        places,
+        maps: Arc::default(),
     };
     let app = Router::new()
         .route("/obr/bridge", get(bridge))
         .route("/obr/map/{key}", get(map))
         .route("/obr/map/{key}/code", post(map_code))
         .route("/obr/api/{action}", post(api))
-        .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(DefaultBodyLimit::max(places::SCENE_LIMIT))
         .with_state(link.clone());
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -354,6 +360,22 @@ struct ApiRequest {
     /// What Owlbear calls the room towards extensions. Older extensions don't send it.
     #[serde(default)]
     map_room: String,
+    /// R263: the place on the open scene. Extensions that don't know about places leave it out.
+    #[serde(default, deserialize_with = "told")]
+    showing: Option<Option<Uuid>>,
+    #[serde(default)]
+    place: Option<Uuid>,
+    #[serde(default)]
+    sent: Vec<places::Sent>,
+    #[serde(default)]
+    report: places::Report,
+    #[serde(default)]
+    ask: Option<Uuid>,
+}
+
+/// Tells an explicit null apart from a field that isn't there.
+fn told<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(value).map(Some)
 }
 
 async fn api(
@@ -392,6 +414,15 @@ async fn api(
             "Not paired. Enter the code from the DM dashboard.",
         );
     }
+    if action.starts_with("place_") {
+        // Reading and writing whole scenes stays off the room's lock.
+        let work = tokio::task::spawn_blocking(move || place(&link, &action, request));
+        return match work.await {
+            Ok(Ok(value)) => hardened(Json(value).into_response()),
+            Ok(Err(error)) => refuse(StatusCode::CONFLICT, &error.to_string()),
+            Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "Maps unavailable."),
+        };
+    }
     let mut host = link.host.lock().await;
     // Older extensions don't name their room, which says nothing about the one that is known.
     if action == "table"
@@ -410,6 +441,7 @@ async fn api(
             view["map_squares"] = true.into();
             // R244: an older helper doesn't know the `places` request.
             view["places"] = true.into();
+            view["maps"] = link.maps.lock().unwrap().poll(request.showing);
             view
         }),
         "select" => Ok(link.select(request.row, "map")),
@@ -463,6 +495,33 @@ async fn api(
     match result {
         Ok(value) => hardened(Json(value).into_response()),
         Err(error) => refuse(StatusCode::CONFLICT, &error.to_string()),
+    }
+}
+
+/// R263: maps between the DM's library and the open scene.
+fn place(link: &Link, action: &str, request: ApiRequest) -> Result<Value, Error> {
+    let first = || request.sent.first().ok_or("No scene");
+    match action {
+        "place_scene" => link.places.scene(request.place.ok_or("No map")?),
+        "place_keep" => link.places.keep(request.place, first()?),
+        "place_report" => {
+            link.maps.lock().unwrap().report(request.report);
+            Ok(json!({"ok": true}))
+        }
+        // The picker opens in one tab only, and then tells what was picked.
+        "place_ask" => {
+            let ask = request.ask.ok_or("No question")?;
+            Ok(json!({"mine": link.maps.lock().unwrap().take_ask(ask)}))
+        }
+        "place_picked" => {
+            let ask = request.ask.ok_or("No question")?;
+            let onto = link.maps.lock().unwrap().onto(ask);
+            let added = link.places.add_picked(onto, &request.sent)?;
+            let problem = &request.report.text;
+            link.maps.lock().unwrap().picked(ask, &added, problem);
+            Ok(json!({"places": added}))
+        }
+        _ => Err("Unknown request.".into()),
     }
 }
 

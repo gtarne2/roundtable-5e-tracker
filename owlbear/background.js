@@ -11,6 +11,7 @@ import { keepTemplateArt } from "./template-effects.js";
 import { TEMPLATE } from "./templates.js";
 import { TURN_BAR, TURN_BAR_POPOVER, barBox, loadPlace, loadShare, turnBar } from "./turn-order.js";
 import { KILL, KillWatch, MOMENTS, moment, momentSettings } from "./moments.js";
+import { followPlaces, openPlace, pickPlaces, switchPlace } from "./places.js";
 import { flashTokens, startHeartbeats } from "./moment-effects.js";
 
 // Send inside reports when they change, and now and then in case the helper restarted.
@@ -27,6 +28,7 @@ const state = { role: null, connected: false, paired: false, table: null, onMap:
 let client = null;
 let badge = null;
 let syncing = false;
+let moving = false;
 
 function publish() {
   state.connected = Boolean(client && client.connected);
@@ -43,7 +45,7 @@ function publish() {
 }
 
 async function syncMap() {
-  if (!state.table || syncing) return;
+  if (!state.table || syncing || moving) return;
   syncing = true;
   try {
     // Players' own tokens first, so a player without the app (R155) who placed one gets no second.
@@ -102,6 +104,7 @@ async function reportPlaces() {
 function insideSoon() {
   clearTimeout(insideTimer);
   insideTimer = setTimeout(() => {
+    if (moving) return;
     reportInside().catch(() => {});
     reportSpots().catch(() => {});
     reportPlaces().catch(() => {});
@@ -232,14 +235,48 @@ function showKill(metadata) {
   flashTokens((shared.kills || []).map((k) => k.item)).catch(() => {});
 }
 
+// R263: the DM pressed another map on the dashboard. The tokens wait until it is there.
+let told = null;
+async function followMaps() {
+  const { order, ask } = state.table.maps || {};
+  if (ask) pickMaps(ask).catch(() => {});
+  if (!order || syncing) return;
+  const report = (outcome, text = "") => client.request("place_report", { report: { order: order.id, state: outcome, text } });
+  if (!(await OBR.scene.isReady())) {
+    if (told !== order.id) await report("waiting", "Open any scene in your Owlbear room, and the map appears there.");
+    told = order.id;
+    return;
+  }
+  moving = true;
+  try {
+    await switchPlace(order.place, state.table, (action, payload) => client.request(action, payload));
+    await report("done");
+  } catch (error) {
+    const why = error?.message || error?.error?.message || "Owlbear refused it";
+    await report("failed", `The map didn't change: ${why}`);
+  } finally {
+    moving = false;
+  }
+}
+
+async function pickMaps(ask) {
+  const { mine } = await client.request("place_ask", { ask: ask.id });
+  if (!mine) return;
+  let sent = [], text = "";
+  try { sent = await pickPlaces(ask.what); } catch (error) { text = error?.message || error?.error?.message || ""; }
+  await client.request("place_picked", { ask: ask.id, sent, report: { text } });
+}
+
 let refreshedAt = 0;
 async function refresh() {
+  if (moving) return;
   refreshedAt = Date.now();
   if (client && !client.connected) client.seek();
   if (client && client.connected && client.paired) {
     try {
-      state.table = await client.table(OBR.room.id);
+      state.table = await client.table(OBR.room.id, await openPlace());
       state.error = null;
+      await followMaps();
       await syncMap();
       await shareKills().catch(() => {});
       await followDashboard();
@@ -421,6 +458,7 @@ OBR.onReady(async () => {
   state.role = await OBR.player.getRole();
   createRulesMenu();
   startHeartbeats().catch(() => {});
+  followPlaces();
   keepTemplateArt(OBR, buildEffect, TEMPLATE);
   if (state.role === "GM") {
     client = new BridgeClient({

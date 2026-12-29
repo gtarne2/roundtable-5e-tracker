@@ -192,7 +192,7 @@ function placeholder(kind, prefix = "token-") {
   };
 }
 
-function buildToken(row, room, position, art, forceHidden = false, kept = null) {
+export function buildToken(row, room, position, art, forceHidden = false, kept = null) {
   const usual = artFor(row, art);
   // R109: a prepared fight's token comes back with the picture and size it had when saved.
   const chosen = kept || usual;

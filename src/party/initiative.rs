@@ -947,6 +947,11 @@ pub enum Edit {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         lair: bool,
     },
+    /// R263: the enemies of a planned fight, from the DM's own library of maps. Works like
+    /// loading a prepared fight, without keeping a copy of it in the room.
+    Muster {
+        groups: Vec<MusterGroup>,
+    },
     /// The DM deletes a saved roster or prepared fight.
     Forget {
         name: String,
@@ -958,6 +963,60 @@ pub enum Edit {
         encounter: Box<PortableEncounter>,
         seats: BTreeMap<Uuid, Uuid>,
     },
+}
+
+/// One kind of monster in a planned fight (R263).
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MusterGroup {
+    pub template: Box<Snapshot>,
+    pub count: u32,
+    pub score: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub roll_hp: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lair: bool,
+    /// Where each one starts on the map, in order. Missing ones have no place of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<Option<MapSpot>>,
+}
+
+/// A stopped position with the enemies of a planned fight.
+fn muster(groups: &[MusterGroup]) -> Result<Position, Rejection> {
+    let mut fight = Position::empty();
+    for group in groups {
+        if group.spots.len() > group.count as usize
+            || !group.spots.iter().flatten().all(MapSpot::valid)
+        {
+            return Err(Rejection::InvalidInput);
+        }
+        let mut added = monster_rows(
+            &group.template,
+            group.count,
+            group.score,
+            group.alias.as_deref(),
+            group.roll_hp,
+        )?;
+        for (row, spot) in added.iter().zip(&group.spots) {
+            if let Some(spot) = spot {
+                fight.spots.insert(row.id, spot.clone());
+            }
+        }
+        if group.lair {
+            let owner = added.first().map(|r| r.id);
+            added.push(lair_row(Lair::from_template(&group.template, owner)));
+        }
+        if fight.rows.len() + added.len() > MAX_IMPORT_ROWS {
+            return Err(Rejection::InvalidInput);
+        }
+        let start = fight.rows.len();
+        fight.rows.extend(added);
+        number_duplicates(&mut fight.rows, start);
+    }
+    fight.rows.sort_by(turn_order);
+    Ok(fight)
 }
 
 /// Damage an area sends to a player's sheet.
@@ -2671,6 +2730,34 @@ impl Fight {
         let rows = self.grouped(rows, false, true);
         json!({"fight": self.id, "running": self.running, "round": self.position.round,
             "current": self.position.current, "rolling": self.rolling.is_some(), "rows": rows})
+    }
+
+    /// Puts a fight's enemies on the field: beside the ones already fighting, or between fights in
+    /// place of the old ones. Players stay either way.
+    fn field(&mut self, mut saved: Position) -> Result<(), Rejection> {
+        for row in &mut saved.rows {
+            if let Participant::Enemy(enemy) = &row.actor {
+                row.actions.seed_legendary(enemy.template.as_deref());
+            }
+        }
+        let rows = &mut self.position.rows;
+        if self.running {
+            if rows.len() + saved.rows.len() > MAX_IMPORT_ROWS {
+                return Err(Rejection::InvalidInput);
+            }
+            let start = rows.len();
+            rows.extend(saved.rows);
+            number_duplicates(rows, start);
+            self.position.spots.extend(saved.spots);
+        } else {
+            saved.rows.extend(
+                rows.iter()
+                    .filter(|r| r.member().is_some() || r.guest().is_some())
+                    .cloned(),
+            );
+            self.position = saved;
+        }
+        Ok(())
     }
 
     /// Map-facing projection for the DM's virtual tabletop link (Owlbear Rodeo): row IDs,
@@ -5217,29 +5304,13 @@ impl Fight {
                     }
                     SaveKind::Prepared => {
                         saved.assign_fresh_ids(|_| true);
-                        for row in &mut saved.rows {
-                            if let Participant::Enemy(enemy) = &row.actor {
-                                row.actions.seed_legendary(enemy.template.as_deref());
-                            }
-                        }
-                        if self.running {
-                            if rows.len() + saved.rows.len() > MAX_IMPORT_ROWS {
-                                return Err(Rejection::InvalidInput);
-                            }
-                            let start = rows.len();
-                            rows.extend(saved.rows);
-                            number_duplicates(rows, start);
-                            self.position.spots.extend(saved.spots);
-                        } else {
-                            saved.rows.extend(
-                                rows.iter()
-                                    .filter(|r| r.member().is_some() || r.guest().is_some())
-                                    .cloned(),
-                            );
-                            self.position = saved;
-                        }
+                        self.field(saved)?;
                     }
                 }
+            }
+            Edit::Muster { groups } => {
+                let fight = muster(groups)?;
+                self.field(fight)?;
             }
             Edit::Prepare {
                 name,
@@ -5373,7 +5444,12 @@ impl Fight {
             self.running = false;
         }
         // Ending the fight, or moving the turn by hand, calls the new rolls off.
-        if !self.running || matches!(cmd.edit, Edit::Correct { .. } | Edit::Load { .. }) {
+        if !self.running
+            || matches!(
+                cmd.edit,
+                Edit::Correct { .. } | Edit::Load { .. } | Edit::Muster { .. }
+            )
+        {
             self.rolling = None;
             self.round_end = None;
         }
@@ -5427,7 +5503,7 @@ impl Fight {
             .flatten();
         let stopped = was_running && !self.running;
         if matches!(cmd.edit, Edit::New | Edit::Import { .. })
-            || (matches!(cmd.edit, Edit::Load { .. }) && !was_running)
+            || (matches!(cmd.edit, Edit::Load { .. } | Edit::Muster { .. }) && !was_running)
         {
             self.areas.clear();
             self.log.clear();
