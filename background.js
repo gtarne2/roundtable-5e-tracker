@@ -12,7 +12,7 @@ import { keepTemplateArt } from "./template-effects.js";
 import { TEMPLATE } from "./templates.js";
 import { TURN_BAR, TURN_BAR_POPOVER, barBox, loadPlace, loadShare, turnBar } from "./turn-order.js";
 import { KILL, KillWatch, MOMENTS, moment, momentSettings } from "./moments.js";
-import { followPlaces, openPlace, pickPlaces, switchPlace } from "./places.js";
+import { followPlaces, keepDaylight, openPlace, pickPlaces, switchPlace } from "./places.js";
 import { syncReaches } from "./reach.js";
 import { startLights, syncLights } from "./lights.js";
 import { flashTokens, startHeartbeats } from "./moment-effects.js";
@@ -58,6 +58,7 @@ async function syncMap() {
     const elsewhere = await placeNewRows(state.table);
     await followHands();
     await syncTokens(state.table);
+    await keepDaylight(state.table);
     await syncLights(state.table);
     state.onMap = await linkedRows(state.table.room_id);
     state.mapNotes = await syncTemplates(state.table);
@@ -355,7 +356,7 @@ async function refresh() {
   if (client && !client.connected) client.seek();
   if (client && client.connected && client.paired) {
     try {
-      state.table = await client.table(OBR.room.id, await openPlace());
+      state.table = await client.table(OBR.room.id, ...await openPlace());
       state.error = null;
       await followMaps();
       await syncMap();

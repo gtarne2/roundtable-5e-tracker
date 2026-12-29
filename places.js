@@ -4,12 +4,14 @@
 // into the scene that is already open and takes the last one's out. Only one map is loaded at a
 // time, and nobody can scroll over to a map they should not see yet.
 import OBR, { buildImage } from "./obr-sdk-3.1.0.js";
+import { LIGHT } from "./lights.js";
 import { LINK, MARKER, SCENE, buildToken, linkOf, loadArt, rowOf, tableRows } from "./tokens.js";
 import { TEMPLATE, tokenCells } from "./templates.js";
 import { REACH } from "./reach.js";
 
 /** On the scene: which place is open, and where every screen should look. */
 export const PLACE = "com.aurora-tracker/place";
+const DAYLIGHT = "com.aurora-tracker/daylight";
 /** On a party marker: the size its token has in a fight. */
 export const FULL = "com.aurora-tracker/full";
 /** Owlbear counts messages, not items: 501 items in one message is fine, six quick ones are not. */
@@ -83,7 +85,7 @@ async function capture() {
 
 /** Scene notes from other extensions. Smoke & Spectre keeps its settings for a map there. */
 const others = (metadata) => Object.fromEntries(Object.entries(metadata || {}).filter(([key]) => !key.startsWith("com.aurora-tracker/")));
-const marksOf = (metadata) => ({ [PLACE]: metadata?.[PLACE], [SCENE]: metadata?.[SCENE] });
+const marksOf = (metadata) => ({ [PLACE]: metadata?.[PLACE], [SCENE]: metadata?.[SCENE], [DAYLIGHT]: metadata?.[DAYLIGHT] });
 async function writeMetadata(want = {}) {
   const now = others(await OBR.scene.getMetadata());
   const update = { ...Object.fromEntries(Object.keys(now).map((key) => [key, undefined])), ...want };
@@ -229,11 +231,21 @@ function arrange(place, now, table, dpi) {
 
 const PLAIN = { grid: { type: "SQUARE", measurement: "CHEBYSHEV", scale: "5ft" }, fog: { filled: false }, metadata: {} };
 
-/** The place on the open scene, or null. Undefined when no scene is open. */
+/**
+ * The place on the open scene, or null; undefined when no scene is open. Then whether a scene that
+ * isn't a place is in daylight (R269).
+ */
 export async function openPlace() {
-  if (!(await OBR.scene.isReady())) return undefined;
-  const mark = (await OBR.scene.getMetadata())?.[PLACE];
-  return mark && !mark.moving && mark.id || null;
+  if (!(await OBR.scene.isReady())) return [undefined, false];
+  const metadata = await OBR.scene.getMetadata(), mark = metadata?.[PLACE];
+  return [mark && !mark.moving && mark.id || null, metadata?.[DAYLIGHT] === true];
+}
+/** R269: a scene the DM opened by hand remembers itself whether it is in daylight. */
+export async function keepDaylight({ daylight }) {
+  if (daylight === undefined || !(await OBR.scene.isReady())) return;
+  const metadata = await OBR.scene.getMetadata();
+  if (metadata?.[PLACE] || (metadata?.[DAYLIGHT] === true) === daylight) return;
+  await OBR.scene.setMetadata({ [DAYLIGHT]: daylight || undefined });
 }
 
 /**
@@ -248,14 +260,19 @@ export async function switchPlace(id, table, request) {
   if (!mark?.moving && !mine) {
     const map = pictureOf(before.items, dpi);
     const { marks, ...scene } = before;
-    await request("place_keep", { place: mark?.id || null, sent: [{ name: map?.name || "", scene, map }] });
+    await request("place_keep", { place: mark?.id || null, sent: [{ name: map?.name || "", scene, map, ...(marks[DAYLIGHT] ? { daylight: true } : {}) }] });
   }
   const place = await request("place_scene", { place: id });
   const { items: _, bounds, ...look } = place.scene || PLAIN;
   await show({
-    ...look, items: arrange(place, before.items, table, dpi),
-    marks: { [PLACE]: { id, at: Date.now(), bounds: place.map ? around(place.map) : bounds || null }, [SCENE]: { tag: id } },
+    // R266: nobody brings the light of the last map along, or it would show this one too far.
+    ...look, items: arrange(place, before.items, table, dpi).map((item) => {
+      const { [LIGHT]: _, ...metadata } = item.metadata || {};
+      return { ...item, metadata };
+    }),
+    marks: { [PLACE]: { id, at: Date.now(), bounds: place.map ? around(place.map) : bounds || null }, [SCENE]: { tag: id }, [DAYLIGHT]: undefined },
   }, before);
+  table.daylight = Boolean(place.daylight);
 }
 
 /** Every screen, players' and the projector too, moves its own view to fit a new map. */
