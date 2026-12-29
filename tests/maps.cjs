@@ -368,11 +368,64 @@ async function playing(browser, data, folder, errors) {
   assert.equal((await enemies()).length, 6);
   await until("its token", async () => (await tokens("enemy")).length === 6);
   assert(await page.locator("#dm-waves").isHidden());
+  // They win, and leave.
+  const {room_id} = await dm.call("state");
+  for (const row of (await enemies()).slice(1)) await dm.call("row_hp", {room_id, row: row.id, healing: false, amount: 99});
+  const survivor = (await enemies()).find(row => row.enemy.hp);
+  await dm.call("row_hp", {room_id, row: survivor.id, healing: false, amount: 1});
+  await page.locator("#dm-turns").getByText(/16\s*\/\s*20/).first().waitFor();
   await page.locator("[data-edit=end]").first().click();
   if (await page.locator("#dm-end-confirm").isVisible()) await page.locator("#dm-end-confirm").click();
   await until("the fight is over", async () => !(await board()).running);
   await delay(300);
   if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
+
+  // Every map comes back the way they left it.
+  const visit = async (name, map) => {
+    await maps.click();
+    await dialog.getByRole("button", {name}).first().click();
+    await dialog.waitFor({state: "hidden"});
+    await shown(map);
+  };
+  const lie = async () => (await enemies()).map(row => [row.id, row.enemy.hp]).sort();
+  const trip = async words => {
+    const before = await lie();
+    await visit(/City/, "City");
+    await until("nobody follows them to town", async () => (await enemies()).length === 0 && (await tokens("enemy")).length === 0);
+    await maps.click();
+    await dialog.getByRole("button", {name: /Rat cellar/}).getByText(words).waitFor();
+    if (words === "Cleared") await shot(page, "8-cleared");
+    await dialog.getByRole("button", {name: /Rat cellar/}).click();
+    await dialog.waitFor({state: "hidden"});
+    await shown("Sewer");
+    assert.deepEqual(await lie(), before);
+    await until("their tokens", async () => (await tokens("enemy")).length === before.length);
+    const now = await board();
+    assert.deepEqual([now.running, now.round], [false, 1]);
+    return now;
+  };
+  assert(!(await trip("1 of 6 enemies left")).ended);
+  assert.deepEqual((await tokens("enemy")).find(token => token.link.row === hurt.id).position, {x: 1575, y: 975}, "and the tokens where they stood");
+  await dm.call("row_hp", {room_id, row: survivor.id, healing: false, amount: 99});
+  assert((await trip("Cleared")).ended, "nobody is asked to fight the dead");
+  await until("Clear the field", () => page.getByRole("button", {name: "Clear the field"}).isVisible());
+  await page.getByRole("button", {name: "Clear the field"}).click();
+  await until("the bodies are gone", async () => (await enemies()).length === 0);
+  await trip("Cleared");
+  // Until the DM wants the plan again.
+  await maps.click();
+  await dialog.getByRole("button", {name: "Start over"}).click();
+  await dialog.getByRole("button", {name: "Everyone back, as planned?"}).click();
+  await dialog.waitFor({state: "hidden"});
+  assert.equal((await enemies()).filter(row => row.enemy.hp === row.enemy.max_hp).length, 5);
+  await until("and their tokens", async () => (await tokens("enemy")).length === 5);
+  await visit(/City/, "City");
+  await maps.click();
+  await dialog.getByRole("button", {name: "Start over"}).click();
+  await dialog.getByRole("button", {name: "Everyone back, as planned?"}).click();
+  await dialog.getByRole("button", {name: "Start over"}).waitFor({state: "hidden"});
+  await until("nothing is kept", async () => !(await board()).save_details.length);
+  await page.locator("#dm-maps-close").click();
 
   // The plan page is also a click away at the table.
   await maps.click();

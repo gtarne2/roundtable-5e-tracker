@@ -931,6 +931,10 @@ pub enum Edit {
     /// replace the old ones and the players stay; during a fight they join it (R109).
     Load {
         name: String,
+        /// R263: back on a map where nobody was fighting any more. Its enemies return as they
+        /// were, dead ones too, and the players stay as they are now.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        settled: bool,
     },
     /// The DM adds a group of monsters to a prepared fight, creating it when new (R95). The
     /// current encounter is untouched, so this works mid-fight. Loading a prepared fight
@@ -1040,6 +1044,13 @@ impl Wave {
             .collect();
         json!({"id": self.id, "round": self.round, "groups": groups})
     }
+}
+
+/// Enemies still up and hostile.
+fn standing(rows: &[Row]) -> usize {
+    (rows.iter().filter_map(Row::foe))
+        .filter(|e| e.hp != Some(0) && e.stance.is_none())
+        .count()
 }
 
 /// Groups of reinforcements one fight can hold.
@@ -2550,7 +2561,7 @@ impl Fight {
                         let players = saved.rows.iter().filter(|r| r.player().is_some() || r.guest().is_some()).count();
                         let turn = saved.current.and_then(|id| named(&saved.rows, id)).map(|actor| actor.name);
                         json!({"name": name, "kind": kind, "round": saved.round, "turn": turn,
-                            "enemies": enemies, "players": players, "spots": saved.spots.len()})
+                            "enemies": enemies, "standing": standing(&saved.rows), "coming": saved.waves.len(), "players": players, "spots": saved.spots.len()})
                     })
                     .collect::<Vec<_>>()
             );
@@ -5425,7 +5436,7 @@ impl Fight {
                     },
                 );
             }
-            Edit::Load { name } => {
+            Edit::Load { name, settled } => {
                 let SavedFight {
                     kind,
                     position: mut saved,
@@ -5436,6 +5447,11 @@ impl Fight {
                     .ok_or(Rejection::InvalidInput)?;
                 match kind {
                     SaveKind::Roster if self.running => return Err(Rejection::InvalidTransition),
+                    SaveKind::Roster if *settled => {
+                        saved.rows.retain(|r| r.foe().is_some() || is_lair(r));
+                        (saved.round, saved.current) = (1, None);
+                        self.field(saved)?;
+                    }
                     SaveKind::Roster => {
                         // A guest's HP is as it is now, like a player's own sheet.
                         for row in saved.rows.iter_mut().filter(|r| r.guest().is_some()) {
@@ -5673,7 +5689,11 @@ impl Fight {
             self.areas.clear();
             self.log.clear();
             self.hp_changes.clear();
-            self.ended = false;
+            // Back among the dead: that fight is over, so nobody is asked to roll for it.
+            self.ended = matches!(cmd.edit, Edit::Load { settled: true, .. })
+                && self.position.waves.is_empty()
+                && self.position.rows.iter().any(|r| r.foe().is_some())
+                && standing(&self.position.rows) == 0;
         }
         // A fresh start (not a resume) begins a new fight log.
         if phase == Phase::Enter && !was_running {

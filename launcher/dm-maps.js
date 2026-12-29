@@ -81,7 +81,11 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   const paused = place => place.paused?.room === room()?.room_id ? room().combat?.save_details.find(saved => saved.name === place.paused.name) : null;
   const summary = place => {
     const waiting = paused(place);
-    if (waiting) return "Paused in round " + waiting.round;
+    if (waiting && !place.settled) return "Paused in round " + waiting.round;
+    if (waiting) {
+      const all = waiting.enemies.length, left = waiting.standing;
+      return !left && !waiting.coming ? "Cleared" : left < all ? left + " of " + all + (all === 1 ? " enemy left" : " enemies left") : "As you left it";
+    }
     if (place.kind === "map") return place.has_scene ? "Just a map" : "No map yet";
     return (crowd(place) || "No enemies yet") + (place.has_scene ? "" : " · No map yet");
   };
@@ -119,17 +123,41 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       button.append(picture(place), words);
       if (here) button.append(make("em", "Showing"));
       button.onclick = () => press(place);
-      return button;
+      const box = make("div", null, "dm-maps-box");
+      box.append(button);
+      if (place.kind === "fight" && place.foes.length && visited(place)) box.append(startOver(place));
+      return box;
     }));
     if (!state.places.length) grid.append(make("p", "No maps yet. Press Plan fights to add the maps you have in Owlbear and set up who waits there.", "dm-muted"));
+  }
+  /** Whether this room's players have been here, so it isn't as planned any more. */
+  const visited = place => place.out === room()?.room_id || Boolean(paused(place));
+  function startOver(place) {
+    const again = make("button", "Start over", "dm-maps-again");
+    again.type = "button";
+    again.title = "Bring everyone back as planned, and forget what happened here";
+    again.onblur = () => { delete again.dataset.confirm; again.textContent = "Start over"; };
+    again.onclick = async () => {
+      if (!again.dataset.confirm) { again.dataset.confirm = "true"; again.textContent = "Everyone back, as planned?"; return; }
+      if (busy) return;
+      if (place.id === current()) return go(place, false, true);
+      try { await forget(place); } catch (error) { status.textContent = error.message; }
+      await load();
+    };
+    return again;
+  }
+  async function forget(place) {
+    const saved = paused(place);
+    await store({...place, paused: null, settled: false, out: null});
+    if (saved) await need({kind: "forget", name: saved.name});
   }
   function press(place) {
     if (busy) return;
     status.textContent = "";
     const board = room()?.combat, here = place.id === current();
-    // The map that is already up. Its enemies come back if the field was cleared.
-    if (here && (place.kind === "map" || board.running || foesHere().length || !place.foes.length)) { dialog.close(); return; }
-    if (board.running && foesHere().some(row => !row.stance && row.enemy.hp !== 0)) {
+    // The map that is already up. Cleared enemies stay away: Start over brings them back.
+    if (here && (place.kind === "map" || board.running || foesHere().length || !place.foes.length || visited(place))) { dialog.close(); return; }
+    if (board.running && fighting()) {
       const from = state.places.find(other => other.id === current());
       el("dm-maps-pause-text").textContent = "A fight is still going" + (from ? " at " + from.name : "") + ". Pausing it keeps everyone's HP, conditions and turns for when you come back"
         + (from ? "." : ", under Files as Paused fight.");
@@ -149,7 +177,21 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       throw new Error(said || "The fight didn't change. Try again.");
     }
   };
-  async function go(place, pausing) {
+  const fighting = () => foesHere().some(row => !row.stance && row.enemy.hp !== 0);
+  /** Keeps the enemies of the map the DM leaves: the running fight, or just how they lie there. */
+  async function keep(from, pausing) {
+    const {room_id, combat: board} = room();
+    const fought = board.running || board.ended || foesHere().some(row => row.enemy.hp === 0);
+    if (!pausing && !(from && (from.out === room_id || foesHere().length && fought))) return false;
+    const taken = new Set(state.places.filter(other => other.id !== from?.id && other.paused?.room === room_id).map(other => other.paused.name));
+    const base = pausing ? "Paused " + (from ? "at " + from.name : "fight") : "Left at " + from.name;
+    let name = base;
+    for (let n = 2; from && taken.has(name); n++) name = base + " " + n;
+    await need({kind: "save", name});
+    if (from) await store({...from, paused: {room: room_id, name}, settled: !pausing, out: null});
+    return true;
+  }
+  async function go(place, pausing, again = false) {
     if (busy) return;
     busy = true;
     pause.hidden = true;
@@ -157,27 +199,24 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     try {
       await flush();
       const from = state.places.find(other => other.id === current()), planned = from?.kind === "fight";
-      if (room().combat.running) {
-        if (pausing) {
-          const name = "Paused " + (from ? "at " + from.name : "fight");
-          await need({kind: "save", name});
-          if (from) await store({...from, paused: {room: room().room_id, name}});
-        }
-        await need({kind: "end"});
-      }
-      const waiting = paused(place);
+      const left = place.id !== from?.id && await keep(from, pausing);
+      if (room().combat.running) await need({kind: "end"});
+      if (again) await forget(place);
+      const waiting = !again && paused(place), {settled} = place;
       // A paused fight is back before its map is, so the tokens there find their creatures.
       if (waiting) {
-        await need({kind: "load", name: waiting.name});
+        await need({kind: "load", name: waiting.name, ...(settled ? {settled} : {})});
         await need({kind: "forget", name: waiting.name});
-        await store({...place, paused: null});
+        await store({...place, paused: null, settled: false, out: room().room_id});
       }
       // The map goes first otherwise: new enemies may only appear on their own map.
       const order = await ask("show", {id: place.id});
-      if (!waiting && place.foes.length && place.kind === "fight") await need({kind: "muster", ...muster(place)});
-      else if (!waiting && planned && foesHere().length) await need({kind: "muster", groups: []});
+      if (!waiting && place.foes.length && place.kind === "fight") {
+        await need({kind: "muster", ...muster(place)});
+        await store({...place, paused: null, settled: false, out: room().room_id});
+      } else if (!waiting && (planned || left) && (foesHere().length || room().combat.waves?.length)) await need({kind: "muster", groups: []});
       dialog.close();
-      const what = waiting ? "The fight at " + place.name + " is back where you paused it. Press Start encounter to go on."
+      const what = waiting && settled ? place.name + " is as you left it." : waiting ? "The fight at " + place.name + " is back where you paused it. Press Start encounter to go on."
         : place.kind === "fight" && place.foes.length ? place.name + ": " + crowd(place) + (dmSettings.get("autoSeat") ? "." : ". Add the players, then start.") : "Showing " + place.name + ".";
       say(what + (order.id && !state.linked ? " The map appears once Owlbear is open." : ""));
       if (order.id) watch(order.id);
@@ -372,6 +411,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     el("dm-plan-miss").textContent = "";
     el("dm-plan-words").value = "";
     el("dm-plan-saved").textContent = "Everything is saved as you go";
+    drawLeft();
     disarm();
     drawFoes();
     drawBoard();
@@ -482,6 +522,17 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     const all = each(foes).map(set => set[key] ?? printed).filter(Number.isFinite), low = Math.min(...all), high = Math.max(...all);
     return label + (!all.length ? "?" : low === high ? low : low + " to " + high);
   };
+  // Changes to the plan only count once it starts over, so the page says so.
+  function drawLeft() {
+    const place = edited(), note = el("dm-plan-left");
+    note.hidden = place?.kind !== "fight" || !place.paused && !place.out;
+    note.querySelector("button").onclick = async () => {
+      // On the map that is up, this also replaces the enemies that are there now.
+      if (!room()?.planning && place.id === current()) { showPlan(false); dialog.showModal(); run(); return; }
+      try { await flush(); await forget(place); } catch (error) { el("dm-plan-saved").textContent = error.message; }
+      drawLeft(); drawList();
+    };
+  }
   function drawFoes() {
     const place = edited();
     drawBlock(true);
@@ -743,7 +794,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     const next = await ask("list");
     const mine = unsaved || (planning && document.activeElement?.closest?.("#dm-plan-form, #dm-plan-block") ? edited() : null);
     // What the DM is typing wins over the copy on disk. The map comes from Owlbear only.
-    const kept = next.places.map(place => place.id === mine?.id ? Object.assign(mine, {map: place.map, has_scene: place.has_scene, paused: place.paused}) : place);
+    const kept = next.places.map(place => place.id === mine?.id ? Object.assign(mine, {map: place.map, has_scene: place.has_scene, paused: place.paused, settled: place.settled, out: place.out}) : place);
     if (mine && !kept.includes(mine)) kept.push(mine);
     const before = edited(), shown = before && JSON.stringify([before.map, before.has_scene]);
     state = {...next, places: kept};
@@ -757,6 +808,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     }
     if (planning) {
       drawList();
+      drawLeft();
       const now = edited();
       if (!now && before) { open = null; drawForm(); }
       else if (now && shown !== JSON.stringify([now.map, now.has_scene])) { drawFoes(); drawBoard(); }
