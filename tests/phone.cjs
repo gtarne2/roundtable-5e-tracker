@@ -10,6 +10,7 @@ const {randomUUID} = require("node:crypto");
 const {setTimeout: delay} = require("node:timers/promises");
 const http = require("node:http");
 const {chromium, devices} = require("playwright");
+const nacl = require("../src/phone/nacl.js");
 
 const root = path.resolve(__dirname, "..");
 const bin = process.env.AURORA_PARTY || path.join(process.env.CARGO_TARGET_DIR || path.join(root, "target"), "debug", "aurora-party" + (process.platform === "win32" ? ".exe" : ""));
@@ -54,8 +55,11 @@ async function until(what, test) {
 const raw = (address, options, body) => new Promise((done, fail) => {
   const [host, port] = address.split(":");
   const request = http.request({host, port, ...options}, response => {
-    let text = "";
-    response.on("data", part => text += part).on("end", () => done({status: response.statusCode, text, headers: response.headers}));
+    const parts = [];
+    response.on("data", part => parts.push(part)).on("end", () => {
+      const bytes = Buffer.concat(parts);
+      done({status: response.statusCode, text: bytes.toString(), bytes, headers: response.headers});
+    });
   });
   request.on("error", fail).end(body);
 });
@@ -66,7 +70,7 @@ async function main() {
   const door = await dm.api("phones_on");
   assert.match(door.code, /^[2-9A-Z]{6}$/);
   assert.equal(door.link, "http://" + door.address + "/#" + door.code);
-  const headers = {host: door.address, origin: "http://" + door.address, "content-type": "application/json"};
+  const headers = {host: door.address, origin: "http://" + door.address, "content-type": "application/octet-stream"};
 
   // The front door.
   assert.equal((await raw(door.address, {path: "/", headers: {host: "evil.example"}})).status, 403, "another site's name is refused");
@@ -74,7 +78,23 @@ async function main() {
   const page = await raw(door.address, {path: "/", headers: {host: door.address}});
   assert.equal(page.status, 200);
   assert.match(page.headers["content-security-policy"], /default-src 'none'/);
-  const ask = (credential, request) => raw(door.address, {path: "/api", method: "POST", headers}, JSON.stringify({credential, command_id: randomUUID(), request}));
+  // R270: requests and answers are sealed, and the server's key comes from /here.
+  const mine = nacl.box.keyPair();
+  const theirs = async () => new Uint8Array(Buffer.from(JSON.parse((await raw(door.address, {path: "/here", headers: {host: door.address}, agent: false})).text).key, "base64"));
+  const post = body => raw(door.address, {path: "/api", method: "POST", headers, agent: false}, body);
+  const seal = async (credential, request) => {
+    const key = await theirs(), nonce = nacl.randomBytes(24);
+    const text = JSON.stringify({credential, command_id: randomUUID(), request});
+    return {key, body: Buffer.concat([mine.publicKey, nonce, nacl.box(Buffer.from(text), nonce, key, mine.secretKey)])};
+  };
+  const ask = async (credential, request) => {
+    const {key, body} = await seal(credential, request);
+    const answer = await post(body);
+    if (answer.status !== 200) return answer;
+    const bytes = new Uint8Array(answer.bytes);
+    return {...answer, text: Buffer.from(nacl.box.open(bytes.subarray(24), bytes.subarray(0, 24), key, mine.secretKey)).toString()};
+  };
+  assert.equal((await post(JSON.stringify({credential: randomUUID(), command_id: randomUUID(), request: {kind: "poll", cursor: 0}}))).text, "Sealed for another key", "an open request is refused");
   const stranger = randomUUID();
   assert.equal((await ask(stranger, {kind: "poll", cursor: 0})).text, "Membership unavailable");
   assert.equal((await ask(stranger, {kind: "clock", after: 0})).status, 422, "requests outside the phone's list are refused");
@@ -91,9 +111,12 @@ async function main() {
   // These phones can't look the computer up by name, so they stay at its address.
   const browser = await chromium.launch({args: ["--host-resolver-rules=MAP " + named + " ~NOTFOUND"]});
   const errors = [];
+  const overheard = [];
   const phone = async (device, name, max, ac, options = {}) => {
     const context = await browser.newContext({...device, ...options});
     const tab = await context.newPage();
+    tab.on("request", request => overheard.push(request.url() + (request.postDataBuffer()?.toString("latin1") || "")));
+    tab.on("response", async response => { if (response.url().endsWith("/api")) overheard.push((await response.body().catch(() => "")).toString("latin1")); });
     tab.on("pageerror", error => errors.push(name + ": " + error.message));
     tab.on("console", message => { if (message.type() === "error" && !/status of 4/.test(message.text())) errors.push(name + ": " + message.text()); });
     await tab.goto(door.link);
@@ -142,6 +165,11 @@ async function main() {
   const text = JSON.stringify(held);
   for (const secret of ["assassin", "Cloaked", "blade", "max_hp", "inspection"]) assert.ok(!text.includes(secret), "phones never receive " + secret);
   assert.ok(await mira.getByText("DM turn").isVisible());
+
+  // R270: someone listening on the Wi-Fi gets no seat key, code, name or HP from any of it.
+  const seatKey = JSON.parse(await mira.evaluate(() => localStorage.getItem("roundtable-phone-v1"))).credential;
+  assert.ok(overheard.filter(said => said.length > 60).length > 10, "the phones' traffic was heard");
+  for (const secret of [seatKey, door.code, "Mira", "Goblin", "current_hp", "credential"]) assert.ok(!overheard.some(said => said.includes(secret)), "nobody overhears " + secret);
 
   // Damage to an enemy goes to the DM's queue and shows as waiting until it is applied.
   await mira.getByRole("button", {name: /Goblin boss/}).click();
@@ -367,6 +395,22 @@ async function main() {
   await map("hp", {token, row: (await onMap("Mira")).id, amount: 6, healing: false});
   await until("damage from the map reaches the phone", async () => (await vitals("Mira")).current_hp === 24);
   for (const laptop of laptops) await laptop.stop();
+
+  // A recorded request does nothing the second time.
+  const replayed = (await seal(randomUUID(), {kind: "join", code: door.code, name: "Echo", copy: randomUUID()})).body;
+  assert.equal((await post(replayed)).status, 200);
+  assert.equal((await post(replayed)).text, "Already received");
+
+  // R271: removing a player ends the invitation and the code they still hold. Nobody else notices.
+  const echo = (await dm.state()).members.find(m => m.name === "Echo").member_id;
+  const oldInvite = (await dm.api("invite")).invite, oldCode = door.code;
+  await dm.api("remove_member", echo);
+  Object.assign(door, await dm.api("phones"));
+  assert.notEqual(door.code, oldCode);
+  assert.notEqual((await dm.api("invite")).invite, oldInvite, "invitations stay open, with a new one");
+  assert.equal((await ask(randomUUID(), {kind: "join", code: oldCode, name: "Echo", copy: randomUUID()})).status, 403);
+  await mira.reload();
+  await mira.getByText("Mira (you)").waitFor();
 
   // Guessing, closing invitations and turning phones off.
   const guess = code => ask(randomUUID(), {kind: "join", code, name: "Guesser", copy: randomUUID()});

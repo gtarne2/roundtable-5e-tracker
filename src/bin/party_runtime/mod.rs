@@ -560,22 +560,20 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     return Ok(json!({"invite":h.saved.invite.encode()}));
                 }
                 "rotate" | "seal" => {
-                    let mut next = h.saved.clone();
-                    next.invites_open = action == "rotate";
-                    next.invite.secret = Uuid::new_v4();
-                    // The old phone code stops working with the old invitation.
-                    next.phone_code = next.phone_code.map(|_| phone::new_code());
-                    h.vault.save(&next)?;
-                    h.saved = next;
+                    h.renew_invite(action == "rotate")?;
                     return Ok(json!({"ok":true}));
                 }
                 "remove_member" => {
                     let member_id = serde_json::from_slice(body)?;
-                    return Ok(json!(h.command(
+                    let removed = h.command(
                         Principal::LocalHost,
                         Uuid::new_v4(),
                         Operation::RemoveMember { member_id },
-                    )?));
+                    )?;
+                    // R271: the invitation they still hold must not let them back in.
+                    let open = h.saved.invites_open;
+                    h.renew_invite(open)?;
+                    return Ok(json!(removed));
                 }
                 "end" => {
                     h.command(Principal::LocalHost, Uuid::new_v4(), Operation::Close)?;

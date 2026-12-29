@@ -170,6 +170,17 @@ impl Host {
             },
         )
     }
+    /// Replaces the invitation and the phone code. Players already in the room stay: their own
+    /// credentials let them back, not the invitation.
+    pub fn renew_invite(&mut self, open: bool) -> Result<(), Error> {
+        let mut next = self.saved.clone();
+        next.invites_open = open;
+        next.invite.secret = Uuid::new_v4();
+        next.phone_code = next.phone_code.map(|_| super::phone::new_code());
+        self.vault.save(&next)?;
+        self.saved = next;
+        Ok(())
+    }
     /// Keeps the Owlbear room of an invite link (R251).
     pub fn remember_map(&mut self, id: &str) -> Result<(), Error> {
         self.keep_maps(|saved| {

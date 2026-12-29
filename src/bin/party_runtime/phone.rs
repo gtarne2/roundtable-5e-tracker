@@ -4,6 +4,10 @@
 //! second listener with plain HTTP. It is off until the DM turns it on, binds the same single
 //! adapter as the room, and offers the page and player requests only: a phone is an ordinary
 //! room member, so `lan::dispatch` gives it the view and the authority of any player's sheet.
+//!
+//! R270: what a phone and this computer say to each other is sealed (`Seal`), so nobody
+//! listening on the same Wi-Fi can read it or learn the key to a player's seat. The page itself
+//! still arrives over plain HTTP, so this doesn't stop someone who can change it on the way.
 use super::{lan, *};
 use axum::{
     extract::{ConnectInfo, DefaultBodyLimit},
@@ -11,7 +15,16 @@ use axum::{
     middleware::{self, Next},
     routing::get,
 };
-use std::{collections::HashMap, net::IpAddr, time::Instant};
+use base64::engine::general_purpose::STANDARD;
+use crypto_box::{
+    PublicKey, SalsaBox, SecretKey,
+    aead::{Aead, AeadCore, OsRng},
+};
+use std::{
+    collections::{HashMap, HashSet},
+    net::IpAddr,
+    time::Instant,
+};
 use tokio::{net::TcpListener, sync::Mutex, task::JoinHandle};
 
 /// Kept the same between rooms, so a phone finds its saved character again at the same address.
@@ -25,6 +38,8 @@ const WRONG_WINDOW: Duration = Duration::from_secs(60);
 
 const PAGE: &str = include_str!("../../phone/phone.html");
 const SCRIPT: &str = include_str!("../../phone/phone.js");
+/// TweetNaCl.js 1.0.3 as published, because browsers offer no encryption of their own over HTTP.
+const NACL: &str = include_str!("../../phone/nacl.js");
 const RULES: &str = include_str!("../../combat/rule-words.js");
 const STYLE: &str = include_str!("../../phone/phone.css");
 const FONTS: &str = include_str!("../../combat/fonts.css");
@@ -118,6 +133,48 @@ struct Served {
     id: Uuid,
     wrong: Arc<std::sync::Mutex<HashMap<IpAddr, (u32, Instant)>>>,
     holders: Arc<std::sync::Mutex<HashMap<Uuid, Holder>>>,
+    seal: Arc<Seal>,
+}
+
+const KEY: usize = 32;
+const NONCE: usize = 24;
+type Nonce = [u8; NONCE];
+
+/// The sealed conversation with a phone: NaCl's `crypto_box` (X25519, XSalsa20-Poly1305). The
+/// page makes a key when it opens and this listener makes one when it starts. Neither is ever
+/// saved, so a recording can't be opened later.
+///
+/// A question is the page's public key, a random nonce and the box. An answer is a new nonce and
+/// the box. Refusals are fixed sentences and stay readable.
+struct Seal {
+    secret: SecretKey,
+    /// Nonces already acted on, so a recorded request can't be sent a second time.
+    used: std::sync::Mutex<HashSet<Nonce>>,
+}
+
+impl Seal {
+    fn new() -> Self {
+        Self {
+            secret: SecretKey::generate(&mut OsRng),
+            used: Default::default(),
+        }
+    }
+    fn public(&self) -> String {
+        STANDARD.encode(self.secret.public_key().as_bytes())
+    }
+    fn open(&self, body: &[u8]) -> Option<(SalsaBox, Nonce, Vec<u8>)> {
+        let (page, rest) = body.split_first_chunk::<KEY>()?;
+        let (nonce, sealed) = rest.split_first_chunk::<NONCE>()?;
+        let line = SalsaBox::new(&PublicKey::from(*page), &self.secret);
+        let text = line.decrypt(nonce.into(), sealed).ok()?;
+        Some((line, *nonce, text))
+    }
+}
+
+fn close(line: &SalsaBox, answer: &Value) -> Option<Vec<u8>> {
+    let nonce = SalsaBox::generate_nonce(&mut OsRng);
+    let sealed = line.encrypt(&nonce, answer.to_string().as_bytes()).ok()?;
+    Some([nonce.as_slice(), &sealed].concat())
 }
 
 /// The name this computer answers to on the local network. Windows 10 and later and macOS
@@ -200,6 +257,7 @@ impl Door {
                     id: Uuid::new_v4(),
                     wrong: Arc::default(),
                     holders: Arc::default(),
+                    seal: Arc::new(Seal::new()),
                 });
                 let server = tokio::spawn(async move {
                     let app = app.into_make_service_with_connect_info::<SocketAddr>();
@@ -261,6 +319,7 @@ fn routes(served: Served) -> Router {
     Router::new()
         .route("/", file("text/html; charset=utf-8", PAGE))
         .route("/phone.js", file("text/javascript; charset=utf-8", SCRIPT))
+        .route("/nacl.js", file("text/javascript; charset=utf-8", NACL))
         .route(
             "/rule-words.js",
             file("text/javascript; charset=utf-8", RULES),
@@ -277,9 +336,10 @@ fn routes(served: Served) -> Router {
 }
 
 /// Tells a page opened by address about this computer's name, and answers under that name so
-/// the page can see that it works on this phone and network before moving there.
+/// the page can see that it works on this phone and network before moving there. The page seals
+/// what it sends with `key`.
 async fn here(State(served): State<Served>) -> Response {
-    let body = Json(json!({"id": served.id, "name": served.name}));
+    let body = Json(json!({"id": served.id, "name": served.name, "key": served.seal.public()}));
     let page = format!("http://{}", served.address);
     ([("access-control-allow-origin", page)], body).into_response()
 }
@@ -341,11 +401,39 @@ impl Served {
     }
 }
 
+/// Opens a sealed question and seals the answer.
 async fn api(
     State(served): State<Served>,
     ConnectInfo(from): ConnectInfo<SocketAddr>,
-    Json(p): Json<PhonePacket>,
-) -> Result<Json<Value>, lan::Failure> {
+    body: Bytes,
+) -> Result<Vec<u8>, lan::Failure> {
+    // The page fetches the key again after this, for a computer that restarted since.
+    let Some((line, nonce, text)) = served.seal.open(&body) else {
+        return Err((StatusCode::BAD_REQUEST, "Sealed for another key"));
+    };
+    let packet: PhonePacket = serde_json::from_slice(&text)
+        .map_err(|_| (StatusCode::UNPROCESSABLE_ENTITY, "Unknown request"))?;
+    // Reading again changes nothing, and phones do it all evening, so polls aren't kept.
+    let once = !matches!(packet.request, PhoneRequest::Poll { .. });
+    let seal = served.seal.clone();
+    if once && !seal.used.lock().unwrap().insert(nonce) {
+        return Err((StatusCode::CONFLICT, "Already received"));
+    }
+    let answer = answer(served, from, packet).await;
+    // Strangers' requests did nothing, so they don't fill the memory either.
+    if let Err((_, "Membership unavailable" | WRONG_CODE | TOO_MANY)) = answer {
+        seal.used.lock().unwrap().remove(&nonce);
+    }
+    close(&line, &answer?).ok_or((
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Answer couldn't be sealed",
+    ))
+}
+
+const WRONG_CODE: &str = "That code isn't right. Check the DM's screen.";
+const TOO_MANY: &str = "Too many wrong codes. Wait a minute.";
+
+async fn answer(served: Served, from: SocketAddr, p: PhonePacket) -> Result<Value, lan::Failure> {
     let (room, secret, code) = {
         let host = served.host.lock().await;
         let invite = &host.saved.invite;
@@ -362,17 +450,11 @@ async fn api(
             copy,
         } => {
             if served.throttled(from.ip()) {
-                return Err((
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "Too many wrong codes. Wait a minute.",
-                ));
+                return Err((StatusCode::TOO_MANY_REQUESTS, TOO_MANY));
             }
             if code.is_none_or(|code| !code.eq_ignore_ascii_case(given.trim())) {
                 served.wrong_code(from.ip());
-                return Err((
-                    StatusCode::FORBIDDEN,
-                    "That code isn't right. Check the DM's screen.",
-                ));
+                return Err((StatusCode::FORBIDDEN, WRONG_CODE));
             }
             taking = Some(copy);
             lan::Request::Join {
@@ -416,7 +498,7 @@ async fn api(
         },
     };
     let packet = lan::Packet::new(room, p.command_id, p.credential, request);
-    let mut answer = lan::dispatch(served.host, packet).await?;
+    let Json(mut answer) = lan::dispatch(served.host, packet).await?;
     let mut holders = served.holders.lock().unwrap();
     if let Some((copy, vitals)) = shared {
         let shared = Some((copy, vitals));
@@ -429,10 +511,10 @@ async fn api(
         holder.copy = copy;
         // Another copy may have played on since this one last ran.
         if let Some((_, vitals)) = holder.shared.as_ref().filter(|(by, _)| *by != copy) {
-            answer.0["left_off"] = json!(vitals);
+            answer["left_off"] = json!(vitals);
         }
     }
-    if let (Some(view), Some(holder)) = (answer.0.as_object_mut(), holders.get(&member)) {
+    if let (Some(view), Some(holder)) = (answer.as_object_mut(), holders.get(&member)) {
         view.insert("holder".into(), json!(holder.copy));
     }
     Ok(answer)

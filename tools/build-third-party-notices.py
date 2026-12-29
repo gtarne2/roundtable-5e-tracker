@@ -168,6 +168,14 @@ releases after the DM presses Download it.
 
 """
 
+NACL = """================================================================================
+TweetNaCl.js 1.0.3 (phone page, public domain under the Unlicense)
+================================================================================
+https://github.com/dchest/tweetnacl-js
+Written by Dmitry Chestnykh and Devi Mandiri, from TweetNaCl by Daniel J. Bernstein,
+Bernard van Gastel, Wesley Janssen, Tanja Lange, Peter Schwabe and Sjaak Smetsers.
+"""
+
 OWLBEAR = """================================================================================
 @owlbear-rodeo/sdk 3.1.0 (Owlbear Rodeo extension, MIT)
 ================================================================================
@@ -250,7 +258,7 @@ def render():
     groups = {}
     order = []
     missing = []
-    lines = [HEADER, ICONS, FONTS, OWLBEAR, SPEECH]
+    lines = [HEADER, ICONS, FONTS, NACL, OWLBEAR, SPEECH]
     lines.append("=" * 80 + "\nRust crates compiled into the programs\n" + "=" * 80)
     for p in packages:
         lic = p.get("license") or "see license file"
