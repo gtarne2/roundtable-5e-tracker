@@ -36,7 +36,7 @@ export default {
     grid: props(s.grid), fog: props(s.fog),
     items: {
       getItems: async (f) => copy(pick(f)),
-      addItems: async (list) => { s.adds.push(list.length); if (s.fail && s.adds.length === s.fail) throw new Error("refused"); for (const i of list) { if (s.items.has(i.id)) throw new Error("same id twice"); s.items.set(i.id, copy(i)); } watch(); },
+      addItems: async (list) => { s.adds.push(list.length); if (s.adds.length % 4 === 3) throw Object.assign(new Error("Too many requests"), {name: "RateLimitHit"}); if (s.fail && s.adds.length === s.fail) throw new Error("refused"); for (const i of list) { if (s.items.has(i.id)) throw new Error("same id twice"); s.items.set(i.id, copy(i)); } watch(); },
       deleteItems: async (ids) => { for (const id of ids) s.items.delete(id); watch(); },
       updateItems: async (f, fn) => { s.updates = (s.updates || 0) + 1; if (s.failUpdate && s.updates === s.failUpdate) throw new Error("refused"); const d = pick(f).map(copy); fn(d); for (const i of d) s.items.set(i.id, i); watch(); },
       getItemBounds: async () => ({min: {x: 0, y: 0}, max: {x: 4800, y: 3000}, width: 4800, height: 3000, center: {x: 2400, y: 1500}}),
@@ -78,7 +78,7 @@ export default {
     assert.equal(await room.evaluate(() => obr.grid.Opacity), 0.5, "and its grid");
 
     // A refusal half-way through leaves the open map as it was.
-    await room.evaluate(() => { obr.adds.length = 0; obr.fail = 3; });
+    await room.evaluate(() => { obr.adds.length = 0; obr.fail = 1; });
     await panel.click("text=500 drawings");
     await panel.waitForFunction(() => /Stopped: refused/.test(document.getElementById("report").textContent));
     assert.deepEqual(await room.evaluate(() => [...obr.items.keys()]), ["mine", "ring"], "a refused switch changes nothing");
