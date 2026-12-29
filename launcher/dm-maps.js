@@ -519,20 +519,35 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   el("dm-plan-show").onclick = () => { const place = edited(); showPlan(false); dialog.showModal(); press(place); };
 
   // Owlbear's own picker opens in its tab. What the DM picks there arrives here.
-  let picking = null;
+  let picking = null, wanted = null;
+  // Brings that tab to the front, which a browser allows only right after a press. Open map gave the
+  // tab this name. A tab linked by hand has none, and then the browser makes an empty one.
+  function frontOwlbear() {
+    const tab = window.open("", "roundtable-map");
+    try { if (tab?.location.href === "about:blank") { tab.close(); return false; } } catch {} // Owlbear's pages can't be read, so it is the one.
+    return Boolean(tab);
+  }
   async function pickMaps(what, onto = null) {
     const note = el("dm-plan-pick-status");
+    wanted = null;
     try {
       if (!state.linked) await load(); // It may have linked a moment ago.
       if (!state.linked) {
-        note.textContent = room()?.planning ? "Press Open map below and open any room in Owlbear first. Your maps live there." : "Open Owlbear first: Back to the table, Maps, then Open map.";
+        // The picker opens by itself once the DM is in a room.
+        wanted = {what, onto, at: Date.now()};
+        note.textContent = room()?.planning ? "Press Open map below and pick any room. Owlbear then asks which maps you want." : "Open Owlbear first: Back to the table, Maps, then Open map.";
         return;
       }
-      await flush();
-      picking = (await ask("pick", {what, onto})).id;
-      note.textContent = "Pick them in your Owlbear tab. They appear here when you're done.";
-      run();
+      const there = frontOwlbear();
+      await askOwlbear(what, onto);
+      if (!there) note.textContent = "Go to your Owlbear tab and pick them there.";
     } catch (error) { note.textContent = error.message; }
+  }
+  async function askOwlbear(what, onto) {
+    await flush();
+    picking = (await ask("pick", {what, onto})).id;
+    el("dm-plan-pick-status").textContent = "Pick them in Owlbear, then come back to this tab.";
+    run();
   }
   el("dm-plan-pick").onclick = () => pickMaps("maps");
   el("dm-plan-pick-scenes").onclick = () => pickMaps("scenes");
@@ -574,6 +589,11 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     supported = true;
     draw();
     picked();
+    if (wanted && state.linked) {
+      const {what, onto, at} = wanted;
+      wanted = null;
+      if (planning && Date.now() - at < 600000) askOwlbear(what, onto).catch(error => { el("dm-plan-pick-status").textContent = error.message; });
+    }
     if (planning) {
       drawList();
       const now = edited();
