@@ -236,3 +236,106 @@ body.is-concentrating[data-fight="off"]:not([data-session-page="combat"]) .overv
 .roll-popover > button { justify-self: start; }
 
 .hp-quick { flex-wrap: wrap; }
+
+/* R261: the Character page between fights. Every check in one column, the other numbers beside it,
+   then what the character can do. The page's own width decides how many columns fit. */
+#character-dialog { container-type: inline-size; }
+#character-dialog > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.character-columns { display: grid; gap: 18px 36px; align-items: start; }
+.character-columns .reference-card { padding: 0; border: 0; }
+.character-columns .reference-card > h3, .character-columns .ability-score-heading { display: flex; align-items: center; box-sizing: border-box; min-height: 38px; margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--line-strong); }
+.character-columns .ability-score-heading h3 { margin: 0 auto 0 0; }
+#character-skills > h3 { min-height: 30px; }
+.character-checks, .character-numbers { display: grid; gap: 14px; min-width: 0; }
+.character-numbers > .quiet-button { justify-self: start; }
+@container (min-width: 720px) {
+  .character-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .character-options { grid-column: 1 / -1; }
+}
+@container (min-width: 1180px) {
+  .character-columns { grid-template-columns: minmax(0, 1fr) minmax(0, .85fr) minmax(0, 1.4fr); }
+  .character-options { grid-column: auto; }
+}
+@container (min-width: 1500px) {
+  .character-columns { grid-template-columns: 440px 340px minmax(0, 1fr); }
+}
+#character-dialog .roll-rows { display: block; list-style: none; margin: 0; padding: 0; }
+#character-dialog .roll-rows :is(button, p) {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; margin: 0; padding: 1px 6px; text-align: left; font-size: 16px;
+  border-width: 0 0 1px; border-style: solid; border-color: var(--line-soft); border-radius: 0; background: none;
+}
+#character-dialog .roll-rows button:hover { background: var(--raised); }
+#character-dialog .roll-rows :is(button, p) > span:first-child { flex: none; margin-right: auto; font-weight: 400; }
+#character-dialog .roll-rows .is-trained > span:first-child { font-weight: 700; }
+#character-dialog .roll-rows .glance-training { font-size: 11px; color: var(--teal); }
+#character-dialog .roll-rows small { min-width: 30px; font-size: 13px; color: var(--faint); text-align: right; }
+#character-dialog .roll-rows strong { flex: none; min-width: 34px; margin: 0; font-size: 18px; color: var(--gold); text-align: right; }
+#character-dialog .roll-rows .roll-why { flex: 0 1 auto; min-width: 0; font-size: 14px; font-style: normal; color: var(--teal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-guided .character-checks strong::after { content: " +1d4"; font-size: 14px; color: var(--violet); }
+.check-guidance[aria-pressed="true"] { border-color: #9b7fd0; color: var(--violet); font-weight: 700; }
+.check-tools .tracker-card { display: flex; padding: 0; border: 0; background: none; }
+.check-tools .tracker-card > h3 { min-width: 0; font: 400 14px var(--sans); color: var(--muted); text-transform: none; letter-spacing: 0; }
+.check-tools .tracker-note { display: none; }
+.check-tools .tracker-toggle { padding: 2px 10px 2px 6px; }
+.check-tools .tracker-star { font-size: 16px; }
+.character-numbers .tracker-card { padding: 6px; border-width: 0 0 1px; border-color: var(--line-soft); border-radius: 0; background: none; }
+.character-numbers .tracker-card h3 { font-size: 16px; font-weight: 400; color: var(--text); text-transform: none; letter-spacing: 0; }
+.character-numbers .tracker-card > :not(h3) { justify-self: end; }
+.character-numbers .tracker-card > :is(.tracker-note, .tracker-resist-types) { justify-self: stretch; }
+.character-numbers .tracker-resistances { margin: 0; }
+.character-numbers .tracker-resist-list { font-size: 15px; text-align: right; }
+.character-numbers .character-trackers { gap: 0; }
+.character-numbers .exploration-reference dl { gap: 0; }
+.character-numbers .exploration-reference dl > div { padding: 4px 6px; border-bottom: 1px solid var(--line-soft); }
+.character-numbers .exploration-reference dd { text-align: right; }
+#character-dialog #full-sheet { margin-top: 20px; }
+
+.can-reveal { padding: 0 4px; min-height: 28px; border: 0; background: none; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+.can-group { display: grid; grid-template-columns: 112px minmax(0, 1fr); padding: 4px 0; border-bottom: 1px solid var(--line); }
+.can-from { align-self: start; min-height: 30px; padding: 4px 6px 4px 0; border: 0; background: none; text-align: left; line-height: 1.25; }
+.can-from:hover strong { color: var(--text); }
+.can-from strong { display: block; font-size: 15px; color: var(--muted); }
+.can-from small { font-size: 13px; color: var(--faint); }
+.can-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; width: 100%; min-height: 30px; padding: 3px 8px; border-color: transparent; background: none; text-align: left; font-size: 16px; }
+.can-head:hover { border-color: transparent; background: var(--surface); }
+.can-head > strong { font-weight: 700; }
+.can-head > span { flex: 1 1 200px; min-width: 0; color: var(--muted); }
+.can-head > em { font-size: 14px; font-style: normal; color: var(--faint); white-space: nowrap; }
+.can-head > em.is-left { color: var(--gold); }
+.can.is-open { margin-bottom: 4px; border-radius: 3px; background: var(--surface); }
+.can-full { display: grid; gap: 10px; padding: 2px 8px 10px; }
+.can-text { max-width: 70ch; max-height: 45vh; overflow: auto; font-size: 16px; white-space: normal; }
+.can-text > p:only-child { white-space: pre-wrap; }
+.can-controls, .can-line { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 8px; }
+.can-controls { align-items: center; }
+.can-controls small { color: var(--muted); }
+.can-line label { display: grid; flex: 1 1 320px; gap: 3px; margin: 0; font-size: 14px; color: var(--muted); }
+.can-line input { width: 100%; font-size: 16px; }
+@container (max-width: 560px) { .can-group { grid-template-columns: minmax(0, 1fr); } }
+.roll-popover .roll-popover-note { color: var(--teal); }
+
+/* Coins, in the header of this page only. */
+.purse { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+body:not([data-session-page="character"]) .purse { display: none; }
+.purse-coins { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0; color: var(--muted); font-size: 15px; }
+.purse-coins strong { font: 700 23px/1.25 var(--serif); color: var(--text); }
+.purse-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.purse-form input { width: 104px; }
+.purse-note { font-size: 14px; color: var(--muted); }
+.purse-note.is-wrong { color: var(--red); }
+@media (min-width: 1500px) {
+  body[data-fight="off"][data-session-page="character"]:not(.is-concentrating) .overview {
+    grid-template-columns: minmax(150px, 260px) minmax(335px, 400px) minmax(0, 1fr) 350px minmax(max-content, auto);
+    grid-template-areas: "identity vitals resources purse undo";
+  }
+  body[data-fight="off"][data-session-page="character"]:not(.is-concentrating) .purse { grid-area: purse; display: grid; padding-left: 16px; border-left: 1px solid var(--line); }
+}
+
+/* Active effects keep their column only while there are some. The dialogs inside still open. */
+body[data-session-page="character"] #playbook,
+body[data-session-page="character"] #effects.effects-empty { display: none; }
+@media (min-width: 1080px) {
+  body[data-session-page="character"]:has(#effects.effects-empty) .dashboard { grid-template-columns: minmax(0, 1fr); grid-template-areas: "overview" "combat"; }
+  body.has-companions[data-session-page="character"]:has(#effects.effects-empty) .dashboard { grid-template-columns: var(--companion-rail-width) minmax(0, 1fr); grid-template-areas: "overview overview" "initiative combat"; }
+  body[data-session-page="character"]:has(#effects.effects-empty) .combat-sidebar { position: absolute; width: 0; height: 0; overflow: hidden; }
+}

@@ -127,6 +127,10 @@ fn find(name: &str, modern: bool, tag: Option<&str>, kinds: &[&str]) -> Option<&
         .or_else(|| named().next())
 }
 
+pub(super) fn tool(name: &str) -> Option<&'static Entry> {
+    find(name, true, None, &["item"]).filter(|entry| entry.modern())
+}
+
 pub(super) fn spell(name: &str, modern: bool) -> Option<&'static Entry> {
     find(name, modern, None, &["spell"])
 }

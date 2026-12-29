@@ -10,7 +10,9 @@
   const skillsDock = byId("skills-dock");
   const skillPanel = byId("character-skills").cloneNode(true);
   skillPanel.removeAttribute("id");
-  skillsDock.append(skillPanel);
+  const passivePanel = byId("character-passives").cloneNode(true);
+  passivePanel.removeAttribute("id");
+  skillsDock.append(skillPanel, passivePanel);
   const query = byId("option-search");
   const showUnprepared = byId("show-unprepared");
   showUnprepared.closest("label").hidden = !playbook.hasPreparation;
@@ -700,6 +702,8 @@
   setupReferencePages(rows);
   consumableCards.start();
   setupFeatureGroups();
+  purse.setup();
+  setupCharacterPage();
   document.querySelectorAll("details[data-view-disclosure]").forEach(sessionView.restoreDisclosure);
   document.documentElement.classList.add("dashboard-ready");
   const hash = location.hash.slice(1);

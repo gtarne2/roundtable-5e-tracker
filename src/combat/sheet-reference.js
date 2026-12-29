@@ -44,7 +44,7 @@ const sheetReference = (() => {
     let summary = body.dataset.featureSummary;
     if (!summary || summary.includes("{{")) summary = description?.querySelector("p, li")?.textContent || description?.textContent;
     summary = summary?.replace(/\s+/g, " ").trim();
-    return {facts, description, summary};
+    return {facts, description, summary, origin: body.dataset.origin, line: body.dataset.line, authorLine: body.dataset.authorLine, combatOnly: Object.hasOwn(body.dataset, "combatOnly")};
   }
 
   function setup(rows) {
@@ -88,10 +88,12 @@ const sheetReference = (() => {
     }
     const background = document.querySelector(".background-reference");
     if (background) {
-      const name = background.querySelector("summary").firstChild.textContent.trim();
+      const name = background.querySelector("h4").textContent.trim();
       const id = "reference:background";
-      catalog.set(id, {id, name, kind: "Background feature", summary: background.querySelector("p").textContent});
+      catalog.set(id, {id, name, kind: "Background feature", summary: background.querySelector("p").textContent, line: background.dataset.line});
     }
+    const tools = [...document.querySelectorAll("#character-tools p > span:first-child")].map((tool) => tool.textContent).join(", ");
+    if (tools) catalog.set("reference:Tools", {id: "reference:Tools", name: "Tools", kind: "Exploration", summary: tools});
     for (const row of rows) addOptionLinks(row.querySelector(".option-body"), row.dataset.sheetEntry);
   }
 

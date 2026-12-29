@@ -475,9 +475,10 @@ impl Builder {
                 .insert("usage".into(), format!("{amount}/{period}"));
         }
         if let Some(summary) = summary(&text) {
-            sheet
-                .children
-                .push(element("description", vec![ContentNode::Text(summary)]));
+            // Only the start of the text, so the Character page doesn't take it for a written line.
+            let mut opening = plain_element("description", vec![ContentNode::Text(summary)]);
+            opening.attributes.insert("opening".into(), "true".into());
+            sheet.children.push(ContentNode::Element(opening));
         }
         let mut children = vec![ContentNode::Element(sheet)];
         if !stats.is_empty() {

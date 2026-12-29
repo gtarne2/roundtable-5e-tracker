@@ -163,8 +163,8 @@ window.connectPlayerScene = ({board, turnReady, endTurnFor, aligned, busy}) => {
     checks() {
       const text = node => node?.textContent.trim() || "";
       const abilities = [...document.querySelectorAll(".ability-score-list > li")].map(item => ({
-        name:text(item.querySelector("button:not(.ability-save) > span:first-child")),
-        check:text(item.querySelector("button:not(.ability-save) small")), save:text(item.querySelector("[data-glance-save]"))
+        name:text(item.querySelector("button > span:first-child")), check:text(item.querySelector("button > strong")),
+        save:text(document.querySelector(`[data-glance-save="${item.querySelector("[data-check]")?.dataset.check}"]`))
       })).filter(item => item.name);
       const skills = [...document.querySelectorAll("#roll-skills [data-roll-name]")].map(entry => ({
         name:entry.dataset.rollName, bonus:text(entry.querySelector("summary > strong"))

@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::aurora::{
     AuroraCurrency, CharacterProfile, ContentDefinition, ContentElement, ContentNode,
@@ -13,6 +13,7 @@ mod feature_rules;
 mod hit_riders;
 mod html;
 mod infusion;
+mod lines;
 mod mastery;
 mod moxie;
 mod spell_options;
@@ -96,6 +97,12 @@ pub struct CombatOption {
     pub inventory_key: Option<String>,
     pub linked_item: Option<String>,
     pub summary: Option<String>,
+    /// Whether the content's author wrote `summary`, rather than an import copying the opening.
+    pub summary_written: bool,
+    /// Where a feature comes from: "Race", "Class", "Background" or "Feat" (R261).
+    pub origin: Option<&'static str>,
+    /// The short line in our own words, for something with this name in the rules.
+    pub line: Option<&'static lines::Line>,
     pub moxie: Option<moxie::MoxieUse>,
     pub artificer_damage: bool,
     pub consumable: Option<ConsumableAmount>,
@@ -503,6 +510,7 @@ impl CombatSheet {
             sheet.groups.iter_mut().flat_map(|group| &mut group.options),
         );
         sheet.resources.extend(charges.into_values().flatten());
+        sheet.add_lines(character);
         sheet
     }
 
@@ -514,13 +522,23 @@ impl CombatSheet {
                     &*feature.content_id,
                     feature.saved_name.as_deref(),
                     feature.definition.as_ref(),
+                    feature.kind().and_then(origin),
                 )
             })
             .collect();
         let mut seen = HashSet::new();
-        while let Some((id, name, definition)) = queue.pop_front() {
+        let mut origins = HashMap::new();
+        while let Some((id, name, definition, from)) = queue.pop_front() {
             if !seen.insert(id) {
                 continue;
+            }
+            // A plain "Feature" that a trait brings along comes from where that trait does.
+            let from = definition
+                .and_then(|definition| definition.kind.as_deref())
+                .and_then(origin)
+                .or(from);
+            if let Some(from) = from {
+                origins.insert(id, from);
             }
             if let Some(definition) = definition {
                 for grant in definition.rules().filter(|rule| rule.tag == "grant") {
@@ -537,7 +555,7 @@ impl CombatSheet {
                         continue;
                     }
                     if let Some(target) = attributes.get("id") {
-                        queue.push_back((target, None, lookup(character, target)));
+                        queue.push_back((target, None, lookup(character, target), from));
                     }
                 }
                 let mut sheets = definition.element.children_named("sheet").peekable();
@@ -577,7 +595,61 @@ impl CombatSheet {
                     Some(name),
                     lookup(character, id),
                 ));
+                origins.insert(id, "Class");
             }
+        }
+        for option in self.every_option() {
+            if let Some(id) = option
+                .pin_key
+                .as_deref()
+                .and_then(|key| key.strip_prefix("Feature:"))
+            {
+                option.origin = origins.get(id).copied();
+            }
+        }
+    }
+
+    fn every_option(&mut self) -> impl Iterator<Item = &mut CombatOption> {
+        self.groups
+            .iter_mut()
+            .flat_map(|group| &mut group.options)
+            .chain(&mut self.reference_features)
+    }
+
+    /// The short line for everything the rules know by name (R261).
+    fn add_lines(&mut self, character: &ImportedCharacter) {
+        let classes: Vec<_> = character
+            .build_elements
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.kind(),
+                    Some("Class" | "Archetype" | "Race" | "Sub Race" | "Race Variant")
+                )
+            })
+            .filter_map(|entry| {
+                let defined = || entry.definition.as_ref()?.name.clone();
+                entry.saved_name.clone().or_else(defined)
+            })
+            .collect();
+        let edition = self.edition;
+        for option in self.every_option() {
+            let sections: &[&str] = match (option.kind, option.origin) {
+                (OptionKind::Attack, _) => continue,
+                (OptionKind::Spell | OptionKind::Scroll, _) => &["spell"],
+                (OptionKind::Item, _) => &["item"],
+                (_, Some("Race")) => &["trait"],
+                (_, Some("Feat")) => &["feat"],
+                (_, Some("Background")) => &["background"],
+                (_, Some("Class")) => &["feature"],
+                _ => &["feature", "trait", "feat", "background"],
+            };
+            let book = option
+                .details
+                .iter()
+                .find(|detail| detail.label == "Source");
+            let book = book.map(|detail| detail.value.as_str());
+            option.line = lines::find(sections, &option.name, &classes, edition, book);
         }
     }
 
@@ -677,6 +749,7 @@ impl CombatSheet {
         let text = plain_text(&option.description);
         if kind == OptionKind::Feature {
             option.summary = feature_summary(definition);
+            option.summary_written = option.summary.is_some() && has_written_summary(definition);
             let summary = option.summary.as_deref().unwrap_or(text.as_str());
             option.moxie = moxie::feature_use(id, name, Some(summary), definition);
             if moxie::is_pool(id, name) {
@@ -969,6 +1042,17 @@ impl CombatSheet {
     }
 }
 
+/// The Character page's group for an Aurora type such as "Racial Trait" or "Archetype Feature".
+fn origin(kind: &str) -> Option<&'static str> {
+    match kind {
+        "Racial Trait" => Some("Race"),
+        "Class Feature" | "Archetype Feature" => Some("Class"),
+        "Background Feature" => Some("Background"),
+        "Feat" | "Feat Feature" => Some("Feat"),
+        _ => None,
+    }
+}
+
 fn feature_reference(
     character: &ImportedCharacter,
     id: &str,
@@ -984,9 +1068,21 @@ fn feature_reference(
     option.summary = feature_summary(definition).map(|summary| {
         feature_rules::RuleValues::new(character, id, definition).interpolate(&summary)
     });
+    option.summary_written = option.summary.is_some() && has_written_summary(definition);
     add_reference_facts(&mut option, definition);
     option.detail("Duration", setter(definition, "duration"));
     option
+}
+
+/// True when a person wrote the summary, rather than an import copying the start of the text.
+fn has_written_summary(definition: Option<&ContentDefinition>) -> bool {
+    definition.is_some_and(|definition| {
+        definition
+            .element
+            .children_named("sheet")
+            .flat_map(|sheet| sheet.children_named("description"))
+            .all(|node| attr(node, "opening").is_none())
+    })
 }
 
 fn feature_summary(definition: Option<&ContentDefinition>) -> Option<String> {
@@ -1176,6 +1272,9 @@ impl CombatOption {
             inventory_key: None,
             linked_item: None,
             summary: None,
+            summary_written: false,
+            origin: None,
+            line: None,
             moxie: None,
             artificer_damage: false,
             consumable: None,
