@@ -135,6 +135,16 @@ async function main() {
     assert(redrawn.length === 1 && redrawn[0].id !== drawn.id, "an older name label is redrawn");
     await t.syncTokens(table(rows));
     assert(nameOf("w1")[0].id === redrawn[0].id, "a current name label is left alone");
+    // Owlbear shows a hidden label along with its token; players then see it off-center, so it is drawn anew.
+    rows[0] = { ...rows[0], revealed: false };
+    await t.syncTokens(table(rows));
+    const unseen = nameOf("w1")[0];
+    assert(!unseen.visible, "a hidden token's name is hidden");
+    scene.get(unseen.id).visible = true;
+    scene.get(tokenFor("w1").id).visible = true;
+    rows[0] = { ...rows[0], revealed: true };
+    await t.syncTokens(table(rows));
+    assert(nameOf("w1").length === 1 && nameOf("w1")[0].visible && nameOf("w1")[0].id !== unseen.id, "a revealed name is drawn anew");
     assert(nameOf("p1")[0].text.plainText === "Lark" && nameOf("c1")[0].text.plainText === "Steel Defender", "players and companions get name labels");
     const markersOf = () => items().filter((i) => i.metadata[t.MARKER] && i.metadata[t.MARKER] !== "name");
     const down = items().filter((i) => i.metadata[t.MARKER] === t.DOWN);
