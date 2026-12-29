@@ -845,6 +845,7 @@ body:not([data-session-page="combat"]) #encounter { display: none; }
 #party-controls .party-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 #party-controls .party-feedback:empty, #party-controls .party-announcements:empty { display: none; }
 #party-controls .party-feedback { color: var(--teal); }
+#party-controls .party-knocks p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0; }
 #party-controls .party-announcements { margin: 8px 0; padding: 0; list-style: none; }
 #party-controls .party-announcements li { padding: 6px 10px; border-left: 3px solid var(--gold); background: var(--panel); border-radius: 4px; }
 #party-controls .party-send select, #party-controls .party-send input { width: 100%; min-width: 0; box-sizing: border-box; }

@@ -146,10 +146,54 @@ pub struct Host {
     pub saved: Saved,
     pub vault: Vault,
     leases: HashMap<Uuid, Instant>,
+    pub knocks: Vec<Knock>,
+    /// Whether this computer answers players who have the short code (R268).
+    pub findable: bool,
 }
 pub type Shared = Arc<Mutex<Host>>;
 
 impl Host {
+    /// Asks the DM about this player, or tells what the DM answered.
+    fn knock(&mut self, id: Uuid, name: &str) -> Result<(), &'static str> {
+        self.knocks.retain(|knock| {
+            let kept = match knock.admitted {
+                Some(_) => KNOCK_KEPT,
+                None => KNOCK_HEARD,
+            };
+            knock.seen.elapsed() < kept
+        });
+        if let Some(knock) = self.knocks.iter_mut().find(|knock| knock.id == id) {
+            knock.seen = Instant::now();
+            return match knock.admitted {
+                Some(true) => Ok(()),
+                Some(false) => Err(REFUSED),
+                None => Err(KNOCKING),
+            };
+        }
+        let name: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
+        let waiting = self.knocks.iter().filter(|knock| knock.admitted.is_none());
+        if !name.trim().is_empty() && waiting.count() < KNOCKS {
+            self.knocks.push(Knock {
+                id,
+                name: name.trim().into(),
+                seen: Instant::now(),
+                admitted: None,
+            });
+        }
+        Err(KNOCKING)
+    }
+    /// Who is waiting for the DM's answer now.
+    pub fn knocking(&self) -> Vec<Value> {
+        (self.knocks.iter())
+            .filter(|knock| knock.admitted.is_none() && knock.seen.elapsed() < KNOCK_HEARD)
+            .map(|knock| json!({"id": knock.id, "name": knock.name}))
+            .collect()
+    }
+    pub fn answer_knock(&mut self, id: Uuid, admit: bool) -> Result<(), &'static str> {
+        let knock = self.knocks.iter_mut().find(|knock| knock.id == id);
+        knock.ok_or("They stopped asking")?.admitted = Some(admit);
+        Ok(())
+    }
     pub fn command(
         &mut self,
         who: Principal,
@@ -266,6 +310,22 @@ async fn party(State(state): State<Shared>, Json(p): Json<Packet>) -> Result<Jso
     dispatch(state, p).await
 }
 
+/// R268: someone who picked this game from the list of open ones, without an invitation.
+pub struct Knock {
+    id: Uuid,
+    name: String,
+    seen: Instant,
+    admitted: Option<bool>,
+}
+/// What the player's helper hears while the DM decides, and when the answer is no.
+pub const KNOCKING: &str = "Waiting for your DM to let you in";
+pub const REFUSED: &str = "Your DM didn't let you in. Ask them, then join again.";
+/// Players ask every second. Someone silent for this long has given up.
+const KNOCK_HEARD: Duration = Duration::from_secs(6);
+/// The answer is kept this long, in case the player's helper didn't hear it.
+const KNOCK_KEPT: Duration = Duration::from_secs(10 * 60);
+const KNOCKS: usize = 12;
+
 /// The identity the room keeps for a credential, so the credential itself is never stored.
 pub fn member_key(credential: Uuid) -> Uuid {
     let digest = Sha256::digest(credential.as_bytes());
@@ -288,8 +348,16 @@ pub async fn dispatch(state: Shared, p: Packet) -> Result<Json<Value>, Failure> 
     }
     match p.request {
         Request::Join { invite, name } => {
-            if !host.saved.invites_open || invite != host.saved.invite.secret.to_string() {
+            let saved = &host.saved;
+            let invited = invite == saved.invite.secret.to_string()
+                || (saved.code.as_ref()).is_some_and(|key| invite == key.secret().to_string());
+            let asking = invite == Uuid::nil().to_string();
+            if !saved.invites_open || !(invited || asking) {
                 return Err((StatusCode::FORBIDDEN, "Invitation closed or replaced"));
+            }
+            if asking {
+                host.knock(id, &name)
+                    .map_err(|wait| (StatusCode::FORBIDDEN, wait))?;
             }
             host.command(who, p.command_id, Operation::Join { name })
                 .map_err(failed)?;
@@ -414,6 +482,7 @@ pub async fn start(
     listener.set_nonblocking(true)?;
     saved.invite.endpoint = listener.local_addr()?;
     saved.invite.version = VERSION;
+    saved.code.get_or_insert_with(finder::Key::new);
     let tls = axum_server::tls_rustls::RustlsConfig::from_der(
         vec![saved.invite.der()?],
         B64.decode(saved.key.as_ref().ok_or("Missing host key")?)?,
@@ -463,8 +532,11 @@ pub async fn start(
         saved,
         vault,
         leases: HashMap::new(),
+        knocks: Vec::new(),
+        findable: false,
     }));
-    finder::answer(&host.lock().await.saved.invite);
+    let findable = finder::answer(&host).await;
+    host.lock().await.findable = findable;
     let app = Router::new()
         .route("/v1/party", post(party))
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
@@ -545,7 +617,9 @@ impl Peer {
                 | "Incompatible party version"
                 | "Window no longer open"
                 | "Invitation closed or replaced"
-                | "Resume required" => text,
+                | "Resume required"
+                | KNOCKING
+                | REFUSED => text,
                 _ => "Party request failed".into(),
             });
         }

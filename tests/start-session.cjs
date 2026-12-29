@@ -1,6 +1,6 @@
 // R250 to R254: a game night's setup. Start session brings the DM's room back, players find it at a
 // new address, Open map links Owlbear without a code, the projector window opens on its own profile,
-// and prepared fights wait with a Load button.
+// and prepared fights wait with a Load button. R268: players pick the game from a list or type a code.
 //
 //   cargo build --bins && node tests/start-session.cjs
 //
@@ -9,7 +9,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const {execFileSync, spawn} = require("node:child_process");
+const {execFileSync, spawn, spawnSync} = require("node:child_process");
 const {createInterface} = require("node:readline");
 const {once} = require("node:events");
 const {pathToFileURL} = require("node:url");
@@ -78,7 +78,7 @@ async function rooms(data, folder) {
   dm = await session(data, lan ? [lan] : ["127.0.0.1"]);
   const again = await dm.call("state");
   assert.equal(again.room_id, first.room_id, "the same room comes back");
-  assert.equal((await dm.call("invite")).invite === invite, !lan, "only the address in the invitation changes");
+  assert.equal((await dm.call("long_invite")).invite === invite, !lan, "only the address in the invitation changes");
   if (lan) {
     assert.equal(again.network, "moved");
     // R253: the open sheet, and a newcomer holding last week's invitation, both find the new address.
@@ -99,6 +99,79 @@ async function rooms(data, folder) {
   dm = await session(data, ["127.0.0.1"]);
   assert.notEqual((await dm.call("state")).room_id, first.room_id, "a new room after the old one ended");
   await dm.stop();
+}
+
+/** The open games as the launcher's Join a party window gets them. */
+const games = () => JSON.parse(execFileSync(bin, ["rooms", ...(process.platform === "win32" ? [lan] : [])], {encoding: "utf8"}));
+
+// R268: nobody pastes a long invitation. A player picks the game and the DM lets them in, or types a short code.
+async function door(data, folder, browser) {
+  if (!lan) return console.log("No network here, so the list of games was not tried.");
+  const dm = await session(data, [lan]);
+  const {room_id} = await dm.call("state");
+  const [game] = games();
+  assert(game?.computer, "the game is on the list");
+  const {secret, room} = JSON.parse(Buffer.from(game.invite.replace("aurora-party.", ""), "base64url"));
+  assert.equal(room, room_id);
+  assert(/^[0-]+$/.test(secret), "the list gives no secret away");
+
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+  await page.goto(dashboard(dm.url, folder));
+  const bar = page.locator("#dm-knocks"), joined = async name => (await dm.call("state")).members.some(m => m.name === name && m.online);
+  const join = (name, invite) => helper(path.join(folder, "door-" + name), {mode: "join", profile: "sheet:" + name, name, invite});
+  const lark = await join("Lark", game.invite), rook = await join("Rook", game.invite);
+  assert.equal((await lark.call("state")).state, "Waiting for your DM to let you in");
+  await bar.getByText("Lark wants to join").waitFor();
+  await bar.getByText("Rook wants to join").waitFor();
+  assert(!await joined("Lark"), "nobody gets in by themselves");
+  if (shots) await page.screenshot({path: path.join(shots, "5-door.png")});
+  await bar.getByRole("button", {name: "Let Lark in"}).click();
+  await until("Lark is in", () => joined("Lark"));
+  await until("Lark's sheet knows", async () => (await lark.call("state")).state === "Joined");
+  await bar.getByRole("button", {name: "Keep Rook out"}).click();
+  await until("Rook hears no", async () => /didn't let you in/.test((await rook.call("state")).state));
+  await until("nobody waits any more", async () => !await bar.locator("p").count());
+  assert(!await joined("Rook"));
+  await rook.stop();
+  // Someone who gives up stops asking. Someone who was in needs no second yes.
+  const wren = await join("Wren", game.invite);
+  await bar.getByText("Wren wants to join").waitFor();
+  await wren.call("leave");
+  await bar.getByText("Wren wants to join").waitFor({state: "detached"});
+  await wren.stop();
+  await lark.stop();
+  const back = await join("Lark", game.invite);
+  assert.equal((await back.call("state")).role, "guest");
+  await until("Lark comes back", async () => (await back.call("state")).state === "Joined");
+  await back.stop();
+  const resumed = await helper(path.join(folder, "door-Lark"), {mode: "resume", profile: "sheet:Lark", name: ""});
+  await until("Rejoin last party works", async () => (await resumed.call("state")).state === "Joined");
+  await resumed.stop();
+
+  // The short code needs no yes.
+  const {invite} = await dm.call("invite");
+  assert.match(invite, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
+  const finch = await join("Finch", "join with " + invite.toLowerCase() + " tonight");
+  await until("the code lets Finch in", () => joined("Finch"));
+  await finch.stop();
+  const long = (await dm.call("long_invite")).invite;
+  const swift = await join("Swift", long);
+  await until("so does the long invitation", () => joined("Swift"));
+  await swift.stop();
+
+  await dm.call("rotate");
+  const fresh = (await dm.call("invite")).invite;
+  assert.notEqual(fresh, invite);
+  await dm.call("seal");
+  assert.deepEqual(games(), [], "a closed game is off the list");
+  await page.close();
+  await dm.stop();
+  // Helpers say why on stderr, so ask one directly.
+  for (const dead of [invite, fresh]) {
+    const {stderr} = spawnSync(bin, ["serve"], {encoding: "utf8", env: {...process.env, HOME: folder, XDG_DATA_HOME: folder, LOCALAPPDATA: folder},
+      input: JSON.stringify({mode: "join", profile: "sheet:late", name: "Late", invite: dead}) + "\n"});
+    assert.match(stderr, /Nobody answered that invitation/);
+  }
 }
 
 async function map(data, folder, browser) {
@@ -270,9 +343,11 @@ async function map(data, folder, browser) {
   let browser;
   try {
     // Emulated pixel density doesn't reach the frame from the helper, so screenshots set the real one.
+    // --door: only rooms and joining, for Windows, where the projector's stand-in can't run.
     browser = await chromium.launch({...(process.platform === "darwin" ? {channel: "chrome"} : {}), args: shots ? ["--force-device-scale-factor=2", "--window-size=1440,900"] : []});
     await rooms(path.join(folder, "rooms"), folder);
-    await map(path.join(folder, "map"), folder, browser);
+    await door(path.join(folder, "door"), folder, browser);
+    if (!process.argv.includes("--door")) await map(path.join(folder, "map"), folder, browser);
     console.log("start-session: ok");
   } catch (error) {
     console.error(error);

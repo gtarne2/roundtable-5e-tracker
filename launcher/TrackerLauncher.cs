@@ -153,7 +153,7 @@ internal sealed class TrackerLauncher : Form
         var join = PartyButton("Join a party", "join", 325, 12, 299, 38);
         host.Font = join.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
         Place(selection, new Label { Text = "Run the game as DM. Your last room comes back." }, 16, 54, 299, 20);
-        Place(selection, new Label { Text = "Play your character with the DM's invitation." }, 325, 54, 299, 20);
+        Place(selection, new Label { Text = "Play your character in your DM's game." }, 325, 54, 299, 20);
         // R250: Start session asks nothing. These two keep the questions for whoever needs them.
         PartyButton("New DM room...", "dm", 16, 76, 146, 26);
         PartyButton("DM network...", "resume-dm", 169, 76, 146, 26);

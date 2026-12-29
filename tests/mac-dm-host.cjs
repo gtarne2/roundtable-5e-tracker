@@ -80,7 +80,9 @@ function host() {
     await board.getByRole("button", {name:"Copy invite"}).click();
     await board.waitForFunction(() => window.copied);
     const invite = await board.evaluate(() => window.copied);
-    const endpoint = JSON.parse(Buffer.from(invite.replace("aurora-party.", ""), "base64url")).endpoint;
+    if (network) assert.match(invite, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/, "a short code");
+    const {invite: long} = await board.evaluate(() => fetch(document.body.dataset.partyUrl + "/long_invite", {method:"POST"}).then(r => r.json()));
+    const endpoint = JSON.parse(Buffer.from(long.replace("aurora-party.", ""), "base64url")).endpoint;
     assert.equal(endpoint.split(":")[0], bind, "the invitation carries this computer's network address");
     assert(await board.evaluate(() => fetch(document.body.dataset.refreshUrl + "/heartbeat", {method:"POST"}).then(r => r.ok)), "the dashboard checks in");
 

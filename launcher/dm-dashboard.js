@@ -392,7 +392,7 @@ const renderDmParty = (() => {
         gone.type = "button";
         gone.title = "Take " + member.name + " out of this game";
         gone.onclick = async () => {
-          if (!window.confirm("Remove " + member.name + " from this game? They can join again with the invitation.")) return;
+          if (!window.confirm("Remove " + member.name + " from this game? They can join again from Join a party.")) return;
           gone.disabled = true;
           const answer = await fetch(document.body.dataset.partyUrl + "/remove_member", {method:"POST", cache:"no-store", referrerPolicy:"no-referrer", body:JSON.stringify(member.member_id)}).catch(() => null);
           if (!answer?.ok) { gone.disabled = false; gone.textContent = "Couldn't remove"; }

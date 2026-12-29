@@ -371,6 +371,7 @@ impl Practice {
                 credential: self.credential,
                 join_id: Uuid::new_v4(),
                 invites_open: false,
+                code: None,
                 phone_code: None,
                 tv_port: None,
                 map_link: None,

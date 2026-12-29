@@ -47,9 +47,10 @@ hosting keeps running.
    comes back with its players, enemies and prepared fights. If the Mac is on more than one network,
    it may ask which one your players use: **Wi-Fi** at one table, or **Tailscale** when people play
    from different homes.
-2. The DM dashboard opens in the browser. The first time, click **Copy invite** and send it to your
-   players. They choose **Join a party** on Windows, or **Open my character → Join a party** on a
-   Mac. After that they only choose **Rejoin last party**.
+2. The DM dashboard opens in the browser. The first time, your players choose
+   **Join a party** on Windows, or **Open my character → Join a party** on a Mac, and pick your game
+   from the list. Click **Let in** at the top of the dashboard. If your game isn't on their list,
+   send them the code from **Copy invite**. After that they only choose **Rejoin last party**.
 3. Playing on an Owlbear map? Click **Open map** at the top of the dashboard.
 4. If macOS asks whether Roundtable may accept incoming connections, click **Allow**. It only asks
    when the Mac's firewall is on.
@@ -81,12 +82,13 @@ Rodeo pairs with the code on the dashboard, the same as on Windows. Use Chrome f
    load order). The app remembers these next time.
    No file? Choose **Type it in** and fill in the page that opens in your browser. The character is
    saved in `Roundtable Characters` in your home folder.
-2. Choose **Join a party**, check your display name, and paste the invitation the DM copied
-   from their dashboard (send it over Discord, text or email).
-   If macOS asks to let Roundtable find devices on your local network, click **Allow**. If joining
-   failed while it was asking, open the app and join again.
+2. Choose **Join a party**, check your display name, and pick your DM's game. The DM lets you in.
+   If the game isn't on the list, choose **Type or paste an invitation…** and enter the code from
+   the DM's **Copy invite**.
+   If macOS asks to let Roundtable find devices on your local network, click **Allow**, then
+   **Look again**.
    Playing from a different home or network? Install [Tailscale](https://tailscale.com/download)
-   and join the DM's tailnet first, then paste the invitation as usual.
+   and join the DM's tailnet first, then type or paste the DM's invitation. The list only shows games on your own network.
 3. Your sheet opens in the browser and connects to the DM. The app has no window of its own:
    it keeps running in the background while the sheet is open, and quits by itself about five
    minutes after you close the sheet.

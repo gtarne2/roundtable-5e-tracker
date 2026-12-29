@@ -224,6 +224,39 @@ internal sealed class PartySession : IDisposable
         return new { mode = "session", profile = "dm", name = "DM", binds, bestiary };
     }
 
+    // The open games the helper hears of, or none when it can't look.
+    private static async Task<List<Dictionary<string, string>>> OpenGames()
+    {
+        try {
+            var own = String.Join(" ", Addresses().Select(a => a.Value.ToString()));
+            using (var proc = Process.Start(new ProcessStartInfo(
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "aurora-party.exe"), "rooms " + own) {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8
+            })) {
+                var line = await proc.StandardOutput.ReadToEndAsync();
+                return new JavaScriptSerializer().Deserialize<List<Dictionary<string, string>>>(line) ?? new List<Dictionary<string, string>>();
+            }
+        }
+        catch (Win32Exception) {} catch (IOException) {} catch (ArgumentException) {} catch (InvalidOperationException) {}
+        return new List<Dictionary<string, string>>();
+    }
+
+    // Leaves the list alone while nothing changed, and keeps the game the player picked. The first
+    // one found is picked for them, unless they are typing an invitation.
+    private static void ShowGames(ListBox list, List<Dictionary<string, string>> known, List<Dictionary<string, string>> now, bool pick)
+    {
+        if (now.Select(g => g["invite"]).SequenceEqual(known.Select(g => g["invite"]))) return;
+        var chosen = list.SelectedIndex >= 0 ? known[list.SelectedIndex]["invite"] : null;
+        list.ClearSelected();
+        known.Clear();
+        known.AddRange(now);
+        list.Items.Clear();
+        foreach (var game in now) list.Items.Add("Game on " + game["computer"]);
+        var same = known.FindIndex(g => g["invite"] == chosen);
+        if (same >= 0) list.SelectedIndex = same;
+        else if (pick && now.Count > 0) list.SelectedIndex = 0;
+    }
+
     internal static object Choose(Form parent, string mode, string character, string[] bestiary)
     {
         bool dm = mode == "dm" || mode == "resume-dm";
@@ -233,6 +266,10 @@ internal sealed class PartySession : IDisposable
             bool resuming = mode.StartsWith("resume");
             var name = new TextBox { Text = dm ? "DM" : CharacterName(character), MaxLength = 120 };
             var invite = new TextBox();
+            // R268: the games on this network, looked for as long as the window is open.
+            var games = new ListBox { IntegralHeight = false };
+            var searching = new Label { Text = "Looking for games on your network..." };
+            var found = new List<Dictionary<string, string>>();
             var adapter = new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList};
             var addresses = new List<IPAddress>();
             if (resuming) {
@@ -253,11 +290,38 @@ internal sealed class PartySession : IDisposable
                 row += 47;
             };
             if (!resuming) ask("Your name", name);
-            if (joining) ask("Invitation", invite);
+            if (joining) {
+                ask("Game", games);
+                games.Height = 74;
+                row += 30;
+                searching.SetBounds(118, row, 334, 36);
+                form.Controls.Add(searching);
+                row += 40;
+                ask("Or invitation", invite);
+            }
             else ask("Network", adapter);
             var ok=new Button {Text=mode.StartsWith("resume")?"Resume":mode=="join"?"Join":"Host",DialogResult=DialogResult.OK};
             ok.SetBounds(345,row+4,106,32); form.Controls.Add(ok);form.AcceptButton=ok;
             form.ClientSize = new Size(470, row+48);
+            if (joining) {
+                Action ready = () => ok.Enabled = games.SelectedIndex >= 0 || invite.Text.Trim().Length > 0;
+                // An invitation someone types is the one they mean.
+                invite.TextChanged += (sender, args) => { if (invite.Text.Trim().Length > 0) games.ClearSelected(); ready(); };
+                games.SelectedIndexChanged += (sender, args) => { if (games.SelectedIndex >= 0) invite.Clear(); ready(); };
+                games.DoubleClick += (sender, args) => { if (games.SelectedIndex >= 0) form.DialogResult = DialogResult.OK; };
+                form.Shown += async (sender, args) => {
+                    while (form.Visible && !form.IsDisposed) {
+                        var now = await OpenGames();
+                        if (!form.Visible || form.IsDisposed) return;
+                        ShowGames(games, found, now, invite.Text.Trim().Length == 0);
+                        searching.Text = found.Count > 0 ? "Your DM lets you in." :
+                            "No open games on your network yet. Your DM has to start the session, on the same Wi-Fi.";
+                        ready();
+                        await Task.Delay(1500);
+                    }
+                };
+                ready();
+            }
             if (form.ShowDialog(parent) != DialogResult.OK) return null;
             if (!joining && adapter.SelectedIndex < 0) throw new IOException("This PC isn't on a network. Connect to your Wi-Fi first.");
             var chosen = joining ? null : addresses[adapter.SelectedIndex];
@@ -265,7 +329,7 @@ internal sealed class PartySession : IDisposable
                 mode = resuming ? "resume" : mode,
                 profile = dm ? "dm" : "sheet:" + Path.GetFullPath(character).ToUpperInvariant(),
                 name = name.Text.Trim(),
-                invite = invite.Text.Trim(),
+                invite = joining && games.SelectedIndex >= 0 ? found[games.SelectedIndex]["invite"] : invite.Text.Trim(),
                 bind = chosen == null ? null : chosen.ToString(),
                 bestiary = dm ? bestiary : new string[0]
             };

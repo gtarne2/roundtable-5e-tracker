@@ -87,7 +87,7 @@ impl Invite {
             })
             .ok_or(
                 "That isn't the whole invitation. Ask your DM to press Copy invite again, and \
-                 paste everything it copied. It starts with aurora-party.",
+                 paste everything it copied.",
             )?;
         if invite.version != VERSION {
             return Err("Your DM has a different version of the app. Install the same one.".into());
@@ -106,6 +106,9 @@ struct Saved {
     credential: Uuid,
     join_id: Uuid,
     invites_open: bool,
+    /// R268: the DM's short invitation code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    code: Option<finder::Key>,
     /// R152: the code phones join with while the DM has the phone page on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     phone_code: Option<String>,
@@ -405,7 +408,9 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
     if status["ended"] == true {
         if action == "state" {
             let mut view = status.clone();
-            if let Side::Guest(peer) = &s.side {
+            if let Side::Guest(peer) = &s.side
+                && view["state"] != lan::REFUSED
+            {
                 let reconciliation = peer.call(Uuid::new_v4(), lan::Request::Reconcile).await?;
                 view["offers"] = reconciliation["offers"].clone();
                 view["self_id"] = reconciliation["self_id"].clone();
@@ -440,6 +445,8 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     .call(Uuid::new_v4(), lan::Request::Token { look })
                     .await?);
             }
+            // Someone still at the door has no seat to give up.
+            "leave" if status["state"] == lan::KNOCKING => {}
             "leave" => {
                 peer.call(Uuid::new_v4(), lan::Request::Leave).await?;
             }
@@ -462,6 +469,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     };
                     // The practice heroes answer while they hold their own lock, so let go first.
                     let (role, open) = (h.saved.role.clone(), h.saved.invites_open);
+                    let (knocks, short) = (h.knocking(), h.findable);
                     drop(h);
                     let (practice, offers) = match &s.practice {
                         Some(practice) => {
@@ -470,7 +478,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                         None => (Value::Null, view.offers),
                     };
                     return Ok(
-                        json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
+                        json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"knocks":knocks,"short_invite":short,"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
                             "network":s.network,
                             "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection()),
                             "owlbear_boxed":s.owlbear.as_ref().map(|link| link.boxed())}),
@@ -545,13 +553,31 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                         h.service.export_encounter(Principal::LocalHost, s.room)?
                     ));
                 }
-                "invite" if h.saved.invites_open => {
-                    return Ok(json!({"invite":h.saved.invite.encode()}));
+                "invite" | "long_invite" if h.saved.invites_open => {
+                    let short = match (h.saved.invite.endpoint, &h.saved.code) {
+                        (SocketAddr::V4(at), Some(key)) if h.findable && action == "invite" => {
+                            Some(finder::code(*at.ip(), key))
+                        }
+                        _ => None,
+                    };
+                    let invite = short.unwrap_or_else(|| h.saved.invite.encode());
+                    return Ok(json!({"invite":invite}));
+                }
+                "answer_knock" => {
+                    #[derive(Deserialize)]
+                    struct Answer {
+                        id: Uuid,
+                        admit: bool,
+                    }
+                    let answer: Answer = serde_json::from_slice(body)?;
+                    h.answer_knock(answer.id, answer.admit)?;
+                    return Ok(json!({"ok":true}));
                 }
                 "rotate" | "seal" => {
                     let mut next = h.saved.clone();
                     next.invites_open = action == "rotate";
                     next.invite.secret = Uuid::new_v4();
+                    next.code = Some(finder::Key::new());
                     // The old phone code stops working with the old invitation.
                     next.phone_code = next.phone_code.map(|_| phone::new_code());
                     h.vault.save(&next)?;
@@ -580,15 +606,19 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
     Ok(status.clone())
 }
 
-/// Takes this player's seat again, or the one whose first acknowledgment was lost.
+fn join_request(saved: &Saved) -> lan::Request {
+    lan::Request::Join {
+        invite: saved.invite.secret.to_string(),
+        name: saved.name.clone(),
+    }
+}
+
+/// Takes this player's seat again, or the one whose first acknowledgment was lost. Without an
+/// invitation (R268), joining asks the DM, which only a player's own click may do.
 async fn rejoin(peer: &lan::Peer, saved: &Saved) -> Result<(), String> {
     match peer.call(Uuid::new_v4(), lan::Request::Resume).await {
-        Err(e) if e == "Membership unavailable" => {
-            let request = lan::Request::Join {
-                invite: saved.invite.secret.to_string(),
-                name: saved.name.clone(),
-            };
-            peer.call(saved.join_id, request).await?;
+        Err(e) if e == "Membership unavailable" && !saved.invite.secret.is_nil() => {
+            peer.call(saved.join_id, join_request(saved)).await?;
             // The same answer comes back for a seat the DM has since taken away.
             peer.call(Uuid::new_v4(), lan::Request::Resume).await?;
         }
@@ -610,9 +640,7 @@ fn join_problem(error: String) -> String {
             "This invitation no longer works. Ask your DM for a new one.".into()
         }
         "Membership unavailable" => {
-            "You're no longer in this game. To come back, use Join a party with the invitation \
-             from your DM."
-                .into()
+            "You're no longer in this game. To come back, use Join a party.".into()
         }
         "Room closed" => "The DM has ended this game. Ask for a new invitation.".into(),
         "Incompatible party version" => {
@@ -620,6 +648,28 @@ fn join_problem(error: String) -> String {
         }
         _ => error,
     }
+}
+
+/// `aurora-party rooms`: the open games on this network as one line of JSON, for the launcher
+/// (R268). Windows names this computer's addresses, as it does for a session.
+pub fn rooms(own: Vec<Ipv4Addr>) -> Result<(), Error> {
+    println!("{}", player::runtime()?.block_on(open_rooms(own)));
+    Ok(())
+}
+
+async fn open_rooms(own: Vec<Ipv4Addr>) -> Value {
+    #[cfg(not(windows))]
+    let own = if own.is_empty() {
+        host::interfaces().into_iter().map(|(_, ip)| ip).collect()
+    } else {
+        own
+    };
+    let found = finder::rooms(&own).await.into_iter();
+    json!(
+        found
+            .map(|(computer, invite)| json!({"computer":computer,"invite":invite.encode()}))
+            .collect::<Vec<_>>()
+    )
 }
 
 /// Tries the room at an address that answered for it. The certificate in the invitation has to
@@ -645,21 +695,23 @@ async fn guest(
     let mut saved = saved;
     let peer = Arc::new(lan::Peer::new(saved.clone())?);
     let mut seated = true;
+    let mut knocking = false;
     // Persist the identity before admission so a lost first acknowledgment is retryable.
     if new {
         vault.pending(&saved)?;
-        let join = || lan::Request::Join {
-            invite: saved.invite.secret.to_string(),
-            name: saved.name.clone(),
-        };
-        match peer.call(saved.join_id, join()).await {
+        match peer.call(saved.join_id, join_request(&saved)).await {
+            // R268: the sheet opens and keeps asking until the DM answers.
+            Err(e) if e == lan::KNOCKING => {
+                knocking = true;
+                *status.lock().await = json!({"state":e,"role":"guest"});
+            }
             // R253: last week's invitation still works when only the DM's address changed.
             Err(e) if e == "Host unreachable" => {
                 let Some(endpoint) = finder::find(&saved.invite).await else {
                     return Err(join_problem(e).into());
                 };
                 peer.follow(endpoint)?;
-                peer.call(saved.join_id, join())
+                peer.call(saved.join_id, join_request(&saved))
                     .await
                     .map_err(join_problem)?;
                 saved.invite.endpoint = endpoint;
@@ -697,7 +749,10 @@ async fn guest(
             Err(e) => return Err(join_problem(e).into()),
         }
     }
-    vault.save(&saved)?;
+    // A player still at the door has no party to come back to yet.
+    if !knocking {
+        vault.save(&saved)?;
+    }
     let binding_vault = vault.clone();
     let client = peer.clone();
     tokio::spawn(async move {
@@ -705,6 +760,30 @@ async fn guest(
         // R110: portraits by member, refetched only when a poll shows a different tag.
         let mut portraits: HashMap<Uuid, (String, String)> = HashMap::new();
         let mut unreachable = 0_u32;
+        while knocking {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if status.lock().await["ended"] == true {
+                return;
+            }
+            let answer = client.call(saved.join_id, join_request(&saved)).await;
+            let mut state = status.lock().await;
+            if state["ended"] == true {
+                return;
+            }
+            match answer {
+                Ok(_) => {
+                    let _ = binding_vault.save(&saved);
+                    knocking = false;
+                }
+                // The DM's computer may be back in a moment.
+                Err(e) if e == lan::KNOCKING || e == "Host unreachable" => {}
+                Err(e) => {
+                    let _ = binding_vault.retire(saved.invite.room, saved.join_id);
+                    *state =
+                        json!({"state":join_problem(e),"ended":true,"room_id":saved.invite.room});
+                }
+            }
+        }
         loop {
             // R253: the DM may be back at another address, so look for the room now and then.
             if unreachable % 5 == 1
@@ -904,7 +983,17 @@ async fn start(
             false,
         ),
         "join" => {
-            let invite = Invite::decode(&cfg.invite)?;
+            let invite = match finder::read_code(&cfg.invite) {
+                Some((address, key)) => finder::open(address, &key).await.ok_or(
+                    "Nobody answered that invitation. Check that you're on the same Wi-Fi as \
+                     your DM and that the DM has the game open. If it still doesn't work, ask \
+                     your DM to press Copy invite again.",
+                )?,
+                None => Invite::decode(&cfg.invite)?,
+            };
+            if invite.version != VERSION {
+                return Err(join_problem("Incompatible party version".into()).into());
+            }
             if let Some(mut old) = vault.load(Some(invite.room))? {
                 if old.invite.fingerprint != invite.fingerprint {
                     return Err(join_problem("Host identity could not be verified".into()).into());
@@ -933,6 +1022,7 @@ async fn start(
                         credential: Uuid::new_v4(),
                         join_id: Uuid::new_v4(),
                         invites_open: false,
+                        code: None,
                         phone_code: None,
                         tv_port: None,
                         map_link: None,
@@ -963,6 +1053,7 @@ async fn start(
                     credential: Uuid::new_v4(),
                     join_id: Uuid::new_v4(),
                     invites_open: true,
+                    code: None,
                     phone_code: None,
                     tv_port: None,
                     map_link,

@@ -52,6 +52,10 @@ fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
     if action.as_deref() == Some("serve".as_ref()) {
         return runtime::serve();
     }
+    if action.as_deref() == Some("rooms".as_ref()) {
+        let own = args.filter_map(|ip| ip.to_str()?.parse().ok()).collect();
+        return runtime::rooms(own);
+    }
     // The form for a player with no character file, for the Windows launcher.
     if action.as_deref() == Some("character".as_ref()) {
         return runtime::character_form::serve();
@@ -61,7 +65,9 @@ fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         return runtime::player::run(args.next().as_deref().and_then(|option| option.to_str()));
     }
     if action.as_deref() != Some("init".as_ref()) {
-        return Err("Usage: aurora-party init [database-path] | serve | character | player".into());
+        return Err(
+            "Usage: aurora-party init [database-path] | serve | rooms | character | player".into(),
+        );
     }
     let path = match args.next() {
         Some(path) => PathBuf::from(path),
