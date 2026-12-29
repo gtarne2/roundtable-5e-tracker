@@ -51,21 +51,23 @@ export async function readGrid() {
 async function writeGrid(want) {
   if (!want) return;
   const { grid } = OBR.scene, now = await readGrid();
-  const set = [];
-  if (want.type !== now.type) set.push(() => grid.setType(want.type));
-  if (want.measurement !== now.measurement) set.push(() => grid.setMeasurement(want.measurement));
-  if (want.scale !== now.scale) set.push(() => grid.setScale(want.scale));
-  if (want.style.lineColor !== now.style.lineColor) set.push(() => grid.setColor(want.style.lineColor));
-  if (want.style.lineOpacity !== now.style.lineOpacity) set.push(() => grid.setOpacity(want.style.lineOpacity));
-  if (want.style.lineType !== now.style.lineType) set.push(() => grid.setLineType(want.style.lineType));
-  if (want.style.lineWidth !== now.style.lineWidth) set.push(() => grid.setLineWidth(want.style.lineWidth));
-  for (const change of set) await patient(change);
+  // A scene picked from the DM's files leaves out what was never changed, such as the line width.
+  const style = want.style || {}, set = [];
+  const change = (to, from, write) => { if (to !== undefined && to !== from) set.push(() => write(to)); };
+  change(want.type, now.type, (v) => grid.setType(v));
+  change(want.measurement, now.measurement, (v) => grid.setMeasurement(v));
+  change(want.scale, now.scale, (v) => grid.setScale(v));
+  change(style.lineColor, now.style.lineColor, (v) => grid.setColor(v));
+  change(style.lineOpacity, now.style.lineOpacity, (v) => grid.setOpacity(v));
+  change(style.lineType, now.style.lineType, (v) => grid.setLineType(v));
+  change(style.lineWidth, now.style.lineWidth, (v) => grid.setLineWidth(v));
+  for (const ask of set) await patient(ask);
 }
 async function writeFog(want) {
   if (!want) return;
   const { fog } = OBR.scene;
-  if (await fog.getFilled() !== want.filled) await patient(() => fog.setFilled(want.filled));
-  if (await fog.getColor() !== want.style.color) await patient(() => fog.setColor(want.style.color));
+  if (want.filled !== undefined && await fog.getFilled() !== want.filled) await patient(() => fog.setFilled(want.filled));
+  if (want.style?.color !== undefined && await fog.getColor() !== want.style.color) await patient(() => fog.setColor(want.style.color));
 }
 
 /** What is on the scene right now. */
