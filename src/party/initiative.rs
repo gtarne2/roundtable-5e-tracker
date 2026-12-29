@@ -951,6 +951,14 @@ pub enum Edit {
     /// loading a prepared fight, without keeping a copy of it in the room.
     Muster {
         groups: Vec<MusterGroup>,
+        /// Enemies that come later.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        waves: Vec<Wave>,
+    },
+    /// Reinforcements: the DM brings them in now, or calls them off.
+    Wave {
+        id: Uuid,
+        arrive: bool,
     },
     /// The DM deletes a saved roster or prepared fight.
     Forget {
@@ -981,13 +989,76 @@ pub struct MusterGroup {
     /// Where each one starts on the map, in order. Missing ones have no place of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spots: Vec<Option<MapSpot>>,
+    /// What the DM set for each one, in the same order. Missing ones are as printed, and hidden.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub each: Vec<Planned>,
+}
+
+/// How a planned enemy differs from its stat block.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Planned {
+    #[serde(default)]
+    pub start: Start,
+    /// The name players see, when it has one of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hp: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ac: Option<i32>,
+}
+
+/// What players see of a planned enemy when it appears.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    #[default]
+    Hidden,
+    Visible,
+}
+
+/// Planned enemies that aren't here yet.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wave {
+    pub id: Uuid,
+    /// They come by themselves when this round starts. None waits for the DM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
+    pub groups: Vec<MusterGroup>,
+}
+
+impl Wave {
+    /// What the DM sees of it while it waits.
+    fn view(&self) -> Value {
+        let groups: Vec<Value> = (self.groups.iter())
+            .map(|g| {
+                let name = g.alias.as_deref().unwrap_or(&g.template.monster.name);
+                json!({"name": name, "count": g.count})
+            })
+            .collect();
+        json!({"id": self.id, "round": self.round, "groups": groups})
+    }
+}
+
+/// Groups of reinforcements one fight can hold.
+const MAX_WAVES: usize = 40;
+
+/// Enemies that join a fight have their legendary actions ready.
+fn seed(rows: &mut [Row]) {
+    for row in rows {
+        if let Participant::Enemy(enemy) = &row.actor {
+            row.actions.seed_legendary(enemy.template.as_deref());
+        }
+    }
 }
 
 /// A stopped position with the enemies of a planned fight.
 fn muster(groups: &[MusterGroup]) -> Result<Position, Rejection> {
     let mut fight = Position::empty();
     for group in groups {
-        if group.spots.len() > group.count as usize
+        if group.spots.len().max(group.each.len()) > group.count as usize
             || !group.spots.iter().flatten().all(MapSpot::valid)
         {
             return Err(Rejection::InvalidInput);
@@ -1002,6 +1073,21 @@ fn muster(groups: &[MusterGroup]) -> Result<Position, Rejection> {
         for (row, spot) in added.iter().zip(&group.spots) {
             if let Some(spot) = spot {
                 fight.spots.insert(row.id, spot.clone());
+            }
+        }
+        for (row, planned) in added.iter_mut().zip(&group.each) {
+            if let Participant::Enemy(enemy) = &mut row.actor {
+                enemy.revealed = planned.start == Start::Visible;
+                if let Some(alias) = &planned.alias {
+                    enemy.alias = alias.trim().to_string();
+                }
+                if planned.hp.is_some() {
+                    (enemy.hp, enemy.max_hp) = (planned.hp, planned.hp);
+                }
+                enemy.ac = planned.ac.or(enemy.ac);
+                if planned.hp == Some(0) || !label(&enemy.alias) || !valid_enemy(enemy) {
+                    return Err(Rejection::InvalidInput);
+                }
             }
         }
         if group.lair {
@@ -1504,6 +1590,7 @@ impl PortableEncounter {
             rows: rows.into_iter().flatten().collect(),
             round: self.round,
             current,
+            waves: vec![],
             spots,
         };
         // The extension places each row once, so an enemy with a spot comes in as a new row.
@@ -1671,6 +1758,9 @@ struct Position {
     /// rows leave, so the DM's extension places each new token where it stood.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     spots: BTreeMap<Uuid, MapSpot>,
+    /// R263: reinforcements still to come.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    waves: Vec<Wave>,
 }
 
 impl Position {
@@ -1680,7 +1770,37 @@ impl Position {
             round: 1,
             current: None,
             spots: BTreeMap::new(),
+            waves: vec![],
         }
+    }
+
+    /// Enemies that join a fight. Returns their rows.
+    fn join(&mut self, mut new: Position) -> Result<BTreeSet<Uuid>, Rejection> {
+        if self.rows.len() + new.rows.len() > MAX_IMPORT_ROWS {
+            return Err(Rejection::InvalidInput);
+        }
+        seed(&mut new.rows);
+        let ids = new.rows.iter().map(|r| r.id).collect();
+        let start = self.rows.len();
+        self.rows.extend(new.rows);
+        number_duplicates(&mut self.rows, start);
+        self.spots.extend(new.spots);
+        Ok(ids)
+    }
+
+    /// The reinforcements `due` picks arrive. Returns them and their rows, for taking it back.
+    fn arrive(
+        &mut self,
+        due: impl Fn(&Wave) -> bool,
+    ) -> Result<(Vec<Wave>, BTreeSet<Uuid>), Rejection> {
+        let (come, wait) = self.waves.drain(..).partition(due);
+        self.waves = wait;
+        let mut ids = BTreeSet::new();
+        for wave in &come {
+            ids.extend(self.join(muster(&wave.groups)?)?);
+        }
+        self.rows.sort_by(turn_order);
+        Ok((come, ids))
     }
 
     /// The row that acts once `gone` has left `order`, whether that starts a new round, and the
@@ -1969,6 +2089,11 @@ struct TurnUndo {
     /// Spell areas that went with the turn.
     #[serde(default)]
     templates: Vec<PlacedTemplate>,
+    /// Reinforcements that came with the new round, and their rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    waves: Vec<Wave>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    arrived: BTreeSet<Uuid>,
 }
 
 impl Default for Fight {
@@ -2394,6 +2519,8 @@ impl Fight {
         if dm {
             // R155: guests waiting outside the order.
             view["guests"] = json!(&self.bench);
+            let waves: Vec<Value> = self.position.waves.iter().map(Wave::view).collect();
+            view["waves"] = json!(waves);
             view["turn_undo"] = json!(self.undoable_turn().map(|undo| undo.from));
             let changes: Vec<Value> = (self.hp_changes.iter().enumerate())
                 .map(|(at, change)| change.view(&|step| self.without(at, step).1))
@@ -2735,23 +2862,14 @@ impl Fight {
     /// Puts a fight's enemies on the field: beside the ones already fighting, or between fights in
     /// place of the old ones. Players stay either way.
     fn field(&mut self, mut saved: Position) -> Result<(), Rejection> {
-        for row in &mut saved.rows {
-            if let Participant::Enemy(enemy) = &row.actor {
-                row.actions.seed_legendary(enemy.template.as_deref());
-            }
-        }
-        let rows = &mut self.position.rows;
         if self.running {
-            if rows.len() + saved.rows.len() > MAX_IMPORT_ROWS {
-                return Err(Rejection::InvalidInput);
-            }
-            let start = rows.len();
-            rows.extend(saved.rows);
-            number_duplicates(rows, start);
-            self.position.spots.extend(saved.spots);
+            let waves = std::mem::take(&mut saved.waves);
+            self.position.join(saved)?;
+            self.position.waves.extend(waves);
         } else {
+            seed(&mut saved.rows);
             saved.rows.extend(
-                rows.iter()
+                (self.position.rows.iter())
                     .filter(|r| r.member().is_some() || r.guest().is_some())
                     .cloned(),
             );
@@ -3216,6 +3334,8 @@ impl Fight {
                 .map(|t| (t.id, t.remaining))
                 .collect(),
             templates: vec![],
+            waves: vec![],
+            arrived: BTreeSet::new(),
         })
     }
 
@@ -5176,6 +5296,20 @@ impl Fight {
                     }
                     self.position.current = Some(rows[to].id);
                     phase = Phase::Step;
+                    if wrap {
+                        let round = self.position.round;
+                        let due = |wave: &Wave| wave.round.is_some_and(|at| at <= round);
+                        let (waves, arrived) = self.position.arrive(due)?;
+                        if !arrived.is_empty() {
+                            // One of them may open the round.
+                            let rows = &self.position.rows;
+                            let top = next_turn(rows, rows.len() - 1).0;
+                            self.position.current = Some(rows[top].id);
+                        }
+                        if let Some(undo) = &mut before_turn {
+                            (undo.waves, undo.arrived) = (waves, arrived);
+                        }
+                    }
                 }
             }
             Edit::UndoTurn { to } => {
@@ -5186,6 +5320,17 @@ impl Fight {
                     .ok_or(Rejection::InvalidTransition)?;
                 self.position.round = undo.round;
                 self.position.current = Some(undo.from);
+                (self.position.rows).retain(|r| {
+                    let owner = match &r.actor {
+                        Participant::Lair(lair) => lair.owner,
+                        _ => None,
+                    };
+                    ![Some(r.id), owner]
+                        .iter()
+                        .flatten()
+                        .any(|id| undo.arrived.contains(id))
+                });
+                self.position.waves.extend(undo.waves);
                 for row in &mut self.position.rows {
                     if let Some(actions) = undo.actions.get(&row.id) {
                         row.actions.rewind(actions);
@@ -5308,9 +5453,29 @@ impl Fight {
                     }
                 }
             }
-            Edit::Muster { groups } => {
-                let fight = muster(groups)?;
+            Edit::Muster { groups, waves } => {
+                let mut fight = muster(groups)?;
+                // Checked now, so an arrival can't fail in the middle of a fight.
+                let mut all = fight.rows.len();
+                for wave in waves {
+                    all += muster(&wave.groups)?.rows.len();
+                }
+                if all > MAX_IMPORT_ROWS || waves.len() > MAX_WAVES {
+                    return Err(Rejection::InvalidInput);
+                }
+                fight.waves = waves.clone();
                 self.field(fight)?;
+            }
+            Edit::Wave { id, arrive } => {
+                let known = self.position.waves.iter().any(|w| w.id == *id);
+                if !known {
+                    return Err(Rejection::InvalidInput);
+                }
+                if *arrive {
+                    self.position.arrive(|w| w.id == *id)?;
+                } else {
+                    self.position.waves.retain(|w| w.id != *id);
+                }
             }
             Edit::Prepare {
                 name,

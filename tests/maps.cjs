@@ -136,8 +136,8 @@ async function room(browser, errors) {
 }
 const shot = async (page, name) => shots && await delay(400) !== null && page.screenshot({path: path.join(shots, name + ".png")});
 /** Opens Owlbear with the dashboard's own button, and hands back the extension's page there. */
-async function openMap(context, page) {
-  const button = page.frameLocator("#dm-map").getByRole("button");
+async function openMap(context, page, frame = "#dm-map") {
+  const button = page.frameLocator(frame).getByRole("button");
   await button.waitFor();
   await delay(500); // Chromium drops a click on a frame it hasn't painted yet.
   const [tab] = await Promise.all([context.waitForEvent("page"), button.click()]);
@@ -218,10 +218,45 @@ async function planning(browser, data, folder, errors) {
   const after = await spots();
   assert.notEqual(after[0], before[0]);
   assert.deepEqual(after.slice(1), before.slice(1));
+  // What each enemy can do, beside the map. A press on a token picks that one.
+  const block = page.locator("#dm-plan-stats"), which = page.locator("#dm-plan-which button");
+  assert.match(await block.textContent(), /Giant Rat.*Armor Class.*Pack Tactics.*Bite/s);
+  assert.equal(await foes.first().locator(".dm-plan-numbers").textContent(), "AC 12 · HP 7 · 30 ft.");
+  assert.equal(await which.nth(1).getAttribute("aria-pressed"), "true", "the one just dragged");
+  await page.locator("#dm-plan-alias").fill("Old Whiskers");
+  await page.locator("#dm-plan-hp").fill("20");
+  await page.locator("#dm-plan-ac").fill("14");
+  await page.locator("#dm-plan-start").selectOption("visible");
+  assert.equal(await which.nth(1).textContent(), "OW");
+  assert.equal(await which.nth(2).getAttribute("aria-label"), "Giant Rat 1", "the numbers close up");
+  assert.equal(await foes.first().locator(".dm-plan-numbers").textContent(), "AC 12 to 14 · HP 7 to 20 · 30 ft.");
+  await foes.first().getByText("1 of 5 visible").waitFor();
+  assert.equal(await page.locator(".dm-plan-token.dm-plan-hidden").count(), 5);
+  await which.first().click();
+  assert.equal(await page.locator("#dm-plan-start").inputValue(), "mixed");
+  await page.getByRole("button", {name: "Wererat", exact: true}).click();
+  assert.match(await block.textContent(), /Shapechanger/);
+  await page.locator("#dm-plan-arrives").selectOption("2");
+  await foes.nth(1).getByText("1 in round 2").waitFor();
   await page.locator("#dm-plan-notes").fill("The rats come up out of the water in round 2.");
   await until("everything is saved", async () => (await page.locator("#dm-plan-saved").textContent()) === "Everything is saved as you go" && (await dm.call("places/list", {})).places[0].notes);
   await page.evaluate(() => scrollTo(0, 0));
   await shot(page, "2-plan");
+  if (shots) {
+    for (const [width, height] of [[1366, 768], [1536, 864]]) {
+      await page.setViewportSize({width, height});
+      await shot(page, "2-plan-" + width);
+    }
+    await page.setViewportSize({width: 1920, height: 1000});
+  }
+  // A caster's spells open in the rules search.
+  await page.locator("#dm-plan-words").fill("a mage");
+  await page.getByRole("button", {name: "Add", exact: true}).click();
+  await page.getByRole("button", {name: "Mage", exact: true}).click();
+  await block.getByRole("button", {name: "fireball"}).click();
+  await page.locator("#dm-rules-detail h3", {hasText: "Fireball"}).waitFor();
+  await page.locator("#dm-rules-close").click();
+  await page.getByRole("button", {name: "One fewer Mage"}).click();
 
   // The library fills the open fight, and a copy is a fight of its own.
   await page.getByRole("button", {name: "Monster library"}).click();
@@ -252,11 +287,12 @@ async function playing(browser, data, folder, errors) {
   const maps = page.locator("#dm-maps-open"), dialog = page.locator("#dm-maps");
   const board = async () => (await dm.call("state")).combat;
   const enemies = async () => (await board()).rows.filter(row => row.enemy);
-  assert.match(await maps.textContent(), /not open/, "the button says Owlbear isn't there");
+  // Open map is at the top until Owlbear is open.
+  await shot(page, "3-owlbear-first");
+  const {scene} = await openMap(context, page, "#dm-map-top iframe");
+  await page.locator("#dm-map-top iframe").waitFor({state: "hidden"});
   await maps.click();
-  await shot(page, "3-maps-first");
-  const {scene} = await openMap(context, page);
-  await maps.getByText(/^Maps$/).waitFor({state: "attached"});
+  await page.getByRole("button", {name: "Show map"}).waitFor();
   await scene.evaluate(() => { owlbear.scene.set("hand", {id: "hand", type: "IMAGE", layer: "MAP", name: "Tavern", visible: true, metadata: {}, position: {x: 0, y: 0}, scale: {x: 1, y: 1}, rotation: 0,
     image: {url: "https://maps.test/city.jpg", mime: "image/jpeg", width: 1600, height: 1000}, grid: {dpi: 100, offset: {x: 0, y: 0}}}); });
   const items = () => scene.evaluate(() => [...owlbear.scene.values()].map(i => ({id: i.id, name: i.name, layer: i.layer, visible: i.visible, position: i.position, scale: i.scale, link: i.metadata["com.aurora-tracker/link"]})));
@@ -278,9 +314,13 @@ async function playing(browser, data, folder, errors) {
   await shot(page, "4-maps");
   await dialog.getByRole("button", {name: /Rat cellar/}).click();
   await shown("Sewer");
-  assert.equal((await enemies()).length, 6);
-  const foes = await until("the enemies' tokens", async () => { const list = await tokens("enemy"); return list.length === 6 && list; });
-  assert(foes.every(token => !token.visible), "hidden until the DM reveals them");
+  assert.equal((await enemies()).length, 5);
+  const foes = await until("the enemies' tokens", async () => { const list = await tokens("enemy"); return list.length === 5 && list; });
+  assert.equal(foes.filter(token => token.visible).length, 1, "the rest are hidden until the DM reveals them");
+  const boss = (await enemies()).find(row => row.enemy.alias === "Old Whiskers").enemy;
+  assert.deepEqual([boss.revealed, boss.hp, boss.max_hp, boss.ac], [true, 20, 20, 14]);
+  await page.locator("#dm-waves").getByText("Arrives in round 2").waitFor();
+  await page.locator("#dm-fight-notes").getByText("out of the water").waitFor();
   const plan = (await dm.call("places/list", {})).places.find(p => p.name === "Rat cellar"), [x, y] = plan.foes[0].spots[0];
   assert(foes.some(token => token.position.x === x * 150 && token.position.y === y * 150), "on the spot the DM dragged it to");
   assert((await tokens("player")).every(token => token.scale.x === 1 && token.position.x < 5 * 150), "the party at its start, full size");
@@ -309,12 +349,30 @@ async function playing(browser, data, folder, errors) {
   await dialog.getByText("Paused in round " + left.round).waitFor();
   await dialog.getByRole("button", {name: /Rat cellar/}).click();
   await shown("Sewer");
-  await until("the same enemies", async () => (await tokens("enemy")).length === 6);
+  await until("the same enemies", async () => (await tokens("enemy")).length === 5);
   const back = await board();
   assert.deepEqual([back.running, back.round, back.current], [false, left.round, left.current], "waiting where it was");
   assert.equal(back.rows.find(row => row.id === hurt.id).enemy.hp, left.rows.find(row => row.id === hurt.id).enemy.hp);
   assert.deepEqual((await tokens("enemy")).find(token => token.link.row === hurt.id).position, {x: 1575, y: 975}, "tokens stand where they stood");
   await until("no save left behind", async () => !(await board()).save_details.some(saved => saved.name.startsWith("Paused")));
+
+  // Reinforcements come with their round, also after a pause.
+  await page.locator("[data-edit=start]").click();
+  await until("the fight goes on", async () => (await board()).running);
+  while ((await board()).round < 2) {
+    const {revision} = await board();
+    await page.locator("[data-edit=next]").click();
+    await until("the next turn", async () => (await board()).revision > revision);
+  }
+  await page.getByText("Round 2: Wererat arrived.").waitFor();
+  assert.equal((await enemies()).length, 6);
+  await until("its token", async () => (await tokens("enemy")).length === 6);
+  assert(await page.locator("#dm-waves").isHidden());
+  await page.locator("[data-edit=end]").first().click();
+  if (await page.locator("#dm-end-confirm").isVisible()) await page.locator("#dm-end-confirm").click();
+  await until("the fight is over", async () => !(await board()).running);
+  await delay(300);
+  if (await page.locator("dialog[open]").count()) await page.keyboard.press("Escape");
 
   // The plan page is also a click away at the table.
   await maps.click();
