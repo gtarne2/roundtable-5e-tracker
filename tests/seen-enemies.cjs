@@ -152,7 +152,7 @@ async function main() {
     const dm = await context.newPage();
     watch(dm, "dashboard");
     await dm.goto(pathToFileURL(JSON.parse(ready).sheet).href);
-    const post = (action) => dm.evaluate(async (a) => (await fetch(document.body.dataset.partyUrl + "/" + a, {method: "POST"})).json(), action);
+    const post = (action, body) => dm.evaluate(async ([a, b]) => (await fetch(document.body.dataset.partyUrl + "/" + a, {method: "POST", ...(b ? {body: JSON.stringify(b)} : {})})).json(), [action, body]);
     const rowsNow = async () => (await post("state")).combat.rows;
     const row = async (name) => (await rowsNow()).find((r) => r.name === name);
     await until("the practice fight", async () => (await post("state")).combat?.running);
@@ -298,6 +298,17 @@ async function main() {
     await scene((o, door) => { o.own = [door]; o.poke(); }, door);
     await until("everyone has a light", async () => (await lamps()).length === heroes.length);
     assert.ok((await lamps()).every((l) => l.attenuationRadius === 40 * 30 + 75));
+    // R268: in daylight they see far beyond, up to the walls, and past the DM's own lamp.
+    const reach = async () => (await lamps()).map((l) => l.attenuationRadius);
+    await post("places/light", {daylight: true});
+    await until("daylight", async () => { await scene((o) => o.poke()); return (await reach()).length === heroes.length && (await reach()).every((r) => r === 1000 * 30 + 75); });
+    assert.equal(await scene((o) => o.meta["com.aurora-tracker/daylight"]), true, "the scene remembers it");
+    await scene((o, [id, lit]) => { o.own.push({...lit, id: "lamp", attachedTo: id, metadata: {}}); o.poke(); }, [heroes[0].id, lit]);
+    await delay(400);
+    assert.equal((await lamps()).length, heroes.length);
+    await scene((o) => { o.own = o.own.filter((i) => i.id !== "lamp"); o.poke(); });
+    await post("places/light", {daylight: false});
+    await until("dark again", async () => { await scene((o) => o.poke()); return (await reach()).every((r) => r === 40 * 30 + 75); });
     // A moved token takes its light along, and the DM's own light wins.
     await scene((o, [id]) => { const i = o.scene.get(id); i.position = {x: 3000, y: 300}; o.poke(); }, [heroes[0].id]);
     await until("the light follows", async () => (await lamps()).some((l) => l.attachedTo === heroes[0].id && l.position.x > 2900));

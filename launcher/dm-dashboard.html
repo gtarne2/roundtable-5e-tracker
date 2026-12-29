@@ -244,6 +244,12 @@
       <div class="dm-controls"><button type="button" id="dm-maps-pause-yes" class="dm-primary"></button><button type="button" id="dm-maps-pause-no">Keep fighting</button></div>
     </div>
     <p id="dm-maps-status" role="status"></p>
+    <div id="dm-maps-light" class="dm-plan-kind dm-maps-light" role="radiogroup" aria-labelledby="dm-maps-light-name" hidden>
+      <span id="dm-maps-light-name"></span>
+      <label><input type="radio" name="map-light" value="dark"><span>Dark</span></label>
+      <label><input type="radio" name="map-light" value="daylight"><span>Daylight</span></label>
+      <small class="dm-muted">On a map with walls, players see as far as the walls allow in daylight, and by their own light or darkvision in the dark.</small>
+    </div>
     <div id="dm-maps-grid" class="dm-maps-grid"></div>
     <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-maps-edit">Plan fights</button></div>
   <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
@@ -290,6 +296,10 @@
     <div class="dm-plan-kind" role="radiogroup" aria-label="What is it?">
       <label><input type="radio" name="plan-kind" value="fight"><span>A fight</span></label>
       <label><input type="radio" name="plan-kind" value="map"><span>Just a map</span></label>
+    </div>
+    <div class="dm-plan-kind" role="radiogroup" aria-label="How light is it?" title="On a map with walls. In daylight, players see as far as the walls allow. In the dark, they see 40 feet, or as far as their darkvision.">
+      <label><input type="radio" name="plan-light" value="dark"><span>Dark</span></label>
+      <label><input type="radio" name="plan-light" value="daylight"><span>Daylight</span></label>
     </div>
     <div id="dm-plan-fight">
       <form id="dm-plan-who" class="dm-plan-who">

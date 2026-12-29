@@ -1095,6 +1095,8 @@ body[data-planning] :is(#dm-map-window, #dm-map-link) { display: none; }
 #dm-plan-name { font-size: 18px; }
 #dm-plan-notes { padding: 8px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--well); resize: vertical; }
 .dm-plan-kind { display: flex; gap: 18px; font-size: 15px; }
+.dm-maps-light { flex-wrap: wrap; margin-top: 12px; }
+.dm-maps-light small { flex-basis: 100%; }
 .dm-plan-kind label { display: flex; align-items: center; gap: 6px; }
 .dm-plan-who { display: grid; gap: 5px; }
 .dm-plan-who > label { color: var(--muted); }

@@ -19,7 +19,7 @@ function builder(type, extra) {
   return api;
 }
 export const buildImage = (image, grid) => builder("IMAGE", {image, grid});
-export const buildLabel = () => builder("LABEL", {}), buildCurve = () => builder("CURVE", {}), buildShape = () => builder("SHAPE", {});
+export const buildLabel = () => builder("LABEL", {}), buildCurve = () => builder("CURVE", {}), buildShape = () => builder("SHAPE", {}), buildLight = () => builder("LIGHT", {});
 export const s = {items: new Map(), meta: {}, listeners: [], views: [], fail: null, adds: 0, leaks: [], picks: [], scenes: [],
   grid: {Type: "SQUARE", Measurement: "CHEBYSHEV", Color: "DARK", Opacity: 0.5, LineType: "SOLID", LineWidth: 2, Scale: "5ft"}, fog: {Filled: false, Color: "#222222"}};
 const pick = (f) => [...s.items.values()].filter((i) => Array.isArray(f) ? f.includes(i.id) : f ? f(i) : true);
@@ -55,7 +55,7 @@ const ROOM = "11111111-1111-4111-8111-111111111111";
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "roundtable-places-"));
   try {
-    for (const name of ["tokens.js", "templates.js", "template-art.js", "inside.js", "places.js", "reach.js"]) fs.copyFileSync(path.join(extension, name), path.join(dir, name));
+    for (const name of ["tokens.js", "templates.js", "template-art.js", "inside.js", "places.js", "reach.js", "lights.js"]) fs.copyFileSync(path.join(extension, name), path.join(dir, name));
     fs.writeFileSync(path.join(dir, "obr-sdk-3.1.0.js"), SDK);
     fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
     const {s} = await import(pathToFileURL(path.join(dir, "obr-sdk-3.1.0.js")).href);
@@ -94,9 +94,17 @@ const ROOM = "11111111-1111-4111-8111-111111111111";
     const [sewers] = await p.pickPlaces("maps");
     assert.deepEqual([sewers.map.columns, sewers.map.rows], [30, 20]);
     shelf.set("sewers", {id: "sewers", name: "Sewers", kind: "fight", party: [5, 5], map: sewers.map, scene: sewers.scene});
-    assert.equal(await p.openPlace(), null, "a scene opened by hand is no place yet");
-    await p.switchPlace("sewers", table(party), request);
-    assert.equal(await p.openPlace(), "sewers");
+    assert.equal((await p.openPlace())[0], null, "a scene opened by hand is no place yet");
+    // R268: it was in daylight, which becomes the new map's own, and nobody takes it into the sewers.
+    await p.keepDaylight({daylight: true});
+    assert.deepEqual(await p.openPlace(), [null, true]);
+    s.items.set("lark", {id: "lark", type: "IMAGE", layer: "CHARACTER", visible: true, position: {x: 75, y: 75}, metadata: {[LINK]: {room: ROOM, row: "p1", kind: "player", created: true}, "com.aurora-tracker/light": 1000}, image: {url: "https://example.test/lark.png", mime: "image/png", width: 256, height: 256}, grid: {dpi: 256, offset: {x: 128, y: 128}}, scale: {x: 1, y: 1}, rotation: 0});
+    const dusk = {...table(party), daylight: true};
+    await p.switchPlace("sewers", dusk, request);
+    assert.equal(dusk.daylight, false);
+    assert.equal(at("p1").metadata["com.aurora-tracker/light"], undefined);
+    assert.deepEqual(await p.openPlace(), ["sewers", false]);
+    assert.equal((await p.openPlace())[0], "sewers");
     assert.equal(shelf.get("made-1").name, "Old town", "the map that was open is kept as a map of its own");
     assert.equal(s.fog.Filled, false, "a plain map has no fog");
     assert.equal(s.meta["some.fog/settings"], undefined, "nor the other map's notes");
@@ -138,11 +146,11 @@ const ROOM = "11111111-1111-4111-8111-111111111111";
 
     // Refused half-way: the open map is put back, and says it is still that map.
     for (const step of ["delete", "add"]) {
-      const start = [world(), at("p1").position, await p.openPlace()];
+      const start = [world(), at("p1").position, (await p.openPlace())[0]];
       s.adds = 0;
       s.fail = step;
       await assert.rejects(p.switchPlace("made-1", table([lark]), request), /refused/);
-      assert.deepEqual([world(), at("p1").position, await p.openPlace()], start, "a refusal to " + step);
+      assert.deepEqual([world(), at("p1").position, (await p.openPlace())[0]], start, "a refusal to " + step);
     }
     // A tab closed half-way leaves nothing worth keeping.
     const whole = JSON.stringify(shelf.get("sewers").scene);

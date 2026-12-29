@@ -105,6 +105,9 @@ pub(super) struct Place {
     kind: Kind,
     #[serde(default)]
     notes: String,
+    /// R268: in daylight players see as far as the walls allow, and otherwise by their own light.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    daylight: bool,
     /// Set by the Owlbear extension only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     map: Option<Picture>,
@@ -183,6 +186,9 @@ pub(super) struct Sent {
     scene: Value,
     #[serde(default)]
     map: Option<Picture>,
+    /// R268: a scene the DM opened by hand, and set to daylight before it became a place.
+    #[serde(default)]
+    daylight: bool,
 }
 
 impl Sent {
@@ -250,6 +256,11 @@ impl Places {
             |row| row.get(0),
         );
         Ok(drawn.optional()?.ok_or("That map is gone.")?)
+    }
+
+    /// R268: whether it is daylight there. A map that is gone is dark, like any new one.
+    pub(super) fn daylight(&self, id: Uuid) -> Result<bool, Error> {
+        Ok(Self::find(&self.open()?, id)?.is_some_and(|place| place.daylight))
     }
 
     fn add(db: &Connection, place: &Place, scene: Option<&str>) -> Result<(), Error> {
@@ -320,7 +331,7 @@ impl Places {
         let scene: Value = scene.map_or(Ok(Value::Null), |text| serde_json::from_str(&text))?;
         Ok(
             json!({"id": place.id, "name": place.name, "kind": place.kind, "map": place.map,
-            "party": place.party, "scene": scene}),
+            "party": place.party, "daylight": place.daylight, "scene": scene}),
         )
     }
 
@@ -355,6 +366,7 @@ impl Places {
             name: if name.is_empty() { "Map".into() } else { name },
             kind: Kind::Map,
             notes: String::new(),
+            daylight: sent.daylight,
             map: sent.picture(),
             foes: Vec::new(),
             party: None,
@@ -403,6 +415,10 @@ pub(super) struct Table {
     /// The picker that is open in Owlbear now.
     picking: Option<Ask>,
     picked: Value,
+    /// R268: whether the open scene is in daylight, when it isn't a place and keeps that itself.
+    open_daylight: bool,
+    /// What the DM just chose for it, until the scene says the same.
+    want_daylight: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -441,6 +457,13 @@ impl Table {
             self.showing = showing;
         }
         json!({"order": self.order, "ask": self.ask})
+    }
+
+    /// R268: the open scene isn't a place and says how light it is. Answers how light it should be.
+    pub(super) fn open_scene(&mut self, daylight: bool) -> bool {
+        self.open_daylight = daylight;
+        self.want_daylight.take_if(|want| *want == daylight);
+        self.want_daylight.unwrap_or(daylight)
     }
 
     pub(super) fn report(&mut self, report: Report) {
@@ -483,6 +506,12 @@ impl Table {
 #[serde(deny_unknown_fields)]
 struct Ids {
     id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Light {
+    daylight: bool,
 }
 
 #[derive(Deserialize)]
@@ -537,7 +566,7 @@ fn dispatch(local: &Local, action: &str, body: &[u8]) -> Result<Value, Error> {
             Ok(
                 json!({"places": list, "showing": table.showing.filter(|_| link.heard()), "active": table.active,
                 "order": table.order, "last": table.last, "asking": table.ask.as_ref().or(table.picking.as_ref()), "picked": table.picked,
-                "linked": link.heard()}),
+                "linked": link.heard(), "daylight": table.want_daylight.unwrap_or(table.open_daylight)}),
             )
         }
         "save" => places.save(serde_json::from_slice(body)?),
@@ -562,6 +591,12 @@ fn dispatch(local: &Local, action: &str, body: &[u8]) -> Result<Value, Error> {
             table.active = Some(place);
             table.order = order.clone();
             Ok(order.map_or(json!({"id": null}), |order| json!(order)))
+        }
+        // R268: for an open scene that isn't a place. A place is saved with its own choice.
+        "light" => {
+            let Light { daylight } = serde_json::from_slice(body)?;
+            link.maps.lock().unwrap().want_daylight = Some(daylight);
+            Ok(json!({"ok": true}))
         }
         "cancel" => {
             let mut table = link.maps.lock().unwrap();
@@ -656,5 +691,33 @@ mod tests {
         table.report(say(order, "done"));
         assert_eq!(table.showing, Some(place));
         assert!(table.poll(None)["order"].is_null());
+    }
+
+    #[test]
+    fn daylight_stays_with_a_place_or_with_the_scene_opened_by_hand() {
+        let places = library();
+        let mut meadow = sent("Meadow", "a");
+        meadow.daylight = true;
+        let id = |kept: Value| kept["place"].as_str().unwrap().parse::<Uuid>().unwrap();
+        let (meadow, crypt) = (
+            id(places.keep(None, &meadow).unwrap()),
+            id(places.keep(None, &sent("Crypt", "b")).unwrap()),
+        );
+        assert!(places.daylight(meadow).unwrap() && !places.daylight(crypt).unwrap());
+        // Leaving the meadow keeps its scene, and its light.
+        places.keep(Some(meadow), &sent("Meadow", "c")).unwrap();
+        assert!(places.daylight(meadow).unwrap());
+        assert!(!places.daylight(Uuid::new_v4()).unwrap());
+        std::fs::remove_file(&places.0).unwrap();
+
+        let mut table = Table::default();
+        assert!(!table.open_scene(false));
+        table.want_daylight = Some(true);
+        assert!(table.open_scene(false), "asked for, not there yet");
+        assert!(table.open_scene(true));
+        assert!(
+            !table.open_scene(false),
+            "another scene is as it says itself"
+        );
     }
 }

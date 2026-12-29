@@ -9,6 +9,9 @@ export const LIGHT = "com.aurora-tracker/light";
 /** What a torch lights, bright and dim together. */
 const TORCH_FEET = 40;
 
+/** R268: in daylight only walls end what they see. No map is this wide. */
+const DAYLIGHT_FEET = 1000;
+
 const feetFor = (row) => Math.max(TORCH_FEET, Number(row.look?.darkvision) || 0);
 
 /** DM side: players' tokens say how far their light reaches, while the dashboard's setting is on. */
@@ -20,7 +23,8 @@ export async function syncLights(table) {
     const row = rowOf(linkOf(item, table.room_id), rows);
     if (row?.kind !== "player") continue;
     // A player who dropped out sends no look; their token keeps the light it had.
-    const feet = !table.markers.lights ? undefined : row.look ? feetFor(row) : item.metadata[LIGHT] || TORCH_FEET;
+    const feet = !table.markers.lights ? undefined : table.daylight ? DAYLIGHT_FEET
+      : row.look || item.metadata[LIGHT] === DAYLIGHT_FEET ? feetFor(row) : item.metadata[LIGHT] || TORCH_FEET;
     if (item.metadata[LIGHT] !== feet) change.set(item.id, feet);
   }
   if (change.size) await OBR.scene.items.updateItems([...change.keys()], (drafts) => {
@@ -32,7 +36,8 @@ const fogKey = (item, also = "") => Object.keys(item.metadata || {}).some((key) 
 
 /**
  * The lights this screen should have, by token. None on a map without walls: there a light would
- * cut a hole in the fog the DM drew. A token with a light of the DM's own keeps just that one.
+ * cut a hole in the fog the DM drew. A token with a light of the DM's own keeps just that one,
+ * except in daylight, which shows more than any lamp.
  */
 export function wantedLights(items, local, dpi, perFoot) {
   const wanted = new Map();
@@ -40,9 +45,9 @@ export function wantedLights(items, local, dpi, perFoot) {
   const others = local.filter((item) => item.type === "LIGHT" && !item.metadata?.[LIGHT]);
   for (const token of items) {
     const feet = token.metadata?.[LIGHT];
-    if (token.type !== "IMAGE" || !(feet > 0) || token.visible === false || fogKey(token, "light")) continue;
+    if (token.type !== "IMAGE" || !(feet > 0) || token.visible === false || feet < DAYLIGHT_FEET && fogKey(token, "light")) continue;
     const { centre } = tokenCircle(token, dpi);
-    if (others.some((light) => light.attachedTo === token.id || Math.hypot(light.position.x - centre.x, light.position.y - centre.y) < dpi / 4)) continue;
+    if (feet < DAYLIGHT_FEET && others.some((light) => light.attachedTo === token.id || Math.hypot(light.position.x - centre.x, light.position.y - centre.y) < dpi / 4)) continue;
     // Half a square more, so the last square it reaches is lit whole.
     wanted.set(token.id, { position: centre, reach: feet * perFoot + dpi / 2 });
   }

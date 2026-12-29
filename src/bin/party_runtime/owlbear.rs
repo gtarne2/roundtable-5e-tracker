@@ -393,6 +393,9 @@ struct ApiRequest {
     /// R263: the place on the open scene. Extensions that don't know about places leave it out.
     #[serde(default, deserialize_with = "told")]
     showing: Option<Option<Uuid>>,
+    /// R268: how light the open scene says it is, when it isn't a place.
+    #[serde(default)]
+    daylight: bool,
     #[serde(default)]
     place: Option<Uuid>,
     #[serde(default)]
@@ -473,7 +476,15 @@ async fn api(
             view["places"] = true.into();
             // R267: showing or hiding a token in Owlbear may change the tracker.
             view["reveals"] = true.into();
-            view["maps"] = link.maps.lock().unwrap().poll(request.showing);
+            let mut maps = link.maps.lock().unwrap();
+            view["maps"] = maps.poll(request.showing);
+            // R268: which lights the players' tokens carry.
+            view["daylight"] = match request.showing.flatten() {
+                Some(place) => link.places.daylight(place).unwrap_or_default(),
+                None => maps.open_scene(request.daylight),
+            }
+            .into();
+            drop(maps);
             view
         }),
         "select" => Ok(link.select(request.row, "map")),

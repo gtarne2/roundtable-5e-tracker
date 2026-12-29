@@ -130,6 +130,26 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     }));
     if (!state.places.length) grid.append(make("p", "No maps yet. Press Plan fights to add the maps you have in Owlbear and set up who waits there.", "dm-muted"));
   }
+  // R268: how light it is on the map that is up. A scene the DM opened by hand has no place, and
+  // remembers it itself.
+  const placeUp = () => state.places.find(place => place.id === (state.linked ? state.showing : current()));
+  function drawLight() {
+    const place = placeUp(), box = el("dm-maps-light");
+    box.hidden = !place && (!state.linked || Boolean(state.showing));
+    el("dm-maps-light-name").textContent = place ? place.name + ":" : "The open map:";
+    const daylight = Boolean(place ? place.daylight : state.daylight);
+    for (const input of box.querySelectorAll("input")) input.checked = (input.value === "daylight") === daylight;
+  }
+  el("dm-maps-light").onchange = async event => {
+    const daylight = event.target.value === "daylight", place = placeUp();
+    status.textContent = "";
+    try {
+      await flush();
+      if (place) await store({...place, daylight});
+      else await ask("light", {daylight});
+    } catch (error) { status.textContent = error.message; }
+    await load();
+  };
   /** Whether this room's players have been here, so it isn't as planned any more. */
   const visited = place => place.out === room()?.room_id || Boolean(paused(place));
   function startOver(place) {
@@ -408,6 +428,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     el("dm-plan-name").value = place.name;
     el("dm-plan-notes").value = place.notes;
     for (const input of form.querySelectorAll("[name=plan-kind]")) input.checked = input.value === place.kind;
+    for (const input of form.querySelectorAll("[name=plan-light]")) input.checked = (input.value === "daylight") === Boolean(place.daylight);
     el("dm-plan-miss").textContent = "";
     el("dm-plan-words").value = "";
     el("dm-plan-saved").textContent = "Everything is saved as you go";
@@ -707,6 +728,11 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   el("dm-plan-name").oninput = event => { const place = edited(); place.name = event.target.value; touch(place); drawList(); };
   el("dm-plan-notes").oninput = event => { const place = edited(); place.notes = event.target.value; touch(place); };
   form.addEventListener("change", event => {
+    if (event.target.name === "plan-light") {
+      const place = edited();
+      place.daylight = event.target.value === "daylight";
+      touch(place);
+    }
     if (event.target.name !== "plan-kind") return;
     const place = edited();
     place.kind = event.target.value;
@@ -819,6 +845,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     button.hidden = !supported || Boolean(room()?.practice || room()?.planning || room()?.ended);
     el("dm-map-top").hidden = button.hidden;
     drawGrid();
+    drawLight();
     drawTable();
   }
   // Beside the turn order: who is still to come, and the DM's notes for the map that is up.

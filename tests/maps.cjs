@@ -161,6 +161,11 @@ async function planning(browser, data, folder, errors) {
   // A fight without any map, in one line of words.
   await page.getByRole("button", {name: "New fight"}).click();
   await page.locator("#dm-plan-name").fill("Rat cellar");
+  const sky = page.getByRole("radiogroup", {name: "How light is it?"}), saved = async () => (await dm.call("places/list", {})).places.find(p => p.name === "Rat cellar")?.daylight;
+  await sky.getByLabel("Daylight").check();
+  await until("daylight is saved", async () => await saved() === true);
+  await sky.getByLabel("Dark").check();
+  await until("and dark again", async () => await saved() === undefined);
   await page.locator("#dm-plan-words").fill("5 giant rats and a wererat, two gelatinous cueb and a snorfblat");
   await page.getByRole("button", {name: "Add", exact: true}).click();
   await page.getByText("No “snorfblat” in your library").waitFor();
@@ -297,7 +302,7 @@ async function playing(browser, data, folder, errors) {
   await page.getByRole("button", {name: "Show map"}).waitFor();
   await scene.evaluate(() => { owlbear.scene.set("hand", {id: "hand", type: "IMAGE", layer: "MAP", name: "Tavern", visible: true, metadata: {}, position: {x: 0, y: 0}, scale: {x: 1, y: 1}, rotation: 0,
     image: {url: "https://maps.test/city.jpg", mime: "image/jpeg", width: 1600, height: 1000}, grid: {dpi: 100, offset: {x: 0, y: 0}}}); });
-  const items = () => scene.evaluate(() => [...owlbear.scene.values()].map(i => ({id: i.id, name: i.name, layer: i.layer, visible: i.visible, position: i.position, scale: i.scale, link: i.metadata["com.aurora-tracker/link"]})));
+  const items = () => scene.evaluate(() => [...owlbear.scene.values()].map(i => ({id: i.id, name: i.name, layer: i.layer, visible: i.visible, position: i.position, scale: i.scale, light: i.metadata["com.aurora-tracker/light"], link: i.metadata["com.aurora-tracker/link"]})));
   const tokens = async kind => (await items()).filter(i => i.link?.kind === kind);
   const shown = name => until(name + " is up", async () => (await items()).some(i => i.layer === "MAP" && i.name === name));
 
@@ -312,6 +317,11 @@ async function playing(browser, data, folder, errors) {
 
   // The fight: its map, its enemies on their spots, the party at its start.
   await maps.click();
+  // R268: daylight for the map that is up, and only for that one.
+  const light = dialog.getByRole("radiogroup", {name: "City:"});
+  assert(await light.getByLabel("Dark").isChecked());
+  await light.getByLabel("Daylight").check();
+  await until("daylight", async () => (await tokens("player")).every(token => token.light === 1000));
   await dialog.locator('[aria-pressed="true"]', {hasText: "City"}).waitFor();
   await shot(page, "4-maps");
   await dialog.getByRole("button", {name: /Rat cellar/}).click();
@@ -325,6 +335,7 @@ async function playing(browser, data, folder, errors) {
   await page.locator("#dm-fight-notes").getByText("out of the water").waitFor();
   const plan = (await dm.call("places/list", {})).places.find(p => p.name === "Rat cellar"), [x, y] = plan.foes[0].spots[0];
   assert(foes.some(token => token.position.x === x * 150 && token.position.y === y * 150), "on the spot the DM dragged it to");
+  await until("their own light again", async () => (await tokens("player")).every(token => token.light === 40));
   assert((await tokens("player")).every(token => token.scale.x === 1 && token.position.x < 5 * 150), "the party at its start, full size");
   await page.getByText(/Rat cellar: 5 giant rats, 1 wererat/).waitFor();
   await shot(page, "5-fight-ready");
