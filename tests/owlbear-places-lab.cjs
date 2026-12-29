@@ -19,7 +19,9 @@ const s = home.__obr ??= {items: new Map(), meta: {}, listeners: [], views: [], 
 if (home === window) window.obr = s;
 const copy = (v) => JSON.parse(JSON.stringify(v));
 const pick = (f) => [...s.items.values()].filter((i) => Array.isArray(f) ? f.includes(i.id) : f ? f(i) : true);
-const props = (store) => Object.fromEntries(Object.keys(store).flatMap((k) => [["get" + k, async () => k === "Scale" ? {raw: store[k]} : store[k]], ["set" + k, async (v) => { store[k] = v; }]]));
+// What a player could see after every single change: a map picture without its own fog.
+const watch = () => { for (const i of s.items.values()) if (i.layer === "MAP" && i.visible && i.needs && !(s.items.has(i.needs) && s.fog.Filled)) (s.leaks ??= []).push(i.id); };
+const props = (store) => Object.fromEntries(Object.keys(store).flatMap((k) => [["get" + k, async () => k === "Scale" ? {raw: store[k]} : store[k]], ["set" + k, async (v) => { store[k] = v; watch(); }]]));
 const view = {scale: 1, x: 0, y: 0};
 export default {
   onReady: (fn) => setTimeout(fn, 0),
@@ -29,14 +31,14 @@ export default {
   },
   scene: {
     isReady: async () => true, onReadyChange: () => () => {}, getMetadata: async () => copy(s.meta),
-    setMetadata: async (m) => { Object.assign(s.meta, copy(m)); for (const fn of s.listeners) fn(copy(s.meta)); },
+    setMetadata: async (m) => { for (const [k, v] of Object.entries(m)) if (v === undefined) delete s.meta[k]; else s.meta[k] = copy(v); for (const fn of s.listeners) fn(copy(s.meta)); },
     onMetadataChange: (fn) => { s.listeners.push(fn); return () => {}; },
     grid: props(s.grid), fog: props(s.fog),
     items: {
       getItems: async (f) => copy(pick(f)),
-      addItems: async (list) => { s.adds.push(list.length); if (s.fail && s.adds.length === s.fail) throw new Error("refused"); for (const i of list) { if (s.items.has(i.id)) throw new Error("same id twice"); s.items.set(i.id, copy(i)); } },
-      deleteItems: async (ids) => { for (const id of ids) s.items.delete(id); },
-      updateItems: async (f, fn) => { const d = pick(f).map(copy); fn(d); for (const i of d) s.items.set(i.id, i); },
+      addItems: async (list) => { s.adds.push(list.length); if (s.fail && s.adds.length === s.fail) throw new Error("refused"); for (const i of list) { if (s.items.has(i.id)) throw new Error("same id twice"); s.items.set(i.id, copy(i)); } watch(); },
+      deleteItems: async (ids) => { for (const id of ids) s.items.delete(id); watch(); },
+      updateItems: async (f, fn) => { s.updates = (s.updates || 0) + 1; if (s.failUpdate && s.updates === s.failUpdate) throw new Error("refused"); const d = pick(f).map(copy); fn(d); for (const i of d) s.items.set(i.id, i); watch(); },
       getItemBounds: async () => ({min: {x: 0, y: 0}, max: {x: 4800, y: 3000}, width: 4800, height: 3000, center: {x: 2400, y: 1500}}),
     },
   },
@@ -90,6 +92,41 @@ export default {
     const [first, second] = await room.evaluate(() => [...obr.items.values()]);
     assert.equal(first.layer, "MAP"); assert.equal(second.attachedTo, first.id); assert.notEqual(first.id, "a");
     assert.deepEqual(await room.evaluate(() => [obr.grid.Scale, obr.grid.LineType, obr.fog.Filled]), ["10ft", "DASHED", true]);
+
+    // Fog, walls, doors, lights and other extensions' notes survive a round trip, and players
+    // never see a fogged map without its fog, also not when a step in the middle is refused.
+    const fogged = (n) => [
+      {id: "map" + n, type: "IMAGE", layer: "MAP", visible: true, needs: "fog" + n, metadata: {}},
+      {id: "fog" + n, type: "PATH", layer: "FOG", visible: true, metadata: {"some.fog/door": [{open: true}, {open: false}]}},
+      {id: "cut" + n, type: "SHAPE", layer: "FOG", visible: false, metadata: {}},
+      {id: "wall" + n, type: "WALL", layer: "FOG", visible: true, metadata: {}},
+      {id: "hero" + n, type: "IMAGE", layer: "CHARACTER", visible: true, metadata: {"some.fog/light": {radius: 600}}},
+      {id: "lamp" + n, type: "LIGHT", layer: "FOG", visible: true, attachedTo: "hero" + n, metadata: {}},
+      {id: "spy" + n, type: "IMAGE", layer: "CHARACTER", visible: false, metadata: {}}];
+    const lay = (n) => room.evaluate(([list, n]) => { obr.items.clear(); for (const i of list) obr.items.set(i.id, i); obr.fog.Filled = true; delete obr.meta["fog.a/settings"]; delete obr.meta["fog.b/settings"]; obr.meta[`fog.${n}/settings`] = {on: true}; obr.leaks = []; }, [fogged(n), n]);
+    const keep = async () => { await panel.click("#keep"); await panel.waitForFunction(() => !document.getElementById("keep").disabled); };
+    const pressed = () => panel.textContent("#places [aria-pressed=true]");
+    await lay("a"); await keep(); const a = await pressed();
+    await lay("b"); await keep(); const b = await pressed();
+    const world = () => room.evaluate(() => JSON.stringify([[...obr.items.values()].sort((x, y) => (x.id < y.id ? -1 : 1)), obr.fog, Object.keys(obr.meta).filter((k) => !k.startsWith("com.aurora"))]));
+    const start = await world();
+    const open = async (name) => { await panel.click(`#places button:has-text("${name}")`); await panel.waitForFunction(() => !document.getElementById("keep").disabled); };
+    await open(a);
+    const inA = await world();
+    assert.match(inA, /fog.a.settings/); assert.doesNotMatch(inA, /fog.b.settings|fogb/);
+    await open(b);
+    assert.equal(await world(), start, "a fogged place comes back exactly as it was");
+    for (const at of [1, 2]) {
+      await room.evaluate((n) => { obr.updates = 0; obr.failUpdate = n; }, at);
+      await open(a);
+      assert.equal(await world(), start, `a refusal at update ${at} puts the open place back`);
+    }
+    await room.evaluate(() => { obr.failUpdate = null; });
+    assert.deepEqual(await room.evaluate(() => obr.leaks), [], "players never saw a fogged map uncovered");
+    await panel.click("#compare");
+    await panel.waitForFunction(() => /Back in/.test(document.getElementById("report").textContent), null, {timeout: 9000});
+    const compared = (await panel.textContent("#report")).split("Kept this scene").pop();
+    assert.doesNotMatch(compared, /FAIL/);
     assert.deepEqual(errors, []);
     console.log("ok");
   } finally { await browser.close(); }
