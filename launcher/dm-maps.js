@@ -325,7 +325,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       item.append(button);
       return item;
     }));
-    if (!state.places.length) el("dm-plan-places").append(make("li", "Nothing here yet.", "dm-muted"));
+    if (!state.places.length) el("dm-plan-places").append(make("li", "Nothing here yet. Start with New fight and say who's in it, like “6 goblins and an ogre”. Its map can come later.", "dm-muted dm-plan-first"));
   }
   function choosePlace(id) {
     flush();

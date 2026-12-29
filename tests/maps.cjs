@@ -151,7 +151,7 @@ async function planning(browser, data, folder, errors) {
   await page.getByRole("heading", {name: "Plan fights", level: 1}).waitFor();
   assert(await page.locator("#dm-initiative").isHidden(), "no turn order while planning");
   assert.equal(await page.getByRole("button", {name: "Copy invite"}).count(), 0);
-  await page.getByText("Nothing here yet.").waitFor();
+  await page.getByText("Nothing here yet").waitFor();
   await shot(page, "1-empty");
 
   // A fight without any map, in one line of words.

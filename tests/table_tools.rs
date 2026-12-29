@@ -714,7 +714,7 @@ fn a_planned_fight_arrives_with_its_spots() {
     let table = t.service.table_view(HOST, t.room).unwrap();
     let rows = table["encounter"]["rows"].as_array().unwrap();
     let enemies: Vec<&Value> = rows.iter().filter(|r| r["kind"] == "enemy").collect();
-    assert_eq!(enemies.len(), 3);
+    assert_eq!(enemies.len(), 2 + 3, "beside the table's own two wolves");
     assert_eq!(
         enemies
             .iter()
@@ -737,6 +737,7 @@ fn a_planned_fight_arrives_with_its_spots() {
     };
     let before = on_map(&table);
     assert!(before > 0);
+    edit(&mut t.service, t.room, HOST, json!({"kind": "end"}));
     edit(&mut t.service, t.room, HOST, json!({"kind": "new"}));
     let table = t.service.table_view(HOST, t.room).unwrap();
     assert!(table["encounter"]["rows"].as_array().unwrap().is_empty());

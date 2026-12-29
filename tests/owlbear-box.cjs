@@ -61,7 +61,7 @@ export default {
   popover: {open: none, close: none},
   room: {getMetadata: async () => store.room, setMetadata: async (m) => { Object.assign(store.room, m); }, onMetadataChange: () => () => {}},
   scene: {
-    isReady: async () => true, onReadyChange: () => () => {},
+    isReady: async () => true, onReadyChange: () => () => {}, onMetadataChange: () => () => {},
     getMetadata: async () => copy(store.meta), setMetadata: async (m) => { Object.assign(store.meta, copy(m)); },
     grid: {getDpi: async () => 150, getType: async () => "SQUARE", getScale: async () => ({parsed: {multiplier: 5, unit: "ft"}}), snapPosition: async (p) => p},
     items, local: {getItems: async () => [], addItems: none, deleteItems: none, updateItems: none, onChange: () => () => {}},
