@@ -21,8 +21,10 @@ const {MAPS_SHOTS: shots, MAPS_ART: art} = process.env;
 if (shots) fs.mkdirSync(shots, {recursive: true});
 const OWLBEAR = "https://www.owlbear.rodeo", EXT = "https://gtarne2.github.io/roundtable-5e-tracker";
 
+const picture = name => ({name: name[0].toUpperCase() + name.slice(1), image: {url: `https://maps.test/${name}.jpg`, mime: "image/jpeg", width: 1600, height: 1000}, grid: {dpi: 50, offset: {x: 0, y: 0}}, scale: {x: 1, y: 1}, rotation: 0});
+
 const SDK = `
-const store = window.owlbear ??= {scene: new Map(), selection: [], room: {}, meta: {}, metaListeners: [], itemListeners: [], views: [], picks: [], next: 1,
+const store = window.owlbear ??= {scene: new Map(), selection: [], room: {}, meta: {}, metaListeners: [], itemListeners: [], views: [], picks: window.firstPick ? [${JSON.stringify(picture("sewer"))}] : [], next: 1,
   grid: {Type: "SQUARE", Measurement: "CHEBYSHEV", Color: "DARK", Opacity: 0.5, LineType: "SOLID", LineWidth: 2, Scale: "5ft"}, fog: {Filled: false, Color: "#222222"}};
 const copy = (v) => JSON.parse(JSON.stringify(v));
 function builder(type, extra) {
@@ -144,7 +146,6 @@ async function openMap(context, page) {
   await page.locator('#dm-owlbear-state[data-linked="true"]').waitFor({state: "attached", timeout: 15_000});
   return {tab, scene: extension};
 }
-const picture = name => ({name: name[0].toUpperCase() + name.slice(1), image: {url: `https://maps.test/${name}.jpg`, mime: "image/jpeg", width: 1600, height: 1000}, grid: {dpi: 50, offset: {x: 0, y: 0}}, scale: {x: 1, y: 1}, rotation: 0});
 
 async function planning(browser, data, folder, errors) {
   const dm = await helper(data, {mode: "plan", profile: "dm", name: "DM"});
@@ -175,14 +176,22 @@ async function planning(browser, data, folder, errors) {
   assert.match(await page.locator("#dm-plan-rating").textContent(), /Easy|Low|Trivial/);
 
   // Its map, and two more, from Owlbear.
-  const {scene} = await openMap(context, page);
-  await scene.evaluate(list => { owlbear.picks = list; }, [picture("sewer")]);
+  // Pressed before Owlbear is open, the picker comes up by itself once it is.
   await page.getByRole("button", {name: "Pick its map in Owlbear"}).click();
+  await page.getByText("Press Open map below").waitFor();
+  assert.equal(context.pages().length, 1, "no empty tab");
+  await context.addInitScript(() => { window.firstPick = "sewer"; });
+  const {tab, scene} = await openMap(context, page);
   await page.locator("#dm-plan-map img").waitFor();
   assert.equal(await page.locator("#dm-plan-name").inputValue(), "Rat cellar", "the fight kept its name");
   await scene.evaluate(list => { owlbear.picks = list; }, [picture("city")]);
+  // One press goes to the Owlbear tab.
+  await page.bringToFront();
+  await page.evaluate(() => { const open = window.open; window.open = (...args) => { const made = open(...args); window.went = args[1]; return made; }; });
   await page.getByRole("button", {name: "Add maps from Owlbear"}).click();
   await page.locator("#dm-plan-places li").nth(1).waitFor();
+  assert.equal(await page.evaluate(() => window.went), "roundtable-map");
+  assert.equal(context.pages().length, 2, "the tab that is open, not another");
   assert.equal(await page.locator("#dm-plan-name").inputValue(), "City", "the new map is open");
   await page.locator("#dm-plan-places button").first().click();
 
