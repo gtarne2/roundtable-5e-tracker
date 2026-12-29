@@ -115,7 +115,7 @@ async function door(data, folder, browser) {
   assert.equal(room, room_id);
   assert(/^[0-]+$/.test(secret), "the list gives no secret away");
 
-  const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+  const page = await browser.newPage(shots ? {viewport: null} : {viewport: {width: 1440, height: 900}});
   await page.goto(dashboard(dm.url, folder));
   const bar = page.locator("#dm-knocks"), joined = async name => (await dm.call("state")).members.some(m => m.name === name && m.online);
   const join = (name, invite) => helper(path.join(folder, "door-" + name), {mode: "join", profile: "sheet:" + name, name, invite});
@@ -124,7 +124,7 @@ async function door(data, folder, browser) {
   await bar.getByText("Lark wants to join").waitFor();
   await bar.getByText("Rook wants to join").waitFor();
   assert(!await joined("Lark"), "nobody gets in by themselves");
-  if (shots) await page.screenshot({path: path.join(shots, "5-door.png")});
+  if (shots) { await delay(500); await page.screenshot({path: path.join(shots, "5-door.png")}); }
   await bar.getByRole("button", {name: "Let Lark in"}).click();
   await until("Lark is in", () => joined("Lark"));
   await until("Lark's sheet knows", async () => (await lark.call("state")).state === "Joined");
