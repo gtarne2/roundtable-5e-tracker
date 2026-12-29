@@ -6,6 +6,7 @@
 import OBR, { buildImage } from "./obr-sdk-3.1.0.js";
 import { LINK, MARKER, SCENE, buildToken, linkOf, loadArt, rowOf, tableRows } from "./tokens.js";
 import { TEMPLATE, tokenCells } from "./templates.js";
+import { REACH } from "./reach.js";
 
 /** On the scene: which place is open, and where every screen should look. */
 export const PLACE = "com.aurora-tracker/place";
@@ -172,7 +173,7 @@ function arrange(place, now, table, dpi) {
   const rows = tableRows(table), bench = new Set(table.encounter.bench || []);
   /** Who a token is for: the same for a player in every fight. */
   const who = (item) => { const link = linkOf(item, room); return rowOf(link, rows)?.id || (bench.has(link?.row) ? link.row : null); };
-  const ours = (item) => item.metadata?.[MARKER] || item.metadata?.[TEMPLATE];
+  const ours = (item) => item.metadata?.[MARKER] || item.metadata?.[TEMPLATE] || item.metadata?.[REACH];
   const stale = (item) => {
     const link = item.metadata?.[LINK];
     return link?.created && (link.room !== room || !who(item));
@@ -243,7 +244,7 @@ export async function switchPlace(id, table, request) {
   const dpi = await OBR.scene.grid.getDpi();
   const before = await capture();
   const mark = before.marks[PLACE];
-  const mine = before.items.every((item) => item.metadata?.[LINK] || item.metadata?.[MARKER] || item.metadata?.[TEMPLATE]);
+  const mine = before.items.every((item) => item.metadata?.[LINK] || item.metadata?.[MARKER] || item.metadata?.[TEMPLATE] || item.metadata?.[REACH]);
   if (!mark?.moving && !mine) {
     const map = pictureOf(before.items, dpi);
     const { marks, ...scene } = before;
