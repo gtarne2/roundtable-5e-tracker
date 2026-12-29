@@ -522,6 +522,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   async function pickMaps(what, onto = null) {
     const note = el("dm-plan-pick-status");
     try {
+      if (!state.linked) await load(); // It may have linked a moment ago.
       if (!state.linked) {
         note.textContent = room()?.planning ? "Press Open map below and open any room in Owlbear first. Your maps live there." : "Open Owlbear first: Back to the table, Maps, then Open map.";
         return;
