@@ -106,7 +106,7 @@ internal sealed class PartySession : IDisposable
             "<title>DM dashboard · Roundtable: 5e Tracker</title><style>" + ReadAsset("fonts.css") + ReadAsset("dm-dashboard.css") + ReadAsset("rules-search.css") + ReadAsset("theme.css") +
             "</style>" + CombatScenes() + "</head><body data-party-lobby='true' data-party-url='" + WebUtility.HtmlEncode(Url) +
             "' data-refresh-url='" + WebUtility.HtmlEncode(refreshUrl) + "'>" +
-            ReadAsset("dm-dashboard.html") + "<script>" + ReadAsset("table-rules.js") + "\n" + ReadAsset("space-key.js") + "\n" + ReadAsset("dm-dashboard.js") + "\n" + ReadAsset("table-talk.js") + "\n" + ReadAsset("dm-microphone.js") + "\n" + ReadAsset("dm-recording.js") + "\n" + ReadAsset("dm-voice.js") + "\n" + ReadAsset("dm-initiative.js") + "\n" + ReadAsset("dm-monsters.js") + "\n" + ReadAsset("dm-monster-assist.js") + "\n" + ReadAsset("dm-monster-actions.js") + "\n" + ReadAsset("dm-reminders.js") + "\n" + ReadAsset("dm-table.js") + "\n" + ReadAsset("dm-practice.js") + "\n" + ReadAsset("rules-search.js") + "\n" + ReadAsset("dm-rules.js") + "\n" + ReadAsset("party.js") + "\n" + ReadAsset("rule-words.js") +
+            ReadAsset("dm-dashboard.html") + "<script>" + ReadAsset("table-rules.js") + "\n" + ReadAsset("space-key.js") + "\n" + ReadAsset("dm-dashboard.js") + "\n" + ReadAsset("table-talk.js") + "\n" + ReadAsset("dm-microphone.js") + "\n" + ReadAsset("dm-recording.js") + "\n" + ReadAsset("dm-voice.js") + "\n" + ReadAsset("dm-initiative.js") + "\n" + ReadAsset("dm-monsters.js") + "\n" + ReadAsset("dm-monster-assist.js") + "\n" + ReadAsset("dm-monster-actions.js") + "\n" + ReadAsset("dm-reminders.js") + "\n" + ReadAsset("dm-table.js") + "\n" + ReadAsset("dm-maps.js") + "\n" + ReadAsset("dm-practice.js") + "\n" + ReadAsset("rules-search.js") + "\n" + ReadAsset("dm-rules.js") + "\n" + ReadAsset("party.js") + "\n" + ReadAsset("rule-words.js") +
             "</script></body></html>", new UTF8Encoding(false));
         return lobby;
     }
@@ -182,6 +182,12 @@ internal sealed class PartySession : IDisposable
         var scenes = Path.Combine(appData, "practice-scenes.html");
         File.WriteAllText(scenes, CombatScenes(), new UTF8Encoding(false));
         return new { mode = "practice", profile = "dm", name = "DM", scenes };
+    }
+
+    // R263: the DM's maps and fights, without a room anyone can join.
+    internal static object Plan(string[] bestiary)
+    {
+        return new { mode = "plan", profile = "dm", name = "DM", bestiary };
     }
 
     // The character's own name: the first <name> of an Aurora save, or a JSON file's "name".

@@ -411,6 +411,7 @@ async fn api(
                 class,
                 portrait: None,
                 aura: None,
+                darkvision: None,
             },
         },
     };

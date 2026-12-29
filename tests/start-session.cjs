@@ -206,6 +206,9 @@ async function map(data, folder, browser) {
   await page.goto(dashboard(dm.url, folder));
   const button = () => page.frameLocator("#dm-map").getByRole("button");
   const linked = () => until("the map links itself", () => page.locator("#dm-owlbear-state").textContent().then(t => t === "Linked"));
+  // R263: the map's own controls are in the Maps window.
+  const maps = async open => { await page.locator(open ? "#dm-maps-open" : "#dm-maps-close").click(); await page.locator("#dm-maps").waitFor({state: open ? "visible" : "hidden"}); };
+  await maps(true);
   await button().waitFor();
   assert.equal(await button().textContent(), "Open map");
   assert(await page.locator("#dm-map-window").isHidden(), "no projector window before a room is known");
@@ -216,7 +219,7 @@ async function map(data, folder, browser) {
   let tab = await open();
   assert.equal(tab.url(), OWLBEAR + "/", "the front page, where no check cuts the link");
   await linked();
-  await page.frameLocator("#dm-map").getByRole("button", {name: "Show map"}).waitFor();
+  await page.locator("#dm-map-show").waitFor();
   // Owlbear's name for the room towards extensions opens nothing, so the DM pastes the link once.
   assert.equal((await dm.call("owlbear")).map_room, null);
   assert(await page.locator("#dm-map-window").isHidden());
@@ -235,7 +238,7 @@ async function map(data, folder, browser) {
   await tab.reload();
   await until("the map comes back", async () => extension()?.evaluate(() => window.client?.connected).catch(() => false));
   const tabs = context.pages().length;
-  await button().click();
+  await page.locator("#dm-map-show").click();
   assert.equal(context.pages().length, tabs, "one map tab");
 
   // A forgotten pairing is made again without a code.
@@ -258,7 +261,9 @@ async function map(data, folder, browser) {
   assert(args.some(a => a.startsWith("--user-data-dir=") && a.endsWith("Players map browser")));
   assert.deepEqual(await dm.call("owlbear_window"), {open: "already"});
 
-  await page.getByText("Projector is asking to join").waitFor();
+  await page.locator("#dm-owlbear").getByText("Projector is asking to join").waitFor();
+
+  await maps(false);
 
   // R254: a prepared fight waits on the start screen until there is something to fight.
   const ready = () => page.locator("#dm-ready");
@@ -281,12 +286,14 @@ async function map(data, folder, browser) {
   page = await context.newPage();
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(dashboard(dm.url, folder));
+  await maps(true);
   await button().waitFor();
   tab = await open();
   assert.equal(tab.url(), OWLBEAR + "/");
   await linked();
   assert(await page.locator("#dm-owlbear-note").isHidden(), "nothing left to explain");
   assert(await page.locator("#dm-map-link").isHidden(), "nor to paste");
+  await maps(false);
   await ready().getByRole("button", {name: "Load Bridge ambush"}).click();
   await page.locator("#dm-turns .dm-turn").nth(3).waitFor();
   await ready().waitFor({state: "hidden"});
@@ -297,6 +304,7 @@ async function map(data, folder, browser) {
   const room = tag => tab.frames().find(f => f.url().includes("background-test")).evaluate(tag => { window.tag = tag; }, tag);
   const known = async () => (await dm.call("owlbear")).map_room;
   await room("2");
+  await maps(true);
   await page.locator("#dm-map-link").waitFor();
   await delay(2500);
   assert.equal(await known(), null);
@@ -327,9 +335,10 @@ async function map(data, folder, browser) {
   await context.unroute(OWLBEAR + "/**");
   await context.route(OWLBEAR + "/**", route => route.fulfill({contentType: "text/html", headers: {"cross-origin-opener-policy": "same-origin-allow-popups"}, body: "Owlbear"}));
   await page.reload();
+  await maps(true);
   await button().waitFor();
   await open();
-  await page.getByText("Owlbear was kept apart from Roundtable").waitFor();
+  await page.locator("#dm-owlbear").getByText("Owlbear was kept apart from Roundtable").waitFor();
   await page.locator("#dm-owlbear-code").waitFor();
   // An ended room has no use for a map.
   await dm.call("end");

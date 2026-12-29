@@ -229,6 +229,7 @@ fn table_view_shows_only_what_players_may_see() {
         class: "Artificer".into(),
         portrait: Some(portrait.into()),
         aura: Some(4),
+        darkvision: Some(120),
     };
     service.set_token_look(PLAYER, room, look).unwrap();
     let player = |service: &RoomService| {
@@ -241,9 +242,37 @@ fn table_view_shows_only_what_players_may_see() {
             .clone()
     };
     assert_eq!(player(&service)["look"]["class"], "Artificer");
+    assert_eq!(player(&service)["look"]["darkvision"], 120);
     assert_eq!(player(&service)["look"]["portrait"], portrait);
     service.execute(PLAYER, &command(room, Resume)).unwrap();
     assert_eq!(player(&service)["look"]["portrait"], portrait);
+    // R264: a range the player shows sits on their row until the turn, or the player, moves on.
+    let reaches = |service: &RoomService| {
+        service.table_view(HOST, room).unwrap()["encounter"]["reaches"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let bow = Reach {
+        name: "Longbow".into(),
+        feet: 150,
+        long: Some(600),
+    };
+    service.show_reach(PLAYER, room, Some(bow.clone())).unwrap();
+    let shown = reaches(&service);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0]["row"], player(&service)["id"]);
+    assert_eq!(shown[0]["reach"]["long"], 600);
+    for (feet, long) in [(0, None), (2001, None), (150, Some(60))] {
+        let bad = Reach {
+            feet,
+            long,
+            ..bow.clone()
+        };
+        assert!(service.show_reach(PLAYER, room, Some(bad)).is_err());
+    }
+    service.show_reach(PLAYER, room, None).unwrap();
+    assert!(reaches(&service).is_empty());
     // R110: the DM's poll carries the portrait; a player's carries only a tag, and the
     // portraits request hands over the pictures themselves.
     let member = |view: &RoomView| {
@@ -314,21 +343,25 @@ fn table_view_shows_only_what_players_may_see() {
             class: "Paladin".into(),
             portrait: None,
             aura: Some(0),
+            darkvision: Some(0),
         },
         TokenLook {
             class: "x".repeat(41),
             portrait: None,
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("https://example.test/me.png".into()),
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("data:image/svg+xml;base64,PHN2Zz4=".into()),
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
@@ -337,11 +370,13 @@ fn table_view_shows_only_what_players_may_see() {
                 "A".repeat(TokenLook::MAX_PORTRAIT)
             )),
             aura: None,
+            darkvision: None,
         },
         TokenLook {
             class: String::new(),
             portrait: Some("data:image/png;base64,AA\"><script>".into()),
             aura: None,
+            darkvision: None,
         },
     ] {
         assert!(matches!(
@@ -443,7 +478,7 @@ fn bridge_checks_pin_the_loopback_origin_and_host() {
     assert!(page.contains("const ORIGINS = [\"https://gtarne2.github.io\"]"));
     assert!(
         page.contains(
-            "const ACTIONS = [\"pair\",\"status\",\"table\",\"inside\",\"select\",\"hp\",\"spots\",\"box\",\"hits\",\"places\"]"
+            "const ACTIONS = [\"pair\",\"status\",\"table\",\"inside\",\"select\",\"hp\",\"spots\",\"box\",\"hits\",\"seen\",\"reveal\",\"places\",\"place_scene\",\"place_keep\",\"place_report\",\"place_ask\",\"place_picked\"]"
         )
     );
     assert!(!page.contains("__ORIGINS__") && !page.contains("__ACTIONS__"));

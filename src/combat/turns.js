@@ -880,6 +880,7 @@ const encounterTracker = (() => {
     return update((progress, state) => {
       const sequence = combatTools.recordWeapon(state, opportunity ? "reaction" : tools?.dataset.turnCost);
       if (!sequence) return false;
+      mapReach.clear();
       const ended = turnNotes.acted(state);
       buffReminders.keepRage(state, "attack");
       const roll = attackModifiers.forOption(card, state).adjustment;

@@ -698,6 +698,116 @@ fn old_room_saves_keep_their_meaning_when_the_last_player_leaves() {
 
 /// R95: prepared fights are built without touching the current encounter, show what they
 /// hold, and load with the players already in the order.
+/// R263: showing a planned fight brings all of its enemies at once, each on its spot, and players
+/// who aren't in the order have a seat on the map.
+#[test]
+fn a_planned_fight_arrives_with_its_spots() {
+    let mut t = table();
+    let spot = json!({"scene": "cellar", "x": 7.5, "y": 3.5});
+    let groups = json!([
+        {"template": wolf(), "count": 2, "score": 12, "spots": [spot, null], "each": [{}, {"start": "visible", "alias": "Greyfang", "hp": 30, "ac": 15}]},
+        {"template": wolf(), "count": 1, "score": 8, "alias": "Alpha"},
+    ]);
+    let waves = json!([{"id": uuid::Uuid::from_u128(77), "round": 2, "groups": [{"template": wolf(), "count": 1, "score": 40, "alias": "Late"}]},
+        {"id": uuid::Uuid::from_u128(78), "groups": [{"template": wolf(), "count": 2, "score": 3, "alias": "Called"}]}]);
+    let muster = json!({"kind": "muster", "groups": groups, "waves": waves});
+    assert!(try_edit(&mut t.service, t.room, PLAYER, muster.clone()).is_err());
+    edit(&mut t.service, t.room, HOST, muster.clone());
+    let table = t.service.table_view(HOST, t.room).unwrap();
+    let rows = table["encounter"]["rows"].as_array().unwrap();
+    let enemies: Vec<&Value> = rows.iter().filter(|r| r["kind"] == "enemy").collect();
+    assert_eq!(enemies.len(), 2 + 3, "beside the table's own two wolves");
+    assert_eq!(
+        enemies
+            .iter()
+            .filter(|r| r["spot"]["scene"] == "cellar")
+            .count(),
+        1
+    );
+    let board = view(&t.service, t.room, HOST);
+    let names: Vec<&str> = (board["rows"].as_array().unwrap().iter())
+        .filter(|r| r["enemy"].is_object())
+        .map(|r| r["enemy"]["alias"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Alpha"), "{names:?}");
+    let seen = view(&t.service, t.room, PLAYER)["rows"].to_string();
+    assert!(
+        seen.contains("Greyfang") && !seen.contains("Alpha"),
+        "only the one that starts visible"
+    );
+    let boss = |board: &Value| {
+        let rows = board["rows"].as_array().unwrap().clone();
+        rows.into_iter()
+            .find(|r| r["enemy"]["alias"] == "Greyfang")
+            .unwrap()["enemy"]
+            .clone()
+    };
+    assert_eq!(
+        (&boss(&board)["hp"], &boss(&board)["ac"]),
+        (&json!(30), &json!(15))
+    );
+    // Reinforcements: one comes with round 2 and opens it, and undoing that turn takes it back.
+    let count = |t: &Table, alias: &str| {
+        let board = view(&t.service, t.room, HOST);
+        let rows = board["rows"].as_array().unwrap().iter();
+        rows.filter(|r| {
+            r["enemy"]["alias"]
+                .as_str()
+                .is_some_and(|a| a.starts_with(alias))
+        })
+        .count()
+    };
+    assert_eq!(board["waves"].as_array().unwrap().len(), 2);
+    assert!(view(&t.service, t.room, PLAYER).get("waves").is_none());
+    let round = |t: &Table| view(&t.service, t.room, HOST)["round"].as_u64().unwrap();
+    for _ in 0..2 {
+        assert_eq!((round(&t), count(&t, "Late")), (1, 0));
+        while round(&t) == 1 {
+            edit(&mut t.service, t.room, HOST, json!({"kind": "next"}));
+        }
+        let board = view(&t.service, t.room, HOST);
+        let late = board["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["enemy"]["alias"] == "Late");
+        assert_eq!(late.unwrap()["id"], board["current"]);
+        assert_eq!(board["waves"].as_array().unwrap().len(), 1);
+        edit(
+            &mut t.service,
+            t.room,
+            HOST,
+            json!({"kind": "undo_turn", "to": board["current"]}),
+        );
+    }
+    let call = json!({"kind": "wave", "id": uuid::Uuid::from_u128(78), "arrive": true});
+    assert!(try_edit(&mut t.service, t.room, PLAYER, call.clone()).is_err());
+    edit(&mut t.service, t.room, HOST, call.clone());
+    assert_eq!(count(&t, "Called"), 2);
+    assert!(
+        try_edit(&mut t.service, t.room, HOST, call).is_err(),
+        "only once"
+    );
+    // Everyone in the room is on the map once: by their row, or by their seat.
+    let on_map = |table: &Value| {
+        let encounter = &table["encounter"];
+        let both = [&encounter["rows"], &encounter["seats"]];
+        let people = both.iter().flat_map(|list| list.as_array().unwrap());
+        people.filter(|r| r["kind"] == "player").count()
+    };
+    let before = on_map(&table);
+    assert!(before > 0);
+    edit(&mut t.service, t.room, HOST, json!({"kind": "end"}));
+    edit(&mut t.service, t.room, HOST, json!({"kind": "new"}));
+    let table = t.service.table_view(HOST, t.room).unwrap();
+    assert!(table["encounter"]["rows"].as_array().unwrap().is_empty());
+    assert_eq!(on_map(&table), before);
+    // Too many at once changes nothing.
+    let horde =
+        json!({"kind": "muster", "groups": [{"template": wolf(), "count": 200, "score": 1}]});
+    assert!(try_edit(&mut t.service, t.room, HOST, horde).is_err());
+}
+
 #[test]
 fn prepared_fights_load_with_the_seated_players() {
     let mut t = table();

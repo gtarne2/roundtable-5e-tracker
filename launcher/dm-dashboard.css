@@ -97,7 +97,7 @@ label input, label select, label textarea { color: var(--text); }
 .dm-practice #dm-practice-how { color: var(--muted); }
 .dm-practice-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #dm-practice-problem { color: var(--red); }
-body[data-practice] #dm-owlbear, body[data-practice] #dm-after, body[data-practice] #dm-join-hint { display: none; }
+body[data-practice] #dm-after, body[data-practice] #dm-join-hint { display: none; }
 .dm-brand { display: flex; align-items: center; gap: 12px; }
 .dm-brand-mark {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 3px; color: var(--gold);
@@ -157,15 +157,14 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-shell {
   display: grid; gap: 18px; padding: 18px clamp(16px, 2.2vw, 32px) 28px; max-width: 2400px; margin: 0 auto;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "map" "encounter" "party";
+  grid-template-areas: "encounter" "party";
 }
-.dm-shell:has(#dm-initiative[hidden]) { grid-template-areas: "map" "party"; }
-.dm-owlbear { grid-area: map; }
+.dm-shell:has(#dm-initiative[hidden]) { grid-template-areas: "party"; }
 .dm-party { grid-area: party; }
 .dm-encounter { grid-area: encounter; }
 @media (min-width: 1500px) {
-  .dm-shell { grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "map map" "encounter party"; align-items: start; }
-  .dm-shell:has(#dm-initiative[hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "map" "party"; }
+  .dm-shell { grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "encounter party"; align-items: start; }
+  .dm-shell:has(#dm-initiative[hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "party"; }
   .dm-party { position: sticky; top: 82px; max-height: calc(100vh - 100px); overflow-y: auto; }
 }
 .dm-panel {
@@ -220,7 +219,7 @@ h4 { margin: 14px 0 4px; font-size: 14px; }
 .dm-owlbear { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--round); background: var(--well); }
 .dm-owlbear-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .dm-owlbear h3 { margin: 0; font-size: 16px; }
-.dm-map { width: 118px; height: 38px; border: 0; background: transparent; color-scheme: normal; }
+.dm-map { flex: none; width: 118px; height: 38px; border: 0; background: transparent; color-scheme: normal; }
 .dm-owlbear-state { color: var(--faint); }
 .dm-owlbear-more { position: relative; margin-left: auto; color: var(--faint); font-size: 13px; }
 .dm-owlbear-more > summary { cursor: pointer; }
@@ -726,7 +725,6 @@ body[data-fight-view] .dm-add:not([data-open]) .dm-add-list { display: none; }
 body[data-fight-view] .dm-add-list button { justify-content: flex-start; }
 body[data-fight-view] .dm-fight-only { display: flex; }
 body[data-fight-view]:has(.dm-fight-only) :is(#dm-screen-open, #dm-files-open, #party-controls .party-actions > [data-invite], #dm-rest) { display: none; }
-body[data-fight-view]:has(.dm-fight-only):not([data-owlbear-shown]) #dm-owlbear:not(:has([data-linked="lost"])) { display: none; }
 #dm-initiative .dm-reminder-mute { border-color: transparent; background: none; color: var(--faint); }
 .dm-concentration-check strong { color: var(--gold); }
 .dm-concentration-check small { color: var(--muted); overflow-wrap: anywhere; }
@@ -1054,6 +1052,135 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .dm-group-list small { color: var(--faint); }
 .dm-area-done td { color: var(--muted); }
 
+
+/* R263: the Maps window and the plan page. */
+#dm-map-top .dm-map { display: block; }
+#dm-map-top:has(.dm-map[hidden]) { display: none; }
+.dm-map[hidden], body[data-plan] .dm-map-note { display: none; }
+.dm-map-note { margin: 0; padding: 8px clamp(16px, 2.2vw, 32px); border-bottom: 1px solid var(--line-soft); color: var(--gold); text-align: right; }
+.dm-map-note[hidden] { display: none; }
+#dm-plan-stats .sb-abilities { grid-template-columns: repeat(6, minmax(0, 1fr)); font-size: 13px; }
+.dm-maps .dm-owlbear { margin-top: 14px; }
+.dm-maps .dm-owlbear-state[data-linked=true] { color: var(--green); }
+.dm-maps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; }
+.dm-maps-grid > p { grid-column: 1 / -1; }
+.dm-maps-place { position: relative; display: block; min-width: 0; height: auto; padding: 0; overflow: hidden; text-align: left; border-radius: 3px; }
+.dm-maps-place[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.dm-maps-box { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.dm-maps-again { justify-self: start; height: 28px; padding: 0 8px; border-color: transparent; background: none; color: var(--muted); font-size: 13px; }
+.dm-maps-again[data-confirm] { border-color: var(--amber); color: var(--amber); }
+.dm-plan-left { margin: 0; color: var(--amber); font-size: 14px; }
+.dm-maps-picture { display: block; overflow: hidden; background: var(--well); }
+.dm-maps-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dm-maps-place .dm-maps-picture { height: 126px; }
+.dm-maps-words { display: grid; padding: 8px 12px 10px; }
+.dm-maps-words strong { overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.dm-maps-words small { min-height: 1.4em; color: var(--muted); font-size: 14px; }
+.dm-maps-place em { position: absolute; top: 8px; left: 8px; padding: 1px 8px; border-radius: 2px; background: var(--gold); color: #2b1f15; font-size: 13px; font-style: normal; font-weight: 700; }
+.dm-plan { display: grid; grid-template-columns: minmax(220px, 270px) minmax(330px, 400px) minmax(0, 1fr) minmax(360px, 460px); gap: 20px 28px; align-items: start; padding: 18px clamp(16px, 2.2vw, 32px) 32px; }
+body[data-plan] .dm-topbar-tools > :not(#dm-settings-open, #dm-rules-open), body[data-plan] .dm-practice,
+body[data-plan] :is(#monster-target-label, #monster-target-name, #monster-joins, #monster-roll-init) { display: none; }
+body[data-planning] :is(#dm-map-window, #dm-map-link) { display: none; }
+#dm-plan-back { margin-left: auto; }
+#dm-plan-places { max-height: 56vh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+#dm-plan-places button { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; height: auto; padding: 8px 6px; border-width: 0 0 1px; border-color: var(--line-soft); border-radius: 0; background: none; text-align: left; }
+#dm-plan-places button[aria-pressed="true"] { background: var(--raised); box-shadow: inset 2px 0 var(--gold); }
+#dm-plan-places .dm-maps-picture { width: 72px; height: 46px; }
+#dm-plan-places strong, #dm-plan-places small { display: block; overflow-wrap: anywhere; }
+#dm-plan-places small { color: var(--muted); font-size: 13px; }
+#dm-plan-link .dm-owlbear-more { margin-left: 0; }
+.dm-plan-first { padding: 10px 0; }
+.dm-plan-add { display: grid; gap: 8px; margin: 14px 0; }
+.dm-plan-add > button { justify-content: center; }
+.dm-plan-add > .dm-plan-quiet { height: auto; border-color: transparent; background: none; color: var(--muted); font-size: 13px; }
+#dm-plan-pick-status:empty, #dm-plan-miss:empty { display: none; }
+#dm-plan-pick-status, #dm-plan-miss { color: var(--amber); font-size: 14px; }
+.dm-plan-form { display: grid; gap: 18px; }
+.dm-plan-field { display: grid; gap: 5px; color: var(--muted); }
+.dm-plan-field :is(input, textarea) { width: 100%; color: var(--text); font: inherit; font-size: 15px; }
+#dm-plan-name { font-size: 18px; }
+#dm-plan-notes { padding: 8px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--well); resize: vertical; }
+.dm-plan-kind { display: flex; gap: 18px; font-size: 15px; }
+.dm-maps-light { flex-wrap: wrap; margin-top: 12px; }
+.dm-maps-light small { flex-basis: 100%; }
+.dm-plan-kind label { display: flex; align-items: center; gap: 6px; }
+.dm-plan-who { display: grid; gap: 5px; }
+.dm-plan-who > label { color: var(--muted); }
+.dm-plan-who > div { display: flex; gap: 8px; }
+.dm-plan-who input { flex: 1; min-width: 0; font-size: 15px; }
+.dm-plan-foes { margin: 8px 0 12px; padding: 0; list-style: none; }
+.dm-plan-foes li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.dm-plan-foes strong { display: block; font-size: 16px; overflow-wrap: anywhere; }
+.dm-plan-foes small { color: var(--muted); font-size: 14px; }
+.dm-plan-foes small select { height: 26px; padding: 0 4px; font-size: 14px; }
+.dm-plan-foes label { display: block; font-size: 14px; }
+.dm-plan-foes .dm-plan-numbers { display: block; color: var(--text); }
+.dm-plan-look { justify-content: start; height: auto; padding: 0; border: 0; background: none; text-align: left; }
+.dm-plan-look:hover strong { text-decoration: underline; }
+.dm-plan-look[aria-pressed="true"] strong { color: var(--gold); }
+.dm-plan-side { display: grid; flex: none; gap: 4px; justify-items: end; }
+.dm-plan-eye { height: 28px; padding: 0 6px; border-color: transparent; background: none; color: var(--muted); font-size: 14px; }
+.dm-plan-foes .dm-plan-late { display: block; color: var(--gold); }
+.dm-plan-block { display: grid; gap: 10px; min-width: 0; }
+#dm-plan-stats { max-height: calc(100vh - 290px); min-height: 260px; overflow-y: auto; }
+.dm-plan-each { display: grid; grid-template-columns: repeat(4, auto); gap: 8px 12px; align-items: end; color: var(--muted); font-size: 14px; }
+.dm-plan-each > label { display: grid; gap: 3px; }
+.dm-plan-each :is(input, select) { width: 100%; height: 32px; color: var(--text); font-size: 15px; }
+.dm-plan-wide, .dm-plan-which { grid-column: 1 / -1; }
+.dm-plan-which { display: flex; flex-wrap: wrap; gap: 4px; max-height: 98px; overflow-y: auto; }
+.dm-plan-which button { height: 28px; padding: 0 8px; font-size: 13px; }
+.dm-plan-which button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.dm-waves { margin: 10px 0; padding: 0; list-style: none; }
+.dm-waves li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.dm-waves li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dm-waves small { display: block; color: var(--muted); font-size: 13px; }
+.dm-waves button { height: 30px; padding: 0 8px; font-size: 13px; }
+.dm-waves .dm-plan-quiet { border-color: transparent; background: none; color: var(--muted); }
+.dm-fight-notes { margin: 10px 0; }
+.dm-fight-notes summary { color: var(--muted); cursor: pointer; }
+.dm-fight-notes p { max-height: 160px; margin: 4px 0 0; overflow-y: auto; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.monster-stat-block .sb-spell { display: inline; height: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.monster-stat-block .sb-spell:hover { color: var(--parch-red); text-decoration-style: solid; }
+.dm-plan-count { display: flex; flex: none; align-items: center; gap: 4px; }
+.dm-plan-count button { justify-content: center; width: 34px; height: 34px; padding: 0; font-size: 18px; }
+.dm-plan-count b { min-width: 28px; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
+.dm-plan-difficulty { margin-top: 16px; }
+.dm-plan-difficulty strong { font-family: var(--serif); font-size: 21px; }
+.dm-plan-difficulty strong:is([data-rating="hard"], [data-rating="high"]) { color: var(--amber); }
+.dm-plan-difficulty strong:is([data-rating="deadly"], [data-rating="above-high"]) { color: var(--red); }
+#dm-plan-xp { margin-left: 6px; color: var(--muted); }
+#dm-plan-health { display: block; color: var(--muted); }
+.dm-plan-party { margin-top: 6px; color: var(--muted); }
+.dm-plan-party input { width: 56px; height: 30px; }
+.dm-plan-end { display: flex; flex-wrap: wrap; gap: 8px; }
+.dm-plan-board .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dm-plan-map { position: relative; container-type: inline-size; width: min(100%, calc((100vh - 210px) * 1.6)); margin-bottom: 8px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+.dm-plan-map > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dm-plan-token {
+  --across: max(22px, calc(var(--size) * 100cqw / var(--wide)));
+  position: absolute; display: grid; place-items: center; width: var(--across); height: var(--across); padding: 0; border: 2px solid #ef7b70; border-radius: 50%; background: #6d1f1be6; font-family: inherit;
+  box-shadow: 0 2px 6px #000a; transform: translate(-50%, -50%); cursor: grab; touch-action: none;
+}
+.dm-plan-token.dm-plan-hidden { border-style: dashed; background: #6d1f1b80; }
+.dm-plan-token.dm-plan-coming { opacity: .65; }
+.dm-plan-token.dm-plan-chosen { box-shadow: 0 0 0 3px #f3ce86; }
+.dm-plan-token:active { z-index: 3; cursor: grabbing; }
+.dm-plan-token:hover:not(:disabled) { border-color: #ffb0a6; background: #47201b; }
+.dm-plan-token b { color: #fff; font-size: calc(var(--across) * .36); line-height: 1; pointer-events: none; }
+.dm-plan-token:not(.dm-plan-start, :hover, :focus-visible) span { visibility: hidden; }
+.dm-plan-token:is(:hover, :focus-visible) { z-index: 2; }
+.dm-plan-token span { position: absolute; top: 100%; left: 50%; padding: 0 4px; background: #000a; color: #fff; font-size: 12px; line-height: 1.35; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
+.dm-plan-token.dm-plan-start { border: 2px dashed #f3ce86; border-radius: 4px; background: #efc57633; }
+.dm-plan-token.dm-plan-start:hover { background: #efc57655; }
+.dm-plan-start span { top: 50%; padding: 1px 6px; font-size: 13px; font-weight: 700; transform: translate(-50%, -50%); }
+/* On a laptop the list sits above the form, so the map and the stat block keep their room. */
+@media (max-width: 1650px) {
+  .dm-plan { grid-template: auto 1fr / minmax(300px, 340px) minmax(0, 1fr) minmax(320px, 400px); }
+  .dm-plan-list { grid-area: 1 / 1; } .dm-plan-form { grid-area: 2 / 1; } .dm-plan-board { grid-area: 1 / 2 / 3; } .dm-plan-block { grid-area: 1 / 3 / 3; }
+  #dm-plan-places { max-height: 30vh; }
+}
+@media (max-width: 1100px) { .dm-plan { grid-template: auto / 300px minmax(0, 1fr); } .dm-plan-board { grid-area: 1 / 2 / 3; } .dm-plan-block { grid-area: 3 / 1 / 4 / 3; } }
+@media (max-width: 760px) { .dm-plan { grid-template: auto / minmax(0, 1fr); } .dm-plan > .dm-panel { grid-area: auto; } #dm-plan-places { max-height: none; } }
 
 /* palettes:start — R107 colour palettes. Kept identical in sheet.css and dm-dashboard.css
    (tests/palettes.rs checks). Only backgrounds, lines and text change: gold stays the
@@ -1649,6 +1776,55 @@ ul.dm-heard[hidden] { display: none; }
 :root[data-palette="light"] .dm-group-targets legend { color: var(--gold); }
 :root[data-palette="light"] .dm-group-list small { color: var(--faint); }
 :root[data-palette="light"] .dm-area-done td { color: var(--muted); }
+:root[data-palette="light"] .dm-map-note { border-bottom-color: var(--line-soft); color: var(--gold); }
+:root[data-palette="light"] .dm-maps .dm-owlbear-state[data-linked=true] { color: var(--green); }
+:root[data-palette="light"] .dm-maps-place[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+:root[data-palette="light"] .dm-maps-again { border-color: transparent; background: none; color: var(--muted); }
+:root[data-palette="light"] .dm-maps-again[data-confirm] { border-color: var(--amber); color: var(--amber); }
+:root[data-palette="light"] .dm-plan-left { color: var(--amber); }
+:root[data-palette="light"] .dm-maps-picture { background-color: var(--well); }
+:root[data-palette="light"] .dm-maps-words small { color: var(--muted); }
+:root[data-palette="light"] .dm-maps-place em { background-color: var(--gold); color: #efe8e3; }
+:root[data-palette="light"] #dm-plan-places button { border-color: var(--line-soft); background: none; }
+:root[data-palette="light"] #dm-plan-places button[aria-pressed="true"] { background-color: var(--raised); box-shadow: inset 2px 0 var(--gold); }
+:root[data-palette="light"] #dm-plan-places small { color: var(--muted); }
+:root[data-palette="light"] .dm-plan-add > .dm-plan-quiet { border-color: transparent; background: none; color: var(--muted); }
+:root[data-palette="light"] #dm-plan-pick-status, :root[data-palette="light"] #dm-plan-miss { color: var(--amber); }
+:root[data-palette="light"] .dm-plan-field { color: var(--muted); }
+:root[data-palette="light"] .dm-plan-field :is(input, textarea) { color: var(--text); }
+:root[data-palette="light"] #dm-plan-notes { border-color: var(--line); background-color: var(--well); }
+:root[data-palette="light"] .dm-plan-who > label { color: var(--muted); }
+:root[data-palette="light"] .dm-plan-foes li { border-bottom-color: var(--line-soft); }
+:root[data-palette="light"] .dm-plan-foes small { color: var(--muted); }
+:root[data-palette="light"] .dm-plan-foes .dm-plan-numbers { color: var(--text); }
+:root[data-palette="light"] .dm-plan-look { border-color: currentcolor; background: none; }
+:root[data-palette="light"] .dm-plan-look:hover strong { text-decoration-color: currentcolor; }
+:root[data-palette="light"] .dm-plan-look[aria-pressed="true"] strong { color: var(--gold); }
+:root[data-palette="light"] .dm-plan-eye { border-color: transparent; background: none; color: var(--muted); }
+:root[data-palette="light"] .dm-plan-foes .dm-plan-late { color: var(--gold); }
+:root[data-palette="light"] .dm-plan-each { color: var(--muted); }
+:root[data-palette="light"] .dm-plan-each :is(input, select) { color: var(--text); }
+:root[data-palette="light"] .dm-plan-which button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+:root[data-palette="light"] .dm-waves li { border-bottom-color: var(--line-soft); }
+:root[data-palette="light"] .dm-waves small { color: var(--muted); }
+:root[data-palette="light"] .dm-waves .dm-plan-quiet { border-color: transparent; background: none; color: var(--muted); }
+:root[data-palette="light"] .dm-fight-notes summary { color: var(--muted); }
+:root[data-palette="light"] .monster-stat-block .sb-spell { border-color: currentcolor; background: none; color: inherit; text-decoration-color: currentcolor; }
+:root[data-palette="light"] .monster-stat-block .sb-spell:hover { color: var(--parch-red); }
+:root[data-palette="light"] .dm-plan-difficulty strong:is([data-rating="hard"], [data-rating="high"]) { color: var(--amber); }
+:root[data-palette="light"] .dm-plan-difficulty strong:is([data-rating="deadly"], [data-rating="above-high"]) { color: var(--red); }
+:root[data-palette="light"] #dm-plan-xp { color: var(--muted); }
+:root[data-palette="light"] #dm-plan-health { color: var(--muted); }
+:root[data-palette="light"] .dm-plan-party { color: var(--muted); }
+:root[data-palette="light"] .dm-plan-map { border-color: var(--line); background-color: #ffffff; }
+:root[data-palette="light"] .dm-plan-token { --across: max(22px, calc(var(--size) * 100cqw / var(--wide))); border-color: #b23832; background-color: #e9bfb9e6; box-shadow: 0 2px 6px #00000044; }
+:root[data-palette="light"] .dm-plan-token.dm-plan-hidden { background-color: #e9bfb980; }
+:root[data-palette="light"] .dm-plan-token.dm-plan-chosen { box-shadow: 0 0 0 3px #866209; }
+:root[data-palette="light"] .dm-plan-token:hover:not(:disabled) { border-color: #9c4f47; background-color: #fed5ce; }
+:root[data-palette="light"] .dm-plan-token b { color: #0f0f0f; }
+:root[data-palette="light"] .dm-plan-token span { background-color: #ffffffaa; color: #0f0f0f; }
+:root[data-palette="light"] .dm-plan-token.dm-plan-start { border-color: #866209; background-color: #86620e33; }
+:root[data-palette="light"] .dm-plan-token.dm-plan-start:hover { background-color: #86620e55; }
 :root[data-palette="light"] .dm-rules-detail { border-left-color: var(--line-soft); }
 @media (max-width: 820px) {
   :root[data-palette="light"] .dm-rules-detail { border-left-color: currentcolor; border-top-color: var(--line-soft); }

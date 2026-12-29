@@ -510,8 +510,7 @@ impl Actions {
             let casts = rule.name.to_ascii_lowercase().contains("spellcasting");
             let words: Vec<&str> = text.split(|c: char| !c.is_ascii_alphabetic()).collect();
             found.extend(DAMAGE_TYPES.into_iter().filter(|kind| {
-                casts && !WEAPON.contains(kind)
-                    || words.contains(&"damage") && words.contains(kind)
+                casts && !WEAPON.contains(kind) || words.contains(&"damage") && words.contains(kind)
             }));
             if let Some(action) = rule.mechanics {
                 found.extend(DAMAGE_TYPES.into_iter().filter(|kind| {

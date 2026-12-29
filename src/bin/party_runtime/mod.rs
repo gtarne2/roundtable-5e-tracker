@@ -8,6 +8,7 @@ mod map_window;
 mod monster_library;
 mod owlbear;
 mod phone;
+mod places;
 pub mod player;
 mod practice;
 mod recording;
@@ -182,6 +183,8 @@ struct Local {
     recorder: Option<recording::Recorder>,
     /// R250: what the DM should know about the network a session started on.
     network: Option<&'static str>,
+    /// R263: this dashboard only plans fights.
+    planning: bool,
     /// R252: the players' map, in a browser window of its own.
     map_window: map_window::MapWindow,
     copied: clipboard::Copied,
@@ -445,6 +448,12 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     .call(Uuid::new_v4(), lan::Request::Token { look })
                     .await?);
             }
+            "reach" => {
+                let reach = serde_json::from_slice(body).map_err(|_| "Invalid range")?;
+                return Ok(peer
+                    .call(Uuid::new_v4(), lan::Request::Reach { reach })
+                    .await?);
+            }
             // Someone still at the door has no seat to give up.
             "leave" if status["state"] == lan::KNOCKING => {}
             "leave" => {
@@ -480,8 +489,10 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                     return Ok(
                         json!({"role":role,"practice":practice,"state":"Hosting","members":view.members,"self_id":view.self_id,"open":open,"knocks":knocks,"short_invite":short,"room_id":s.room,"combat":view.combat,"offers":offers,"announcements":view.announcements,
                             "network":s.network,
+                            "planning":s.planning,
                             "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection()),
-                            "owlbear_boxed":s.owlbear.as_ref().map(|link| link.boxed())}),
+                            "owlbear_boxed":s.owlbear.as_ref().map(|link| link.boxed()),
+                            "owlbear_sight":s.owlbear.as_ref().map(|link| link.sight())}),
                     );
                 }
                 "owlbear" | "owlbear_code" | "owlbear_disconnect" | "owlbear_select"
@@ -925,14 +936,27 @@ async fn start(
         return Err("Enter a display name of 1 to 120 characters".into());
     }
     let practising = cfg.mode == "practice";
+    // R263: planning needs a dashboard but no room anyone sees, so it gets a throwaway one.
+    let planning = cfg.mode == "plan";
     let directory = match cfg.directory {
         Some(directory) => directory,
-        None if practising => practice::fresh_directory(&crate::app_data()?)?,
+        None if practising => practice::fresh_directory(&crate::app_data()?, "Practice")?,
+        None if planning => practice::fresh_directory(&crate::app_data()?, "Planning")?,
         None => crate::app_data()?,
     };
-    let mut mode = if practising { "dm".into() } else { cfg.mode };
-    // Nobody joins a practice fight from another computer.
-    let mut bind = if practising {
+    // The DM's own monsters, maps and Owlbear pairing.
+    let shelf = if planning {
+        crate::app_data()?
+    } else {
+        directory.clone()
+    };
+    let mut mode = if practising || planning {
+        "dm".into()
+    } else {
+        cfg.mode
+    };
+    // Nobody joins a practice fight or a plan from another computer.
+    let mut bind = if practising || planning {
         Some(Ipv4Addr::LOCALHOST)
     } else {
         cfg.bind
@@ -1100,8 +1124,9 @@ async fn start(
             } else {
                 aurora_combat_tracker::owlbear::PREFERRED_PORT
             };
-            let store = directory.join("owlbear-sessions.bin");
-            Some(owlbear::start(host.clone(), room, store, port).await?)
+            let store = shelf.join("owlbear-sessions.bin");
+            let places = places::Places::new(shelf.join("places.sqlite3"));
+            Some(owlbear::start(host.clone(), room, store, port, places).await?)
         }
         _ => None,
     };
@@ -1147,7 +1172,7 @@ async fn start(
     let voice = (role == "dm").then(crate::app_data).transpose()?;
     let recorder = voice.as_deref().map(recording::Recorder::new);
     let voice = voice.map(|directory| voice::Voice::new(directory.join("voice")));
-    let monster_library = (role == "dm").then(|| directory.join("monster-library.sqlite3"));
+    let monster_library = (role == "dm").then(|| shelf.join("monster-library.sqlite3"));
     let bestiary = Arc::new(std::sync::Mutex::new(Value::Null));
     let sources = cfg.bestiary;
     if let Some(path) = monster_library.clone().filter(|_| !sources.is_empty()) {
@@ -1162,6 +1187,7 @@ async fn start(
         .route("/{cap}/{action}", post(local).options(local))
         .layer(axum::extract::DefaultBodyLimit::max(1024 * 1024))
         .merge(monster_library::routes())
+        .merge(places::routes())
         .merge(rules::routes())
         .merge(voice::routes())
         .merge(recording::routes())
@@ -1186,6 +1212,7 @@ async fn start(
             voice,
             recorder,
             network,
+            planning,
             map_window: map_window::MapWindow::new(directory.join("Players map browser")),
             copied: clipboard::Copied::default(),
         });
@@ -1194,7 +1221,11 @@ async fn start(
         Ok(())
     };
     // The launcher treats a practice fight as its own kind of room: it ends with its pages.
-    let role = if practising { "practice" } else { &role };
+    let role = match (practising, planning) {
+        (true, _) => "practice",
+        (_, true) => "plan",
+        _ => &role,
+    };
     Ok((json!({"url":url,"role":role}), server))
 }
 

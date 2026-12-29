@@ -3,14 +3,18 @@
 // it over a BroadcastChannel, because they close often.
 import OBR, { buildEffect } from "./obr-sdk-3.1.0.js";
 import { BridgeClient } from "./bridge-client.js";
-import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, syncTokens, tokenPlaces, tokenSpots, unlinkToken } from "./tokens.js";
+import { LINK, addTokens, anyShownByHand, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, settleTokens, shownByHand, syncTokens, tokenPlaces, tokenSpots, undoByHand, unlinkToken, waitingTokens } from "./tokens.js";
 import { boxTicks, boxedRows } from "./box.js";
+import { look } from "./sight.js";
 import { autoMatch } from "./players.js";
 import { insideReports, listenForDraws, syncTemplates } from "./template-sync.js";
 import { keepTemplateArt } from "./template-effects.js";
 import { TEMPLATE } from "./templates.js";
 import { TURN_BAR, TURN_BAR_POPOVER, barBox, loadPlace, loadShare, turnBar } from "./turn-order.js";
 import { KILL, KillWatch, MOMENTS, moment, momentSettings } from "./moments.js";
+import { followPlaces, keepDaylight, openPlace, pickPlaces, switchPlace } from "./places.js";
+import { syncReaches } from "./reach.js";
+import { startLights, syncLights } from "./lights.js";
 import { flashTokens, startHeartbeats } from "./moment-effects.js";
 
 // Send inside reports when they change, and now and then in case the helper restarted.
@@ -18,6 +22,7 @@ const RESEND_MS = 10000;
 let lastInside = { key: "", at: 0 };
 let lastSpots = { key: "", at: 0 };
 let lastPlaces = { key: "", at: 0 };
+let lastSight = { key: "", at: 0 };
 let insideTimer = null;
 
 const POLL_MS = 2000;
@@ -27,6 +32,7 @@ const state = { role: null, connected: false, paired: false, table: null, onMap:
 let client = null;
 let badge = null;
 let syncing = false;
+let moving = false;
 
 function publish() {
   state.connected = Boolean(client && client.connected);
@@ -43,16 +49,20 @@ function publish() {
 }
 
 async function syncMap() {
-  if (!state.table || syncing) return;
+  if (!state.table || syncing || moving) return;
   syncing = true;
   try {
     // Players' own tokens first, so a player without the app (R155) who placed one gets no second.
     const matches = autoMatch(state.table.room_id, await OBR.party.getPlayers(), state.table.encounter.rows);
     await adoptPlayerTokens(state.table, matches);
     const elsewhere = await placeNewRows(state.table);
+    await followHands();
     await syncTokens(state.table);
+    await keepDaylight(state.table);
+    await syncLights(state.table);
     state.onMap = await linkedRows(state.table.room_id);
     state.mapNotes = await syncTemplates(state.table);
+    await syncReaches(state.table);
     if (elsewhere) spotNote = { until: Date.now() + 120000, text: `${elsewhere === 1 ? "One token was" : `${elsewhere} tokens were`} saved on another map, so ${elsewhere === 1 ? "it went" : "they went"} in the middle of your view. If that map is another scene, open it and press Add all to map.` };
     if (spotNote.until > Date.now()) state.mapNotes = [...state.mapNotes, spotNote.text];
     await reportInside();
@@ -64,6 +74,37 @@ async function syncMap() {
   } finally {
     syncing = false;
   }
+}
+
+// R267: reveal or hide enemies from the map, with our menu or with Owlbear's own Show and Hide.
+const tell = (text) => OBR.notification.show(text, "WARNING").catch(() => {});
+async function reveal(rows, revealed) {
+  try {
+    await client.request("reveal", { rows, revealed });
+  } catch (error) {
+    // The extension updates by itself, so the tracker on the DM's computer can be older.
+    throw error.message === "Unknown request." ? new Error("Update Roundtable on this computer to reveal enemies from the map.") : error;
+  }
+  for (const row of state.table.encounter.rows) if (rows.includes(row.id)) { row.revealed = revealed; delete row.when_seen; }
+}
+async function followHands() {
+  if (!client?.paired) return;
+  const changed = await shownByHand(state.table);
+  for (const revealed of [true, false]) {
+    const some = changed.filter((change) => change.revealed === revealed);
+    if (!some.length) continue;
+    try { await reveal([...new Set(some.map((change) => change.row))], revealed); }
+    catch (error) {
+      await undoByHand(some.map((change) => change.item));
+      tell(error.message);
+    }
+  }
+}
+async function revealFromMenu(items, revealed) {
+  const rows = items.map((item) => state.table && linkOf(item, state.table.room_id)).filter((link) => link?.kind === "enemy").map((link) => link.row);
+  if (!rows.length || !client?.paired) return tell("Link the tracker first.");
+  try { await reveal([...new Set(rows)], revealed); } catch (error) { return tell(error.message); }
+  await refresh();
 }
 
 async function reportInside() {
@@ -98,10 +139,54 @@ async function reportPlaces() {
   lastPlaces = { key, at: Date.now() };
 }
 
+// R265: enemies set to "Show when seen". One counts as seen when two looks a moment apart agree,
+// so fog that flickers while the DM redraws it gives nobody away.
+const SURE_MS = 250;
+const glimpsed = new Map();
+let looking = false, sightTimer = null;
+async function watchSight() {
+  if (looking || moving || !state.table || !client || !client.paired) return;
+  if (!state.table.encounter.rows.some((row) => row.when_seen)) { glimpsed.clear(); lastSight.key = ""; return; }
+  looking = true;
+  try {
+    const { items, tokens, dpi } = await waitingTokens(state.table);
+    let view = { fog: false, seen: new Set() };
+    if (tokens.length) {
+      const [local, filled] = await Promise.all([OBR.scene.local.getItems(), OBR.scene.fog.getFilled()]);
+      view = look({ items, local, filled, dpi, tokens });
+    }
+    // Without any fog the whole map is open, which says nothing about who should be known.
+    const seen = tokens.filter((token) => view.fog && view.seen.has(token.row));
+    const settled = tokens.filter((token) => token.loose && view.fog && !view.seen.has(token.row));
+    if (settled.length) await settleTokens(settled.map((token) => token.id));
+    const now = Date.now(), ready = seen.filter((token) => !token.loose).map((token) => token.row);
+    for (const row of [...glimpsed.keys()]) if (!ready.includes(row)) glimpsed.delete(row);
+    for (const row of ready) if (!glimpsed.has(row)) glimpsed.set(row, now);
+    const rows = ready.filter((row) => now - glimpsed.get(row) >= SURE_MS);
+    const sight = { fog: view.fog, open: seen.filter((token) => token.loose).map((token) => token.row) };
+    const key = JSON.stringify(sight);
+    if (rows.length || key !== lastSight.key || now - lastSight.at > RESEND_MS) {
+      if (moving) return;
+      await client.request("seen", { rows, sight });
+      lastSight = { key, at: now };
+    }
+    if (rows.length) setTimeout(refresh, 0);
+    else if (ready.length) sightSoon(SURE_MS + 50);
+  } finally {
+    looking = false;
+  }
+}
+function sightSoon(wait = 100) {
+  // Not put off again and again: lights change many times a second while a token is dragged.
+  if (sightTimer) return;
+  sightTimer = setTimeout(() => { sightTimer = null; watchSight().catch(() => {}); }, wait);
+}
+
 // A template or token moved: update the suggestion once a drag pauses.
 function insideSoon() {
   clearTimeout(insideTimer);
   insideTimer = setTimeout(() => {
+    if (moving) return;
     reportInside().catch(() => {});
     reportSpots().catch(() => {});
     reportPlaces().catch(() => {});
@@ -232,15 +317,50 @@ function showKill(metadata) {
   flashTokens((shared.kills || []).map((k) => k.item)).catch(() => {});
 }
 
+// R263: the DM pressed another map on the dashboard. The tokens wait until it is there.
+let told = null;
+async function followMaps() {
+  const { order, ask } = state.table.maps || {};
+  if (ask) pickMaps(ask).catch(() => {});
+  if (!order || syncing) return;
+  const report = (outcome, text = "") => client.request("place_report", { report: { order: order.id, state: outcome, text } });
+  if (!(await OBR.scene.isReady())) {
+    if (told !== order.id) await report("waiting", "Open any scene in your Owlbear room, and the map appears there.");
+    told = order.id;
+    return;
+  }
+  moving = true;
+  try {
+    await switchPlace(order.place, state.table, (action, payload) => client.request(action, payload));
+    await report("done");
+  } catch (error) {
+    const why = error?.message || error?.error?.message || "Owlbear refused it";
+    await report("failed", `The map didn't change: ${why}`);
+  } finally {
+    moving = false;
+  }
+}
+
+async function pickMaps(ask) {
+  const { mine } = await client.request("place_ask", { ask: ask.id });
+  if (!mine) return;
+  let sent = [], text = "";
+  try { sent = await pickPlaces(ask.what); } catch (error) { text = error?.message || error?.error?.message || ""; }
+  await client.request("place_picked", { ask: ask.id, sent, report: { text } });
+}
+
 let refreshedAt = 0;
 async function refresh() {
+  if (moving) return;
   refreshedAt = Date.now();
   if (client && !client.connected) client.seek();
   if (client && client.connected && client.paired) {
     try {
-      state.table = await client.table(OBR.room.id);
+      state.table = await client.table(OBR.room.id, ...await openPlace());
       state.error = null;
+      await followMaps();
       await syncMap();
+      await watchSight().catch(() => {});
       await shareKills().catch(() => {});
       await followDashboard();
     } catch (error) {
@@ -387,6 +507,15 @@ function createMenus() {
       });
     },
   });
+  // R267: a hidden enemy is the only thing with `revealed` false, so a box may hold others too.
+  for (const [id, label, icon, revealed, filter] of [
+    ["reveal", "Reveal to players", "icon-show.svg", true, { some: [{ key: ["metadata", LINK, "revealed"], value: false }] }],
+    ["hide", "Hide from players", "icon-hide.svg", false, { every: [{ key: ["metadata", LINK, "kind"], value: "enemy" }, { key: ["metadata", LINK, "revealed"], value: true }] }],
+  ]) OBR.contextMenu.create({
+    id: `com.aurora-tracker/${id}`,
+    icons: [{ icon: `${BASE}${icon}`, label, filter: { roles: ["GM"], ...filter } }],
+    onClick: (context) => revealFromMenu(context.items, revealed),
+  });
   // R165: the same for a box dragged around several tokens. "some" rather than "every", since a
   // box also picks up drawings and spell areas; the page keeps to the linked creatures.
   OBR.contextMenu.create({
@@ -421,6 +550,8 @@ OBR.onReady(async () => {
   state.role = await OBR.player.getRole();
   createRulesMenu();
   startHeartbeats().catch(() => {});
+  startLights();
+  followPlaces();
   keepTemplateArt(OBR, buildEffect, TEMPLATE);
   if (state.role === "GM") {
     client = new BridgeClient({
@@ -430,7 +561,16 @@ OBR.onReady(async () => {
     });
     createMenus();
     setInterval(refresh, POLL_MS);
-    OBR.scene.items.onChange(insideSoon);
+    let byHand = null;
+    OBR.scene.items.onChange((items) => {
+      insideSoon();
+      sightSoon();
+      if (byHand || !state.table?.reveals || !anyShownByHand(items)) return;
+      byHand = setTimeout(() => { byHand = null; syncMap().catch(() => {}); }, 150);
+    });
+    // Walls and lights are this screen's own items; Dynamic Fog moves them with the tokens.
+    OBR.scene.local.onChange(() => sightSoon());
+    OBR.scene.fog.onChange(() => sightSoon());
   } else {
     // Players' extensions draw the templates they cast, so they own them.
     listenForDraws();

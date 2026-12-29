@@ -41,6 +41,10 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     if let Some(class) = sheet.profile.fields.iter().find(|f| f.label == "Class") {
         escape(&mut html, &class.value);
     }
+    // R266: how far the light on their map token reaches.
+    if let Some(feet) = sheet.profile.darkvision() {
+        write!(html, "\" data-darkvision=\"{feet}").unwrap();
+    }
     if let Some(edition) = sheet.edition {
         html.push_str("\" data-rules=\"");
         html.push_str(edition);
@@ -329,6 +333,7 @@ pub fn render_html_with_profile(sheet: &CombatSheet, profile_key: &str) -> Strin
     html.push_str(include_str!("playbook.js"));
     html.push_str(include_str!("player-traits.js"));
     html.push_str(include_str!("hit-reminders.js"));
+    html.push_str(include_str!("map-reach.js"));
     html.push_str(include_str!("buff-reminders.js"));
     html.push_str(include_str!("weapon-mastery.js"));
     html.push_str(include_str!("beast-shape.js"));

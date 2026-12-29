@@ -110,7 +110,8 @@ function renderMonsterStatBlock(target, snapshot) {
       target.append(entry);
       parent = entry;
       add("h5",a.name);
-      add("p",a.text);
+      const words = add("p",a.text);
+      if (/spellcasting/i.test(a.name)) linkSpells(words, pack.edition);
       const range = a.range_ft;
       const damage = (a.damage || []).map(d => [
         d.average, d.dice && "(" + d.dice + ")", d.damage_type
@@ -147,6 +148,21 @@ function renderMonsterStatBlock(target, snapshot) {
   if (source) field("Source entry", [
     source.entry_id, source.section, source.page != null && "Page " + source.page, source.source_version
   ].filter(Boolean).join(" · "));
+}
+
+// The spells a caster lists open in the rules search (R263).
+function linkSpells(words, edition) {
+  if (typeof rulesSearch === "undefined") return;
+  const link = () => words.replaceChildren(...words.textContent.split(/([:,;.()\n]|\band\b)/).flatMap(part => {
+    const [, before, name, after] = /^([\s*_]*)(.*?)([\s*_]*)$/.exec(part) || [];
+    const spell = name?.length > 2 && rulesSearch.find("spell", name, /2024/.test(edition) ? "2024" : "2014");
+    if (!spell) return [part];
+    const button = Object.assign(document.createElement("button"), {type: "button", className: "sb-spell", textContent: name, title: "Read " + spell.name});
+    button.onclick = () => document.dispatchEvent(new CustomEvent("read-rule", {detail: spell}));
+    return [before, button, after];
+  }));
+  if (rulesSearch.loaded()) link();
+  else rulesSearch.ready().then(link, () => {});
 }
 
 function compareChallenge(left, right) {
@@ -353,6 +369,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
 
   el("dm-open-library").onclick = () => {
     library.showModal();
+    showTarget();
     joinGroup();
     search.focus();
     search.select();
@@ -626,7 +643,7 @@ function setupMonsterLibrary(request, addToEncounter, groupScore) {
   function showTarget() {
     const target = add.elements.target;
     el("monster-target-name").hidden = target.value !== "__new";
-    el("monster-add-label").textContent = target.value === "" ? "Add to encounter" : target.value === "__new" ? "Add to new fight" : "Add to " + target.value;
+    el("monster-add-label").textContent = target.value === "" ? document.body.hasAttribute("data-plan") ? "Add to this fight" : "Add to encounter" : target.value === "__new" ? "Add to new fight" : "Add to " + target.value;
   }
   add.elements.target.onchange = () => { showTarget(); joinGroup(); };
   add.elements.score.addEventListener("input", () => { el("monster-joins").hidden = true; });

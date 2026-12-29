@@ -147,8 +147,9 @@ export class BridgeClient {
   }
 
   // R167: the Owlbear room's ID goes along, so players' sheets can open the map.
-  table(mapRoom) {
-    return this.request("table", mapRoom ? { map_room: mapRoom } : {});
+  // R263: so does the place on the open scene, null for a scene that isn't one of the DM's maps.
+  table(mapRoom, showing, daylight = false) {
+    return this.request("table", { ...(mapRoom ? { map_room: mapRoom } : {}), ...(showing === undefined ? {} : { showing }), ...(daylight ? { daylight } : {}) });
   }
   status() {
     return this.request("status");

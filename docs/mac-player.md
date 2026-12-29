@@ -58,6 +58,7 @@ hosting keeps running.
 The room keeps running in the background, and the Mac won't fall asleep by itself while it does.
 Closing the lid still puts it to sleep and disconnects the players.
 
+- **Preparing for next time?** Choose **Plan fights** to set up maps and enemies without a room.
 - **Closed the dashboard by accident?** Open the app, choose **Start session as DM**, then **Open the dashboard**.
 - **Finished?** Do the same and choose **Stop hosting**. The room also stops by itself once
   everyone has left and the dashboard has been closed for half an hour.
