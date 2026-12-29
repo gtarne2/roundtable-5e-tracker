@@ -186,6 +186,16 @@ async function planning(browser, data, folder, errors) {
   assert.equal(await page.locator("#dm-plan-name").inputValue(), "City", "the new map is open");
   await page.locator("#dm-plan-places button").first().click();
 
+  // A picture that is gone says so.
+  await context.route("https://maps.test/city.jpg", route => route.fulfill({status: 404}));
+  await page.reload();
+  await page.locator("#dm-plan-places button", {hasText: "City"}).click();
+  await page.getByText("This map's picture didn't load").waitFor();
+  await context.unroute("https://maps.test/city.jpg");
+  await page.reload();
+  await page.locator("#dm-plan-places button").first().click();
+  await page.locator("#dm-plan-map img").waitFor();
+
   // Where they start: one dragged, the rest stay put.
   const tokens = page.locator(".dm-plan-token:not(.dm-plan-start)"), spots = () => tokens.evaluateAll(list => list.map(t => [t.style.left, t.style.top].join()));
   assert.equal(await tokens.count(), 6);

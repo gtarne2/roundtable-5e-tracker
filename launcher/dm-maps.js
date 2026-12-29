@@ -436,7 +436,8 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     box.style.setProperty("--wide", map.columns);
     box.style.aspectRatio = map.columns + " / " + map.rows;
     if (/^video/.test(map.mime)) box.append(Object.assign(make("video"), {src: map.url, muted: true}));
-    else box.append(Object.assign(make("img"), {src: map.url, alt: "Map of " + place.name, draggable: false, referrerPolicy: "no-referrer"}));
+    else box.append(Object.assign(make("img"), {src: map.url, alt: "", draggable: false, referrerPolicy: "no-referrer",
+      onerror: event => { event.target.remove(); hint.textContent = "This map's picture didn't load. It may be gone from where it was stored, or this computer may be offline. You can still place everyone on it."; }}));
     const token = (spot, size, name, mark, className, moved) => {
       const button = make("button", null, "dm-plan-token " + className);
       button.type = "button";
