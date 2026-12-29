@@ -8,8 +8,11 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
+            // Only the app itself has nobody reading its errors. An alert waits for a click.
             #[cfg(target_os = "macos")]
-            runtime::player::report_failure(&error.to_string());
+            if env::args_os().nth(1).as_deref() == Some("player".as_ref()) {
+                runtime::player::report_failure(&error.to_string());
+            }
             ExitCode::FAILURE
         }
     }

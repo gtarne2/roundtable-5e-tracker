@@ -38,7 +38,8 @@ async function helper(data, options, env = {}) {
   const child = spawn(bin, ["serve"], {env: {...process.env, HOME: data, XDG_DATA_HOME: data, LOCALAPPDATA: data, ...env}, stdio: ["pipe", "pipe", "inherit"]});
   running.add(child);
   child.stdin.write(JSON.stringify(options) + "\n");
-  const [line] = await once(createInterface({input: child.stdout}), "line");
+  const [line] = await Promise.race([once(createInterface({input: child.stdout}), "line"),
+    once(child, "exit").then(() => { throw new Error("The helper stopped before it was ready"); })]);
   const {url} = JSON.parse(line);
   const call = async (action, body) => {
     const response = await fetch(url + "/" + action, {method: "POST", headers: {Origin: "null"}, body: body && JSON.stringify(body)});
@@ -168,7 +169,7 @@ async function door(data, folder, browser) {
   await dm.stop();
   // Helpers say why on stderr, so ask one directly.
   for (const dead of [invite, fresh]) {
-    const {stderr} = spawnSync(bin, ["serve"], {encoding: "utf8", env: {...process.env, HOME: folder, XDG_DATA_HOME: folder, LOCALAPPDATA: folder},
+    const {stderr} = spawnSync(bin, ["serve"], {encoding: "utf8", timeout: 20_000, env: {...process.env, HOME: folder, XDG_DATA_HOME: folder, LOCALAPPDATA: folder},
       input: JSON.stringify({mode: "join", profile: "sheet:late", name: "Late", invite: dead}) + "\n"});
     assert.match(stderr, /Nobody answered that invitation/);
   }
