@@ -40,6 +40,7 @@ export const buildLabel = () => builder("LABEL", {});
 export const buildCurve = () => builder("CURVE", {});
 export const buildShape = () => builder("SHAPE", {});
 export const buildEffect = () => builder("EFFECT", {});
+export const buildLight = () => builder("LIGHT", {});
 const pick = (filter) => [...store.scene.values()].filter((i) => Array.isArray(filter) ? filter.includes(i.id) : filter ? filter(i) : true);
 store.select = (ids) => { store.selection = ids; for (const fn of store.listeners) fn({role: "GM", selection: ids}); };
 const none = async () => {};

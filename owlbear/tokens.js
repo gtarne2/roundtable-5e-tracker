@@ -705,7 +705,7 @@ function buildName(token, text, dpi) {
     .disableHit(true)
     .name(text)
     .visible(token.visible)
-    .metadata({ [MARKER]: NAME, [MARKER + "/text"]: text, [MARKER + "/look"]: LOOK })
+    .metadata({ [MARKER]: NAME, [MARKER + "/text"]: text, [MARKER + "/look"]: LOOK, [MARKER + "/shown"]: token.visible })
     .build();
 }
 
@@ -731,10 +731,14 @@ async function syncNames(tokens, rows, room) {
   const dpi = await OBR.scene.grid.getDpi();
   const add = [];
   const remove = [];
+  // A player's Owlbear measures a label drawn while hidden as zero wide, and showing it later leaves
+  // the name off to the right with no background. Owlbear can show a label along with its token, so
+  // its `visible` doesn't tell: "/shown" says how it was drawn, and a revealed name is drawn anew.
   for (const token of tokens) {
     const text = nameFor(token, rows.get(linkOf(token, room).row), room);
     const mine = markers.filter((m) => m.attachedTo === token.id);
-    const keep = mine.length === 1 && mine[0].metadata[MARKER + "/text"] === text && mine[0].metadata[MARKER + "/look"] === LOOK && mine[0].visible === token.visible;
+    const keep = mine.length === 1 && mine[0].metadata[MARKER + "/text"] === text && mine[0].metadata[MARKER + "/look"] === LOOK
+      && mine[0].visible === token.visible && mine[0].metadata[MARKER + "/shown"] === token.visible;
     if (keep) continue;
     remove.push(...mine.map((m) => m.id));
     if (text) add.push(buildName(token, text, dpi));

@@ -36,7 +36,7 @@ function builder(type, extra) {
   return api;
 }
 export const buildImage = (image, grid) => builder("IMAGE", {image, grid});
-export const buildLabel = () => builder("LABEL", {}), buildCurve = () => builder("CURVE", {}), buildShape = () => builder("SHAPE", {}), buildEffect = () => builder("EFFECT", {});
+export const buildLabel = () => builder("LABEL", {}), buildCurve = () => builder("CURVE", {}), buildShape = () => builder("SHAPE", {}), buildEffect = () => builder("EFFECT", {}), buildLight = () => builder("LIGHT", {});
 const pick = (filter) => [...store.scene.values()].filter((i) => Array.isArray(filter) ? filter.includes(i.id) : filter ? filter(i) : true);
 const none = async () => {}, off = () => () => {};
 const props = (name) => Object.fromEntries(Object.keys(store[name]).flatMap((k) => [["get" + k, async () => k === "Scale" ? {raw: store[name][k], parsed: {multiplier: 5, unit: "ft"}} : store[name][k]], ["set" + k, async (v) => { store[name][k] = v; }]]));
@@ -226,6 +226,8 @@ async function planning(browser, data, folder, errors) {
   await page.locator("#dm-plan-alias").fill("Old Whiskers");
   await page.locator("#dm-plan-hp").fill("20");
   await page.locator("#dm-plan-ac").fill("14");
+  await page.locator("#dm-plan-start").selectOption("seen");
+  await foes.first().getByText("1 of 5 when seen").waitFor();
   await page.locator("#dm-plan-start").selectOption("visible");
   assert.equal(await which.nth(1).textContent(), "OW");
   assert.equal(await which.nth(2).getAttribute("aria-label"), "Giant Rat 1", "the numbers close up");

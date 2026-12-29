@@ -40,6 +40,7 @@ export const buildLabel = () => builder("LABEL", {});
 export const buildCurve = () => builder("CURVE", {});
 export const buildShape = () => builder("SHAPE", {});
 export const buildEffect = () => builder("EFFECT", {});
+export const buildLight = () => builder("LIGHT", {});
 const pick = (filter) => [...store.scene.values()].filter((i) => Array.isArray(filter) ? filter.includes(i.id) : filter ? filter(i) : true);
 store.select = (ids) => { store.selection = ids; for (const fn of store.listeners) fn({role: "GM", selection: ids}); };
 const none = async () => {};
@@ -50,10 +51,11 @@ const items = {
   updateItems: async (ids, fn) => { const drafts = pick(Array.isArray(ids) && ids[0]?.id ? ids.map((i) => i.id) : ids).map(copy); fn(drafts); for (const d of drafts) store.scene.set(d.id, d); },
   onChange: (fn) => { store.changed.push(fn); return () => {}; },
 };
-store.poke = () => { for (const fn of store.changed) fn([]); };
+store.poke = () => { for (const fn of store.changed) fn(copy(pick())); };
 export default {
   onReady: (fn) => { setTimeout(fn, 0); },
   action: {setBadgeText: none, setBadgeBackgroundColor: none},
+  notification: {show: async (text) => { (store.notes ??= []).push(text); }},
   broadcast: {sendMessage: none, onMessage: () => () => {}},
   contextMenu: {create: async (menu) => { store.menus.push(menu); }},
   party: {getPlayers: async () => []},
@@ -66,7 +68,10 @@ export default {
     getMetadata: async () => copy(store.meta), setMetadata: async (m) => { Object.assign(store.meta, copy(m)); },
     grid: {getDpi: async () => 150, getType: async () => "SQUARE", getScale: async () => ({parsed: {multiplier: 5, unit: "ft"}}), snapPosition: async (p) => p},
     fog: {getFilled: async () => store.filled, onChange: () => () => {}},
-    items, local: {getItems: async () => copy(store.own), addItems: none, deleteItems: none, updateItems: none, onChange: () => () => {}},
+    items, local: {getItems: async () => copy(store.own), onChange: () => () => {},
+      addItems: async (list) => { store.own.push(...copy(list)); },
+      deleteItems: async (ids) => { store.own = store.own.filter((i) => !ids.includes(i.id)); },
+      updateItems: async (ids, fn) => { fn(store.own.filter((i) => ids.includes(i.id))); }},
   },
   theme: {getTheme: async () => ({mode: "DARK"})},
   viewport: {getWidth: async () => 1600, getHeight: async () => 900, getScale: async () => 1, inverseTransformPoint: async (p) => p, onChange: () => () => {}},
@@ -262,6 +267,42 @@ async function main() {
     assert.equal(await state(ogre), "waits");
     await press(ogre, "Keep hidden");
     await until("kept hidden", async () => await state(ogre) === "hidden");
+
+    // R267: revealed and hidden on the map, from our menu and with Owlbear's own Show and Hide.
+    const choose = (id, row) => scene((o, [id, row]) => o.menus.find((m) => m.id === "com.aurora-tracker/" + id)
+      .onClick({items: [...o.scene.values()].filter((i) => i.metadata[LINK]?.row === row).map((i) => JSON.parse(JSON.stringify(i)))}), [id, row]);
+    const byHand = (row, visible) => scene((o, [row, visible]) => { for (const i of o.scene.values()) if (i.metadata[LINK]?.row === row) i.visible = visible; o.poke(); }, [row, visible]);
+    await choose("reveal", ogre);
+    assert.equal(await state(ogre), "shown", "Reveal to players");
+    await until("its token shows", async () => (await token(ogre)).visible);
+    await choose("hide", ogre);
+    assert.equal(await state(ogre), "hidden", "Hide from players");
+    await until("its token hides", async () => !(await token(ogre)).visible);
+    await byHand(ogre, true);
+    await until("Owlbear's Show reveals", async () => await state(ogre) === "shown");
+    await until("the token agrees", async () => (await token(ogre)).metadata[LINK].revealed);
+    await byHand(ogre, false);
+    await until("Owlbear's Hide hides", async () => await state(ogre) === "hidden");
+    assert.equal(await state(boss), "hidden", "nobody else changed");
+
+    // R266: players' tokens carry a light, but only where there are walls.
+    const LIGHT = "com.aurora-tracker/light";
+    const party = async () => (await scene((o) => [...o.scene.values()])).filter((i) => i.metadata[LINK]?.kind === "player");
+    const lamps = async () => (await scene((o) => o.own)).filter((i) => i.type === "LIGHT" && i.metadata?.[LIGHT]);
+    const heroes = await party();
+    assert.ok(heroes.length > 1 && heroes.every((i) => i.metadata[LIGHT] === 40), "a torch");
+    assert.equal((await lamps()).length, 0, "no walls, no lights");
+    await scene((o, door) => { o.own = [door]; o.poke(); }, door);
+    await until("everyone has a light", async () => (await lamps()).length === heroes.length);
+    assert.ok((await lamps()).every((l) => l.attenuationRadius === 40 * 30 + 75));
+    assert.ok(!(await lamps()).some((l) => l.attachedTo === null));
+    // Darkvision reaches further, a moved token takes its light along, and the DM's own light wins.
+    await scene((o, [id]) => { const i = o.scene.get(id); i.position = {x: 3000, y: 300}; o.poke(); }, [heroes[0].id]);
+    await until("the light follows", async () => (await lamps()).some((l) => l.attachedTo === heroes[0].id && l.position.x > 2900));
+    await scene((o, [id, lit]) => { o.own.push({...lit, id: "dms", attachedTo: id, metadata: {}}); o.poke(); }, [heroes[0].id, lit]);
+    await until("the DM's own light is the only one", async () => !(await lamps()).some((l) => l.attachedTo === heroes[0].id));
+    await dm.evaluate(() => { const box = document.querySelector('[data-dm-setting="tokenLights"]'); box.click(); });
+    await until("the setting turns them off", async () => { await scene((o) => o.poke()); return !(await lamps()).length && (await party()).every((i) => !(LIGHT in i.metadata)); });
     assert.deepEqual(errors, []);
     console.log("seen-enemies: all checks passed");
   } finally {
