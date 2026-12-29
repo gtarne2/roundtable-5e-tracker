@@ -7,5 +7,5 @@ export function rowLabel(row) {
   const name = row.name || row.template?.name || "Enemy";
   const type = row.template?.name;
   const typed = type && !name.toLowerCase().startsWith(type.toLowerCase()) ? `${name} · ${type}` : name;
-  return row.revealed ? typed : `${typed} (hidden)`;
+  return row.revealed ? typed : `${typed} (${row.when_seen ? "until seen" : "hidden"})`;
 }

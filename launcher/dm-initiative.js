@@ -20,6 +20,15 @@ function setupDmInitiative(request, refresh) {
   // R222: an enemy that fled or surrendered is out of the fight; an ally fights for the party.
   const isGone = row => row?.stance === "fled" || row?.stance === "surrendered";
   const isHostile = row => isFoe(row) && !row.stance;
+  // R265: hidden only until a player can see its token on the map. It takes no turns before that.
+  const isUnseen = row => isFoe(row) && Boolean(row.enemy.when_seen);
+  // Why it may not show up by itself, or nothing while the map is watching.
+  const unseenProblem = row => {
+    const sight = room?.owlbear_sight;
+    if (!sight) return "The Owlbear map isn't open, so reveal it yourself.";
+    if (sight.fog === false) return "This map has no fog or its token isn't on it, so reveal it yourself.";
+    return sight.open.includes(row.id) ? "Its token is out in the open. Drag it to its place and it counts from there." : "";
+  };
   const STANCES = {fled:"Fled", surrendered:"Surrendered", ally:"On the party's side"};
   // R220: monsters that act together share one turn. The room marks the row that holds it with
   // `group` and the others with `with`.
@@ -183,7 +192,7 @@ function setupDmInitiative(request, refresh) {
       // In a group's shared turn, who is still to act.
       if (actsNow(row) && (row.with || row.group) && !defeated && row.actions && !row.actions.action) sub.push("Acted");
       if (rising) sub.push("Regenerates on its turn");
-      if (enemy && !enemy.revealed && !defeated) sub.push("Hidden");
+      if (enemy && !enemy.revealed && !defeated) sub.push(isUnseen(row) ? "Shows when seen" : "Hidden");
       // The edition is only worth reading when the table mixes them.
       if (mixedEditions && !defeated && edition(enemy)) sub.push(edition(enemy));
       if (row.shared?.length) sub.push("with " + row.shared.join(", "));
@@ -858,10 +867,11 @@ function setupDmInitiative(request, refresh) {
     const board = room.combat;
     if (isFoe(row)) {
       const badge = make("span", null, "dm-badge " + (enemy.revealed ? "dm-badge-shown" : "dm-badge-hidden"));
-      badge.append(icon(enemy.revealed ? "eyeball" : "invisible"), make("span", enemy.revealed ? "Revealed to players" : "Hidden from players"));
+      badge.append(icon(enemy.revealed ? "eyeball" : "invisible"), make("span", enemy.revealed ? "Revealed to players" : isUnseen(row) ? "Shows when a player sees it" : "Hidden from players"));
       head.append(badge);
     }
     card.append(head);
+    if (isUnseen(row)) card.append(make("p", unseenProblem(row) || (board.running ? "Next Turn passes it until then." : ""), "dm-enemy-notes"));
     if (!enemy) {
       const vitals = row.damage_recipient && room.members?.find(m => m.member_id === row.damage_recipient)?.inspection?.vitals;
       if (vitals) {
@@ -1784,7 +1794,7 @@ function setupDmInitiative(request, refresh) {
   // Enemies of one kind: the same monster template, or the same name without its number.
   const kindOf = row => row?.enemy?.template?.monster?.name || String(row?.enemy?.name || "").replace(/\s+\d{1,3}$/, "");
   const groupOf = row => !isFoe(row) ? [] : (room?.combat?.rows || []).filter(r => isFoe(r)
-    && kindOf(r) === kindOf(row) && Boolean(r.enemy.revealed) === Boolean(row.enemy.revealed));
+    && kindOf(r) === kindOf(row) && Boolean(r.enemy.revealed) === Boolean(row.enemy.revealed) && isUnseen(r) === isUnseen(row));
   // Whether this enemy takes one turn with others of its kind, or would if they weren't split.
   const shares = row => isFoe(row) && Boolean(row.with || row.group || row.enemy.apart
     && room.combat.rows.some(r => r.id !== row.id && isFoe(r) && r.enemy.apart && r.score === row.score && kindOf(r) === kindOf(row)));
@@ -1799,7 +1809,7 @@ function setupDmInitiative(request, refresh) {
     const index = board.rows.indexOf(row);
     const allowed = {start:!board.running && board.rows.length, next:board.running, end:board.running,
       move_up:index > 0 && row.score === board.rows[index-1].score, correct:board.running && row,
-      edit:enemy, duplicate:foe, reveal:foe, reveal_group:foe, together:shares(row), remove:enemy || Boolean(row?.lair || row?.damage_recipient), group:foe,
+      edit:enemy, duplicate:foe, reveal:foe, reveal_group:foe, when_seen:foe, when_seen_group:foe, together:shares(row), remove:enemy || Boolean(row?.lair || row?.damage_recipient), group:foe,
       add_lair:true, new:!board.running};
     for (const b of panel.querySelectorAll("[data-edit]")) b.disabled = busy || !allowed[b.dataset.edit];
     // UX rework C: with "Screen that follows the fight" on, the panel shows one phase's tools
@@ -1841,6 +1851,13 @@ function setupDmInitiative(request, refresh) {
     groupButton.hidden = group.length < 2;
     groupButton.querySelector(".dm-label").textContent = group.length < 2 ? "Reveal all"
       : (enemy.revealed ? "Hide every " : "Reveal every ") + kindOf(row) + " (" + group.length + ")";
+    // R265: only while the map can tell, or to take it back.
+    const canWait = foe && !enemy.revealed && Boolean(room.owlbear_sight || isUnseen(row));
+    const waits = panel.querySelector("[data-edit=when_seen]"), waitsGroup = panel.querySelector("[data-edit=when_seen_group]");
+    waits.hidden = !canWait;
+    waits.querySelector(".dm-label").textContent = isUnseen(row) ? "Keep hidden" : "Show when seen";
+    waitsGroup.hidden = !canWait || group.length < 2;
+    if (!waitsGroup.hidden) waitsGroup.querySelector(".dm-label").textContent = (isUnseen(row) ? "Keep every " + kindOf(row) + " hidden" : "Show every " + kindOf(row) + " when seen") + " (" + group.length + ")";
     const together = panel.querySelector("[data-edit=together]");
     together.hidden = !shares(row);
     together.querySelector(".dm-label").textContent = enemy?.apart ? "Act together again" : "Give each its own turn";
@@ -2137,6 +2154,11 @@ function setupDmInitiative(request, refresh) {
     const row = selected();
     if (kind === "new") closeFiles();
     if (kind === "reveal") change({kind,id:row.id,revealed:!row.enemy.revealed});
+    else if (kind === "when_seen") change({kind:"reveal",id:row.id,revealed:false,when_seen:!isUnseen(row)});
+    else if (kind === "when_seen_group") {
+      const when_seen = !isUnseen(row), ids = groupOf(row).map(r => r.id);
+      for (const id of ids) if (!await change({kind:"reveal", id, revealed:false, when_seen})) break;
+    }
     else if (kind === "reveal_group") {
       const revealed = !row.enemy.revealed, ids = groupOf(row).map(r => r.id);
       for (const id of ids) if (!await change({kind:"reveal", id, revealed})) break;
@@ -3429,7 +3451,15 @@ function setupDmInitiative(request, refresh) {
     }
   });
 
+  // R265: say who just came into view, since nobody pressed anything.
+  function announceSeen(before, now) {
+    if (busy || before?.combat?.id !== now?.combat?.id) return;
+    const waited = new Set((before?.combat?.rows || []).filter(isUnseen).map(row => row.id));
+    const seen = (now?.combat?.rows || []).filter(row => waited.has(row.id) && row.enemy.revealed).map(row => row.name);
+    if (seen.length) status.textContent = "The players can see " + new Intl.ListFormat("en").format(seen) + " now.";
+  }
   return async state => {
+    announceSeen(room, state);
     room = state;
     voice?.(room);
     renderRest();
@@ -3446,7 +3476,7 @@ function setupDmInitiative(request, refresh) {
       return;
     }
     const board = room.combat;
-    const next = JSON.stringify([room.room_id,board.id,board.revision]);
+    const next = JSON.stringify([room.room_id,board.id,board.revision,room.owlbear_sight]);
     const damageNext = JSON.stringify([
       room.members?.map(m => [m.member_id, m.name, m.online, m.inspection?.vitals?.effective_ac]),
       room.offers?.filter(offer => offer.effect.kind === "damage")

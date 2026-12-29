@@ -43,6 +43,8 @@ pub struct Link {
     /// HP on tokens (R98), set in the DM dashboard's Settings and passed to the extension
     /// with the table. `None` until the dashboard sends them, so the extension keeps its own.
     markers: Arc<Mutex<Option<TokenMarkers>>>,
+    /// R265: what the map last said about enemies that wait to be seen.
+    sight: Arc<Mutex<Option<Sight>>>,
     /// R251: opens the page that lives inside the dashboard. Only the dashboard learns it.
     key: String,
     /// R263: the DM's maps, and which one is on its way to the open scene.
@@ -82,6 +84,17 @@ impl Default for TokenMarkers {
             dying_pulse: true,
         }
     }
+}
+
+/// R265: why enemies that wait to be seen may not show up by themselves.
+#[derive(Default, Clone, serde::Serialize, Deserialize)]
+struct Sight {
+    /// Something covers the open map. Without fog, nobody can say when an enemy comes into view.
+    #[serde(default)]
+    fog: bool,
+    /// Tokens still where they were put down, out in the open.
+    #[serde(default)]
+    open: Vec<Uuid>,
 }
 
 #[derive(Default, Clone, serde::Serialize)]
@@ -184,6 +197,14 @@ impl Link {
     pub fn boxed(&self) -> Value {
         json!(*self.boxed.lock().unwrap())
     }
+    /// R265: the map's last word on enemies that wait to be seen, or null while no map is open.
+    pub fn sight(&self) -> Value {
+        let sight = self.sight.lock().unwrap().clone();
+        json!(self.heard().then(|| json!({
+            "fog": sight.as_ref().map(|s| s.fog),
+            "open": sight.map(|s| s.open).unwrap_or_default(),
+        })))
+    }
     fn set_boxed(&self, rows: Vec<Uuid>) -> Value {
         let mut boxed = self.boxed.lock().unwrap();
         if boxed.rows != rows {
@@ -250,6 +271,7 @@ pub async fn start(
         selection: Arc::default(),
         boxed: Arc::default(),
         markers: Arc::default(),
+        sight: Arc::default(),
         key: Uuid::new_v4().simple().to_string(),
         places,
         maps: Arc::default(),
@@ -357,6 +379,8 @@ struct ApiRequest {
     rows: Vec<Uuid>,
     #[serde(default)]
     hits: Vec<AreaResult>,
+    #[serde(default)]
+    sight: Sight,
     /// What Owlbear calls the room towards extensions. Older extensions don't send it.
     #[serde(default)]
     map_room: String,
@@ -473,6 +497,20 @@ async fn api(
             .map_hits(Principal::LocalHost, link.room, request.hits)
             .map(|()| json!({"ok": true}))
             .map_err(Error::from),
+        // R265: enemies players can see on the map now. The token and the turn lists follow.
+        "seen" => {
+            *link.sight.lock().unwrap() = Some(request.sight);
+            host.service
+                .map_seen(Principal::LocalHost, link.room, &request.rows)
+                .map_err(Error::from)
+                .and_then(|op| match op {
+                    Some(op) => (host.command(Principal::LocalHost, Uuid::new_v4(), op))
+                        .map(|_| ())
+                        .map_err(Error::from),
+                    None => Ok(()),
+                })
+                .map(|()| json!({"ok": true}))
+        }
         "inside" => host
             .service
             .report_inside(Principal::LocalHost, link.room, request.reports)

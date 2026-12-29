@@ -675,6 +675,25 @@ impl RoomService {
         })
     }
 
+    /// R265: the command that shows the enemies players can now see on the map, or none when
+    /// none of these was waiting for that.
+    pub fn map_seen(
+        &self,
+        principal: Principal,
+        room_id: Uuid,
+        rows: &[Uuid],
+    ) -> Result<Option<Operation>, PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        if rows.len() > MAX_SPOT_REPORTS {
+            return Err(Rejection::InvalidInput.into());
+        }
+        Ok(room.fight.seen(rows).map(Operation::Initiative))
+    }
+
     /// R240: temporary HP from the DM, as an offer to a player's sheet. The dashboard tracks none
     /// for the creatures it keeps itself.
     pub fn temporary_hp(

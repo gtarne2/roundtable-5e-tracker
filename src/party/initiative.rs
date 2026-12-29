@@ -41,6 +41,10 @@ pub struct Enemy {
     /// R220: the DM split its group, so it takes a turn of its own. Kept by Edit::Enemy too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub apart: bool,
+    /// R265: hidden only until a player can see its token on the map. Until then players' turn
+    /// lists leave it out and Next Turn passes it. Never set together with `revealed`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub when_seen: bool,
 }
 
 /// R222: an enemy that no longer fights the party. None is an ordinary enemy.
@@ -94,6 +98,16 @@ impl Enemy {
     /// Fled or surrendered: no more turns, and nothing left to beat.
     fn gone(&self) -> bool {
         matches!(self.stance, Some(Stance::Fled | Stance::Surrendered))
+    }
+
+    /// R265: waiting for a player to see it.
+    fn unseen(&self) -> bool {
+        self.when_seen && !self.revealed
+    }
+
+    fn show(&mut self) {
+        self.revealed = true;
+        self.when_seen = false;
     }
 
     fn friend(&self) -> bool {
@@ -889,6 +903,14 @@ pub enum Edit {
     Reveal {
         id: Uuid,
         revealed: bool,
+        /// R265: with `revealed` false, hidden only until a player sees its token on the map.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        when_seen: bool,
+    },
+    /// R265: the DM's map shows that players can see these. Any that aren't waiting to be seen
+    /// (the DM may have just hidden one) are left as they are.
+    Seen {
+        ids: Vec<Uuid>,
     },
     Group {
         id: Uuid,
@@ -1165,6 +1187,7 @@ fn monster_rows(
                     guest: None,
                     stance: None,
                     apart: false,
+                    when_seen: false,
                 }),
                 actions: Actions::for_snapshot(Some(template)),
             }
@@ -1192,6 +1215,23 @@ fn defeated(rows: &[Row], row: &Row) -> bool {
             .is_some_and(|owner| matches!(&owner.actor, Participant::Enemy(e) if e.hp == Some(0) || e.gone())),
         _ => false,
     }
+}
+
+/// R265: an enemy no player has seen yet, or its lair.
+fn unseen(rows: &[Row], row: &Row) -> bool {
+    match &row.actor {
+        Participant::Lair(lair) => lair
+            .owner
+            .and_then(|owner| rows.iter().find(|r| r.id == owner))
+            .and_then(Row::foe)
+            .is_some_and(Enemy::unseen),
+        _ => row.foe().is_some_and(Enemy::unseen),
+    }
+}
+
+/// A row Next Turn passes: defeated, or not in the fight as far as the players know.
+fn passes(rows: &[Row], row: &Row) -> bool {
+    defeated(rows, row) || unseen(rows, row)
 }
 
 /// Two enemies of one kind: the same monster, or the same name without its number.
@@ -1258,13 +1298,13 @@ fn acting(rows: &[Row], current: Option<Uuid>) -> BTreeSet<Uuid> {
 }
 
 /// The row whose turn follows row `i` and everyone who shares it, skipping defeated enemies,
-/// and whether the order wrapped to a new round on the way. When everyone else is defeated it
+/// and those no player has seen (R265), and whether the order wrapped to a new round on the way. When everyone else is defeated it
 /// is the next row. A group's turn stands on one row, which players can see when any can be.
 fn next_turn(rows: &[Row], i: usize) -> (usize, bool) {
     let n = rows.len();
     let last = turn_rows(rows, i).end - 1;
     let step = (1..=n)
-        .find(|k| !defeated(rows, &rows[(last + k) % n]))
+        .find(|k| !passes(rows, &rows[(last + k) % n]))
         .unwrap_or(1);
     (turn_lead(rows, (last + step) % n), last + step >= n)
 }
@@ -1272,7 +1312,7 @@ fn next_turn(rows: &[Row], i: usize) -> (usize, bool) {
 /// The row the turn stands on when it reaches row `to`: one players can see, if its group has any.
 fn turn_lead(rows: &[Row], to: usize) -> usize {
     turn_rows(rows, to)
-        .find(|&k| !defeated(rows, &rows[k]) && rows[k].foe().is_some_and(|e| e.revealed))
+        .find(|&k| !passes(rows, &rows[k]) && rows[k].foe().is_some_and(|e| e.revealed))
         .unwrap_or(to)
 }
 
@@ -1307,7 +1347,7 @@ fn mark_groups(rows: &[Row], current: Option<Uuid>, views: &mut [Value], all: bo
         at = run.end;
         let holds = |k: usize| Some(rows[k].id) == current;
         let mut members: Vec<usize> = run
-            .filter(|&k| holds(k) || !defeated(rows, &rows[k]))
+            .filter(|&k| holds(k) || !passes(rows, &rows[k]))
             .collect();
         let shown = |k: usize| rows[k].foe().is_some_and(|e| e.revealed);
         let any_shown = members.iter().any(|&k| shown(k));
@@ -1350,7 +1390,8 @@ fn mark_groups(rows: &[Row], current: Option<Uuid>, views: &mut [Value], all: bo
 fn valid_enemy(enemy: &Enemy) -> bool {
     label(&enemy.name)
         && (enemy.alias.is_empty() || label(&enemy.alias))
-        && (!enemy.revealed || label(&enemy.alias))
+        && (!(enemy.revealed || enemy.when_seen) || label(&enemy.alias))
+        && !(enemy.revealed && enemy.when_seen)
         && enemy.notes.len() <= 16000
         && enemy.conditions.len() <= 2000
         && enemy.timers.len() <= MAX_TIMERS
@@ -1698,7 +1739,7 @@ impl Position {
             .collect();
         let to = left
             .iter()
-            .position(|(row, _)| !defeated(&self.rows, row))
+            .position(|(row, _)| !passes(&self.rows, row))
             .unwrap_or(0);
         let (row, wrapped) = left.get(to)?;
         let at = self.rows.iter().position(|r| r.id == row.id)?;
@@ -2202,7 +2243,7 @@ fn turn_source(rows: &[Row], current: Option<Uuid>, target: Uuid, healing: bool)
     // R220: nobody said which goblin of six it was, so the log says "Goblin".
     let mates: Vec<&Enemy> = rows
         .iter()
-        .filter(|r| group.contains(&r.id) && (r.id == current || !defeated(rows, r)))
+        .filter(|r| group.contains(&r.id) && (r.id == current || !passes(rows, r)))
         .filter_map(Row::foe)
         .collect();
     if mates.len() > 1 {
@@ -2360,6 +2401,17 @@ impl Fight {
         views
     }
 
+    /// R265: leaves out what no player has seen yet. An unseen creature the DM gave the turn by
+    /// hand stays, as a hidden one, because somebody has to have the turn.
+    fn known(&self, views: Vec<Value>) -> Vec<Value> {
+        let rows = &self.position.rows;
+        let current = self.position.current.filter(|_| self.running);
+        (rows.iter().zip(views))
+            .filter(|(row, _)| Some(row.id) == current || !unseen(rows, row))
+            .map(|(_, view)| view)
+            .collect()
+    }
+
     pub fn view(&self, viewer: Uuid, dm: bool) -> Value {
         let mut view = json!({"id":self.id,"revision":self.revision,"running":self.running,"round":self.position.round,
             "current":self.position.current,"next":self.upcoming(),"joined":self.members().contains(&viewer),
@@ -2380,6 +2432,10 @@ impl Fight {
                 }
                 view
             }).collect(), dm, false)});
+        if !dm && let Some(rows) = view["rows"].as_array_mut() {
+            let all = std::mem::take(rows);
+            view["rows"] = json!(self.known(all));
+        }
         if self.ended {
             view["ended"] = json!(true);
         }
@@ -2730,7 +2786,7 @@ impl Fight {
                 }
             })
             .collect();
-        let rows = self.grouped(rows, false, true);
+        let rows = self.known(self.grouped(rows, false, true));
         json!({"fight": self.id, "running": self.running, "round": self.position.round,
             "current": self.position.current, "rolling": self.rolling.is_some(), "rows": rows})
     }
@@ -2816,6 +2872,10 @@ impl Fight {
                         // Markers on the token, for conditions applied during the fight.
                         "conditions": enemy.marker_conditions(),
                     });
+                    // R265: the extension reports when a player can see it.
+                    if enemy.unseen() {
+                        view["when_seen"] = json!(true);
+                    }
                     if let Some(stance) = enemy.stance {
                         view["stance"] = json!(stance);
                     }
@@ -2863,6 +2923,9 @@ impl Fight {
                         "revealed": self.lair_public(lair),
                         "down": defeated(&self.position.rows, row),
                     });
+                    if unseen(&self.position.rows, row) {
+                        view["when_seen"] = json!(true);
+                    }
                     if let Some(action) = lair.this_round(self.position.round) {
                         view["action"] = json!(action);
                     }
@@ -3905,6 +3968,15 @@ impl Fight {
     }
 
     /// True for an enemy row in the current order (R109 map spots).
+    /// The edit for the ones among `rows` that players see now for the first time (R265).
+    pub(super) fn seen(&self, rows: &[Uuid]) -> Option<FightEdit> {
+        let ids: Vec<Uuid> = (self.position.rows.iter())
+            .filter(|r| rows.contains(&r.id) && r.foe().is_some_and(Enemy::unseen))
+            .map(|r| r.id)
+            .collect();
+        (!ids.is_empty()).then(|| self.edit_now(Edit::Seen { ids }))
+    }
+
     pub(super) fn has_enemy(&self, id: Uuid) -> bool {
         self.position
             .rows
@@ -4642,6 +4714,7 @@ impl Fight {
                     updated.timers = previous.timers.clone();
                     updated.stance = previous.stance;
                     updated.apart = previous.apart;
+                    updated.when_seen = previous.when_seen && !updated.revealed;
                     // An HP or condition change never turns a guest into an enemy, or back.
                     updated.guest = previous.guest.clone();
                     if updated.guest.is_some() {
@@ -4771,6 +4844,7 @@ impl Fight {
                     }),
                     stance: None,
                     apart: false,
+                    when_seen: false,
                 };
                 if let Some(Benched { enemy: old, .. }) = &known {
                     enemy.conditions = old.conditions.clone();
@@ -4995,7 +5069,20 @@ impl Fight {
                     Participant::Companion { .. } => return Err(Rejection::InvalidInput),
                 }
             }
-            Edit::Reveal { id, revealed } => {
+            Edit::Seen { ids } => {
+                for row in rows.iter_mut().filter(|r| ids.contains(&r.id)) {
+                    if let Participant::Enemy(e) = &mut row.actor
+                        && e.unseen()
+                    {
+                        e.show();
+                    }
+                }
+            }
+            Edit::Reveal {
+                id,
+                revealed,
+                when_seen,
+            } => {
                 let row = rows
                     .iter_mut()
                     .find(|r| r.id == *id)
@@ -5003,10 +5090,14 @@ impl Fight {
                 let Participant::Enemy(e) = &mut row.actor else {
                     return Err(Rejection::InvalidInput);
                 };
-                if e.guest.is_some() || *revealed && !label(&e.alias) {
+                if e.guest.is_some()
+                    || *revealed && *when_seen
+                    || (*revealed || *when_seen) && !label(&e.alias)
+                {
                     return Err(Rejection::InvalidInput);
                 }
                 e.revealed = *revealed;
+                e.when_seen = *when_seen;
             }
             Edit::Group { id } => {
                 let row = rows
@@ -5048,7 +5139,7 @@ impl Fight {
                         e.stance = *stance;
                         // A friend is no secret.
                         if *stance == Some(Stance::Ally) && label(&e.alias) {
-                            e.revealed = true;
+                            e.show();
                         }
                     }
                 }
@@ -5412,7 +5503,7 @@ impl Fight {
                 let rows = &self.position.rows;
                 let mates = || {
                     rows.iter()
-                        .filter(|r| had_turn.contains(&r.id) && !defeated(rows, r))
+                        .filter(|r| had_turn.contains(&r.id) && !passes(rows, r))
                 };
                 let mate = mates()
                     .find(|r| r.foe().is_some_and(|e| e.revealed))
@@ -5448,7 +5539,10 @@ impl Fight {
         }
         if self.current().is_none() {
             self.position.current = if self.running {
-                self.position.rows.first().map(|r| r.id)
+                let rows = &self.position.rows;
+                (rows.iter().find(|r| !unseen(rows, r)))
+                    .or_else(|| rows.first())
+                    .map(|r| r.id)
             } else {
                 None
             };

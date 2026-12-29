@@ -3,8 +3,9 @@
 // it over a BroadcastChannel, because they close often.
 import OBR, { buildEffect } from "./obr-sdk-3.1.0.js";
 import { BridgeClient } from "./bridge-client.js";
-import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, syncTokens, tokenPlaces, tokenSpots, unlinkToken } from "./tokens.js";
+import { LINK, addTokens, linkOf, adoptPlayerTokens, applyPickedArt, linkToken, linkedRows, placeNewRows, removeTokens, savedPlaces, sceneTag, settleTokens, syncTokens, tokenPlaces, tokenSpots, unlinkToken, waitingTokens } from "./tokens.js";
 import { boxTicks, boxedRows } from "./box.js";
+import { look } from "./sight.js";
 import { autoMatch } from "./players.js";
 import { insideReports, listenForDraws, syncTemplates } from "./template-sync.js";
 import { keepTemplateArt } from "./template-effects.js";
@@ -20,6 +21,7 @@ const RESEND_MS = 10000;
 let lastInside = { key: "", at: 0 };
 let lastSpots = { key: "", at: 0 };
 let lastPlaces = { key: "", at: 0 };
+let lastSight = { key: "", at: 0 };
 let insideTimer = null;
 
 const POLL_MS = 2000;
@@ -100,6 +102,49 @@ async function reportPlaces() {
   if (key === lastPlaces.key && Date.now() - lastPlaces.at < RESEND_MS) return;
   await client.request("places", { places });
   lastPlaces = { key, at: Date.now() };
+}
+
+// R265: enemies set to "Show when seen". One counts as seen when two looks a moment apart agree,
+// so fog that flickers while the DM redraws it gives nobody away.
+const SURE_MS = 250;
+const glimpsed = new Map();
+let looking = false, sightTimer = null;
+async function watchSight() {
+  if (looking || moving || !state.table || !client || !client.paired) return;
+  if (!state.table.encounter.rows.some((row) => row.when_seen)) { glimpsed.clear(); lastSight.key = ""; return; }
+  looking = true;
+  try {
+    const { items, tokens, dpi } = await waitingTokens(state.table);
+    let view = { fog: false, seen: new Set() };
+    if (tokens.length) {
+      const [local, filled] = await Promise.all([OBR.scene.local.getItems(), OBR.scene.fog.getFilled()]);
+      view = look({ items, local, filled, dpi, tokens });
+    }
+    // Without any fog the whole map is open, which says nothing about who should be known.
+    const seen = tokens.filter((token) => view.fog && view.seen.has(token.row));
+    const settled = tokens.filter((token) => token.loose && view.fog && !view.seen.has(token.row));
+    if (settled.length) await settleTokens(settled.map((token) => token.id));
+    const now = Date.now(), ready = seen.filter((token) => !token.loose).map((token) => token.row);
+    for (const row of [...glimpsed.keys()]) if (!ready.includes(row)) glimpsed.delete(row);
+    for (const row of ready) if (!glimpsed.has(row)) glimpsed.set(row, now);
+    const rows = ready.filter((row) => now - glimpsed.get(row) >= SURE_MS);
+    const sight = { fog: view.fog, open: seen.filter((token) => token.loose).map((token) => token.row) };
+    const key = JSON.stringify(sight);
+    if (rows.length || key !== lastSight.key || now - lastSight.at > RESEND_MS) {
+      if (moving) return;
+      await client.request("seen", { rows, sight });
+      lastSight = { key, at: now };
+    }
+    if (rows.length) setTimeout(refresh, 0);
+    else if (ready.length) sightSoon(SURE_MS + 50);
+  } finally {
+    looking = false;
+  }
+}
+function sightSoon(wait = 100) {
+  // Not put off again and again: lights change many times a second while a token is dragged.
+  if (sightTimer) return;
+  sightTimer = setTimeout(() => { sightTimer = null; watchSight().catch(() => {}); }, wait);
 }
 
 // A template or token moved: update the suggestion once a drag pauses.
@@ -280,6 +325,7 @@ async function refresh() {
       state.error = null;
       await followMaps();
       await syncMap();
+      await watchSight().catch(() => {});
       await shareKills().catch(() => {});
       await followDashboard();
     } catch (error) {
@@ -470,7 +516,10 @@ OBR.onReady(async () => {
     });
     createMenus();
     setInterval(refresh, POLL_MS);
-    OBR.scene.items.onChange(insideSoon);
+    OBR.scene.items.onChange(() => { insideSoon(); sightSoon(); });
+    // Walls and lights are this screen's own items; Dynamic Fog moves them with the tokens.
+    OBR.scene.local.onChange(() => sightSoon());
+    OBR.scene.fog.onChange(() => sightSoon());
   } else {
     // Players' extensions draw the templates they cast, so they own them.
     listenForDraws();

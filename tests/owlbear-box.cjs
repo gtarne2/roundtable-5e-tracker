@@ -64,6 +64,7 @@ export default {
     isReady: async () => true, onReadyChange: () => () => {}, onMetadataChange: () => () => {},
     getMetadata: async () => copy(store.meta), setMetadata: async (m) => { Object.assign(store.meta, copy(m)); },
     grid: {getDpi: async () => 150, getType: async () => "SQUARE", getScale: async () => ({parsed: {multiplier: 5, unit: "ft"}}), snapPosition: async (p) => p},
+    fog: {getFilled: async () => false, onChange: () => () => {}},
     items, local: {getItems: async () => [], addItems: none, deleteItems: none, updateItems: none, onChange: () => () => {}},
   },
   theme: {getTheme: async () => ({mode: "DARK"})},

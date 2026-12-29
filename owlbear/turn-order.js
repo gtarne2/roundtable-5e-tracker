@@ -20,6 +20,9 @@ export function publicName(row) {
   return row.name || (row.kind === "companion" ? "Companion" : "Player");
 }
 
+/** R265: a creature no player has seen yet, or its lair. It isn't in the order as far as they know. */
+const unseen = (row) => Boolean(row.when_seen) && !row.revealed;
+
 /** Enemies at 0 HP lose their turns, as in the tracker (R102); players and companions keep
  * theirs for death saves. */
 const skipped = (row) => (row.kind === "enemy" || row.kind === "lair")
@@ -33,7 +36,7 @@ const skipped = (row) => (row.kind === "enemy" || row.kind === "lair")
 export function turnBar(table) {
   const encounter = table?.encounter;
   if (!encounter || !encounter.running || !encounter.current) return null;
-  const rows = (encounter.rows || []).filter((row) => !row.shared);
+  const rows = (encounter.rows || []).filter((row) => !row.shared && (!unseen(row) || row.id === encounter.current));
   const at = rows.findIndex((row) => row.id === encounter.current);
   if (at < 0) return null;
   const entry = (row) => {

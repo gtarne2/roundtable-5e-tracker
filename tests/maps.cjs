@@ -56,7 +56,7 @@ export default {
     isReady: async () => !store.shut, onReadyChange: off, getMetadata: async () => copy(store.meta),
     setMetadata: async (m) => { for (const [k, v] of Object.entries(m)) if (v === undefined) delete store.meta[k]; else store.meta[k] = copy(v); for (const fn of store.metaListeners) fn(copy(store.meta)); },
     onMetadataChange: (fn) => { store.metaListeners.push(fn); return () => {}; },
-    grid: {...props("grid"), getDpi: async () => 150, snapPosition: async (p) => p}, fog: props("fog"),
+    grid: {...props("grid"), getDpi: async () => 150, snapPosition: async (p) => p}, fog: {...props("fog"), onChange: off},
     items: {
       getItems: async (f) => copy(pick(f)),
       addItems: async (list) => { for (const i of list) { if (store.scene.has(i.id)) throw new Error("same id twice"); store.scene.set(i.id, copy(i)); } changed(); },

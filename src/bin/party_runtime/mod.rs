@@ -483,7 +483,8 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                             "network":s.network,
                             "planning":s.planning,
                             "owlbear_selected":s.owlbear.as_ref().map(|link| link.selection()),
-                            "owlbear_boxed":s.owlbear.as_ref().map(|link| link.boxed())}),
+                            "owlbear_boxed":s.owlbear.as_ref().map(|link| link.boxed()),
+                            "owlbear_sight":s.owlbear.as_ref().map(|link| link.sight())}),
                     );
                 }
                 "owlbear" | "owlbear_code" | "owlbear_disconnect" | "owlbear_select"

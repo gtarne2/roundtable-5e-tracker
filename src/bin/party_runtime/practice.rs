@@ -302,7 +302,14 @@ impl Practice {
         }
         for row in rows(&host.service.poll(Principal::LocalHost, self.room, 0)?) {
             if let (true, Some(id)) = (row["enemy"].is_object(), uuid(&row["id"])) {
-                self.edit(&mut host, Edit::Reveal { id, revealed: true })?;
+                self.edit(
+                    &mut host,
+                    Edit::Reveal {
+                        id,
+                        revealed: true,
+                        when_seen: false,
+                    },
+                )?;
             }
         }
         self.edit(&mut host, Edit::Start)
