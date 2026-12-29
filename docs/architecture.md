@@ -93,6 +93,19 @@ The page can be saved to a phone's home screen (R159). It has the icon and Apple
 
 Browsers key storage and icons to the address, which can change between games. Windows 10 and later and macOS announce the computer's own name on the local network (mDNS), so the listener also answers as `<computer>.local`. A page opened by address asks `/here` under that name before joining and moves there when the same listener answers within two seconds. Phones that can't look the name up, such as Android before 12, stay on the address; if that changes, they scan the QR code and enter their name and HP again. A plain HTTP page can't work offline, so an icon opened while phones are off shows the browser's own error.
 
+### The Character page outside fights
+
+R261. `src/combat/character-page.js` draws **What I can do** from `sheetReference.entries()`, so it holds nothing of its own and presses the controls that the Combat page already has. `combat.rs` marks each feature with the kind of element it came from (`data-origin`), a feature under another taking its parent's.
+
+- **Groups are sources, not topics.** Topics such as "talking" or "noticing" would need every feature of every book sorted by hand. The source is in the character file, homebrew included.
+- **Lines are written, never guessed.** The start of a rule's text said what the feature does for only half of the entries we tried. The player's line wins, then ours in `content/rules/lines.json`, then the author's own `<sheet><description>`. Imports fill that element from the opening of the text and mark it `opening="true"`, which keeps it off this page.
+- **Lines file.** Sections by kind, then name. A name is narrowed when it means different things: `Unarmored Defense [monk]`, `Rage [2024]`, `Rage [barbarian2024]`, or by subclass, `Bonus Proficiencies [College of Lore]`, when other books use the name for something else. A value is the text, or `[text, "combat"]` for what only matters in a fight. Tests hold each to 90 characters and check that every feature, trait, feat, spell and magic item of both free rules sets has one. Lines are in our own words.
+- **Lines for books that aren't free** are in `content/rules/lines-books.json`, so a public download can leave them out: build with `--no-default-features`, which drops the `book-lines` feature. They are short, in our own words and never the book's sentences, and were written from the full rules text of the books in the file's `books` list. A line shows only for a thing that the character has and whose source is in that list, because a later book, a 2024 edition or homebrew can use the same name for something else. A thing without a source gets one unless the character uses the 2024 rules. Narrow a name by race too: `Hold Breath [Tortle]`. To add a book, write its lines and add its name as Aurora spells it.
+- **Only a fight** is a guess for entries without a line, and a cautious one: damage spells, and text about attacks that mentions no check, rest or language. The player can move any entry.
+- **Coins** have one owner, the boxes on the Inventory page. `purse.js` writes to those and pays with the fewest coins broken.
+
+Lines, pins, moved entries and folded groups are view settings (`characterLines`, `characterPins`, `characterMoved`, `characterFolds`) and travel in backups.
+
 ### What a fight shows
 
 Decisions behind R243. `body[data-fight-view]` is set in `dm-initiative.js` while a fight runs and the screen follows it; CSS alone then puts the rarer controls away, and `roomMenu()` in `party.js` holds buttons that press the originals. The practice fight has no Room menu, so there nothing in the header goes away. `#dm-now` holds everything that asks the DM for an answer, beside the turn list rather than above it, so a new card never moves a row.

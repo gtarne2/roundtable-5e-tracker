@@ -5,6 +5,11 @@ edition = "2024"
 license = "MIT"
 default-run = "combat-sheet"
 
+[features]
+default = ["book-lines"]
+# R261: our short lines for books that aren't free. Leave them out with --no-default-features.
+book-lines = []
+
 [dependencies]
 indexmap = { version = "2", features = ["serde"] }
 # Reads the form fields of character sheet PDFs.

@@ -72,8 +72,8 @@ function setupPartySharing(panel, request) {
     if (mode === "vitals") return {sharing: mode, vitals};
 
     const details = {
-      ability_scores: numbers(".ability-score-list button:not(.ability-save)", row => row.firstElementChild?.textContent,
-        row => row.querySelector("b")?.textContent),
+      ability_scores: numbers(".ability-score-list [data-check]", row => row.firstElementChild?.textContent,
+        row => row.querySelector("small")?.textContent),
       saves: vitals.saves,
       skills: numbers("#roll-skills [data-roll-name]", row => row.dataset.rollName,
         row => row.querySelector("summary > strong")?.textContent),
@@ -122,9 +122,7 @@ function setupPartySharing(panel, request) {
     }
     const background = document.querySelector(".background-reference");
     if (background) {
-      const title = background.querySelector("summary").cloneNode(true);
-      title.querySelector("small")?.remove();
-      details.features.push({name: title.textContent.trim(), rules: background.querySelector("p").textContent.trim()});
+      details.features.push({name: background.querySelector("h4").textContent.trim(), rules: background.querySelector("p").textContent.trim()});
     }
     return {sharing: mode, vitals, details};
   }

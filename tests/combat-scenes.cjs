@@ -1037,8 +1037,8 @@ async function runPlayer() {
           <div class="option-execute" data-turn-cost="action"><select data-summon-variant><option value="P">Protector</option></select><button data-summon-create>Create cannon</button><button data-feature-use hidden>Activate</button></div>
           <div class="option-body"><p data-kind="Feature">Feature</p><dl><div><dt>Range</dt><dd>60 feet</dd></div><div><dt>Source</dt><dd>Test book</dd></div></dl>
             <div class="description"><p>You can summon a cannon.</p><ul><li>One at a time.</li></ul>${"<p>It obeys you and takes its turn with yours, as long as you stay near.</p>".repeat(16)}</div></div></article></div>
-      <ul class="ability-score-list">${["Strength","Dexterity"].map((name, i) => `<li><button type="button"><span>${name}</span><span><b>12</b><small>+${i}</small></span></button>
-        <button type="button" class="ability-save"><span>Save</span><strong data-glance-save="${name.slice(0,3).toLowerCase()}">+${i + 2}</strong></button></li>`).join("")}</ul>
+      <ul class="ability-score-list">${["Strength","Dexterity"].map((name, i) => `<li><button type="button" data-check="${name.slice(0,3).toLowerCase()}"><span>${name}</span><small>12</small><strong>+${i}</strong></button></li>`).join("")}</ul>
+      <ul>${["Strength","Dexterity"].map((name, i) => `<li><button type="button"><span>${name}</span><strong data-glance-save="${name.slice(0,3).toLowerCase()}">+${i + 2}</strong></button></li>`).join("")}</ul>
       <div data-hp-quick><input type="number" data-hp-amount>${["damage","heal"].map(op => `<button type="button" data-hp-op="${op}" onclick="(window.hpOps||=[]).push(['${op}',this.parentNode.querySelector('input').value])">${op}</button>`).join("")}</div>
       <section id="roll-skills"><details data-roll-name="Stealth"><summary><span>Stealth</span><strong>+5</strong></summary></details></section>
       <div class="death-saves" data-death-saves hidden><div class="death-save-head"><strong>Death saves</strong><button type="button" data-death-save="stable">Stabilized</button></div>
