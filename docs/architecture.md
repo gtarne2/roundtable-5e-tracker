@@ -399,6 +399,10 @@ The dashboard gives an order (`places/show`), the extension sees it in its `tabl
 
 Party tokens come along from map to map and return to where they last stood. Players who aren't in the turn order are listed as `seats` in the table view. A seat's ID is a hash of the room and the member, because everyone in an Owlbear room can read a token's metadata. `rowOf` finds a token's player by it when a new fight gives them a new row.
 
+A planned group carries `each`: per enemy its public name, HP, AC and what players see of it at the start (`Start`, a word rather than a flag so more choices fit). Reinforcements are `waves` in the fight's `Position`, so pausing keeps them. `Position::arrive` adds the due ones when a round starts, before the first turn is chosen, because one of them may open it. They are checked when the fight is mustered, so an arrival can't fail mid-fight. Encounter files leave waves out.
+
+**Open map** exists twice, at the top and in the Maps window, because a modal window covers the page and a frame that moves loses the Owlbear tab it opened. The one that was pressed holds the tab; the other steps aside.
+
 **Plan fights** is the helper's `plan` mode: a DM room on loopback in a throwaway folder, so the monster library and the Owlbear link work as they do at the table, with the real library, places and pairing. Starting a session ends it, because both want the port the extension looks for.
 
 ## Rules database and search

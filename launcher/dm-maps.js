@@ -53,6 +53,14 @@ const planWords = (() => {
   return {read, plain};
 })();
 
+// Brings the Owlbear tab to the front, which a browser allows only right after a press. Open map gave the
+// tab this name. A tab linked by hand has none, and then the browser makes an empty one.
+function frontOwlbear() {
+  const tab = window.open("", "roundtable-map");
+  try { if (tab?.location.href === "about:blank") { tab.close(); return false; } } catch {} // Owlbear's pages can't be read, so it is the one.
+  return Boolean(tab);
+}
+
 function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   const el = id => document.getElementById(id);
   const make = (tag, text, className) => {
@@ -133,7 +141,14 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     }
     go(place, false);
   }
-  const need = async edit => { if (!await change(edit)) throw new Error(el("dm-initiative-status").textContent || "The fight didn't change. Try again."); };
+  const need = async edit => {
+    for (let tries = 0; !await change(edit); tries++) {
+      const said = el("dm-initiative-status").textContent;
+      // Someone else changed the fight a moment before. Nothing was done yet, and the page is up to date again.
+      if (tries < 3 && /RevisionConflict/.test(said)) continue;
+      throw new Error(said || "The fight didn't change. Try again.");
+    }
+  };
   async function go(place, pausing) {
     if (busy) return;
     busy = true;
@@ -159,7 +174,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       }
       // The map goes first otherwise: new enemies may only appear on their own map.
       const order = await ask("show", {id: place.id});
-      if (!waiting && place.foes.length && place.kind === "fight") await need({kind: "muster", groups: muster(place)});
+      if (!waiting && place.foes.length && place.kind === "fight") await need({kind: "muster", ...muster(place)});
       else if (!waiting && planned && foesHere().length) await need({kind: "muster", groups: []});
       dialog.close();
       const what = waiting ? "The fight at " + place.name + " is back where you paused it. Press Start encounter to go on."
@@ -222,17 +237,29 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   const partySpot = place => place.party || (place.map ? [Math.min(2, place.map.columns / 2), place.map.rows / 2] : null);
 
   function muster(place) {
-    const at = spots(place), {map} = place;
-    return place.foes.map((foes, i) => {
-      const {monster} = foes.template, bonus = monsterInitiativeBonus(monster);
-      return {
-        template: foes.template, count: foes.count,
+    const at = spots(place), {map} = place, waves = new Map(), now = [];
+    place.foes.forEach((foes, i) => {
+      const {monster} = foes.template, bonus = monsterInitiativeBonus(monster), list = each(foes);
+      const group = {
+        template: foes.template,
         score: dmSettings.get("rollMonsterInit") ? monsterAssist.die(20) + bonus : monster.stats.details?.initiative?.score ?? 10 + bonus,
         ...(foes.alias ? {alias: foes.alias} : {}), ...(dmSettings.get("rollHp") ? {roll_hp: true} : {}), ...(foes.lair ? {lair: true} : {}),
         // The place's own ID is the tag its Owlbear scene carries, so nothing lands on another map.
-        ...(map ? {spots: at[i].map(([x, y]) => ({x: map.left + x * map.dpi, y: map.top + y * map.dpi, scene: place.id}))} : {}),
       };
+      // Those who come together, in one group each time.
+      for (const arrives of new Set(list.map(set => set.arrives))) {
+        const these = [...list.keys()].filter(n => list[n].arrives === arrives);
+        const part = {...group, count: these.length, each: these.map(n => (({start, alias, hp, ac}) => ({start, alias, hp, ac}))(list[n])),
+          ...(map ? {spots: these.map(n => ({x: map.left + at[i][n][0] * map.dpi, y: map.top + at[i][n][1] * map.dpi, scene: place.id}))} : {})};
+        delete group.lair; // One lair, for the first to come.
+        if (arrives == null) now.push(part);
+        else {
+          if (!waves.has(arrives)) waves.set(arrives, {id: crypto.randomUUID(), ...(arrives ? {round: arrives} : {}), groups: []});
+          waves.get(arrives).groups.push(part);
+        }
+      }
     });
+    return {groups: now, waves: [...waves.values()]};
   }
 
   // --- The plan page ---
@@ -329,6 +356,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   }
   function choosePlace(id) {
     flush();
+    if (open !== id) chosen = one = null;
     open = id;
     drawForm();
     drawList();
@@ -348,13 +376,127 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     drawFoes();
     drawBoard();
   }
+  // The enemy whose stat block is beside the map: the last one touched, or the first. `one` is the
+  // single enemy its boxes change, or null for all of that kind.
+  let chosen = null, one = null, blockKey;
+  const chosenOf = place => place.foes.find(foes => foes.id === chosen) || place.foes[0];
+  /** What the DM set for each one: {start, alias, hp, ac, arrives}. */
+  function each(foes) {
+    const list = foes.each ||= [];
+    // One more of a kind is like the others when they are all alike.
+    const alike = new Set(list.map(({alias, ...rest}) => JSON.stringify(rest))).size === 1 ? list[0] : {};
+    while (list.length < foes.count) list.push({...alike, alias: undefined});
+    list.length = foes.count;
+    return list;
+  }
+  const when = arrives => arrives == null ? "" : arrives ? "round " + arrives : "when you call";
+  /** What the tracker will call each one: numbers go to those who share a name, first come first. */
+  function namesOf(foes) {
+    const list = each(foes), late = ({arrives}) => arrives == null ? 0 : arrives || Infinity;
+    const shared = list.map((set, n) => n).filter(n => !list[n].alias).sort((a, b) => (late(list[a]) > late(list[b])) - (late(list[a]) < late(list[b])) || a - b);
+    return list.map((set, n) => set.alias || nameOf(foes) + (shared.length > 1 ? " " + (shared.indexOf(n) + 1) : ""));
+  }
+  const mark = name => name.replace(/ \d+$/, "").split(/\s+/).map(word => word[0]).join("").slice(0, 2).toUpperCase() + (/ (\d+)$/.exec(name)?.[1] || "");
+  for (const [value, text] of [["", "With the fight"], ...Array.from({length: 9}, (_, i) => [i + 2, "Round " + (i + 2)]), [0, "When I bring it in"]]) el("dm-plan-arrives").append(new Option(text, value));
+  function adjust(key, value) {
+    const place = edited(), foes = chosenOf(place), list = each(foes);
+    if (one == null && key === "alias") {
+      foes.alias = value && value !== foes.template.monster.name ? value : undefined;
+      for (const set of list) delete set.alias;
+    } else for (const set of one == null ? list : [list[one]]) set[key] = value;
+    touch(place); drawFoes(); drawList();
+    if (key === "alias") nameTokens(); else if (key === "start" || key === "arrives") drawBoard();
+  }
+  const about = (foes, n) => {
+    const set = each(foes)[n], said = [set.start !== "visible" && "hidden", set.arrives != null && (set.arrives ? "in " : "") + when(set.arrives)].filter(Boolean).join(", ");
+    return namesOf(foes)[n] + (said ? " (" + said + ")" : "");
+  };
+  function nameTokens() {
+    const place = edited();
+    for (const token of el("dm-plan-map").querySelectorAll("[data-foes]")) {
+      const foes = place.foes.find(foes => foes.id === token.dataset.foes), n = Number(token.dataset.one);
+      token.querySelector("b").textContent = mark(namesOf(foes)[n]);
+      token.querySelector("span").textContent = about(foes, n);
+      token.setAttribute("aria-label", about(foes, n) + ". Drag, or use the arrow keys.");
+    }
+  }
+  // As it is typed: a press elsewhere right after must neither lose it nor give it to another enemy.
+  const number = input => input.value === "" ? undefined : between(Math.round(input.valueAsNumber) || 0, Number(input.min), Number(input.max));
+  el("dm-plan-alias").oninput = event => adjust("alias", event.target.value.trim() || undefined);
+  el("dm-plan-hp").oninput = event => adjust("hp", number(event.target));
+  el("dm-plan-ac").oninput = event => adjust("ac", number(event.target));
+  el("dm-plan-start").onchange = event => adjust("start", event.target.value);
+  el("dm-plan-arrives").onchange = event => adjust("arrives", event.target.value === "" ? undefined : Number(event.target.value));
+  function drawBlock(typing = false) {
+    const place = edited(), foes = place.kind === "fight" && chosenOf(place);
+    el("dm-plan-block").hidden = !foes;
+    if (!foes) return;
+    const list = each(foes), names = namesOf(foes), {stats, name} = foes.template.monster;
+    if (one >= foes.count) one = null;
+    const which = el("dm-plan-which"), at = [...which.children].indexOf(document.activeElement);
+    which.hidden = foes.count < 2;
+    which.replaceChildren(...foes.count < 2 ? [] : [null, ...list.keys()].map(n => {
+      const button = make("button", n == null ? "All " + foes.count : mark(names[n]));
+      button.type = "button";
+      button.title = n == null ? "Change them all" : names[n];
+      button.setAttribute("aria-label", n == null ? "All " + foes.count : names[n]);
+      button.setAttribute("aria-pressed", String(n === one));
+      button.onclick = () => look(foes, n);
+      return button;
+    }));
+    which.children[at]?.focus();
+    // Everyone at once shows what they share, and "Mixed" where they differ.
+    const shown = one == null ? list : [list[one]], same = key => new Set(shown.map(set => set[key])).size === 1;
+    const fill = (id, value, mixed, printed) => { const input = el(id); if (!typing || document.activeElement !== input) input.value = mixed ? "" : value ?? ""; input.placeholder = mixed ? "Mixed" : printed; };
+    fill("dm-plan-alias", one == null ? foes.alias : list[one].alias, false, one == null ? name : names[one]);
+    fill("dm-plan-hp", shown[0].hp, !same("hp"), stats.hp ?? "");
+    fill("dm-plan-ac", shown[0].ac, !same("ac"), stats.defenses?.ac ?? "");
+    for (const [id, key, value] of [["dm-plan-start", "start", shown[0].start || "hidden"], ["dm-plan-arrives", "arrives", shown[0].arrives ?? ""]]) {
+      const input = el(id), mixed = !(key === "start" ? new Set(shown.map(set => set.start || "hidden")).size === 1 : same(key));
+      input.querySelector("[data-mixed]")?.remove();
+      if (mixed) {
+        const option = new Option("Mixed", "mixed");
+        Object.assign(option, {hidden: true, disabled: true}).dataset.mixed = "";
+        input.prepend(option);
+      }
+      input.value = mixed ? "mixed" : value;
+    }
+    const key = [foes.id, foes.template.pack.id, foes.template.monster.id, foes.template.revision].join();
+    if (key === blockKey) return;
+    blockKey = key;
+    renderMonsterStatBlock(el("dm-plan-stats"), foes.template);
+    el("dm-plan-stats").scrollTop = 0;
+  }
+  function paint() {
+    const place = edited(), foes = chosenOf(place);
+    for (const button of el("dm-plan-foes").querySelectorAll("[data-foes]")) button.setAttribute("aria-pressed", String(button.dataset.foes === foes?.id));
+    for (const token of el("dm-plan-map").querySelectorAll("[data-foes]")) token.classList.toggle("dm-plan-chosen", token.dataset.foes === foes?.id && (one == null || token.dataset.one === String(one)));
+  }
+  function look(foes, n = null) {
+    chosen = foes.id;
+    one = foes.count > 1 ? n : null;
+    paint();
+    drawBlock();
+  }
+  const range = (label, foes, key, printed) => {
+    const all = each(foes).map(set => set[key] ?? printed).filter(Number.isFinite), low = Math.min(...all), high = Math.max(...all);
+    return label + (!all.length ? "?" : low === high ? low : low + " to " + high);
+  };
   function drawFoes() {
     const place = edited();
+    drawBlock(true);
     el("dm-plan-fight").hidden = place.kind !== "fight";
     el("dm-plan-show").hidden = Boolean(room()?.planning) || !place.has_scene && !place.foes.length;
     el("dm-plan-foes").replaceChildren(...place.foes.map(foes => {
-      const item = make("li"), {monster, pack} = foes.template, words = make("span");
-      words.append(make("strong", nameOf(foes)));
+      const item = make("li"), {monster, pack} = foes.template, words = make("span"), {stats} = monster;
+      const name = make("button", null, "dm-plan-look");
+      name.type = "button";
+      name.title = "Show its stat block";
+      name.dataset.foes = foes.id;
+      name.setAttribute("aria-pressed", String(foes === chosenOf(place)));
+      name.append(make("strong", nameOf(foes)));
+      name.onclick = () => look(foes);
+      words.append(name, make("small", [range("AC ", foes, "ac", stats.defenses?.ac), range("HP ", foes, "hp", stats.hp), stats.speed].filter(Boolean).join(" · "), "dm-plan-numbers"));
       const versions = packs?.get(planWords.plain(monster.name)) || [];
       const rating = monster.stats.challenge ? "CR " + monster.stats.challenge : "No challenge rating";
       const line = make("small", rating + (versions.length > 1 ? "" : pack.edition ? " · " + pack.edition : ""));
@@ -386,15 +528,33 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
         button.onclick = () => {
           foes.count = Math.min(100, foes.count + by);
           foes.spots.length = Math.min(foes.spots.length, foes.count);
+          each(foes);
+          chosen = foes.id;
+          one = null;
           if (!foes.count) place.foes.splice(place.foes.indexOf(foes), 1);
           touch(place); drawFoes(); drawBoard(); drawList();
           el("dm-plan-foes").querySelectorAll("[aria-label='" + CSS.escape(name + " " + monster.name) + "']")[0]?.focus();
         };
         return button;
       };
+      const late = [...new Set(each(foes).map(set => set.arrives))].filter(arrives => arrives != null).sort((a, b) => (a || 99) - (b || 99));
+      if (late.length) words.append(make("small", late.map(arrives => each(foes).filter(set => set.arrives === arrives).length + " " + (arrives ? "in " : "") + when(arrives)).join(", "), "dm-plan-late"));
       const count = make("span", null, "dm-plan-count");
       count.append(step("−", "One fewer", -1), make("b", foes.count), step("+", "One more", 1));
-      item.append(words, count);
+      const visible = each(foes).filter(set => set.start === "visible").length, eye = make("button", null, "dm-plan-eye");
+      eye.type = "button";
+      eye.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#gi-' + (visible ? "eyeball" : "invisible") + '"/></svg>';
+      eye.append(visible === foes.count ? "Visible" : visible ? visible + " of " + foes.count + " visible" : "Hidden");
+      eye.title = visible === foes.count ? "Players see " + (visible > 1 ? "them" : "it") + " as soon as the map is up. Press to hide." : "Hidden from players until you reveal " + (foes.count > 1 ? "them" : "it") + ". Press to start visible.";
+      eye.dataset.eye = foes.id;
+      eye.onclick = () => {
+        look(foes);
+        adjust("start", visible < foes.count ? "visible" : "hidden");
+        el("dm-plan-foes").querySelector("[data-eye='" + foes.id + "']")?.focus();
+      };
+      const side = make("span", null, "dm-plan-side");
+      side.append(count, eye);
+      item.append(words, side);
       return item;
     }));
     const enemies = place.foes.flatMap(foes => Array.from({length: foes.count}, () => ({template: foes.template, hp: 1})));
@@ -406,6 +566,8 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     el("dm-plan-rating").dataset.rating = result.rating.toLowerCase().replace(/\s+/g, "-");
     el("dm-plan-xp").textContent = result.line + (result.skipped || "");
     el("dm-plan-xp").title = result.detail;
+    const health = place.foes.reduce((sum, foes) => sum + each(foes).reduce((all, set) => all + (set.hp ?? foes.template.monster.stats.hp ?? 0), 0), 0);
+    el("dm-plan-health").textContent = place.foes.reduce((sum, foes) => sum + foes.count, 0) > 1 ? health + " HP between them" : "";
     el("dm-plan-size").value = size ?? (players || 4);
     el("dm-plan-level").value = level;
     // Nobody is in the room while planning, so the count has to be the DM's.
@@ -432,13 +594,13 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       }
       return;
     }
-    hint.textContent = fight ? "Drag the enemies, and the spot where the party starts. Enemies are hidden from players until you reveal them." : "The party's markers appear here, and stay where you leave them.";
+    hint.textContent = fight ? "Drag the enemies, and the spot where the party starts. Dashed ones start hidden. Press one to change only that one." : "The party's markers appear here, and stay where you leave them.";
     box.style.setProperty("--wide", map.columns);
     box.style.aspectRatio = map.columns + " / " + map.rows;
     if (/^video/.test(map.mime)) box.append(Object.assign(make("video"), {src: map.url, muted: true}));
     else box.append(Object.assign(make("img"), {src: map.url, alt: "", draggable: false, referrerPolicy: "no-referrer",
       onerror: event => { event.target.remove(); hint.textContent = "This map's picture didn't load. It may be gone from where it was stored, or this computer may be offline. You can still place everyone on it."; }}));
-    const token = (spot, size, name, mark, className, moved) => {
+    const token = (spot, size, name, mark, className, moved, touched) => {
       const button = make("button", null, "dm-plan-token " + className);
       button.type = "button";
       if (mark) button.append(make("b", mark));
@@ -450,6 +612,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       let at = spot;
       button.onpointerdown = event => {
         if (event.button) return;
+        touched?.();
         button.setPointerCapture(event.pointerId);
         const frame = box.getBoundingClientRect();
         button.onpointermove = move => {
@@ -473,16 +636,21 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
         touch(place);
       };
       box.append(button);
+      return button;
     };
     if (!fight) return;
     token(partySpot(place), 3, "Party", "", "dm-plan-start", spot => { place.party = spot; });
     const all = spots(place);
-    place.foes.forEach((foes, i) => all[i].forEach((spot, n) => token(spot, cells(foes), nameOf(foes) + (foes.count > 1 ? " " + (n + 1) : ""),
-      nameOf(foes).split(/\s+/).map(word => word[0]).join("").slice(0, 2).toUpperCase() + (foes.count > 1 ? n + 1 : ""), "", moved => {
-      // Moving one pins the others where they are drawn, so nobody shuffles.
-      place.foes.forEach((other, j) => { other.spots = all[j]; });
-      all[i][n] = moved;
-    })));
+    place.foes.forEach((foes, i) => all[i].forEach((spot, n) => {
+      const set = each(foes)[n];
+      const kinds = [set.start !== "visible" && "dm-plan-hidden", set.arrives != null && "dm-plan-coming"].filter(Boolean).join(" ");
+      Object.assign(token(spot, cells(foes), about(foes, n), mark(namesOf(foes)[n]), kinds, moved => {
+        // Moving one pins the others where they are drawn, so nobody shuffles.
+        place.foes.forEach((other, j) => { other.spots = all[j]; });
+        all[i][n] = moved;
+      }, () => look(foes, n)).dataset, {foes: foes.id, one: n});
+    }));
+    paint();
   }
 
   el("dm-plan-name").oninput = event => { const place = edited(); place.name = event.target.value; touch(place); drawList(); };
@@ -520,13 +688,6 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
 
   // Owlbear's own picker opens in its tab. What the DM picks there arrives here.
   let picking = null, wanted = null;
-  // Brings that tab to the front, which a browser allows only right after a press. Open map gave the
-  // tab this name. A tab linked by hand has none, and then the browser makes an empty one.
-  function frontOwlbear() {
-    const tab = window.open("", "roundtable-map");
-    try { if (tab?.location.href === "about:blank") { tab.close(); return false; } } catch {} // Owlbear's pages can't be read, so it is the one.
-    return Boolean(tab);
-  }
   async function pickMaps(what, onto = null) {
     const note = el("dm-plan-pick-status");
     wanted = null;
@@ -535,7 +696,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
       if (!state.linked) {
         // The picker opens by itself once the DM is in a room.
         wanted = {what, onto, at: Date.now()};
-        note.textContent = room()?.planning ? "Press Open map below and pick any room. Owlbear then asks which maps you want." : "Open Owlbear first: Back to the table, Maps, then Open map.";
+        note.textContent = room()?.planning ? "Press Open map below and pick any room. Owlbear then asks which maps you want." : "Open Owlbear first: Back to the table, then Open map at the top.";
         return;
       }
       const there = frontOwlbear();
@@ -580,7 +741,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   // --- Keeping up with the helper ---
   async function load() {
     const next = await ask("list");
-    const mine = unsaved || (planning && document.activeElement?.closest?.("#dm-plan-form") ? edited() : null);
+    const mine = unsaved || (planning && document.activeElement?.closest?.("#dm-plan-form, #dm-plan-block") ? edited() : null);
     // What the DM is typing wins over the copy on disk. The map comes from Owlbear only.
     const kept = next.places.map(place => place.id === mine?.id ? Object.assign(mine, {map: place.map, has_scene: place.has_scene, paused: place.paused}) : place);
     if (mine && !kept.includes(mine)) kept.push(mine);
@@ -604,12 +765,37 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
   function draw() {
     const button = el("dm-maps-open");
     button.hidden = !supported || Boolean(room()?.practice || room()?.planning || room()?.ended);
-    const linked = state.linked ? "true" : "false";
-    if (button.dataset.linked !== linked) {
-      button.dataset.linked = linked;
-      button.textContent = state.linked ? "Maps" : "Maps · Owlbear not open";
-    }
+    el("dm-map-top").hidden = button.hidden;
     drawGrid();
+    drawTable();
+  }
+  // Beside the turn order: who is still to come, and the DM's notes for the map that is up.
+  let tableKey, waiting = null;
+  function drawTable() {
+    const board = room()?.combat, waves = !board?.ended && board?.waves || [];
+    const notes = state.places.find(place => place.id === current())?.notes.trim() || "";
+    const key = JSON.stringify([waves, notes, board?.id]);
+    if (key === tableKey) return;
+    tableKey = key;
+    const crew = ({groups}) => groups.map(({count, name}) => count > 1 ? count + " × " + name : name).join(", ");
+    // The ones that came by themselves with a new round.
+    const came = waiting?.id === board?.id && board?.running ? waiting.waves.filter(wave => wave.round === board.round && !waves.some(({id}) => id === wave.id)) : [];
+    if (came.length) say("Round " + board.round + ": " + came.map(crew).join(", ") + " arrived.");
+    waiting = {id: board?.id, waves};
+    const list = el("dm-waves");
+    list.hidden = !waves.length;
+    list.replaceChildren(...[...waves].sort((a, b) => (a.round || 99) - (b.round || 99)).map(wave => {
+      const item = make("li"), words = make("span"), now = make("button", "Bring in now"), off = make("button", "Call off");
+      words.append(make("strong", crew(wave)), make("small", wave.round ? "Arrives in round " + wave.round : "Waits for you"));
+      now.type = off.type = "button";
+      now.onclick = async () => { if (await change({kind: "wave", id: wave.id, arrive: true})) say(crew(wave) + " arrived."); };
+      off.onclick = () => change({kind: "wave", id: wave.id, arrive: false});
+      off.className = "dm-plan-quiet";
+      item.append(words, now, off);
+      return item;
+    }));
+    el("dm-fight-notes").hidden = !notes;
+    el("dm-fight-notes").querySelector("p").textContent = notes;
   }
   async function run() {
     clearTimeout(timer);

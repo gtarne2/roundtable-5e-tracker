@@ -1821,7 +1821,7 @@ function setupDmInitiative(request, refresh) {
     // R113: once the last enemy falls, one click ends the fight, which opens the recap (R101).
     const enemies = board.rows.filter(isFoe);
     el("dm-victory-end").textContent = dmSettings.get("recapPopup") ? "End encounter and show the recap" : "End encounter";
-    el("dm-victory").hidden = !(board.running && enemies.length && enemies.every(r => r.stance || r.enemy.hp === 0 && !turnReminders.mayRegenerate(r.enemy)));
+    el("dm-victory").hidden = !(board.running && enemies.length && !board.waves?.length && enemies.every(r => r.stance || r.enemy.hp === 0 && !turnReminders.mayRegenerate(r.enemy)));
     // The turn buttons are set first, so a fault drawing the monster actions can't leave
     // Start or Next Turn stuck disabled (playtest 5).
     try { renderActions(room, actionRow(), busy); }

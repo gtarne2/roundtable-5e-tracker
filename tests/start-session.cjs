@@ -146,7 +146,7 @@ async function map(data, folder, browser) {
   let tab = await open();
   assert.equal(tab.url(), OWLBEAR + "/", "the front page, where no check cuts the link");
   await linked();
-  await page.frameLocator("#dm-map").getByRole("button", {name: "Show map"}).waitFor();
+  await page.locator("#dm-map-show").waitFor();
   // Owlbear's name for the room towards extensions opens nothing, so the DM pastes the link once.
   assert.equal((await dm.call("owlbear")).map_room, null);
   assert(await page.locator("#dm-map-window").isHidden());
@@ -165,7 +165,7 @@ async function map(data, folder, browser) {
   await tab.reload();
   await until("the map comes back", async () => extension()?.evaluate(() => window.client?.connected).catch(() => false));
   const tabs = context.pages().length;
-  await button().click();
+  await page.locator("#dm-map-show").click();
   assert.equal(context.pages().length, tabs, "one map tab");
 
   // A forgotten pairing is made again without a code.
@@ -188,7 +188,7 @@ async function map(data, folder, browser) {
   assert(args.some(a => a.startsWith("--user-data-dir=") && a.endsWith("Players map browser")));
   assert.deepEqual(await dm.call("owlbear_window"), {open: "already"});
 
-  await page.getByText("Projector is asking to join").waitFor();
+  await page.locator("#dm-owlbear").getByText("Projector is asking to join").waitFor();
 
   await maps(false);
 
@@ -265,7 +265,7 @@ async function map(data, folder, browser) {
   await maps(true);
   await button().waitFor();
   await open();
-  await page.getByText("Owlbear was kept apart from Roundtable").waitFor();
+  await page.locator("#dm-owlbear").getByText("Owlbear was kept apart from Roundtable").waitFor();
   await page.locator("#dm-owlbear-code").waitFor();
   // An ended room has no use for a map.
   await dm.call("end");
