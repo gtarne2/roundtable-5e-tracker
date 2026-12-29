@@ -1,16 +1,16 @@
 {
   "name": "Roundtable Places trial",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "manifest_version": 1,
   "description": "A test of switching maps inside one Owlbear scene. Not part of Roundtable.",
   "author": "Roundtable",
   "homepage_url": "https://github.com/gtarne2/roundtable-5e-tracker",
   "icon": "https://gtarne2.github.io/roundtable-5e-tracker/icon.svg",
-  "background_url": "https://gtarne2.github.io/roundtable-5e-tracker/lab/places/background.html?v=4",
+  "background_url": "https://gtarne2.github.io/roundtable-5e-tracker/lab/places/background.html?v=5",
   "action": {
     "title": "Places trial",
     "icon": "https://gtarne2.github.io/roundtable-5e-tracker/icon.svg",
-    "popover": "https://gtarne2.github.io/roundtable-5e-tracker/lab/places/panel.html?v=4",
+    "popover": "https://gtarne2.github.io/roundtable-5e-tracker/lab/places/panel.html?v=5",
     "width": 360,
     "height": 620
   }

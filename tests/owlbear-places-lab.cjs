@@ -19,8 +19,9 @@ const s = home.__obr ??= {items: new Map(), meta: {}, listeners: [], views: [], 
 if (home === window) window.obr = s;
 const copy = (v) => JSON.parse(JSON.stringify(v));
 const pick = (f) => [...s.items.values()].filter((i) => Array.isArray(f) ? f.includes(i.id) : f ? f(i) : true);
-// What a player could see after every single change: a map picture without its own fog.
-const watch = () => { for (const i of s.items.values()) if (i.layer === "MAP" && i.visible && i.needs && !(s.items.has(i.needs) && s.fog.Filled)) (s.leaks ??= []).push(i.id); };
+// After every single change: a map picture without its own fog. Hidden ones count too, because
+// a screen signed in as the GM still draws hidden items faintly.
+const watch = () => { for (const i of s.items.values()) if (i.layer === "MAP" && i.needs && !(s.items.has(i.needs) && s.fog.Filled)) (s.leaks ??= []).push(i.id); };
 const props = (store) => Object.fromEntries(Object.keys(store).flatMap((k) => [["get" + k, async () => k === "Scale" ? {raw: store[k]} : store[k]], ["set" + k, async (v) => { store[k] = v; watch(); }]]));
 const view = {scale: 1, x: 0, y: 0};
 export default {
@@ -37,8 +38,8 @@ export default {
     items: {
       getItems: async (f) => copy(pick(f)),
       addItems: async (list) => { s.adds.push(list.length); if (s.adds.length % 4 === 3) throw Object.assign(new Error("Too many requests"), {name: "RateLimitHit"}); if (s.fail && s.adds.length === s.fail) throw new Error("refused"); for (const i of list) { if (s.items.has(i.id)) throw new Error("same id twice"); s.items.set(i.id, copy(i)); } watch(); },
-      deleteItems: async (ids) => { for (const id of ids) s.items.delete(id); watch(); },
-      updateItems: async (f, fn) => { s.updates = (s.updates || 0) + 1; if (s.failUpdate && s.updates === s.failUpdate) throw new Error("refused"); const d = pick(f).map(copy); fn(d); for (const i of d) s.items.set(i.id, i); watch(); },
+      deleteItems: async (ids) => { if (s.failDelete) { s.failDelete = false; throw new Error("refused"); } for (const id of ids) s.items.delete(id); watch(); },
+      updateItems: async (f, fn) => { const d = pick(f).map(copy); fn(d); for (const i of d) s.items.set(i.id, i); watch(); },
       getItemBounds: async () => ({min: {x: 0, y: 0}, max: {x: 4800, y: 3000}, width: 4800, height: 3000, center: {x: 2400, y: 1500}}),
     },
   },
@@ -116,12 +117,13 @@ export default {
     assert.match(inA, /fog.a.settings/); assert.doesNotMatch(inA, /fog.b.settings|fogb/);
     await open(b);
     assert.equal(await world(), start, "a fogged place comes back exactly as it was");
-    for (const at of [1, 2]) {
-      await room.evaluate((n) => { obr.updates = 0; obr.failUpdate = n; }, at);
+    for (const step of ["delete", "add"]) {
+      await room.evaluate((step) => { obr.adds.length = 0; if (step === "add") obr.fail = 1; else obr.failDelete = true; }, step);
       await open(a);
-      assert.equal(await world(), start, `a refusal at update ${at} puts the open place back`);
+      assert.match(await panel.textContent("#report"), /Stopped: refused$/);
+      assert.equal(await world(), start, `a refusal to ${step} puts the open place back`);
+      await room.evaluate(() => { obr.fail = null; });
     }
-    await room.evaluate(() => { obr.failUpdate = null; });
     assert.deepEqual(await room.evaluate(() => obr.leaks), [], "players never saw a fogged map uncovered");
     await panel.click("#compare");
     await panel.waitForFunction(() => /Back in/.test(document.getElementById("report").textContent), null, {timeout: 9000});

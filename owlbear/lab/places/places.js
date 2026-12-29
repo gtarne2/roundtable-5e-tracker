@@ -71,7 +71,8 @@ async function writeFog(want) {
 /** What is on the scene right now. */
 export async function capture() {
   const [items, grid, filled, color, metadata] = await Promise.all([OBR.scene.items.getItems(), readGrid(), OBR.scene.fog.getFilled(), OBR.scene.fog.getColor(), OBR.scene.getMetadata()]);
-  return { items, grid, fog: { filled, style: { color } }, metadata: others(metadata) };
+  const ids = mapIds(items);
+  return { items, grid, fog: { filled, style: { color } }, metadata: others(metadata), bounds: ids.length ? await OBR.scene.items.getItemBounds(ids) : null };
 }
 
 /** Scene notes from other extensions. Smoke & Spectre keeps its settings for a map there. */
@@ -92,59 +93,46 @@ export function mapIds(items) {
 }
 
 /**
- * Replace the open place with `next`. Players must never glimpse a map without its fog, so:
- *   1. the new pictures and tokens go in hidden,
- *   2. everything old except its fog is hidden, which leaves players an empty screen,
- *   3. fog shapes, walls, lights, fog fill, grid and scene notes change over,
- *   4. the new pictures and tokens are shown, and the old ones removed.
- * Nothing is hidden or removed until step 1 has worked. If a later step fails, `before`
- * (what the scene held) is put back. Returns how long each part took.
+ * Replace the open place with `next`. Nobody may glimpse a map without its fog. Hiding is not
+ * enough for that: a screen signed in as the GM (a projector, say) still draws hidden items
+ * faintly, and a real room showed the whole old map for a moment. So:
+ *   1. the old pictures and tokens go, then their fog, which leaves an empty screen,
+ *   2. fog fill, grid and scene notes change over,
+ *   3. the new fog shapes and walls go in, with or before the new pictures and tokens.
+ * If any step fails, `before` (what the scene held) is put back the same way.
+ * Returns how long each part took.
  */
 export async function show(next, chunk = CHUNK) {
   const { items } = OBR.scene, began = performance.now(), times = {};
   const lap = (name) => { times[name] = Math.round(performance.now() - began); };
   const remove = async (ids) => { for (const part of chunks(ids, chunk)) await patient(() => items.deleteItems(part)); };
   const add = async (list) => { for (const part of chunks(list, chunk)) await patient(() => items.addItems(part)); };
-  const setVisible = async (ids, visible) => {
-    for (const part of chunks(ids, chunk)) await patient(() => items.updateItems(part, (drafts) => { for (const item of drafts) item.visible = visible; }));
+  const clear = async () => {
+    const now = await items.getItems();
+    await remove([...now.filter((item) => !isCover(item)), ...now.filter(isCover)].map((item) => item.id));
   };
-  const idsOf = (list) => list.map((item) => item.id);
+  const fill = async (place) => {
+    await writeFog(place.fog);
+    await writeGrid(place.grid);
+    await writeMetadata(place.metadata);
+    // Moving the view while the screen is empty avoids a jump. A new place has no bounds yet.
+    if (place.bounds) await follow(place.bounds);
+    const free = place.items.filter((item) => isCover(item) && !item.attachedTo);
+    await add(parentsFirst([...free, ...place.items.filter((item) => !free.includes(item))]));
+  };
+  const follow = (bounds) => patient(() => OBR.scene.setMetadata({ [PLACE]: { at: Date.now(), bounds } }));
   const before = await capture();
-  const sorted = parentsFirst(next.items);
-  const cover = sorted.filter(isCover), rest = sorted.filter((item) => !isCover(item));
-  const oldCover = before.items.filter(isCover), oldRest = before.items.filter((item) => !isCover(item));
-  const clearNew = async () => {
-    const mine = new Set(idsOf(sorted)), had = new Set(idsOf(before.items));
-    await remove((await items.getItems()).map((item) => item.id).filter((id) => mine.has(id) && !had.has(id)));
-  };
-  try { await add(rest.map((item) => ({ ...item, visible: false }))); } catch (error) { await clearNew().catch(() => {}); throw error; }
-  lap("loaded");
   try {
-    await setVisible(idsOf(oldRest.filter((item) => item.visible)), false);
+    await clear();
     lap("blank");
-    await remove(idsOf(oldCover));
-    await add(cover);
-    await writeFog(next.fog);
-    await writeGrid(next.grid);
-    await writeMetadata(next.metadata);
-    const ids = mapIds(next.items);
-    const bounds = ids.length ? await items.getItemBounds(ids) : null;
-    await patient(() => OBR.scene.setMetadata({ [PLACE]: { at: Date.now(), bounds } }));
-    await setVisible(idsOf(rest.filter((item) => item.visible)), true);
+    await fill(next);
     lap("shown");
+    if (!next.bounds && next.items.length) await follow(next.bounds = await items.getItemBounds(mapIds(next.items)));
   } catch (error) {
-    await setVisible(idsOf(rest), false).catch(() => {});
-    await remove(idsOf(cover)).catch(() => {});
-    const now = new Set(idsOf(await items.getItems()));
-    await add(oldCover.filter((item) => !now.has(item.id)));
-    await writeFog(before.fog);
-    await writeGrid(before.grid);
-    await writeMetadata(before.metadata);
-    await setVisible(idsOf(oldRest.filter((item) => item.visible)), true);
-    await clearNew().catch(() => {});
+    await clear();
+    await fill(before);
     throw error;
   }
-  await remove(idsOf(oldRest));
   lap("done");
   return times;
 }
