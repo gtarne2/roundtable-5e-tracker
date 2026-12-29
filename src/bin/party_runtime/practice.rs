@@ -172,9 +172,10 @@ pub struct Practice {
     opening: Arc<tokio::sync::Mutex<()>>,
 }
 
-/// A new folder for one practice fight. Older ones go, unless another copy still has them open.
-pub fn fresh_directory(app_data: &FilePath) -> Result<PathBuf, Error> {
-    let all = app_data.join("Practice");
+/// A new folder for one practice fight or plan. Older ones go, unless another copy still has them
+/// open.
+pub fn fresh_directory(app_data: &FilePath, name: &str) -> Result<PathBuf, Error> {
+    let all = app_data.join(name);
     let _ = fs::remove_dir_all(&all);
     let directory = all.join(Uuid::new_v4().simple().to_string());
     fs::create_dir_all(&directory)?;
@@ -252,6 +253,7 @@ impl Practice {
                 class: player.hero.class.clone(),
                 portrait: None,
                 aura: None,
+                darkvision: None,
             };
             player.ask(lan::Request::Token { look }).await?;
         }
@@ -301,7 +303,14 @@ impl Practice {
         }
         for row in rows(&host.service.poll(Principal::LocalHost, self.room, 0)?) {
             if let (true, Some(id)) = (row["enemy"].is_object(), uuid(&row["id"])) {
-                self.edit(&mut host, Edit::Reveal { id, revealed: true })?;
+                self.edit(
+                    &mut host,
+                    Edit::Reveal {
+                        id,
+                        revealed: true,
+                        when_seen: false,
+                    },
+                )?;
             }
         }
         self.edit(&mut host, Edit::Start)

@@ -40,6 +40,7 @@ export const buildLabel = () => builder("LABEL", {});
 export const buildCurve = () => builder("CURVE", {});
 export const buildShape = () => builder("SHAPE", {});
 export const buildEffect = () => builder("EFFECT", {});
+export const buildLight = () => builder("LIGHT", {});
 const pick = (filter) => [...store.scene.values()].filter((i) => Array.isArray(filter) ? filter.includes(i.id) : filter ? filter(i) : true);
 store.select = (ids) => { store.selection = ids; for (const fn of store.listeners) fn({role: "GM", selection: ids}); };
 const none = async () => {};
@@ -61,9 +62,10 @@ export default {
   popover: {open: none, close: none},
   room: {getMetadata: async () => store.room, setMetadata: async (m) => { Object.assign(store.room, m); }, onMetadataChange: () => () => {}},
   scene: {
-    isReady: async () => true, onReadyChange: () => () => {},
+    isReady: async () => true, onReadyChange: () => () => {}, onMetadataChange: () => () => {},
     getMetadata: async () => copy(store.meta), setMetadata: async (m) => { Object.assign(store.meta, copy(m)); },
     grid: {getDpi: async () => 150, getType: async () => "SQUARE", getScale: async () => ({parsed: {multiplier: 5, unit: "ft"}}), snapPosition: async (p) => p},
+    fog: {getFilled: async () => false, onChange: () => () => {}},
     items, local: {getItems: async () => [], addItems: none, deleteItems: none, updateItems: none, onChange: () => () => {}},
   },
   theme: {getTheme: async () => ({mode: "DARK"})},

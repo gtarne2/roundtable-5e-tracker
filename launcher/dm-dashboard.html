@@ -3,9 +3,9 @@
 <header class="dm-topbar">
   <div class="dm-brand">
     <span class="dm-brand-mark"><svg class="icon" aria-hidden="true"><use href="#gi-dice-twenty-faces-twenty"/></svg></span>
-    <div><p class="product-name">Roundtable: 5e Tracker</p><h1>DM dashboard</h1></div>
+    <div><p class="product-name">Roundtable: 5e Tracker</p><h1 id="dm-page-title">DM dashboard</h1></div>
   </div>
-  <div class="dm-topbar-tools"><button type="button" id="dm-record-open" class="dm-voice-open dm-record-open" aria-pressed="false" hidden><i aria-hidden="true"></i><span id="dm-record-label">Record</span></button><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
+  <button type="button" id="dm-plan-back" class="dm-primary" hidden>Back to the table</button><div class="dm-topbar-tools"><button type="button" id="dm-record-open" class="dm-voice-open dm-record-open" aria-pressed="false" hidden><i aria-hidden="true"></i><span id="dm-record-label">Record</span></button><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><span id="dm-map-top" hidden><iframe class="dm-map" title="Open map"></iframe></span><button type="button" id="dm-maps-open" title="Switch the map in Owlbear, with its enemies" hidden>Maps</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
 <section id="dm-practice" class="dm-practice" aria-label="Practice fight" hidden>
   <p aria-live="polite"><strong id="dm-practice-who"></strong> <q id="dm-practice-line"></q> <span id="dm-practice-how"></span></p>
@@ -184,6 +184,11 @@
         <p class="dm-waiting-hint">Off by default, so HP stays secret. Neither shows numbers. Owlbear follows these while it is linked; players' sheets need no link.</p>
       </fieldset>
       <fieldset class="dm-settings-group">
+        <legend>Light on the map</legend>
+        <label><input type="checkbox" data-dm-setting="tokenLights"> Players' tokens carry a light</label>
+        <p class="dm-waiting-hint">Only on a map with walls. It reaches 40 feet, or as far as their darkvision. A light you add to a token in Owlbear is used instead.</p>
+      </fieldset>
+      <fieldset class="dm-settings-group">
         <legend>Moments on the map and table screen</legend>
         <label><input type="checkbox" data-dm-setting="tokenKills"> Kill moments: a felled enemy's token flashes and the turn bar says who felled it</label>
         <label><input type="checkbox" data-dm-setting="tokenVictory"> Victory on the turn bar when the last enemy falls</label>
@@ -231,11 +236,26 @@
     <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-tv-toggle" class="dm-primary">Turn on</button><button type="button" id="dm-tv-close">Close</button></div>
   </div>
 </dialog>
-<main class="dm-shell">
+<dialog id="dm-maps" class="dm-wide-dialog dm-maps" aria-labelledby="dm-maps-title">
+  <div class="dm-library-body">
+    <div class="dm-action-dialog-head"><h2 id="dm-maps-title">Maps</h2><button type="button" id="dm-maps-close">Close</button></div>
+    <div id="dm-maps-pause" class="dm-start-check" role="alert" hidden>
+      <p id="dm-maps-pause-text"></p>
+      <div class="dm-controls"><button type="button" id="dm-maps-pause-yes" class="dm-primary"></button><button type="button" id="dm-maps-pause-no">Keep fighting</button></div>
+    </div>
+    <p id="dm-maps-status" role="status"></p>
+    <div id="dm-maps-light" class="dm-plan-kind dm-maps-light" role="radiogroup" aria-labelledby="dm-maps-light-name" hidden>
+      <span id="dm-maps-light-name"></span>
+      <label><input type="radio" name="map-light" value="dark"><span>Dark</span></label>
+      <label><input type="radio" name="map-light" value="daylight"><span>Daylight</span></label>
+      <small class="dm-muted">On a map with walls, players see as far as the walls allow in daylight, and by their own light or darkvision in the dark.</small>
+    </div>
+    <div id="dm-maps-grid" class="dm-maps-grid"></div>
+    <div class="dm-controls dm-dialog-actions"><button type="button" id="dm-maps-edit">Plan fights</button></div>
   <section class="dm-owlbear" id="dm-owlbear" aria-labelledby="dm-owlbear-heading" hidden>
     <div class="dm-owlbear-row">
-      <h3 id="dm-owlbear-heading">Owlbear map</h3>
-      <iframe id="dm-map" class="dm-map" title="Open map"></iframe>
+      <h3 id="dm-owlbear-heading">Owlbear</h3>
+      <iframe id="dm-map" class="dm-map" title="Open map"></iframe><button type="button" id="dm-map-show" class="dm-accent" hidden>Show map</button>
       <button type="button" id="dm-map-window" title="The map as players see it, in its own window. Drag it to the projector and press F11, or cast its tab from the browser's menu. The first time, accept Projector's request to join in Owlbear.">Projector window</button>
       <span id="dm-owlbear-state" class="dm-owlbear-state" role="status"></span>
       <details class="dm-owlbear-more"><summary>Link by hand</summary>
@@ -253,8 +273,69 @@
       <button>Save</button>
       <p role="alert" hidden></p>
     </form>
-    <p id="dm-owlbear-note" class="dm-owlbear-help" role="status" hidden><span></span> <button type="button" id="dm-owlbear-extension" hidden>Copy the extension's address</button></p>
+    <p id="dm-owlbear-note" class="dm-owlbear-help" role="status" hidden><span></span> <button type="button" hidden>Copy the extension's address</button></p>
   </section>
+  </div>
+</dialog>
+<p id="dm-map-note" class="dm-map-note" role="status" hidden><span></span> <button type="button" hidden>Copy the extension's address</button></p>
+<main id="dm-plan" class="dm-plan" hidden>
+  <section class="dm-panel dm-plan-list" aria-labelledby="dm-plan-list-title">
+    <div class="panel-heading"><h2 id="dm-plan-list-title">Maps and fights</h2></div>
+    <ul id="dm-plan-places"></ul>
+    <div class="dm-plan-add">
+      <button type="button" id="dm-plan-new">New fight</button>
+      <button type="button" id="dm-plan-pick" class="dm-accent">Add maps from Owlbear</button>
+      <button type="button" id="dm-plan-pick-scenes" class="dm-plan-quiet">Or whole scenes, with their fog and walls</button>
+      <p id="dm-plan-pick-status" role="status"></p>
+    </div>
+    <div id="dm-plan-link"></div>
+  </section>
+  <section class="dm-panel dm-plan-form" id="dm-plan-form" aria-label="This map" hidden>
+    <p id="dm-plan-left" class="dm-plan-left" hidden>The players have been here. This map comes back the way they left it, not from this plan. <button type="button">Start over</button></p>
+    <label class="dm-plan-field">Name <input id="dm-plan-name" maxlength="80" autocomplete="off"></label>
+    <div class="dm-plan-kind" role="radiogroup" aria-label="What is it?">
+      <label><input type="radio" name="plan-kind" value="fight"><span>A fight</span></label>
+      <label><input type="radio" name="plan-kind" value="map"><span>Just a map</span></label>
+    </div>
+    <div class="dm-plan-kind" role="radiogroup" aria-label="How light is it?" title="On a map with walls. In daylight, players see as far as the walls allow. In the dark, they see 40 feet, or as far as their darkvision.">
+      <label><input type="radio" name="plan-light" value="dark"><span>Dark</span></label>
+      <label><input type="radio" name="plan-light" value="daylight"><span>Daylight</span></label>
+    </div>
+    <div id="dm-plan-fight">
+      <form id="dm-plan-who" class="dm-plan-who">
+        <label for="dm-plan-words">Who's here?</label>
+        <div><input id="dm-plan-words" placeholder="6 goblins and an ogre" autocomplete="off"><button class="dm-primary">Add</button></div>
+        <p id="dm-plan-miss" role="status"></p>
+      </form>
+      <ul id="dm-plan-foes" class="dm-plan-foes"></ul>
+      <button type="button" id="dm-plan-library">Monster library</button>
+      <button type="button" id="dm-plan-custom">Custom enemy</button>
+      <div id="dm-plan-difficulty" class="dm-plan-difficulty" hidden>
+        <p><strong id="dm-plan-rating"></strong> <span id="dm-plan-xp"></span> <span id="dm-plan-health"></span></p>
+        <div class="dm-plan-party">For <label><input id="dm-plan-size" type="number" min="1" max="12" inputmode="numeric"> players</label> at <label>level <input id="dm-plan-level" type="number" min="1" max="20" inputmode="numeric"></label></div>
+      </div>
+    </div>
+    <label class="dm-plan-field">Notes only you see <textarea id="dm-plan-notes" rows="5" maxlength="5000" placeholder="Tactics, what the villain says, traps, treasure. You see them beside the fight."></textarea></label>
+    <div class="dm-plan-end"><button type="button" id="dm-plan-show" class="dm-primary" hidden>Show this map now</button><button type="button" id="dm-plan-copy">Make a copy</button><button type="button" id="dm-plan-delete" class="dm-danger-quiet">Delete</button></div>
+  </section>
+  <section class="dm-panel dm-plan-board" aria-labelledby="dm-plan-board-title">
+    <div class="panel-heading"><h2 id="dm-plan-board-title">Where they start</h2><span id="dm-plan-saved" class="dm-muted" role="status"></span></div>
+    <div id="dm-plan-map" class="dm-plan-map"></div>
+    <p id="dm-plan-hint" class="dm-waiting-hint"></p>
+  </section>
+  <section class="dm-panel dm-plan-block" id="dm-plan-block" aria-label="Stat block" hidden>
+    <div id="dm-plan-each" class="dm-plan-each">
+      <div id="dm-plan-which" class="dm-plan-which" role="group" aria-label="Which ones to change"></div>
+      <label class="dm-plan-wide">Name players see <input id="dm-plan-alias" maxlength="80" autocomplete="off"></label>
+      <label>HP <input id="dm-plan-hp" type="number" min="1" max="9999" inputmode="numeric"></label>
+      <label>AC <input id="dm-plan-ac" type="number" min="0" max="99" inputmode="numeric"></label>
+      <label>Starts <select id="dm-plan-start"><option value="hidden">Hidden</option><option value="seen">When seen</option><option value="visible">Visible</option></select></label>
+      <label>Arrives <select id="dm-plan-arrives"></select></label>
+    </div>
+    <div id="dm-plan-stats" class="monster-stat-block" tabindex="0"></div>
+  </section>
+</main>
+<main class="dm-shell">
   <section class="dm-panel dm-party" aria-labelledby="party-overview-heading">
     <div class="panel-heading">
       <h2 id="party-overview-heading"><svg class="icon" aria-hidden="true"><use href="#gi-tabletop-players"/></svg>Party overview</h2>
@@ -291,6 +372,8 @@
         <p id="dm-end-check-text"></p>
         <div class="dm-controls"><button type="button" id="dm-end-confirm" class="dm-danger">End it now</button><button type="button" id="dm-end-keep">Keep fighting</button></div>
       </div>
+      <ul id="dm-waves" class="dm-waves" aria-label="Reinforcements" hidden></ul>
+      <details id="dm-fight-notes" class="dm-fight-notes" open hidden><summary>Your notes</summary><p></p></details>
       <div id="dm-start-check" class="dm-start-check" role="alert" hidden>
         <p id="dm-start-check-text"></p>
         <div class="dm-controls"><button type="button" id="dm-start-anyway" class="dm-secondary">Roll for them and start</button><button type="button" id="dm-start-wait">Wait</button></div>
@@ -324,6 +407,8 @@
         <button data-edit="edit"><svg class="icon" aria-hidden="true"><use href="#gi-quill-ink"/></svg><span>Edit enemy</span></button>
         <button data-edit="reveal"><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal</span></button>
         <button data-edit="reveal_group" hidden><svg class="icon" aria-hidden="true"><use href="#gi-eyeball"/></svg><span class="dm-label">Reveal all</span></button>
+        <button data-edit="when_seen" hidden title="It shows on the map and in the turn list once a player can see its token. Until then its turns are passed."><svg class="icon" aria-hidden="true"><use href="#gi-invisible"/></svg><span class="dm-label">Show when seen</span></button>
+        <button data-edit="when_seen_group" hidden><svg class="icon" aria-hidden="true"><use href="#gi-invisible"/></svg><span class="dm-label">Show all when seen</span></button>
       </div>
       <details id="dm-difficulty" class="dm-difficulty" hidden>
         <summary><span class="dm-difficulty-label">Difficulty</span> <span id="dm-difficulty-line" class="dm-difficulty-line" role="status"></span></summary>
@@ -518,7 +603,7 @@
         <small id="monster-joins" class="dm-muted" role="status" hidden></small>
         <label>Players see <input name="alias" type="text" maxlength="120" placeholder="Same as name" title="The name players see once revealed. Several are numbered: Bandit 1, Bandit 2."></label>
         <label id="monster-lair-label" class="dm-check" hidden title="Adds a lair turn on initiative 20 (after ties). Untick when the fight is away from its lair."><input type="checkbox" name="lair" checked> In its lair</label>
-        <label>Add to <select name="target" id="monster-target"><option value="">This encounter</option><option value="__new">New prepared fight…</option></select></label>
+        <label id="monster-target-label">Add to <select name="target" id="monster-target"><option value="">This encounter</option><option value="__new">New prepared fight…</option></select></label>
         <label id="monster-target-name" hidden>Fight name <input name="prepName" type="text" maxlength="120" placeholder="Goblin ambush"></label>
         <button class="dm-primary"><svg class="icon" aria-hidden="true"><use href="#gi-crossed-swords"/></svg><span id="monster-add-label">Add to encounter</span></button>
       </form>

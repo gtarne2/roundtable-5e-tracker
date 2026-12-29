@@ -36,6 +36,10 @@ pub enum Request {
     Token {
         look: TokenLook,
     },
+    /// R264: show a range around the player's token, or nothing.
+    Reach {
+        reach: Option<Reach>,
+    },
     /// R110: every member's portrait, fetched when a poll shows a changed `portrait_tag`.
     Portraits,
 }
@@ -343,6 +347,11 @@ pub async fn dispatch(state: Shared, p: Packet) -> Result<Json<Value>, Failure> 
         Request::Token { look } => {
             host.service
                 .set_token_look(who, p.room, look)
+                .map_err(failed)?;
+        }
+        Request::Reach { reach } => {
+            host.service
+                .show_reach(who, p.room, reach)
                 .map_err(failed)?;
         }
         Request::Portraits => {

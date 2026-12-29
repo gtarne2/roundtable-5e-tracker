@@ -10,6 +10,7 @@ pub mod wire;
 use model::{ConnectionChange, Connections, Presence, Room};
 use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -141,6 +142,13 @@ fn add_sheet_status(row: &mut serde_json::Value, vitals: &Vitals) {
     }
 }
 
+/// R263: what a player's token calls them between fights. Everyone in the Owlbear room can read a
+/// token's notes, so it isn't the member's own ID.
+fn seat(room: Uuid, member: Uuid) -> Uuid {
+    let hash = Sha256::digest([room.as_bytes().as_slice(), member.as_bytes()].concat());
+    uuid::Builder::from_random_bytes(hash[..16].try_into().unwrap()).into_uuid()
+}
+
 impl RoomService {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PartyError> {
         Ok(Self {
@@ -216,6 +224,7 @@ impl RoomService {
                         publication_session: Uuid::new_v4(),
                         publication_revision: 0,
                         token,
+                        reach: None,
                     },
                 );
             }
@@ -297,6 +306,38 @@ impl RoomService {
         Ok(())
     }
 
+    /// R264: show how far a player's attack or spell reaches on the DM's map, or stop showing it.
+    /// Live only, like the token look: it is gone with the turn, the fight or the connection.
+    pub fn show_reach(
+        &mut self,
+        principal: Principal,
+        room_id: Uuid,
+        reach: Option<Reach>,
+    ) -> Result<(), PartyError> {
+        if reach.as_ref().is_some_and(|reach| !reach.valid()) {
+            return Err(Rejection::InvalidInput.into());
+        }
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        let id = room.active(principal)?;
+        if room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        let presence = self
+            .live
+            .get_mut(&(room_id, id))
+            .filter(|p| p.online)
+            .ok_or(Rejection::Disconnected)?;
+        presence.reach = reach.map(|reach| (reach, room.fight.turn_mark()));
+        Ok(())
+    }
+
+    /// The range a connected member shows, unless the turn has changed since.
+    fn reach(&self, room: &Room, room_id: Uuid, member: Uuid) -> Option<&Reach> {
+        let presence = self.live.get(&(room_id, member)).filter(|p| p.online)?;
+        let (reach, shown) = presence.reach.as_ref()?;
+        (*shown == room.fight.turn_mark()).then_some(reach)
+    }
+
     /// R110: the portraits of the room's active members, for a player's turn list. Any active
     /// member may ask; the same pictures already go on the shared map.
     pub fn portraits(
@@ -358,6 +399,7 @@ impl RoomService {
                             class: look.class.clone(),
                             portrait: if dm { look.portrait.clone() } else { None },
                             aura: None,
+                            darkvision: None,
                         }),
                     aura: presence.and_then(|p| p.token.as_ref()?.aura),
                     portrait_tag: presence
@@ -390,6 +432,8 @@ impl RoomService {
                     .is_some_and(|at| at.elapsed() < MAP_QUIET)
                 {
                     combat["map_linked"] = true.into();
+                    // R264: always there with a map, so a sheet knows this helper can show one.
+                    combat["reach"] = serde_json::json!(self.reach(&room, room_id, id));
                     // Old places would point at the wrong creature, so they go with the link.
                     if let Some(places) = self.places.get(&room_id).filter(|_| dm) {
                         combat["places"] = serde_json::json!(places);
@@ -431,12 +475,43 @@ impl RoomService {
             return Err(Rejection::Forbidden.into());
         }
         let mut encounter = room.fight.table_view();
+        // R263: players in the room who aren't in the order, whose tokens are on the map anyway.
+        let ordered = |member: &Uuid| {
+            let rows = encounter["rows"].as_array().into_iter().flatten();
+            rows.filter(|row| row["kind"] == "player")
+                .any(|row| row["member_id"] == member.to_string())
+        };
+        let seats: Vec<serde_json::Value> = room
+            .members
+            .iter()
+            .filter(|(id, m)| m.active && !m.is_host() && !ordered(id))
+            .map(|(id, m)| {
+                let look = self.live.get(&(room_id, *id)).and_then(|p| p.token.as_ref());
+                serde_json::json!({"id": seat(room_id, *id), "kind": "player", "member_id": id, "name": m.name, "look": look})
+            })
+            .collect();
+        encounter["seats"] = serde_json::json!(seats);
+        // R264: ranges players are showing, each around its player's token.
+        let reaches: Vec<serde_json::Value> = encounter["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| row["kind"] == "player")
+            .filter_map(|row| {
+                let member = row["member_id"].as_str()?.parse().ok()?;
+                let reach = self.reach(&room, room_id, member)?;
+                Some(serde_json::json!({"row": row["id"], "member_id": member, "reach": reach}))
+            })
+            .collect();
+        encounter["reaches"] = serde_json::json!(reaches);
         // Player tokens use the class and portrait each connected player's sheet sent.
         if let Some(rows) = encounter["rows"].as_array_mut() {
             for row in rows.iter_mut().filter(|row| row["kind"] == "player") {
-                let look = row["member_id"]
-                    .as_str()
-                    .and_then(|id| id.parse::<Uuid>().ok())
+                let member = row["member_id"].as_str().and_then(|id| id.parse().ok());
+                if let Some(member) = member {
+                    row["seat"] = serde_json::json!(seat(room_id, member));
+                }
+                let look = member
                     .and_then(|member| self.live.get(&(room_id, member)))
                     .and_then(|presence| presence.token.as_ref());
                 // R155: a player without the app has no sheet, and carries its own look.
@@ -599,6 +674,41 @@ impl RoomService {
                 }
             }
         })
+    }
+
+    /// R265: the command that shows the enemies players can now see on the map, or none when
+    /// none of these was waiting for that.
+    pub fn map_seen(
+        &self,
+        principal: Principal,
+        room_id: Uuid,
+        rows: &[Uuid],
+    ) -> Result<Option<Operation>, PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        if rows.len() > MAX_SPOT_REPORTS {
+            return Err(Rejection::InvalidInput.into());
+        }
+        Ok(room.fight.seen(rows).map(Operation::Initiative))
+    }
+
+    /// R267: the command that reveals or hides an enemy from its token on the map.
+    pub fn map_reveal(
+        &self,
+        principal: Principal,
+        room_id: Uuid,
+        row: Uuid,
+        revealed: bool,
+    ) -> Result<Operation, PartyError> {
+        let room = store::load(&self.db, room_id)?.ok_or(Rejection::UnknownRoom)?;
+        room.active(principal)?;
+        if principal != Principal::LocalHost || room.mode != HostMode::Dm {
+            return Err(Rejection::Forbidden.into());
+        }
+        Ok(Operation::Initiative(room.fight.map_reveal(row, revealed)))
     }
 
     /// R240: temporary HP from the DM, as an offer to a player's sheet. The dashboard tracks none

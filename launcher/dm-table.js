@@ -468,6 +468,17 @@ function setupDmTable({change, shownName, status, spellText, saveBonus, saveRule
   return {
     callForm,
     difficultyOf: difficulty,
+    // R263: the plan page asks for the same two numbers as the fold under the turn list.
+    party(next) {
+      if (next) {
+        for (const [input, value] of [[levelInput, next.level], [sizeInput, next.size]]) {
+          if (value === undefined) continue;
+          input.value = value ?? "";
+          input.onchange();
+        }
+      }
+      return {level: prefs.level, size: prefs.size};
+    },
     // The DM changed whose turn it is, or loaded or started a fight: no turn ended.
     jump(back = false) { jumped = true; undone = back; },
     render(state) {

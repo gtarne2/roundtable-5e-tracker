@@ -192,7 +192,7 @@ function placeholder(kind, prefix = "token-") {
   };
 }
 
-function buildToken(row, room, position, art, forceHidden = false, kept = null) {
+export function buildToken(row, room, position, art, forceHidden = false, kept = null, loose = false) {
   const usual = artFor(row, art);
   // R109: a prepared fight's token comes back with the picture and size it had when saved.
   const chosen = kept || usual;
@@ -214,7 +214,7 @@ function buildToken(row, room, position, art, forceHidden = false, kept = null) 
     .visible(!hidden)
     .locked(false)
     .rotation(kept?.rotation || 0)
-    .metadata({ [LINK]: { room, row: row.id, kind: row.kind, created: true, revealed: !hidden, art: tag } })
+    .metadata({ [LINK]: { room, row: row.id, kind: row.kind, created: true, revealed: !hidden, art: tag, ...(row.kind === "player" ? { seat: row.seat || row.id } : {}), ...(loose && row.kind === "enemy" ? { loose: { x: position.x, y: position.y } } : {}) } })
     .build();
   return built;
 }
@@ -322,6 +322,47 @@ export async function tokenPlaces(table) {
   }));
 }
 
+/**
+ * R265: enemies whose tokens wait to be seen. `loose` ones still lie where they were put down in
+ * the middle of the DM's view, so being out in the open says nothing about them yet.
+ */
+export async function waitingTokens(table) {
+  const waiting = new Set(table.encounter.rows.filter((row) => row.kind === "enemy" && row.when_seen).map((row) => row.id));
+  if (!waiting.size || !(await OBR.scene.isReady())) return { items: [], tokens: [], dpi: 0 };
+  const [items, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.grid.getDpi()]);
+  const tokens = items.filter((item) => item.type === "IMAGE" && waiting.has(linkOf(item, table.room_id)?.row)).map((item) => {
+    const { centre, diameter, scale } = tokenCircle(item, dpi), { row, loose } = linkOf(item, table.room_id);
+    return { id: item.id, row, centre, size: diameter * scale, loose: Boolean(loose) && Math.hypot(item.position.x - loose.x, item.position.y - loose.y) < 1 };
+  });
+  return { items, tokens, dpi };
+}
+
+/** R265: these tokens have been under the fog, so from now on coming into view counts. */
+export async function settleTokens(ids) {
+  await OBR.scene.items.updateItems(ids, (drafts) => { for (const draft of drafts) delete draft.metadata[LINK]?.loose; });
+}
+
+const shownOtherwise = (item) => item.type === "IMAGE" && item.metadata?.[LINK]?.kind === "enemy" && item.visible !== item.metadata[LINK].revealed;
+/**
+ * R267: enemies the DM showed or hid with Owlbear's own Show and Hide, as {item, row, revealed}.
+ * Only while the tracker still says what the token last followed; otherwise the tracker is newer.
+ * Hiding a dead enemy's token only tidies the map.
+ */
+export async function shownByHand(table) {
+  if (!table.reveals || !(await OBR.scene.isReady())) return [];
+  const rows = new Map(table.encounter.rows.map((row) => [row.id, row]));
+  const items = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, table.room_id)) && shownOtherwise(item));
+  return items.map((item) => ({ item: item.id, link: linkOf(item, table.room_id), visible: item.visible }))
+    .filter(({ link, visible }) => rows.has(link.row) && Boolean(rows.get(link.row).revealed) === link.revealed && (visible || !rows.get(link.row).down))
+    .map(({ item, link, visible }) => ({ item, row: link.row, revealed: visible }));
+}
+/** Whether the DM may just have shown or hidden a token by hand. */
+export const anyShownByHand = (items) => items.some(shownOtherwise);
+/** The tracker refused it, so the token goes back to what the tracker says. */
+export async function undoByHand(ids) {
+  await OBR.scene.items.updateItems(ids, (drafts) => { for (const draft of drafts) draft.visible = draft.metadata[LINK].revealed; });
+}
+
 /** Where each linked enemy token stands now, and its picture, for the helper (R109). */
 export async function tokenSpots(table, scene) {
   if (!scene) return [];
@@ -351,6 +392,19 @@ export async function tokenSpots(table, scene) {
 export function linkOf(item, room) {
   const link = item.metadata?.[LINK];
   return link && link.room === room ? link : null;
+}
+
+/**
+ * R263: everyone who may have a token, by row. A player who isn't in the turn order has a seat,
+ * with an ID of its own, so their token stays on the map before, between and after fights.
+ */
+export const tableRows = (table) => new Map([...(table.encounter.seats || []), ...table.encounter.rows].map((row) => [row.id, row]));
+/** The row a token stands for now. A player's row is a new one in every fight; the player isn't. */
+export function rowOf(link, rows) {
+  if (!link || rows.has(link.row)) return rows.get(link?.row) || null;
+  if (link.kind !== "player") return null;
+  const seat = link.seat || link.row;
+  return [...rows.values()].find((row) => row.kind === "player" && (row.seat || row.id) === seat) || null;
 }
 
 /** Linked token IDs by row ID, for the popover. */
@@ -428,7 +482,8 @@ export async function addTokens(table, rowIds, { hidden = false, near = null, pl
       const cells = Math.max(1, sizes[index]);
       const odd = cells % 2 === 1;
       const spot = await OBR.scene.grid.snapPosition({ x: x + (cells * dpi) / 2, y: centre.y }, 1, !odd, odd);
-      items.push(buildToken(row, room, spot, art, hidden));
+      // R265: it lies wherever the DM was looking, which is not yet its place in the room.
+      items.push(buildToken(row, room, spot, art, hidden, null, true));
       x += cells * dpi;
     }
   }
@@ -461,6 +516,7 @@ async function unlinkOrDelete(items, room) {
         const label = draft.metadata[LINK]?.label;
         if (label && draft.text && !draft.text.plainText) Object.assign(draft.text, textFor(label));
         delete draft.metadata[LINK];
+        delete draft.metadata["com.aurora-tracker/light"];
       }
     });
   }
@@ -473,7 +529,7 @@ export async function linkToken(itemId, room, row) {
     for (const draft of drafts) {
       // R104: the token's own label moves into our name marker, above the rings and badges.
       const label = draft.text?.plainText || draft.name || "";
-      draft.metadata[LINK] = { room, row: row.id, kind: row.kind, created: false, revealed, ...(label ? { label } : {}) };
+      draft.metadata[LINK] = { room, row: row.id, kind: row.kind, created: false, revealed, ...(row.kind === "player" ? { seat: row.seat || row.id } : {}), ...(label ? { label } : {}) };
       if (draft.text?.plainText) Object.assign(draft.text, textFor(""));
       if (row.kind === "enemy") draft.visible = revealed;
     }
@@ -521,9 +577,25 @@ async function markersFor(ids) {
 export async function syncTokens(table) {
   if (!(await OBR.scene.isReady())) return;
   const room = table.room_id;
-  const rows = new Map(table.encounter.rows.map((row) => [row.id, row]));
-  const linked = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, room)));
+  const rows = tableRows(table);
+  let linked = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, room)));
   if (!linked.length) return;
+
+  // R263: a player who joined the order, or left it, keeps the token they have. Tokens from
+  // before R263 learn whose they are.
+  const held = new Set(linked.map((item) => linkOf(item, room).row)), moved = new Map();
+  for (const item of linked) {
+    const link = linkOf(item, room), row = link.kind === "player" && rowOf(link, rows);
+    if (!row || (row.id === link.row ? link.seat === (row.seat || row.id) : held.has(row.id))) continue;
+    held.add(row.id);
+    moved.set(item.id, { row: row.id, seat: row.seat || row.id });
+  }
+  if (moved.size) {
+    await OBR.scene.items.updateItems([...moved.keys()], (drafts) => {
+      for (const draft of drafts) draft.metadata[LINK] = { ...draft.metadata[LINK], ...moved.get(draft.id) };
+    });
+    linked = await OBR.scene.items.getItems((item) => Boolean(linkOf(item, room)));
+  }
 
   // R155: a player without the app keeps their token between fights.
   const waiting = new Set(table.encounter.bench || []);
@@ -633,7 +705,7 @@ function buildName(token, text, dpi) {
     .disableHit(true)
     .name(text)
     .visible(token.visible)
-    .metadata({ [MARKER]: NAME, [MARKER + "/text"]: text, [MARKER + "/look"]: LOOK })
+    .metadata({ [MARKER]: NAME, [MARKER + "/text"]: text, [MARKER + "/look"]: LOOK, [MARKER + "/shown"]: token.visible })
     .build();
 }
 
@@ -659,10 +731,14 @@ async function syncNames(tokens, rows, room) {
   const dpi = await OBR.scene.grid.getDpi();
   const add = [];
   const remove = [];
+  // A player's Owlbear measures a label drawn while hidden as zero wide, and showing it later leaves
+  // the name off to the right with no background. Owlbear can show a label along with its token, so
+  // its `visible` doesn't tell: "/shown" says how it was drawn, and a revealed name is drawn anew.
   for (const token of tokens) {
     const text = nameFor(token, rows.get(linkOf(token, room).row), room);
     const mine = markers.filter((m) => m.attachedTo === token.id);
-    const keep = mine.length === 1 && mine[0].metadata[MARKER + "/text"] === text && mine[0].metadata[MARKER + "/look"] === LOOK && mine[0].visible === token.visible;
+    const keep = mine.length === 1 && mine[0].metadata[MARKER + "/text"] === text && mine[0].metadata[MARKER + "/look"] === LOOK
+      && mine[0].visible === token.visible && mine[0].metadata[MARKER + "/shown"] === token.visible;
     if (keep) continue;
     remove.push(...mine.map((m) => m.id));
     if (text) add.push(buildName(token, text, dpi));

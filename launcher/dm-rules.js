@@ -109,6 +109,8 @@ function setupDmRules(request) {
     }
   });
   el("dm-rules-open").onclick = () => open();
+  // A spell's name in a stat block.
+  document.addEventListener("read-rule", ({detail}) => { open(detail.name); show(detail); });
   el("dm-rules-close").onclick = () => dialog.close();
   // Ctrl+K or / opens the search from anywhere on the dashboard, except while typing.
   document.addEventListener("keydown", event => {

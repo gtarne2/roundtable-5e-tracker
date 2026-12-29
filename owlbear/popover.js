@@ -49,7 +49,7 @@ function button(label, onClick, title) {
 // Characters art (Dragon, Beast, Artificer and so on).
 async function chooseArt(row) {
   try {
-    const picked = await OBR.assets.downloadImages(false, artSearch(row), "CHARACTER");
+    const picked = await OBR.assets.downloadImages(false, artSearch(row) || undefined, "CHARACTER");
     if (picked && picked[0]) {
       rememberArt(row, picked[0]);
       ask("art", { row: row.id });

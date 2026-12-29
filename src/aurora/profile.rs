@@ -221,6 +221,28 @@ pub(super) fn read_profile(
     }
 }
 
+impl CharacterProfile {
+    /// R266: how many feet they see in the dark. "Darkvision" alone is the usual 60.
+    pub fn darkvision(&self) -> Option<u16> {
+        self.senses
+            .iter()
+            .flat_map(|sense| sense.split([',', ';']))
+            .filter_map(|sense| {
+                let sense = sense.to_lowercase();
+                let after = &sense[sense.find("darkvision")?..];
+                let digits: String = after
+                    .chars()
+                    .skip_while(|c| !c.is_ascii_digit())
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                let usual = if sense.contains("superior") { 120 } else { 60 };
+                Some(digits.parse().unwrap_or(usual))
+            })
+            .filter(|feet| (5..=1000).contains(feet))
+            .max()
+    }
+}
+
 fn reference_names(
     summary: &[SavedReference<'_, '_>],
     definitions: &BTreeMap<String, Option<ContentDefinition>>,
@@ -577,4 +599,26 @@ fn movement(modifiers: &[&ContentElement]) -> Option<String> {
         }
     }
     (!labels.is_empty()).then(|| labels.join(" · "))
+}
+
+#[cfg(test)]
+mod darkvision {
+    use super::CharacterProfile;
+
+    #[test]
+    fn reads_how_far_from_any_source() {
+        let far = |senses: &[&str]| {
+            CharacterProfile {
+                senses: senses.iter().map(|s| (*s).to_owned()).collect(),
+                ..Default::default()
+            }
+            .darkvision()
+        };
+        assert_eq!(far(&[]), None);
+        assert_eq!(far(&["Blindsight 10 ft."]), None);
+        assert_eq!(far(&["Darkvision"]), Some(60));
+        assert_eq!(far(&["Superior Darkvision", "Darkvision"]), Some(120));
+        assert_eq!(far(&["Passive Perception 14, Darkvision 90 ft."]), Some(90));
+        assert_eq!(far(&["Darkvision 60 ft.", "Darkvision 120 ft."]), Some(120));
+    }
 }

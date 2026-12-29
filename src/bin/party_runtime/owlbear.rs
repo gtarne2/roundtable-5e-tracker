@@ -24,7 +24,7 @@ use std::{
 };
 use uuid::Uuid;
 
-use super::{Error, lan, vault};
+use super::{Error, lan, places, vault};
 
 #[derive(Clone)]
 pub struct Link {
@@ -43,8 +43,13 @@ pub struct Link {
     /// HP on tokens (R98), set in the DM dashboard's Settings and passed to the extension
     /// with the table. `None` until the dashboard sends them, so the extension keeps its own.
     markers: Arc<Mutex<Option<TokenMarkers>>>,
+    /// R265: what the map last said about enemies that wait to be seen.
+    sight: Arc<Mutex<Option<Sight>>>,
     /// R251: opens the page that lives inside the dashboard. Only the dashboard learns it.
     key: String,
+    /// R263: the DM's maps, and which one is on its way to the open scene.
+    pub(super) places: places::Places,
+    pub(super) maps: Arc<Mutex<places::Table>>,
 }
 
 /// Which optional HP markers Owlbear tokens show. Neither shows a number. The projector
@@ -63,6 +68,9 @@ pub struct TokenMarkers {
     pub victory: bool,
     #[serde(default = "on")]
     pub dying_pulse: bool,
+    /// R266: players' tokens carry a light on maps with walls.
+    #[serde(default = "on")]
+    pub lights: bool,
 }
 
 fn on() -> bool {
@@ -77,8 +85,20 @@ impl Default for TokenMarkers {
             kill_moments: true,
             victory: true,
             dying_pulse: true,
+            lights: true,
         }
     }
+}
+
+/// R265: why enemies that wait to be seen may not show up by themselves.
+#[derive(Default, Clone, serde::Serialize, Deserialize)]
+struct Sight {
+    /// Something covers the open map. Without fog, nobody can say when an enemy comes into view.
+    #[serde(default)]
+    fog: bool,
+    /// Tokens still where they were put down, out in the open.
+    #[serde(default)]
+    open: Vec<Uuid>,
 }
 
 #[derive(Default, Clone, serde::Serialize)]
@@ -181,6 +201,14 @@ impl Link {
     pub fn boxed(&self) -> Value {
         json!(*self.boxed.lock().unwrap())
     }
+    /// R265: the map's last word on enemies that wait to be seen, or null while no map is open.
+    pub fn sight(&self) -> Value {
+        let sight = self.sight.lock().unwrap().clone();
+        json!(self.heard().then(|| json!({
+            "fog": sight.as_ref().map(|s| s.fog),
+            "open": sight.map(|s| s.open).unwrap_or_default(),
+        })))
+    }
     fn set_boxed(&self, rows: Vec<Uuid>) -> Value {
         let mut boxed = self.boxed.lock().unwrap();
         if boxed.rows != rows {
@@ -230,6 +258,7 @@ pub async fn start(
     room: Uuid,
     store: PathBuf,
     port: u16,
+    places: places::Places,
 ) -> Result<Link, Error> {
     let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
         Ok(listener) => listener,
@@ -246,14 +275,17 @@ pub async fn start(
         selection: Arc::default(),
         boxed: Arc::default(),
         markers: Arc::default(),
+        sight: Arc::default(),
         key: Uuid::new_v4().simple().to_string(),
+        places,
+        maps: Arc::default(),
     };
     let app = Router::new()
         .route("/obr/bridge", get(bridge))
         .route("/obr/map/{key}", get(map))
         .route("/obr/map/{key}/code", post(map_code))
         .route("/obr/api/{action}", post(api))
-        .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(DefaultBodyLimit::max(places::SCENE_LIMIT))
         .with_state(link.clone());
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
@@ -348,12 +380,35 @@ struct ApiRequest {
     #[serde(default)]
     healing: bool,
     #[serde(default)]
+    revealed: bool,
+    #[serde(default)]
     rows: Vec<Uuid>,
     #[serde(default)]
     hits: Vec<AreaResult>,
+    #[serde(default)]
+    sight: Sight,
     /// What Owlbear calls the room towards extensions. Older extensions don't send it.
     #[serde(default)]
     map_room: String,
+    /// R263: the place on the open scene. Extensions that don't know about places leave it out.
+    #[serde(default, deserialize_with = "told")]
+    showing: Option<Option<Uuid>>,
+    /// R269: how light the open scene says it is, when it isn't a place.
+    #[serde(default)]
+    daylight: bool,
+    #[serde(default)]
+    place: Option<Uuid>,
+    #[serde(default)]
+    sent: Vec<places::Sent>,
+    #[serde(default)]
+    report: places::Report,
+    #[serde(default)]
+    ask: Option<Uuid>,
+}
+
+/// Tells an explicit null apart from a field that isn't there.
+fn told<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(value).map(Some)
 }
 
 async fn api(
@@ -392,6 +447,15 @@ async fn api(
             "Not paired. Enter the code from the DM dashboard.",
         );
     }
+    if action.starts_with("place_") {
+        // Reading and writing whole scenes stays off the room's lock.
+        let work = tokio::task::spawn_blocking(move || place(&link, &action, request));
+        return match work.await {
+            Ok(Ok(value)) => hardened(Json(value).into_response()),
+            Ok(Err(error)) => refuse(StatusCode::CONFLICT, &error.to_string()),
+            Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "Maps unavailable."),
+        };
+    }
     let mut host = link.host.lock().await;
     // Older extensions don't name their room, which says nothing about the one that is known.
     if action == "table"
@@ -410,6 +474,17 @@ async fn api(
             view["map_squares"] = true.into();
             // R244: an older helper doesn't know the `places` request.
             view["places"] = true.into();
+            // R267: showing or hiding a token in Owlbear may change the tracker.
+            view["reveals"] = true.into();
+            let mut maps = link.maps.lock().unwrap();
+            view["maps"] = maps.poll(request.showing);
+            // R269: which lights the players' tokens carry.
+            view["daylight"] = match request.showing.flatten() {
+                Some(place) => link.places.daylight(place).unwrap_or_default(),
+                None => maps.open_scene(request.daylight),
+            }
+            .into();
+            drop(maps);
             view
         }),
         "select" => Ok(link.select(request.row, "map")),
@@ -441,6 +516,36 @@ async fn api(
             .map_hits(Principal::LocalHost, link.room, request.hits)
             .map(|()| json!({"ok": true}))
             .map_err(Error::from),
+        // R265: enemies players can see on the map now. The token and the turn lists follow.
+        "seen" => {
+            *link.sight.lock().unwrap() = Some(request.sight);
+            host.service
+                .map_seen(Principal::LocalHost, link.room, &request.rows)
+                .map_err(Error::from)
+                .and_then(|op| match op {
+                    Some(op) => (host.command(Principal::LocalHost, Uuid::new_v4(), op))
+                        .map(|_| ())
+                        .map_err(Error::from),
+                    None => Ok(()),
+                })
+                .map(|()| json!({"ok": true}))
+        }
+        // R267: revealed or hidden on the map itself.
+        "reveal" => {
+            let rows = request.rows.iter().take(100);
+            rows.map(|&row| {
+                let op = host.service.map_reveal(
+                    Principal::LocalHost,
+                    link.room,
+                    row,
+                    request.revealed,
+                )?;
+                host.command(Principal::LocalHost, Uuid::new_v4(), op)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(|_| json!({"ok": true}))
+            .map_err(|_| "Only a named enemy in the turn order can be shown.".into())
+        }
         "inside" => host
             .service
             .report_inside(Principal::LocalHost, link.room, request.reports)
@@ -463,6 +568,33 @@ async fn api(
     match result {
         Ok(value) => hardened(Json(value).into_response()),
         Err(error) => refuse(StatusCode::CONFLICT, &error.to_string()),
+    }
+}
+
+/// R263: maps between the DM's library and the open scene.
+fn place(link: &Link, action: &str, request: ApiRequest) -> Result<Value, Error> {
+    let first = || request.sent.first().ok_or("No scene");
+    match action {
+        "place_scene" => link.places.scene(request.place.ok_or("No map")?),
+        "place_keep" => link.places.keep(request.place, first()?),
+        "place_report" => {
+            link.maps.lock().unwrap().report(request.report);
+            Ok(json!({"ok": true}))
+        }
+        // The picker opens in one tab only, and then tells what was picked.
+        "place_ask" => {
+            let ask = request.ask.ok_or("No question")?;
+            Ok(json!({"mine": link.maps.lock().unwrap().take_ask(ask)}))
+        }
+        "place_picked" => {
+            let ask = request.ask.ok_or("No question")?;
+            let onto = link.maps.lock().unwrap().onto(ask);
+            let added = link.places.add_picked(onto, &request.sent)?;
+            let problem = &request.report.text;
+            link.maps.lock().unwrap().picked(ask, &added, problem);
+            Ok(json!({"places": added}))
+        }
+        _ => Err("Unknown request.".into()),
     }
 }
 

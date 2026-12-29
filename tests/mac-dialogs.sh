@@ -47,7 +47,7 @@ press() {
     tail -n 20 "$data"/*.log "$data"/*.pid || true
     return 1
 }
-# The first question is a list: 1 hosts as the DM, 2 opens a character, 3 starts a practice fight.
+# The first question is a list: 1 hosts as the DM, 2 plans fights, 3 opens a character, 4 starts a practice fight.
 role() {
     local window='window 1 of (first process whose name is "osascript")'
     for _ in $(seq 40); do
@@ -110,9 +110,24 @@ for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
 left
 kill "$(pid)"
 
-# A practice fight asks nothing more.
+# Planning asks nothing more, and starting a session ends it.
 open "$app"
-role 3 8-practice
+role 2 7-plan
+for _ in $(seq 40); do [ -s "$data/plan-service.pid" ] && break; sleep 0.5; done
+plan="$(head -1 "$data/plan-service.pid")"
+left
+kill -0 "$plan"
+rm -f "$data/dm-service.pid"
+open "$app"
+role 1 7-session
+for _ in $(seq 40); do [ -s "$data/dm-service.pid" ] && break; sleep 0.5; done
+left
+if kill -0 "$plan" 2>/dev/null; then echo "The plan still runs beside the session"; exit 1; fi
+kill "$(pid)"
+
+# Neither does a practice fight.
+open "$app"
+role 4 8-practice
 for _ in $(seq 40); do [ -s "$data/practice-service.pid" ] && break; sleep 0.5; done
 practice="$(head -1 "$data/practice-service.pid")"
 left
@@ -121,7 +136,7 @@ kill "$practice"
 
 # A character without a file: the form's own service starts and its page answers.
 open "$app"
-role 2 9-role
+role 3 9-role
 press "Type it in" 10-character
 for _ in $(seq 40); do pgrep -f "player --form-service" >/dev/null && break; sleep 0.5; done
 form="$(pgrep -f "player --form-service" | head -1)" || { echo "The character form did not start"; exit 1; }

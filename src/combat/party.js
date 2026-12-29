@@ -889,7 +889,7 @@ function initiativeWriter(request) {
       if (key === last) return;
       last = key; actions.replaceChildren();
       // Nobody can join a practice fight (R156), so it has no invitation or room controls.
-      if (state.ended || state.practice) return;
+      if (state.ended || state.practice || state.planning) return;
       if (state.role === "guest") button("Leave party","leave","Leave this party? To come back you need the DM's invitation again.");
       else if (state.role === "host" || state.role === "dm") {
         if (state.open) button("Copy invite","invite");
@@ -897,11 +897,11 @@ function initiativeWriter(request) {
         const menu = hasSheet ? actions : roomMenu();
         // R243: what a fight rarely needs leaves the DM's screen until it ends, and waits here.
         if (!hasSheet) for (const [label, press] of [["Copy invite", '#party-controls .party-actions > [data-invite]'], ["Table screen", "#dm-screen-open"], ["Files", "#dm-files-open"],
-          ["Short rest", "#dm-rest [data-party-rest=short]"], ["Long rest", "#dm-rest [data-party-rest=long]"], ["Owlbear pairing", ""]]) {
-          if (press && !document.querySelector(press)) continue;
+          ["Short rest", "#dm-rest [data-party-rest=short]"], ["Long rest", "#dm-rest [data-party-rest=long]"]]) {
+          if (!document.querySelector(press)) continue;
           const mirror = document.createElement("button");
           mirror.type = "button"; mirror.textContent = label; mirror.className = "dm-fight-only";
-          mirror.onclick = () => press ? document.querySelector(press)?.click() : document.body.toggleAttribute("data-owlbear-shown");
+          mirror.onclick = () => document.querySelector(press)?.click();
           menu.append(mirror);
         }
         button(state.open ? "Replace invite" : "Open invitations","rotate",undefined,menu);
@@ -964,11 +964,13 @@ function setupTokenLook(request) {
       const look = await window.portraitToken.look();
       const signature = JSON.stringify([session, look]);
       if (signature !== sent) {
-        // R204: a paladin's aura, which a DM on an older version would refuse along with the look.
-        const aura = saveNotes.ownAura();
-        try { await request("token", aura ? {...look, aura} : look); }
+        // R204: a paladin's aura, and R266: darkvision. A DM on an older version would refuse them
+        // along with the look.
+        const aura = saveNotes.ownAura(), darkvision = Number(document.body.dataset.darkvision);
+        const more = {...(aura ? {aura} : {}), ...(darkvision ? {darkvision} : {})};
+        try { await request("token", {...look, ...more}); }
         catch (error) {
-          if (!aura) throw error;
+          if (!aura && !darkvision) throw error;
           await request("token", look);
         }
         sent = signature;

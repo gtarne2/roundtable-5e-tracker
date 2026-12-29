@@ -351,6 +351,15 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 .option-row :is(.option-availability, .consumable-quantity) { display: none; }
 .option-range { grid-column: 3; }
 .option-roll { grid-column: 4; }
+/* R264: a range that can be drawn on the map. */
+.option-range.map-reach { justify-self: start; padding: 3px 7px 3px 5px; margin-left: -6px; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+.option-range.map-reach::before {
+  content: ""; display: inline-block; box-sizing: border-box; width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px;
+  border: 1.5px solid currentColor; border-radius: 50%; background: radial-gradient(currentColor 1.5px, transparent 2px);
+}
+.option-range.map-reach:hover { border-color: var(--line-hover); color: var(--text); }
+.option-range.map-reach-on { border-color: currentColor; color: var(--teal); }
+.map-reach-button { margin-top: 3px; padding: 2px 6px; font-size: 12px; }
 @container (max-width: 545px) {
   .pick-option { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 8px; }
   .option-title { grid-column: 1; grid-row: 1; }
@@ -1566,6 +1575,10 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .option-execute .quick-pin:not(:disabled) { background-color: transparent; border-color: var(--line); color: var(--muted); }
 :root[data-palette="light"] .option-execute .quick-pin[aria-pressed="true"] { color: var(--teal); }
 :root[data-palette="light"] .option-availability { color: var(--muted); }
+:root[data-palette="light"] .option-range.map-reach { border-color: transparent; }
+:root[data-palette="light"] .option-range.map-reach::before { border-color: currentColor; background: radial-gradient(currentColor 1.5px, transparent 2px); }
+:root[data-palette="light"] .option-range.map-reach:hover { border-color: var(--line-hover); color: var(--text); }
+:root[data-palette="light"] .option-range.map-reach-on { border-color: currentColor; color: var(--teal); }
 :root[data-palette="light"] #cast-warning, :root[data-palette="light"] #cast-slot-notice { color: var(--gold); }
 :root[data-palette="light"] #cast-roll-preview { color: var(--teal); }
 :root[data-palette="light"] .reaction-trigger { color: var(--muted); }

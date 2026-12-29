@@ -62,9 +62,10 @@ internal sealed class TrackerLauncher : Form
     // on one machine. Its dashboard bridge stays with it.
     private PartySession hostedParty;
     private RefreshBridge hostedBridge;
-    // The practice fight has its own pair, so it can start and end beside a real session.
-    private PartySession practiceParty;
-    private RefreshBridge practiceBridge;
+    // The practice fight and Plan fights (R263) have their own pair, so one can start and end
+    // beside a real session. Opening the other takes its place: a plan is saved as it is made.
+    private PartySession asideParty;
+    private RefreshBridge asideBridge;
     private readonly Stopwatch lifecycleTick = Stopwatch.StartNew();
     private readonly Stopwatch hostProbe = new Stopwatch();
     private bool checkingHost;
@@ -149,11 +150,16 @@ internal sealed class TrackerLauncher : Form
         var folder = new Button { Text = "Add folder..." };
         Controls.Add(selection);
         // R170: the two ways into a game come first. Everything below them is set up once.
-        var host = PartyButton("Start session", "session", 16, 12, 299, 38);
-        var join = PartyButton("Join a party", "join", 325, 12, 299, 38);
-        host.Font = join.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
-        Place(selection, new Label { Text = "Run the game as DM. Your last room comes back." }, 16, 54, 299, 20);
-        Place(selection, new Label { Text = "Play your character with the DM's invitation." }, 325, 54, 299, 20);
+        // R263: planning is the DM's third, for the days between games.
+        var host = PartyButton("Start session", "session", 16, 12, 196, 38);
+        var plan = new Button { Text = "Plan fights" };
+        Place(selection, plan, 222, 12, 196, 38);
+        plan.Click += async delegate { await OpenPlan(); };
+        var join = PartyButton("Join a party", "join", 428, 12, 196, 38);
+        host.Font = plan.Font = join.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
+        Place(selection, new Label { Text = "Run the game as DM." }, 16, 54, 196, 20);
+        Place(selection, new Label { Text = "Maps and enemies, ready early." }, 222, 54, 200, 20);
+        Place(selection, new Label { Text = "Play with the DM's invitation." }, 428, 54, 196, 20);
         // R250: Start session asks nothing. These two keep the questions for whoever needs them.
         PartyButton("New DM room...", "dm", 16, 76, 146, 26);
         PartyButton("DM network...", "resume-dm", 169, 76, 146, 26);
@@ -188,7 +194,7 @@ internal sealed class TrackerLauncher : Form
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Open launcher", null, delegate { ShowLauncher(); });
         trayMenu.Items.Add("Reopen current session", null, delegate {
-            var session = bridge ?? practiceBridge;
+            var session = bridge ?? asideBridge;
             if (session == null) return;
             try { OpenBrowser(session.PreviewPath); session.KeepAlive(); }
             catch (Exception error) {
@@ -214,7 +220,7 @@ internal sealed class TrackerLauncher : Form
         lifecycle.Start();
         // Closing the window leaves an open game or sheet running from the tray.
         FormClosing += delegate(object sender, FormClosingEventArgs args) {
-            if (quitting || args.CloseReason != CloseReason.UserClosing || bridge == null && practiceBridge == null) return;
+            if (quitting || args.CloseReason != CloseReason.UserClosing || bridge == null && asideBridge == null) return;
             args.Cancel = true;
             Hide();
             tray.ShowBalloonTip(5000, "Roundtable is still running", "Your open pages keep working. Right-click here to quit.", ToolTipIcon.Info);
@@ -226,7 +232,7 @@ internal sealed class TrackerLauncher : Form
             DisposeHosted();
             if (newForm != null) newForm.Dispose();
             if (editForm != null) editForm.Dispose();
-            DisposePractice();
+            DisposeAside();
             tray.Dispose();
             trayMenu.Dispose();
         };
@@ -335,14 +341,14 @@ internal sealed class TrackerLauncher : Form
         // After sleep, let browsers renew their lease before evaluating idle shutdown.
         if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && bridge != null) bridge.KeepAlive();
         if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && hostedBridge != null) hostedBridge.KeepAlive();
-        if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && practiceBridge != null) practiceBridge.KeepAlive();
+        if (lifecycleTick.Elapsed >= TimeSpan.FromSeconds(30) && asideBridge != null) asideBridge.KeepAlive();
         lifecycleTick.Restart();
         if (activate.WaitOne(0)) ShowLauncher();
         if (!selection.Enabled) return;
-        if (practiceBridge != null)
+        if (asideBridge != null)
         {
-            if (!practiceBridge.IsIdle) return;
-            DisposePractice();
+            if (!asideBridge.IsIdle) return;
+            DisposeAside();
             if (!Visible && bridge == null) { Quit(); return; }
         }
         if (Visible || bridge == null || !bridge.IsIdle || checkingHost) return;
@@ -367,7 +373,7 @@ internal sealed class TrackerLauncher : Form
             finally { checkingHost = false; }
         }
         if (!IsDisposed && !Visible && selection.Enabled && currentBridge == bridge &&
-            currentParty == party && currentBridge.IsIdle && practiceBridge == null) Quit();
+            currentParty == party && currentBridge.IsIdle && asideBridge == null) Quit();
     }
 
     private bool HostingAsDm
@@ -633,7 +639,12 @@ internal sealed class TrackerLauncher : Form
                 party.Dispose();
                 party = null;
             }
-            if (ForDm(mode)) DisposeHosted();
+            if (ForDm(mode))
+            {
+                DisposeHosted();
+                // The session takes over the maps, and the port Owlbear looks for.
+                if (asideParty != null && asideParty.Role == "plan") DisposeAside();
+            }
             selection.Enabled = false;
             UpdateButtons();
             status.Text = "Connecting party...";
@@ -678,30 +689,48 @@ internal sealed class TrackerLauncher : Form
     }
 
     // R156: one click, no character or network to choose. A room or sheet that is open keeps running.
-    private async Task OpenPractice()
+    private Task OpenPractice()
+    {
+        return OpenAside(delegate { return PartySession.Practice(appData); }, "Setting up the fight...", "Could not open the practice fight");
+    }
+
+    // R263: the DM's maps and fights, without a room.
+    private async Task OpenPlan()
+    {
+        if (asideParty != null && asideParty.Role == "plan" && !asideBridge.IsIdle)
+        {
+            OpenBrowser(asideBridge.PreviewPath);
+            asideBridge.KeepAlive();
+            Hide();
+            return;
+        }
+        await OpenAside(delegate { return PartySession.Plan(bestiary.Items.Cast<string>().ToArray()); }, "Opening your maps...", "Could not open Plan fights");
+    }
+
+    private async Task OpenAside(Func<object> options, string doing, string failed)
     {
         PartySession candidate = null;
         RefreshBridge candidateBridge = null;
         try {
             selection.Enabled = false;
             UpdateButtons();
-            status.Text = "Setting up the fight...";
-            DisposePractice();
-            candidate = await PartySession.Start(PartySession.Practice(appData));
+            status.Text = doing;
+            DisposeAside();
+            candidate = await PartySession.Start(options());
             if (IsDisposed) return;
             var previews = Path.Combine(appData, "Previews");
             candidateBridge = new RefreshBridge(previews, null);
             var lobby = candidate.WriteLobby(previews, candidateBridge.Url);
             candidateBridge.TrackLobby(lobby);
             OpenBrowser(lobby);
-            practiceParty = candidate;
-            practiceBridge = candidateBridge;
+            asideParty = candidate;
+            asideBridge = candidateBridge;
             candidate = null;
             candidateBridge = null;
             tray.Visible = true;
             Hide();
         } catch (Exception error) {
-            if (!IsDisposed) MessageBox.Show(this, error.Message, "Could not open the practice fight", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!IsDisposed) MessageBox.Show(this, error.Message, failed, MessageBoxButtons.OK, MessageBoxIcon.Error);
         } finally {
             if (candidateBridge != null) candidateBridge.Dispose();
             if (candidate != null) candidate.Dispose();
@@ -713,12 +742,12 @@ internal sealed class TrackerLauncher : Form
         }
     }
 
-    private void DisposePractice()
+    private void DisposeAside()
     {
-        if (practiceBridge != null) practiceBridge.Dispose();
-        if (practiceParty != null) practiceParty.Dispose();
-        practiceBridge = null;
-        practiceParty = null;
+        if (asideBridge != null) asideBridge.Dispose();
+        if (asideParty != null) asideParty.Dispose();
+        asideBridge = null;
+        asideParty = null;
     }
 
     private void DisposeHosted()
