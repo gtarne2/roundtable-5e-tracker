@@ -13,17 +13,36 @@
   // Passes the audio to the dashboard that opened this window, and to nothing else.
   const dashboard = window.opener, el = id => document.getElementById(id);
   const tell = message => dashboard?.postMessage({tableMicrophone: true, ...message}, "*");
-  let microphone;
-  const fail = error => { el("title").textContent = "The microphone didn't start"; el("note").textContent = error.name === "NotAllowedError" ? "Allow the microphone for this page, then reload it." : error.message; tell({error: error.name}); };
-  tableMicrophone({device: decodeURIComponent(location.hash.slice(1)),
-    hear: (samples, peak) => { el("level").firstElementChild.style.width = Math.min(100, peak * 140) + "%"; tell({samples, peak}); },
-    ended: () => close()}).then(started => {
-    microphone = started;
-    el("title").textContent = "Roundtable is listening";
-    el("note").textContent = "Keep this window open while you play. Closing it stops listening.";
-    tell({devices: started.devices});
-  }, fail);
-  addEventListener("message", event => { if (event.source === dashboard && event.data === "stop") { microphone?.stop(); close(); } });
-  addEventListener("pagehide", () => { microphone?.stop(); tell({ended: true}); });
-  setInterval(() => { if (!dashboard || dashboard.closed) { microphone?.stop(); close(); } }, 2000);
+  // One entry for each kind of audio the dashboard asked for, by its rate.
+  const running = new Map();
+  const stopAll = () => { for (const one of running.values()) one.then(started => started?.stop()); };
+  function start(rate) {
+    if (running.has(rate)) return;
+    const mine = tableMicrophone({device: decodeURIComponent(location.hash.slice(1)), rate,
+      hear: (samples, peak) => { el("level").firstElementChild.style.width = Math.min(100, peak * 140) + "%"; if (running.get(rate) === mine) tell({rate, samples, peak}); },
+      ended: () => close()}).then(started => {
+      el("title").textContent = "Roundtable is using the microphone";
+      el("note").textContent = "Keep this window open while you play. Closing it stops listening and recording.";
+      tell({rate, devices: started.devices});
+      return started;
+    }, error => {
+      running.delete(rate);
+      el("title").textContent = "The microphone didn't start";
+      el("note").textContent = error.name === "NotAllowedError" ? "Allow the microphone for this page, then reload it." : error.message;
+      tell({rate, error: error.name});
+    });
+    running.set(rate, mine);
+  }
+  addEventListener("message", ({source, data}) => {
+    if (source !== dashboard) return;
+    if (data?.start) start(data.start);
+    if (data?.stop) {
+      running.get(data.stop)?.then(started => started?.stop());
+      running.delete(data.stop);
+      if (!running.size) close();
+    }
+  });
+  tell({ready: true});
+  addEventListener("pagehide", () => { stopAll(); tell({ended: true}); });
+  setInterval(() => { if (!dashboard || dashboard.closed) { stopAll(); close(); } }, 2000);
 </script></body></html>
