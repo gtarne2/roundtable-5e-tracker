@@ -35,7 +35,7 @@ function draw() {
     const button = document.createElement("button");
     button.textContent = `${name} (${place.items.length} items)`;
     button.setAttribute("aria-pressed", String(name === open));
-    button.onclick = () => act(async () => { const t = await go(name); say(`${name}: ${t.done} ms (players see it at ${t.shown} ms, blank from ${t.blank} ms)`); });
+    button.onclick = () => act(async () => { const t = await go(name); say(`${name}: ${t.done} ms (map in at ${t.added} ms)`); });
     return button;
   }));
 }
@@ -70,13 +70,6 @@ async function act(work) {
 async function check(what, test) {
   try { const note = await test(); say(`ok    ${what}${note ? ": " + note : ""}`); return true; }
   catch (error) { say(`FAIL  ${what}: ${error?.message || error?.error?.message || JSON.stringify(error)}`); return false; }
-}
-/** Counts only, so a report never shows names or notes from someone's scene. */
-function describe(title, place) {
-  const kinds = {};
-  for (const item of place.items) { const kind = `${item.layer}/${item.type}`; kinds[kind] = (kinds[kind] || 0) + 1; }
-  const keys = new Set(place.items.flatMap((item) => Object.keys(item.metadata || {})));
-  say(`${title}: ${JSON.stringify(kinds)}\n  item notes: ${[...keys].join(", ") || "none"}\n  scene notes: ${Object.keys(place.metadata || {}).join(", ") || "none"}\n  fog fill ${place.fog.filled}`);
 }
 const must = (value, message) => { if (!value) throw new Error(message); };
 const near = (a, b) => Math.abs(a - b) < 1;
@@ -141,33 +134,6 @@ OBR.onReady(() => {
   draw();
   el("run").onclick = () => act(trial);
   el("restore").onclick = () => act(back);
-  el("keep").onclick = () => act(async () => {
-    const now = await capture();
-    describe("Kept this scene", now);
-    const name = `Kept scene ${places.size + 1}`;
-    if (!original) original = now;
-    places.set(name, now);
-    open = name;
-    draw();
-  });
-  el("compare").onclick = () => act(async () => {
-    if (!open) throw new Error("keep or open a place first.");
-    const name = open, was = await capture();
-    await go(name === "City" ? "Throne room" : "City");
-    await wait(4000);
-    const t = await go(name);
-    const now = await capture();
-    describe("Came back", now);
-    const plain = (item) => { const { lastModified, lastModifiedUserId, zIndex, ...kept } = item; return JSON.stringify(kept, (_, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v); };
-    const before = new Map(was.items.map((item) => [item.id, plain(item)]));
-    const wrong = now.items.filter((item) => before.get(item.id) !== plain(item));
-    const order = (place) => [...place.items].sort((a, b) => a.zIndex - b.zIndex).map((item) => item.layer + item.id).join();
-    say(`${wrong.length || now.items.length !== was.items.length ? "FAIL" : "ok   "} every item is the same: ${now.items.length} of ${was.items.length}, ${wrong.length} changed`);
-    for (const item of wrong.slice(0, 2)) say(`  was ${before.get(item.id)?.slice(0, 600)}\n  now ${plain(item).slice(0, 600)}`);
-    say(`${order(was) === order(now) ? "ok   " : "note "} stacking order ${order(was) === order(now) ? "is the same" : "changed"}`);
-    for (const part of ["fog", "grid", "metadata"]) say(`${JSON.stringify(was[part]) === JSON.stringify(now[part]) ? "ok   " : "FAIL "} ${part} is the same`);
-    say(`Back in ${t.done} ms, players see it at ${t.shown} ms`);
-  });
   el("scenes").onclick = () => act(async () => {
     for (const scene of await OBR.assets.downloadScenes(true)) {
       const kinds = {};
