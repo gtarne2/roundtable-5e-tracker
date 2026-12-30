@@ -179,10 +179,14 @@ function chips(list, row) {
 /** The turns after the current one, once round the order. Creatures and lairs at 0 HP lose
  * theirs; players keep theirs for death saves. */
 function upcoming(view, at) {
+  // R272: hidden enemies that act one after another read as one DM turn, as on the players'
+  // sheets, so the list doesn't tell how many there are.
+  const isHidden = (row) => Boolean(row) && isFoe(row) && !row.revealed;
   // R239: between rounds the table rolls again, so the list is the new order so far.
-  if (view.rolling) return view.rows.filter((row) => !(isFoe(row) && row.down));
+  if (view.rolling) return view.rows.filter((row) => !(isFoe(row) && row.down)).filter((row, i, all) => !(isHidden(row) && isHidden(all[i - 1])));
   const list = [];
   let marked = false;
+  let before = view.rows[at];
   for (let step = 1; step < view.rows.length; step += 1) {
     const index = at + step;
     const row = view.rows[index % view.rows.length];
@@ -191,8 +195,10 @@ function upcoming(view, at) {
     if (index >= view.rows.length && !marked) {
       marked = true;
       list.push({ round: view.round + 1 });
+      before = null;
     }
-    list.push(row);
+    if (!(isHidden(row) && isHidden(before))) list.push(row);
+    before = row;
   }
   return list;
 }

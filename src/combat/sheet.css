@@ -787,7 +787,8 @@ body:not([data-session-page="combat"]) #encounter { display: none; }
 .session-editor [role="status"] { font-size: 12px; color: var(--muted); min-height: 1.5em; margin: 3px 0; }
 .imported-reference { padding-block: 9px; border-top: 1px solid var(--line); }
 .imported-reference p { white-space: pre-wrap; overflow-wrap: anywhere; }
-#inventory-content details { padding: 3px 9px; margin-bottom: 5px; border: 1px solid var(--line); border-radius: var(--round); background: var(--well); }
+#inventory-content details { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+#inventory-content details:first-of-type { margin-top: 10px; border-top: 1px solid var(--line-hover); }
 #inventory-content summary strong { color: var(--text); overflow-wrap: anywhere; }
 .inventory-quantity { display: inline-block; margin-left: 9px; color: var(--text); font-size: 12px; font-weight: 650; }
 #inventory-content :is(.description,.option-facts) { margin-left: 13px; }
@@ -1686,7 +1687,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .sheet-page > h2 { color: var(--gold); }
 :root[data-palette="light"] .session-editor [role="status"] { color: var(--muted); }
 :root[data-palette="light"] .imported-reference { border-top-color: var(--line); }
-:root[data-palette="light"] #inventory-content details { border-color: var(--line); background-color: var(--well); }
+:root[data-palette="light"] #inventory-content details { border-color: var(--line); }
 :root[data-palette="light"] #inventory-content summary strong { color: var(--text); }
 :root[data-palette="light"] .inventory-quantity { color: var(--text); }
 :root[data-palette="light"] .companion-damage .hp-adjust-label { color: var(--muted); }
@@ -1948,7 +1949,6 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .reference-link:hover:not(:disabled) { background: none; text-decoration-color: currentcolor; }
 :root[data-palette="light"] .reference-links .reference-note { border-left-color: #908b84; background-color: var(--well); }
 :root[data-palette="light"] .reference-meta { color: var(--gold); }
-:root[data-palette="light"] .inventory-currency { border-color: var(--line); background-color: var(--well); }
 :root[data-palette="light"] .inventory-currency legend { color: var(--gold); }
 :root[data-palette="light"] #currency-save-status { color: var(--muted); }
 :root[data-palette="light"] .sheet-search-result small { color: var(--muted); }

@@ -262,6 +262,7 @@ Roundtable helps players see what they can do, record what changed and pass the 
 | R269 | Each map is **Dark** or **Daylight**, chosen in Plan fights and switched for the map that is up at the top of the **Maps** window. In daylight every player's token sees as far as the walls allow, and **Show when seen** follows. In the dark they see by their own light (R266). Maps start dark, the choice stays with the map, and a scene the DM opened by hand remembers it too. |
 | R270 | What a phone and the DM's computer say to each other can't be read by others on the same Wi-Fi, and a recording of it gives nobody a player's seat. Joining stays a scan of the QR code. The **Phones and tablets** window recommends a phone's hotspot on public Wi-Fi, because someone who takes over the connection itself could still change the page. |
 | R271 | Removing a player ends the invitation and the phone code they hold, and the DM is told so before confirming. Everyone else stays in the game, and invitations stay open or closed as they were. |
+| R272 | A change to the initiative order that meets somebody else's in the same moment isn't lost: the app sends it again on the newer order while it still means the same. When a fight starts, the sheet of a player who has joined it turns to the Combat page, unless they are typing or have a window open. Hidden enemies that act one after another show as one DM turn on the table screen and in Owlbear's turn bar, as on the sheets, so nobody can count them. |
 
 ## First playtest
 

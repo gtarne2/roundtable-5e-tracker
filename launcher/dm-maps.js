@@ -559,6 +559,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     drawBlock(true);
     el("dm-plan-fight").hidden = place.kind !== "fight";
     el("dm-plan-show").hidden = Boolean(room()?.planning) || !place.has_scene && !place.foes.length;
+    el("dm-plan-show").textContent = place.map || place.has_scene ? "Show this map now" : "Bring in this fight";
     el("dm-plan-foes").replaceChildren(...place.foes.map(foes => {
       const item = make("li"), {monster, pack} = foes.template, words = make("span"), {stats} = monster;
       const name = make("button", null, "dm-plan-look");
@@ -657,7 +658,7 @@ function setupDmMaps({request, change, room, difficultyOf, party, say}) {
     box.replaceChildren();
     box.hidden = !map;
     if (!map) {
-      hint.replaceChildren(place.has_scene ? "This scene has no map picture, so there is nothing to place enemies on here." : fight ? "This fight has no map yet. It works without one: showing it only brings in the enemies. " : "No map yet. ");
+      hint.replaceChildren(place.has_scene ? "This scene has no map picture, so there is nothing to place enemies on here." : fight ? "This fight has no map yet. It works without one: it then only brings in the enemies. " : "No map yet. ");
       if (!place.has_scene) {
         const pick = make("button", "Pick its map in Owlbear");
         pick.type = "button";
