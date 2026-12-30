@@ -1687,7 +1687,8 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .sheet-page > h2 { color: var(--gold); }
 :root[data-palette="light"] .session-editor [role="status"] { color: var(--muted); }
 :root[data-palette="light"] .imported-reference { border-top-color: var(--line); }
-:root[data-palette="light"] #inventory-content details { border-color: var(--line); }
+:root[data-palette="light"] #inventory-content details { border-bottom-color: var(--line); }
+:root[data-palette="light"] #inventory-content details:first-of-type { border-top-color: var(--line-hover); }
 :root[data-palette="light"] #inventory-content summary strong { color: var(--text); }
 :root[data-palette="light"] .inventory-quantity { color: var(--text); }
 :root[data-palette="light"] .companion-damage .hp-adjust-label { color: var(--muted); }
@@ -1906,6 +1907,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .ri[data-icon=unconscious] { --ri: var(--ri-unconscious); }
 :root[data-palette="light"] #combat-turn-order li[data-next] { box-shadow: inset 3px 0 color-mix(in srgb, var(--gold) 45%, transparent); }
 :root[data-palette="light"] body[data-my-turn] #combat-nav:not([aria-current]) { color: var(--gold); }
+:root[data-palette="light"] body:has(#party-encounter:not([hidden]) #party-join-form:not([hidden])) #combat-nav:not([aria-current]) { color: var(--gold); }
 :root[data-palette="light"] body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current]) { color: var(--gold); }
 :root[data-palette="light"] .outline-swatch { border-color: var(--line); }
 :root[data-palette="light"] .outline-swatch.is-auto { background: conic-gradient(#d00618, #b140c4, #076db0, #0f7683, #137f25, #d00618) !important; }
@@ -1949,6 +1951,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .reference-link:hover:not(:disabled) { background: none; text-decoration-color: currentcolor; }
 :root[data-palette="light"] .reference-links .reference-note { border-left-color: #908b84; background-color: var(--well); }
 :root[data-palette="light"] .reference-meta { color: var(--gold); }
+:root[data-palette="light"] .inventory-currency { border-color: currentcolor; }
 :root[data-palette="light"] .inventory-currency legend { color: var(--gold); }
 :root[data-palette="light"] #currency-save-status { color: var(--muted); }
 :root[data-palette="light"] .sheet-search-result small { color: var(--muted); }

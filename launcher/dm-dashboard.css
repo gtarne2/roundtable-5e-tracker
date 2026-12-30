@@ -1528,6 +1528,7 @@ ul.dm-heard[hidden] { display: none; }
 :root[data-palette="light"] .dm-stat .icon { color: var(--muted); }
 :root[data-palette="light"] .dm-ac .icon { color: #446c97; }
 :root[data-palette="light"] .dm-stat-label { color: var(--faint); }
+:root[data-palette="light"] .dm-saves::before { color: var(--faint); }
 :root[data-palette="light"] .dm-saves dt { color: var(--faint); }
 :root[data-palette="light"] .dm-tag { border-color: var(--line); color: var(--muted); }
 :root[data-palette="light"] .dm-dying { border-color: #c46765; color: #8f5758; background-color: #f6eaea; }
