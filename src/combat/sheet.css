@@ -1781,6 +1781,7 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] .row-status .status-chip .ri { color: var(--muted); }
 :root[data-palette="light"] .row-status .status-chip[aria-expanded="true"] { border-color: var(--text); }
 :root[data-palette="light"] .row-state { color: var(--muted); }
+:root[data-palette="light"] .row-ac { color: var(--text); }
 :root[data-palette="light"] .row-state[data-state="bloodied"] { color: #955901; }
 :root[data-palette="light"] .row-state:is([data-state="dying"], [data-state="dead"]) { color: var(--red); }
 :root[data-palette="light"] .row-state[data-state="stable"] { color: var(--teal); }
