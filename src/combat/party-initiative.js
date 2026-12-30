@@ -123,12 +123,28 @@ const partyInitiative = (() => {
     let choices = "";
     let order = "";
     let companionSync = "";
+    // Everyone's edits share one revision, so players who send initiative in the same moment
+    // refuse each other. The same edit goes again once this sheet sees the newer order.
+    async function sendFresh(edit, still = () => true) {
+      for (let attempt = 1; ; attempt++) {
+        const sent = view;
+        try { return await send(sent, edit); }
+        catch (error) {
+          if (attempt === 6 || !/^Initiative changed/.test(error.message)) throw error;
+          for (const limit = Date.now() + 5000; view?.combat?.revision === sent.combat.revision && Date.now() < limit; ) {
+            await new Promise(resolve => setTimeout(resolve, 150));
+            await refresh();
+          }
+          if (view?.combat?.id !== sent.combat.id || !still()) throw error;
+        }
+      }
+    }
     async function change(edit) {
       if (busy || !view?.combat) return;
       busy = true;
       scene?.sync();
       try {
-        await send(view, edit);
+        await sendFresh(edit);
         // Leaving returns this sheet to solo turns for this encounter; submitting again rejoins.
         left = edit.kind === "leave" ? view.room_id + "/" + view.combat.id : null;
         status.textContent = edit.kind === "leave" ? "Left the shared encounter." : "Initiative submitted.";
@@ -185,7 +201,7 @@ const partyInitiative = (() => {
       endTurn.disabled = true;
       scene?.sync();
       try {
-        await send(view, {kind:"end_turn", id});
+        await sendFresh({kind:"end_turn", id}, () => turnReady(id));
         status.textContent = "";
         return true;
       } catch (error) {
@@ -202,10 +218,17 @@ const partyInitiative = (() => {
     }
     endTurn.onclick = () => endTurnFor(endTurn.dataset.row);
     const scene = window.connectPlayerScene?.({board, turnReady, endTurnFor, aligned:() => !busy && aligned(), busy:() => busy});
-    let wasReconnecting = false;
+    let wasReconnecting = false, wasFighting = null;
     const sync = async state => {
       const hadBoard = Boolean(board());
       view = state;
+      // The fight starts while this player reads another page: show their Combat page, unless
+      // they are typing or have a window open.
+      const fighting = Boolean(board()?.running && board().joined);
+      if (wasFighting === false && fighting && document.body.dataset.sessionPage !== "combat"
+        && !document.querySelector("dialog[open]") && !document.activeElement?.matches("input, textarea, select, [contenteditable]"))
+        document.dispatchEvent(new Event("roundtable-combat"));
+      wasFighting = fighting;
       mapReach.render();
       // R110: a portrait that arrives or changes redraws the turn list.
       const portraits = portraitKey();

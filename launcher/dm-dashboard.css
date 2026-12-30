@@ -271,7 +271,8 @@ body[data-room-ended] #dm-owlbear { display: none; }
 .dm-stat .icon { color: var(--muted); }
 .dm-ac .icon { color: #9cc3ef; }
 .dm-stat-label { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-.dm-saves { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; }
+.dm-saves { display: grid; grid-template-columns: auto repeat(6, minmax(0, 1fr)); align-items: end; margin: 0; }
+.dm-saves::before { content: "Saves"; color: var(--faint); font-size: 12px; line-height: 1.6; }
 .dm-saves > div { display: grid; justify-items: center; line-height: 1.25; }
 .dm-saves dt { color: var(--faint); font-size: 12px; }
 .dm-saves dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }

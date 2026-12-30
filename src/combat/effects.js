@@ -394,7 +394,11 @@ const effectControls = (() => {
     if (!active(effect)) return "Expired";
     if (effect.linkedFocus != null) return "While concentrating";
     switch (effect.kind) {
-      case "manual": return "Until ended manually";
+      // A buff from another player ends by itself when that player's spell or concentration does.
+      case "manual": {
+        const from = effect.partyOffer && String(effect.notes || "").match(/(?:^| · )From ([^·]+)$/)?.[1].trim();
+        return from ? `Until ${from === "the DM" ? "the DM" : from} ends it` : "Until you end it";
+      }
       case "short": return "Until the next short or long rest";
       case "long": return "Until the next long rest";
       case "rounds": {
@@ -452,8 +456,8 @@ const effectControls = (() => {
       const tags = node("div");
       tags.className = "status-chips";
       if (effect.category === "condition") tags.append(chip("Condition", "condition"));
-      tags.append(chip(kindLabel[effect.kind] || "Effect", effect.kind));
-      result.append(withConditionRule(node("h3", effect.name), effect.name), tags);
+      if (effect.kind !== "manual") tags.append(chip(kindLabel[effect.kind] || "Effect", effect.kind));
+      result.append(withConditionRule(node("h3", effect.name), effect.name), ...(tags.childElementCount ? [tags] : []));
       if (showTarget) result.append(node("p", names.get(effect.target) || "Unavailable participant"));
       const time = node("strong", remaining(effect));
       time.classList.toggle("is-last-round", active(effect) && lastRound(effect, state));

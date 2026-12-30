@@ -1,4 +1,17 @@
 {
+  "ID_SRD51_MONSTER_BUGBEAR": {
+    "page": 266,
+    "reason": "Restore the words of Brute, which the source spaced apart letter by letter.",
+    "category": "traits",
+    "replaces": "Brute",
+    "rules": [
+      {
+        "name": "Brute",
+        "title": "Brute",
+        "text": "A melee weapon deals one extra die of its damage when the bugbear hits with it (included in the attack)."
+      }
+    ]
+  },
   "ID_SRD51_MONSTER_CLOAKER": {
     "page": 268,
     "reason": "Split the separate Phantasms action out of Moan.",

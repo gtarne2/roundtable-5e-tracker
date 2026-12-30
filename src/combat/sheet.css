@@ -1382,6 +1382,9 @@ h1, h2, h3 { text-wrap: balance; }
 /* Away from the Combat page, its tab says when it is your turn. */
 body[data-my-turn] #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
 body[data-my-turn] #combat-nav:not([aria-current])::after { content: " · Your turn"; white-space: pre; }
+/* The same while the DM waits for this player's initiative. */
+body:has(#party-encounter:not([hidden]) #party-join-form:not([hidden])) #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
+body:has(#party-encounter:not([hidden]) #party-join-form:not([hidden])) #combat-nav:not([aria-current])::after { content: " · Roll initiative"; white-space: pre; }
 /* A question still waiting on the Encounter rail wins over "Your turn". */
 body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current]) { color: var(--gold); font-weight: 700; }
 body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal]) button) #combat-nav:not([aria-current])::after { content: " · DM asks"; white-space: pre; }
