@@ -1131,7 +1131,7 @@ const recapPopup = (() => {
 .recap-awards .recap-award-note { display: block; font-size: 12px; color: var(--muted, #b9c7d7); overflow-wrap: anywhere; }
 .recap-awards li[data-tone=hurt] .recap-award-value { color: var(--red, #ef7b70); }
 .recap-awards li[data-tone=heal] .recap-award-value { color: var(--green, #79d39a); }
-.recap-awards li[data-tone=foe] .recap-award-value { color: var(--violet, #b9a2f5); }
+.recap-awards li[data-tone=foe] .recap-award-value { color: var(--red, #ef7b70); }
 .recap-table-wrap { overflow-x: auto; border: 1px solid var(--line, #354458); border-radius: var(--round, 3px); }
 .recap-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .recap-table th, .recap-table td { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line, #354458); }

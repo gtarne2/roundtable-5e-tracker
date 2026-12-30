@@ -106,7 +106,6 @@ const sheetReference = (() => {
       const gear = linkedGear(entry);
       if (gear) {
         container.append(link(gear.id, `Gear · ${gear.name}`));
-        container.append(button(`Table notes · ${gear.name}`, () => editNotes(gear)));
       }
     }
     if (entry.gear) {

@@ -2393,11 +2393,12 @@ function setupDmInitiative(request, refresh) {
       const currentName = current && (current.actor.enemy ? current.actor.enemy.alias || current.actor.enemy.name : current.actor.name);
       el("dm-encounter-import-summary").textContent = [
         enemies + (enemies === 1 ? " enemy" : " enemies"), seats.length + guests ? (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players") : "",
-        spots ? spots + (spots === 1 ? " map position" : " map positions") : "",
+        spots ? spots + " placed on the map" : "",
         encounter.round > 1 || currentName ? "Round " + encounter.round : "", currentName ? currentName + "'s turn" : ""
       ].filter(Boolean).join(" · ");
       const players = (room.members || []).filter(m => m.member_id !== room.self_id);
       const box = el("dm-encounter-seats");
+      el("dm-encounter-seats-hint").hidden = !seats.length;
       box.replaceChildren(...seats.map(seat => {
         const label = document.createElement("label");
         const companions = seat.actor.companions.map(c => c.name);

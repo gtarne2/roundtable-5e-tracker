@@ -377,6 +377,8 @@ body:is(.has-companions, .show-empty-roster) #open-companion-sidebar { display: 
 .reaction-trigger { grid-column: 1 / -1; color: var(--muted); font-size: 11px; font-weight: 500; }
 #spell-filter-form > label, #cast-targets label, #ongoing-spell-targets label, #cast-healing-targets label { display: block; margin-top: 4px; }
 #cast-slot-field select, #cast-free-pool select { margin-left: 6px; }
+#cast-dialog fieldset { border: 1px solid var(--line); border-radius: var(--round); margin: 10px 0; padding: 6px 12px 8px; }
+#cast-dialog legend { color: var(--gold); padding: 0 5px; }
 #cast-save-targets { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 8px; }
 #cast-save-field > label { display: block; }
 #cast-save-targets p { flex-basis: 100%; margin: 0; }
@@ -1587,6 +1589,8 @@ body:has(:is(#party-saves, #party-calls, .party-questions, [data-kind=reversal])
 :root[data-palette="light"] #cast-warning, :root[data-palette="light"] #cast-slot-notice { color: var(--gold); }
 :root[data-palette="light"] #cast-roll-preview { color: var(--teal); }
 :root[data-palette="light"] .reaction-trigger { color: var(--muted); }
+:root[data-palette="light"] #cast-dialog fieldset { border-color: var(--line); }
+:root[data-palette="light"] #cast-dialog legend { color: var(--gold); }
 :root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=other] { color: #a7453a; }
 :root[data-palette="light"] :is(#cast-save-targets, #cast-targets, #ongoing-spell-targets) label[data-side=ally] { color: var(--teal); }
 :root[data-palette="light"] #cast-target-field { border-color: var(--line); }

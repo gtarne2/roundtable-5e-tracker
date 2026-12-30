@@ -761,7 +761,7 @@ const partyInitiative = (() => {
       const head = document.createElement("strong");
       head.textContent = area.spell;
       line.append(head, " · " + (area.results
-        ? "Applied by the DM: " + (area.results.map(r => (names.get(r.row) || "a hidden creature") + " " + r.amount).join(", ") || "no damage")
+        ? "Applied by the DM: " + (area.results.map(r => (names.get(r.row) || "a hidden creature") + " took " + r.amount).join(", ") || "no damage")
         : "Sent " + area.amount + " damage to the DM. Waiting for saves."));
       card.append(line);
       return card;
@@ -912,7 +912,7 @@ const partyInitiative = (() => {
       outcome.className = "party-template-status";
       outcome.dataset.state = latest.results ? "applied" : "waiting";
       outcome.textContent = latest.results
-        ? "DM applied: " + (latest.results.map(r => (names.get(r.row) || "a hidden creature") + " " + r.amount).join(", ") || "no damage")
+        ? "DM applied: " + (latest.results.map(r => (names.get(r.row) || "a hidden creature") + " took " + r.amount).join(", ") || "no damage")
         : "Sent " + latest.amount + (latest.extra ? " + " + latest.extra.amount : "") + ". Waiting for the DM.";
       nodes.push(outcome);
     }

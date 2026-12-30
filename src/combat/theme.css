@@ -146,7 +146,7 @@ h2 { font-size: 19px; }
   background: var(--panel); box-shadow: none; border-color: var(--line); border-radius: var(--round);
 }
 #encounter, .sidebar-reference > section { background: none; border-width: 2px 0 0; border-radius: 0; border-color: var(--line-strong); }
-#combat-turn-order .initiative-score { background: none; border: 0; }
+#combat-turn-order .initiative-score { background: none; border: 0; min-width: 2ch; }
 .overview { border-width: 0 0 2px; border-radius: 0; border-color: var(--line-strong); background: none; }
 .stat-card, #concentration, .ability-tile {
   background: none; border-width: 0 0 0 1px; border-radius: 0; border-color: var(--line);
