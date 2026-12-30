@@ -1933,7 +1933,7 @@ function setupDmInitiative(request, refresh) {
       form.querySelector("[role=status]").textContent = error.message;
       if (files.open) filesStatus.textContent = error.message;
       return false;
-    } finally { await refresh(); busy = false; controls(); }
+    } finally { await refresh(); saidIn = turnNow(); busy = false; controls(); }
   }
 
   // Refresh first so an add from a dialog that sat open uses the latest revision.
