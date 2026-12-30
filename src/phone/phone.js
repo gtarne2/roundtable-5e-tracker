@@ -1,7 +1,7 @@
 // The phone companion (R152): the turn order, a paper player's own HP, and the few things the
 // DM asks of a player. It is an ordinary room member that speaks the same requests as the
 // character sheet, so the room decides what it may see and do. Served over plain HTTP, where
-// browsers offer no crypto.randomUUID, wake lock or clipboard.
+// browsers offer no crypto.randomUUID, crypto.subtle, wake lock or clipboard.
 "use strict";
 (() => {
 const $ = id => document.getElementById(id);
@@ -109,13 +109,37 @@ window.addEventListener("storage", event => { if (event.key === STORE) { me = lo
 // The room.
 let view = null, cursor = 0, online = false, ended = false, polling = null;
 const definite = /^(Party request rejected|Initiative changed|Membership unavailable|Room closed|Window no longer open|Too many|That code|Invitation closed|Phones are turned off)/;
+// R270: everything the page sends and gets is sealed with a key it makes when it opens and the
+// listener's own, so nobody listening on the same Wi-Fi reads it (`Seal` in phone.rs).
+const pageKey = nacl.box.keyPair();
+let line = null;
+async function sealedLine(signal) {
+  const {key} = await (await fetch("/here", {cache: "no-store", signal})).json();
+  return line = nacl.box.before(Uint8Array.from(atob(key), c => c.charCodeAt(0)), pageKey.secretKey);
+}
+function sealed(text, shared) {
+  const nonce = nacl.randomBytes(24);
+  return new Blob([pageKey.publicKey, nonce, nacl.box.after(new TextEncoder().encode(text), nonce, shared)]);
+}
+function opened(bytes, shared) {
+  const text = nacl.box.open.after(bytes.subarray(24), bytes.subarray(0, 24), shared);
+  if (!text) throw new Error("The DM's computer sent something this page can't read.");
+  return JSON.parse(new TextDecoder().decode(text));
+}
 const wait = ms => new Promise(done => setTimeout(done, ms));
 async function call(request, command_id = uuid(), signal) {
-  const limit = AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
-  const response = await fetch("/api", {method: "POST", cache: "no-store", headers: {"content-type": "application/json"},
-    signal: signal || limit, body: JSON.stringify({credential: me.credential, command_id, request})});
-  if (!response.ok) throw new Error((await response.text()) || "The DM's computer refused that.");
-  return response.json();
+  signal ||= AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+  const text = JSON.stringify({credential: me.credential, command_id, request});
+  for (let fresh = false; ; fresh = true) {
+    const shared = !fresh && line || await sealedLine(signal);
+    const response = await fetch("/api", {method: "POST", cache: "no-store", headers: {"content-type": "application/octet-stream"},
+      signal, body: sealed(text, shared)});
+    if (response.ok) return opened(new Uint8Array(await response.arrayBuffer()), shared);
+    const refusal = await response.text();
+    // The DM's computer restarted and has a new key.
+    if (refusal === "Sealed for another key" && !fresh) continue;
+    throw new Error(refusal || "The DM's computer refused that.");
+  }
 }
 // A lost reply is retried under the same ID, which the room answers without doing it twice.
 async function deliver(request) {

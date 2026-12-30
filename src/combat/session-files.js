@@ -38,7 +38,8 @@
     resources: (items) => list(items, (item) => named(item) && count(item.remaining) && count(item.capacity))});
   const actor = (entry) => named(entry) && nullable(entry.hp, count) && nullable(entry.score, integer);
   const effect = (entry) => object(entry) && text(entry.name) && text(entry.kind) && text(entry.target)
-    && fields(entry, {notes: text, anchor: text, category: text, remaining: count, ended: flag, endedByRest: flag});
+    && fields(entry, {notes: text, anchor: text, category: text, remaining: count, ended: flag, endedByRest: flag,
+      mark: (mark) => Boolean(effectControls.cleanMark(mark))});
 
   function snapshot(value) {
     return fields(value, {

@@ -162,6 +162,10 @@ async function door(data, folder, browser) {
   await until("so does the long invitation", () => joined("Swift"));
   await swift.stop();
 
+  // R271: a removed player can't come back with the code they had.
+  const {member_id} = (await dm.call("state")).members.find(m => m.name === "Swift");
+  await dm.call("remove_member", member_id);
+  assert.notEqual((await dm.call("invite")).invite, invite, "removing a player replaces the code");
   await dm.call("rotate");
   const fresh = (await dm.call("invite")).invite;
   assert.notEqual(fresh, invite);
