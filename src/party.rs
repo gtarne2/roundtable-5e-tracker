@@ -79,6 +79,8 @@ pub struct RoomService {
     /// Rooms whose DM shows Bloodied (R135). The dashboard sends the choice again after a
     /// restart, so it stays in memory; until then nobody sees it.
     bloodied: BTreeSet<Uuid>,
+    /// Rooms whose DM shows enemies' AC to the players (R273), sent again in the same way.
+    enemy_ac: BTreeSet<Uuid>,
     /// When the DM's map bridge last asked for each room's table (R140). Memory only.
     mapped: BTreeMap<Uuid, Instant>,
     /// The Owlbear room each DM's map is in (R167), so sheets can open it. The DM's
@@ -158,6 +160,7 @@ impl RoomService {
             spots: BTreeMap::new(),
             places: BTreeMap::new(),
             bloodied: BTreeSet::new(),
+            enemy_ac: BTreeSet::new(),
             mapped: BTreeMap::new(),
             map_rooms: BTreeMap::new(),
         })
@@ -545,7 +548,7 @@ impl RoomService {
         if principal != Principal::LocalHost || room.mode != HostMode::Dm {
             return Err(Rejection::Forbidden.into());
         }
-        let mut view = room.fight.screen_view(self.bloodied.contains(&room_id));
+        let mut view = room.fight.screen_view(self.shown(room_id));
         if let Some(rows) = view["rows"].as_array_mut() {
             for row in rows.iter_mut().filter(|row| row["kind"] == "player") {
                 if let Some(vitals) = self.row_vitals(room_id, row) {
@@ -614,8 +617,24 @@ impl RoomService {
         }
     }
 
+    /// The DM's setting that lets players see revealed enemies' AC (R273).
+    pub fn show_enemy_ac(&mut self, room_id: Uuid, show: bool) {
+        if show {
+            self.enemy_ac.insert(room_id);
+        } else {
+            self.enemy_ac.remove(&room_id);
+        }
+    }
+
+    fn shown(&self, room_id: Uuid) -> initiative::Shown {
+        initiative::Shown {
+            bloodied: self.bloodied.contains(&room_id),
+            ac: self.enemy_ac.contains(&room_id),
+        }
+    }
+
     /// R135: what the map shows on a token, for a player's turn list. A revealed enemy gets its
-    /// conditions, whether it is down, and Bloodied when the DM shows that. Another player gets
+    /// conditions, whether it is down, and Bloodied and its AC when the DM shows them. Another player gets
     /// the conditions and downed state their sheet shares. Hidden enemies get nothing.
     fn add_statuses(
         &self,
@@ -624,7 +643,7 @@ impl RoomService {
         viewer: Uuid,
         combat: &mut serde_json::Value,
     ) {
-        let statuses = room.fight.enemy_statuses(self.bloodied.contains(&room_id));
+        let statuses = room.fight.enemy_statuses(self.shown(room_id));
         let Some(rows) = combat["rows"].as_array_mut() else {
             return;
         };

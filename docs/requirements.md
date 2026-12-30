@@ -262,6 +262,7 @@ Roundtable helps players see what they can do, record what changed and pass the 
 | R269 | Each map is **Dark** or **Daylight**, chosen in Plan fights and switched for the map that is up at the top of the **Maps** window. In daylight every player's token sees as far as the walls allow, and **Show when seen** follows. In the dark they see by their own light (R266). Maps start dark, the choice stays with the map, and a scene the DM opened by hand remembers it too. |
 | R270 | What a phone and the DM's computer say to each other can't be read by others on the same Wi-Fi, and a recording of it gives nobody a player's seat. Joining stays a scan of the QR code. The **Phones and tablets** window recommends a phone's hotspot on public Wi-Fi, because someone who takes over the connection itself could still change the page. |
 | R271 | Removing a player ends the invitation and the phone code they hold, and the DM is told so before confirming. Everyone else stays in the game, and invitations stay open or closed as they were. |
+| R273 | **Show enemies' AC to players**, a DM setting that is off until the DM turns it on. A revealed enemy's AC then shows beside its name in the players' turn lists, on the phone page and on the table screen, and where a player opens the creature in a 3D scene. A hidden enemy, one at 0 HP and one that fled or surrendered show none. It changes when the DM edits the AC. HP stays secret, and the map never shows it. |
 
 ## First playtest
 

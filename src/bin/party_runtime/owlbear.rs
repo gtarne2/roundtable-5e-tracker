@@ -71,6 +71,9 @@ pub struct TokenMarkers {
     /// R266: players' tokens carry a light on maps with walls.
     #[serde(default = "on")]
     pub lights: bool,
+    /// R273: revealed enemies' AC in the players' turn lists. Nothing on the map uses it.
+    #[serde(default)]
+    pub enemy_ac: bool,
 }
 
 fn on() -> bool {
@@ -86,6 +89,7 @@ impl Default for TokenMarkers {
             victory: true,
             dying_pulse: true,
             lights: true,
+            enemy_ac: false,
         }
     }
 }

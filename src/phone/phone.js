@@ -577,7 +577,7 @@ function renderOrder(combat, running) {
     if (action) { body.type = "button"; body.onclick = action[1]; }
     body.append(make("span", row.score ?? "", "score"), make("span", row.key === "owner" ? me.name + " (you)" : row.name, "name"), make("span", action?.[0] || "", "do"));
     const status = own ? {down: me.hp === 0, dead: me.saves?.dead, stable: me.saves?.stable, conditions: me.conditions} : row;
-    const state = [{fled: "Fled", surrendered: "Surrendered", ally: "On your side"}[row.stance], status.dead ? "Dead" : status.stable ? "Stable" : status.down ? "Down" : row.bloodied && "Bloodied", ...(status.conditions || []),
+    const state = [{fled: "Fled", surrendered: "Surrendered", ally: "On your side"}[row.stance], status.dead ? "Dead" : status.stable ? "Stable" : status.down ? "Down" : row.bloodied && "Bloodied", row.ac != null && "AC " + row.ac, ...(status.conditions || []),
       row.lair_action, waiting.has(row.id) && waiting.get(row.id) + " damage waiting for the DM"].filter(Boolean).join(" · ");
     if (state) body.append(make("span", state, "state"));
     item.append(body);

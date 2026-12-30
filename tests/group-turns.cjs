@@ -82,6 +82,19 @@ async function main() {
   assert.equal(await sheet.locator("#combat-turn-order li[aria-current=true]").count(), 2);
   await shot(sheet, "1-sheet");
 
+  // R273: enemies' AC reaches the sheet only while the DM's setting is on. It starts off.
+  const armor = sheet.locator("#combat-turn-order .row-ac"), showAc = dm.locator("[data-dm-setting=showEnemyAc]");
+  assert.equal(await showAc.isChecked(), false);
+  assert.equal(await armor.count(), 0);
+  await showAc.evaluate(box => box.click());
+  await until("Lark sees AC", async () => await armor.count() === 4);
+  assert.match(await armor.first().textContent(), /^AC \d+$/);
+  await sheet.bringToFront();
+  await shot(sheet, "1-sheet-ac");
+  await dm.bringToFront();
+  await showAc.evaluate(box => box.click());
+  await until("AC is gone again", async () => await armor.count() === 0);
+
   // Either can act, and the list says who has.
   await first.click();
   await dm.getByRole("button", {name: "Action ready", exact: true}).click();

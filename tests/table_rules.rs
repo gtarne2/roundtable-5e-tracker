@@ -776,10 +776,11 @@ fn players_see_conditions_and_bloodied_on_revealed_enemies_only() {
     );
     // Hidden: nothing beyond the DM turn, even with Bloodied on.
     service.show_bloodied(room, true);
+    service.show_enemy_ac(room, true);
     set(&mut service, false, 5);
     let hidden = seen(&service, &wolves[0]);
     assert_eq!(hidden["name"], "DM turn");
-    for key in ["conditions", "bloodied", "down"] {
+    for key in ["conditions", "bloodied", "down", "ac"] {
         assert!(hidden.get(key).is_none(), "{key} leaked");
     }
     // Revealed: conditions and timed ones by name, and Bloodied at half HP. No numbers.
@@ -787,9 +788,14 @@ fn players_see_conditions_and_bloodied_on_revealed_enemies_only() {
     let row = seen(&service, &wolves[0]);
     assert_eq!(row["conditions"], json!(["Prone", "Marked", "Poisoned"]));
     assert_eq!(row["bloodied"], true);
+    assert_eq!(row["ac"], 13);
     for key in ["enemy", "hp", "hp_fraction", "down"] {
         assert!(row.get(key).is_none(), "{key} leaked");
     }
+    // R273: AC follows its own setting, which starts off.
+    service.show_enemy_ac(room, false);
+    assert!(seen(&service, &wolves[0]).get("ac").is_none());
+    service.show_enemy_ac(room, true);
     // Bloodied follows the DM's setting; Down does not need it.
     service.show_bloodied(room, false);
     assert!(seen(&service, &wolves[0]).get("bloodied").is_none());
@@ -799,7 +805,7 @@ fn players_see_conditions_and_bloodied_on_revealed_enemies_only() {
     set(&mut service, true, 0);
     let row = seen(&service, &wolves[0]);
     assert_eq!(row["down"], true);
-    assert!(row.get("bloodied").is_none());
+    assert!(row.get("bloodied").is_none() && row.get("ac").is_none());
 
     // Another player's shared conditions show, their HP does not; a private sheet shows nothing.
     assert!(seen(&service, &wren).get("conditions").is_none());

@@ -171,6 +171,13 @@ const encounterTracker = (() => {
     if (state === "Bloodied") mark.title = "At half its hit points or less";
     return mark;
   }
+  // R273: an enemy's AC, only when the DM shows it.
+  function rowArmor(row) {
+    if (row.ac == null) return null;
+    const mark = html("span", "AC " + row.ac);
+    mark.className = "row-ac";
+    return mark;
+  }
   function rowStatus(row) {
     if (!row.conditions?.length) return null;
     const line = html("div");
@@ -346,6 +353,8 @@ const encounterTracker = (() => {
       else if (next && (row.id === next.id || sharesTurn(next))) item.dataset.next = "true";
       const mark = party && rowState(row);
       if (mark) name.append(mark);
+      const armor = party && rowArmor(row);
+      if (armor) name.append(armor);
       const status = party && rowStatus(row);
       if (status) item.append(status);
       if (row.down || row.stance === "fled" || row.stance === "surrendered") item.dataset.down = "true";

@@ -1044,6 +1044,7 @@ body.party-encounter-active #combat-turn-order { max-height: min(46dvh, 420px); 
 .row-status .status-chip .ri { color: var(--muted); }
 .row-status .status-chip[aria-expanded="true"] { border-color: var(--text); }
 .row-state { order: 1; margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.row-ac { order: 1; margin-left: 8px; font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; }
 .row-state[data-state="bloodied"] { color: #ffb05c; }
 .row-state:is([data-state="dying"], [data-state="dead"]) { color: var(--red); }
 .row-state[data-state="stable"] { color: var(--teal); }

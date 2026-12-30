@@ -226,6 +226,9 @@ fn the_table_screen_shows_only_what_players_see() {
     assert_eq!(row["name"], "Grey wolf");
     assert_eq!(row["conditions"], json!(["Prone"]));
     assert_eq!(row["bloodied"], true);
+    assert!(row.get("ac").is_none(), "AC stays with the DM by default");
+    t.service.show_enemy_ac(t.room, true);
+    assert!(shown(&screen(&t))["ac"].is_number());
     assert!(!screen(&t).to_string().contains("Fang"));
     t.service.show_bloodied(t.room, false);
     assert!(shown(&screen(&t)).get("bloodied").is_none());
