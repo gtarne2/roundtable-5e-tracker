@@ -80,6 +80,12 @@ label input, label select, label textarea { color: var(--text); }
   gap: 10px 24px; padding: 10px clamp(16px, 2.2vw, 32px); background: color-mix(in srgb, var(--base) 94%, transparent);
   border-bottom: 1px solid var(--line); backdrop-filter: blur(6px);
 }
+/* R268: someone at the door. It stays in view wherever the DM has scrolled to. */
+.party-knocks { position: sticky; top: 0; z-index: 6; padding: 4px clamp(16px, 2.2vw, 32px); background: var(--panel); border-bottom: 1px solid var(--gold); }
+.party-knocks:empty { display: none; }
+.party-knocks p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 6px 0; font-size: 16px; }
+.party-knocks strong { font-family: var(--serif); font-size: 18px; overflow-wrap: anywhere; }
+.party-knocks button:first-of-type { margin-left: 6px; }
 /* R156: the practice fight's line, shaped like a row of the page's own tables. */
 .dm-practice {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px;
@@ -1457,6 +1463,7 @@ ul.dm-heard[hidden] { display: none; }
 :root[data-palette="light"] label { color: var(--muted); }
 :root[data-palette="light"] label input, :root[data-palette="light"] label select, :root[data-palette="light"] label textarea { color: var(--text); }
 :root[data-palette="light"] .dm-topbar { background-color: color-mix(in srgb, var(--base) 94%, transparent); border-bottom-color: var(--line); }
+:root[data-palette="light"] .party-knocks { background-color: var(--panel); border-bottom-color: var(--gold); }
 :root[data-palette="light"] .dm-practice { border-bottom-color: var(--line); }
 :root[data-palette="light"] .dm-practice #dm-practice-how { color: var(--muted); }
 :root[data-palette="light"] #dm-practice-problem { color: var(--red); }

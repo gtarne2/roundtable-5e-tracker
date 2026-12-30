@@ -7,6 +7,7 @@
   </div>
   <button type="button" id="dm-plan-back" class="dm-primary" hidden>Back to the table</button><div class="dm-topbar-tools"><button type="button" id="dm-record-open" class="dm-voice-open dm-record-open" aria-pressed="false" hidden><i aria-hidden="true"></i><span id="dm-record-label">Record</span></button><button type="button" id="dm-voice-open" class="dm-voice-open" aria-pressed="false" hidden>Listen</button><button type="button" id="dm-voice-missed" title="It heard something wrong or missed it. Keeps the last 20 seconds of words, not the sound, on this computer" hidden>Missed it</button><button type="button" id="dm-rules-open" title="Search spells, conditions, rules, items and monsters (Ctrl+K or /)" aria-keyshortcuts="Control+K /"><svg class="icon" aria-hidden="true"><use href="#gi-magnifying-glass"/></svg><span>Rules</span></button><button type="button" id="dm-screen-open" title="Turn order, whose turn it is and conditions, on a TV or projector">Table screen</button><span id="dm-map-top" hidden><iframe class="dm-map" title="Open map"></iframe></span><button type="button" id="dm-maps-open" title="Switch the map in Owlbear, with its enemies" hidden>Maps</button><button type="button" id="dm-files-open" title="Saved fights, game time and encounter files">Files</button><button type="button" id="dm-settings-open">Settings</button><button type="button" id="dm-shortcuts-open" class="dm-shortcuts-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-keyshortcuts="Shift+?">?</button><div id="party-controls"></div></div>
 </header>
+<div id="dm-knocks" class="party-knocks" role="status"></div>
 <section id="dm-practice" class="dm-practice" aria-label="Practice fight" hidden>
   <p aria-live="polite"><strong id="dm-practice-who"></strong> <q id="dm-practice-line"></q> <span id="dm-practice-how"></span></p>
   <div class="dm-practice-tools">
@@ -210,6 +211,7 @@
         <p>Or type this address into its browser: <strong id="dm-phones-address"></strong></p>
         <p id="dm-phones-named" hidden>On most phones <strong id="dm-phones-name"></strong> works too, and stays the same every game.</p>
         <p>Code: <strong id="dm-phones-code" class="dm-phones-code"></strong></p>
+        <p class="dm-muted">On public Wi-Fi, put everyone on a phone's hotspot instead. It's free, and strangers can't get between you.</p>
         <p class="dm-muted">Players can add the page to their Home Screen for a Roundtable 5e icon. It opens whenever phones are turned on here.</p>
         <p id="dm-phones-closed" class="dm-muted" hidden>Invitations are closed, so nobody new can join. Use Room, then Open invitations.</p>
       </div>
@@ -342,7 +344,7 @@
     </div>
     <div id="dm-empty" class="dm-empty" role="status">Waiting for players to join.</div>
     <p class="dm-hint" id="dm-network" role="status" hidden></p>
-    <p class="dm-hint" id="dm-join-hint"><span data-open>First time: use <strong>Copy invite</strong> above and send it to your players, who join from the app with <strong>Join a party</strong>. After that they only press <strong>Rejoin last party</strong>. For a player with a paper sheet, use <strong>Room → Phones and tablets</strong>.</span><span data-shut hidden>Nobody new can join right now. <strong>Room → Open invitations</strong> changes that.</span></p>
+    <p class="dm-hint" id="dm-join-hint"><span data-open>First time: your players press <strong>Join a party</strong>, pick <span id="dm-game-name">this game</span> and you let them in. If it isn't on their list, send them <strong>Copy invite</strong>. After that they only press <strong>Rejoin last party</strong>. For a player with a paper sheet, use <strong>Room → Phones and tablets</strong>.</span><span data-shut hidden>Nobody new can join right now. <strong>Room → Open invitations</strong> changes that.</span></p>
     <div id="dm-party-list" class="dm-party-list"></div>
     <div id="dm-rest" class="dm-rest" hidden><span class="dm-rest-title">Party rest</span><button type="button" data-party-rest="short" title="Each player's sheet opens its short rest. They spend Hit Dice there."><span class="ri" data-icon="short-rest" aria-hidden="true"></span>Short rest</button><button type="button" data-party-rest="long" title="Each player's sheet opens its long rest."><span class="ri" data-icon="long-rest" aria-hidden="true"></span>Long rest</button><div id="dm-time" class="dm-time"><span class="dm-rest-title">Time passes</span><button type="button" data-pass-time="600">10 min</button><button type="button" data-pass-time="3600">1 hour</button><button type="button" data-pass-time="28800">8 hours</button></div><p id="dm-rest-status" class="dm-rest-status" role="status"></p></div>
   </section>

@@ -356,7 +356,7 @@ fn parse_ports(text: &str) -> Vec<(String, String)> {
 }
 
 /// The IPv4 address of every network device that is up.
-fn interfaces() -> Vec<(String, Ipv4Addr)> {
+pub(super) fn interfaces() -> Vec<(String, Ipv4Addr)> {
     let mut found = Vec::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // getifaddrs owns the list until freeifaddrs. Names and addresses are copied out of it.

@@ -92,7 +92,7 @@ const effectControls = (() => {
   }
   const describeMark = (mark) => cleanMark(mark) ? MARKS[mark.kind].describe(mark.value) : "";
   /** The active effect on the owner that carries this mark. */
-  const marked = (state, kind) => entries(state).find((effect) => active(effect) && effect.target === "owner" && effect.mark?.kind === kind) || null;
+  const marked = (state, kind) => entries(state).find((effect) => active(effect) && effect.target === "owner" && effect.mark?.kind === kind && cleanMark(effect.mark)) || null;
   function wireBuff(effect) {
     const mods = cleanMods(effect.mods);
     const condition = buffCondition(effect.condition);

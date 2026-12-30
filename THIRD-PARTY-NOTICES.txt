@@ -119,6 +119,13 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ================================================================================
+TweetNaCl.js 1.0.3 (phone page, public domain under the Unlicense)
+================================================================================
+https://github.com/dchest/tweetnacl-js
+Written by Dmitry Chestnykh and Devi Mandiri, from TweetNaCl by Daniel J. Bernstein,
+Bernard van Gastel, Wesley Janssen, Tanja Lange, Peter Schwabe and Sjaak Smetsers.
+
+================================================================================
 @owlbear-rodeo/sdk 3.1.0 (Owlbear Rodeo extension, MIT)
 ================================================================================
 https://github.com/owlbear-rodeo/sdk
@@ -167,6 +174,7 @@ releases after the DM presses Download it.
 Rust crates compiled into the programs
 ================================================================================
 adler2 2.0.1  (0BSD OR MIT OR Apache-2.0)
+aead 0.5.2  (MIT OR Apache-2.0)
 aes 0.9.4  (MIT OR Apache-2.0)
 alloc-no-stdlib 2.0.4  (BSD-3-Clause)
 alloc-stdlib 0.2.4  (BSD-3-Clause)
@@ -187,6 +195,7 @@ bzip2 0.6.1  (MIT OR Apache-2.0)
 cbc 0.2.1  (MIT OR Apache-2.0)
 cfg-if 1.0.5  (MIT OR Apache-2.0)
 chacha20 0.10.2  (MIT OR Apache-2.0)
+cipher 0.4.4  (MIT OR Apache-2.0)
 cipher 0.5.3  (MIT OR Apache-2.0)
 const-oid 0.10.3  (Apache-2.0 OR MIT)
 core-foundation 0.10.1  (MIT OR Apache-2.0)
@@ -198,6 +207,10 @@ cpufeatures 0.3.1  (MIT OR Apache-2.0)
 crc32fast 1.5.6  (MIT OR Apache-2.0)
 crypto-common 0.1.7  (MIT OR Apache-2.0)
 crypto-common 0.2.2  (MIT OR Apache-2.0)
+crypto_box 0.9.1  (Apache-2.0 OR MIT)
+crypto_secretbox 0.1.1  (Apache-2.0 OR MIT)
+curve25519-dalek 4.1.4  (BSD-3-Clause)
+curve25519-dalek-derive 0.1.1  (MIT/Apache-2.0)
 deranged 0.5.9  (MIT OR Apache-2.0)
 digest 0.10.7  (MIT OR Apache-2.0)
 digest 0.11.3  (MIT OR Apache-2.0)
@@ -226,6 +239,8 @@ h2 0.4.21  (MIT)
 hashbrown 0.15.5  (MIT OR Apache-2.0)
 hashbrown 0.17.2  (MIT OR Apache-2.0)
 hashlink 0.10.0  (MIT OR Apache-2.0)
+hkdf 0.12.4  (MIT OR Apache-2.0)
+hmac 0.12.1  (MIT OR Apache-2.0)
 http 1.5.0  (MIT OR Apache-2.0)
 http-body 1.1.0  (MIT)
 http-body-util 0.1.5  (MIT)
@@ -245,6 +260,7 @@ icu_provider 2.4.0  (Unicode-3.0)
 idna 1.1.0  (MIT OR Apache-2.0)
 idna_adapter 1.2.2  (Apache-2.0 OR MIT)
 indexmap 2.14.2  (Apache-2.0 OR MIT)
+inout 0.1.4  (MIT OR Apache-2.0)
 inout 0.2.6  (MIT OR Apache-2.0)
 ipnet 2.12.2  (MIT OR Apache-2.0)
 itoa 1.0.19  (MIT OR Apache-2.0)
@@ -266,9 +282,11 @@ multiversion_no_op 1.0.0  (Apache-2.0 OR MIT)
 nom 8.0.0  (MIT)
 num-conv 0.2.2  (MIT OR Apache-2.0)
 once_cell 1.21.4  (MIT OR Apache-2.0)
+opaque-debug 0.3.1  (MIT OR Apache-2.0)
 pem 3.0.6  (MIT)
 percent-encoding 2.3.2  (MIT OR Apache-2.0)
 pin-project-lite 0.2.18  (Apache-2.0 OR MIT)
+poly1305 0.8.0  (Apache-2.0 OR MIT)
 potential_utf 0.1.6  (Unicode-3.0)
 powerfmt 0.2.1  (MIT OR Apache-2.0)
 proc-macro2 1.0.107  (MIT OR Apache-2.0)
@@ -279,6 +297,7 @@ quinn-udp 0.5.16  (MIT OR Apache-2.0)
 quote 1.0.47  (MIT OR Apache-2.0)
 rand 0.10.4  (MIT OR Apache-2.0)
 rand_core 0.10.1  (MIT OR Apache-2.0)
+rand_core 0.6.4  (MIT OR Apache-2.0)
 rand_pcg 0.10.3  (MIT OR Apache-2.0)
 rangemap 1.10.0  (MIT/Apache-2.0)
 rcgen 0.13.2  (MIT OR Apache-2.0)
@@ -294,6 +313,7 @@ rustls-webpki 0.103.17  (ISC)
 rustversion 1.0.23  (MIT OR Apache-2.0)
 rusty_mp3 1.8.1  (Apache-2.0)
 ryu 1.0.23  (Apache-2.0 OR BSL-1.0)
+salsa20 0.10.2  (MIT OR Apache-2.0)
 schannel 0.1.31  (MIT)
 scopeguard 1.2.0  (MIT OR Apache-2.0)
 security-framework 3.7.0  (MIT OR Apache-2.0)
@@ -301,7 +321,7 @@ security-framework-sys 2.17.0  (MIT OR Apache-2.0)
 serde 1.0.229  (MIT OR Apache-2.0)
 serde_core 1.0.229  (MIT OR Apache-2.0)
 serde_derive 1.0.229  (MIT OR Apache-2.0)
-serde_json 1.0.154  (MIT OR Apache-2.0)
+serde_json 1.0.157  (MIT OR Apache-2.0)
 serde_path_to_error 0.1.20  (MIT OR Apache-2.0)
 serde_urlencoded 0.7.1  (MIT/Apache-2.0)
 sha2 0.10.9  (MIT OR Apache-2.0)
@@ -311,9 +331,11 @@ simdutf8 0.1.5  (MIT OR Apache-2.0)
 slab 0.4.12  (MIT)
 smallvec 1.16.6  (MIT OR Apache-2.0)
 socket2 0.6.5  (MIT OR Apache-2.0)
+spake2 0.4.0  (MIT OR Apache-2.0)
 stable_deref_trait 1.2.1  (MIT OR Apache-2.0)
 stringprep 0.1.5  (MIT/Apache-2.0)
 subtle 2.6.1  (BSD-3-Clause)
+syn 2.0.119  (MIT OR Apache-2.0)
 syn 3.0.10  (MIT OR Apache-2.0)
 sync_wrapper 1.0.2  (Apache-2.0)
 synstructure 0.14.0  (MIT)
@@ -340,6 +362,7 @@ unicode-bidi 0.3.18  (MIT OR Apache-2.0)
 unicode-ident 1.0.27  ((MIT OR Apache-2.0) AND Unicode-3.0)
 unicode-normalization 0.1.26  ((MIT OR Apache-2.0) AND Unicode-3.0)
 unicode-properties 0.1.5  ((MIT OR Apache-2.0) AND Unicode-3.0)
+universal-hash 0.5.1  (MIT OR Apache-2.0)
 untrusted 0.9.0  (ISC)
 url 2.5.9  (MIT OR Apache-2.0)
 utf8_iter 1.1.0  (Apache-2.0 OR MIT)
@@ -586,7 +609,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-License text for: adler2 2.0.1, atomic-waker 1.1.2, displaydoc 0.2.7, fs-err 3.3.2, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.18, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_path_to_error 0.1.20, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, tinyvec 1.13.3, unicode-ident 1.0.27, zmij 1.0.23
+License text for: adler2 2.0.1, atomic-waker 1.1.2, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, fs-err 3.3.2, itoa 1.0.19, once_cell 1.21.4, pin-project-lite 0.2.18, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, serde_path_to_error 0.1.20, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, tinyvec 1.13.3, unicode-ident 1.0.27, zmij 1.0.23
 ================================================================================
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -613,7 +636,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-License text for: aes 0.9.4, arc-swap 1.9.5, atomic-waker 1.1.2, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, block-buffer 0.10.4, block-buffer 0.12.3, block-padding 0.4.2, bzip2 0.6.1, cbc 0.2.1, cfg-if 1.0.5, chacha20 0.10.2, cipher 0.5.3, const-oid 0.10.3, core-foundation 0.10.1, core-foundation-sys 0.8.7, core_detect 1.0.0, cpubits 0.1.1, cpufeatures 0.2.17, cpufeatures 0.3.1, crypto-common 0.1.7, crypto-common 0.2.2, digest 0.10.7, digest 0.11.3, displaydoc 0.2.7, ecb 0.2.1, either 1.19.0, encoding_rs 0.8.44, equivalent 1.0.3, filetime 0.2.30, flate2 1.1.11, fnv 1.0.7, form_urlencoded 1.2.3, fs-err 3.3.2, hashbrown 0.15.5, hashbrown 0.17.2, hashlink 0.10.0, httparse 1.10.1, httpdate 1.0.3, hybrid-array 0.4.16, hyper-rustls 0.27.10, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, inout 0.2.6, log 0.4.35, lru-slab 0.1.3, md-5 0.11.0, mime 0.3.18, multiversion_no_op 1.0.0, once_cell 1.21.4, percent-encoding 2.3.2, qrcode 0.15.0, quinn 0.11.12, quinn-proto 0.11.19, quinn-udp 0.5.16, roxmltree 0.21.2, rustls 0.23.46, rustls-native-certs 0.8.5, scopeguard 1.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, sha2 0.10.9, sha2 0.11.3, smallvec 1.16.6, socket2 0.6.5, stable_deref_trait 1.2.1, tar 0.4.47, tinyvec 1.13.3, unicode-bidi 0.3.18, unicode-normalization 0.1.26, unicode-properties 0.1.5, url 2.5.9, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.3, weezl 0.2.1, zeroize 1.9.2
+License text for: aead 0.5.2, aes 0.9.4, arc-swap 1.9.5, atomic-waker 1.1.2, base64 0.22.1, base64 0.23.1, bitflags 2.13.2, block-buffer 0.10.4, block-buffer 0.12.3, block-padding 0.4.2, bzip2 0.6.1, cbc 0.2.1, cfg-if 1.0.5, chacha20 0.10.2, cipher 0.4.4, cipher 0.5.3, const-oid 0.10.3, core-foundation 0.10.1, core-foundation-sys 0.8.7, core_detect 1.0.0, cpubits 0.1.1, cpufeatures 0.2.17, cpufeatures 0.3.1, crypto-common 0.1.7, crypto-common 0.2.2, crypto_box 0.9.1, crypto_secretbox 0.1.1, curve25519-dalek-derive 0.1.1, digest 0.10.7, digest 0.11.3, displaydoc 0.2.7, ecb 0.2.1, either 1.19.0, encoding_rs 0.8.44, equivalent 1.0.3, filetime 0.2.30, flate2 1.1.11, fnv 1.0.7, form_urlencoded 1.2.3, fs-err 3.3.2, hashbrown 0.15.5, hashbrown 0.17.2, hashlink 0.10.0, hkdf 0.12.4, hmac 0.12.1, httparse 1.10.1, httpdate 1.0.3, hybrid-array 0.4.16, hyper-rustls 0.27.10, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.14.2, inout 0.1.4, inout 0.2.6, log 0.4.35, lru-slab 0.1.3, md-5 0.11.0, mime 0.3.18, multiversion_no_op 1.0.0, once_cell 1.21.4, opaque-debug 0.3.1, percent-encoding 2.3.2, poly1305 0.8.0, qrcode 0.15.0, quinn 0.11.12, quinn-proto 0.11.19, quinn-udp 0.5.16, roxmltree 0.21.2, rustls 0.23.46, rustls-native-certs 0.8.5, salsa20 0.10.2, scopeguard 1.2.0, security-framework 3.7.0, security-framework-sys 2.17.0, sha2 0.10.9, sha2 0.11.3, smallvec 1.16.6, socket2 0.6.5, spake2 0.4.0, stable_deref_trait 1.2.1, tar 0.4.47, tinyvec 1.13.3, unicode-bidi 0.3.18, unicode-normalization 0.1.26, unicode-properties 0.1.5, universal-hash 0.5.1, url 2.5.9, utf8_iter 1.1.0, utf_types 1.0.0, uuid 1.29.3, weezl 0.2.1, zeroize 1.9.2
 ================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -816,6 +839,36 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+================================================================================
+License text for: aead 0.5.2
+================================================================================
+Copyright (c) 2019 The RustCrypto Project Developers
+Copyright (c) 2019 MobileCoin, LLC
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 License text for: aes 0.9.4
@@ -1308,6 +1361,35 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+License text for: cipher 0.4.4
+================================================================================
+Copyright (c) 2016-2020 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
 License text for: cipher 0.5.3
 ================================================================================
 Copyright (c) 2016-2025 RustCrypto Developers
@@ -1770,6 +1852,133 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+License text for: crypto_box 0.9.1
+================================================================================
+Copyright (c) 2020-2023 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
+License text for: crypto_secretbox 0.1.1
+================================================================================
+Copyright (c) 2019-2023 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
+License text for: curve25519-dalek 4.1.4
+================================================================================
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+
+========================================================================
+
+Portions of curve25519-dalek were originally derived from Adam Langley's
+Go ed25519 implementation, found at <https://github.com/agl/ed25519/>,
+under the following licence:
+
+========================================================================
+
+Copyright (c) 2012 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
 License text for: deranged 0.5.9
 ================================================================================
 Apache License
@@ -1998,7 +2207,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-License text for: digest 0.10.7
+License text for: digest 0.10.7, hmac 0.12.1
 ================================================================================
 Copyright (c) 2017 Artyom Pavlov
 
@@ -2973,6 +3182,36 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+License text for: hkdf 0.12.4
+================================================================================
+Copyright (c) 2015-2018 Vlad Filippov
+Copyright (c) 2018-2021 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
 License text for: http 1.5.0
 ================================================================================
 Apache License
@@ -3542,6 +3781,36 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+License text for: inout 0.1.4
+================================================================================
+Copyright (c) 2022 The RustCrypto Project Developers
+Copyright (c) 2022 Artyom Pavlov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
 License text for: inout 0.2.6
 ================================================================================
 Copyright (c) 2022-2025 The RustCrypto Project Developers
@@ -3788,7 +4057,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-License text for: itoa 1.0.19, libc 0.2.191, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.18, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, ryu 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_path_to_error 0.1.20, serde_urlencoded 0.7.1, simdutf8 0.1.5, syn 3.0.10, sync_wrapper 1.0.2, thiserror 2.0.21, thiserror-impl 2.0.21, time 0.3.55, time-core 0.1.9, unicode-ident 1.0.27
+License text for: itoa 1.0.19, libc 0.2.191, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.18, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.3, rustversion 1.0.23, ryu 1.0.23, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.157, serde_path_to_error 0.1.20, serde_urlencoded 0.7.1, simdutf8 0.1.5, syn 2.0.119, syn 3.0.10, sync_wrapper 1.0.2, thiserror 2.0.21, thiserror-impl 2.0.21, time 0.3.55, time-core 0.1.9, unicode-ident 1.0.27
 ================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -4436,6 +4705,35 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
+License text for: opaque-debug 0.3.1
+================================================================================
+Copyright (c) 2018-2024 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
 License text for: pem 3.0.6
 ================================================================================
 The MIT License (MIT)
@@ -4459,6 +4757,35 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+License text for: poly1305 0.8.0
+================================================================================
+Copyright (c) 2015-2019 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 License text for: powerfmt 0.2.1
@@ -4902,7 +5229,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 
 ================================================================================
-License text for: rand 0.10.4
+License text for: rand 0.10.4, rand_core 0.6.4
 ================================================================================
 Copyright 2018 Developers of the Rand project
 Copyright (c) 2014 The Rust Project Developers
@@ -4932,7 +5259,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-License text for: rand_core 0.10.1, rand_pcg 0.10.3
+License text for: rand_core 0.10.1, rand_core 0.6.4, rand_pcg 0.10.3
 ================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -6927,6 +7254,35 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+License text for: salsa20 0.10.2
+================================================================================
+Copyright (c) 2019 Eric McCorkle
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+================================================================================
 License text for: schannel 0.1.31
 ================================================================================
 Copyright (c) 2015 steffengy
@@ -7156,6 +7512,31 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+================================================================================
+License text for: spake2 0.4.0
+================================================================================
+MIT License
+
+Copyright (c) 2017-2023 Brian Warner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ================================================================================
 License text for: stable_deref_trait 1.2.1
@@ -8065,6 +8446,35 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+
+================================================================================
+License text for: universal-hash 0.5.1
+================================================================================
+Copyright (c) 2019-2020 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 License text for: untrusted 0.9.0

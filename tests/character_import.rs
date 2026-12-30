@@ -672,3 +672,25 @@ fn a_file_that_cannot_be_used_says_why() {
         assert!(error.contains(name), "{error}");
     }
 }
+
+/// RUSTSEC-2026-0650: nested raw values once got past serde_json's depth limit and ended the
+/// program with a stack overflow.
+#[test]
+fn a_file_built_to_crash_the_import_is_refused() {
+    let mut nested = "1".to_string();
+    for _ in 0..12 {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace('\\', "\\u005c")
+            .replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    // Deep enough for the old version to overflow a small stack, and still a small file.
+    let read = std::thread::Builder::new()
+        .stack_size(512 * 1024)
+        .spawn(move || {
+            Scratch::new("trap.json", nested.as_bytes())
+                .import()
+                .is_err()
+        });
+    assert!(read.unwrap().join().unwrap());
+}
