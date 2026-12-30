@@ -703,8 +703,7 @@ fn choose_plan(save: &Path, saved: bool) -> Result<Option<Plan>, Error> {
     if saved {
         options.push("Rejoin last party");
     }
-    let message =
-        "Join your DM's party with the invitation they sent, or open the sheet on its own.";
+    let message = "Join your DM's party, or open the sheet on its own.";
     let plan = match ask::buttons(message, &options)?.as_deref() {
         Some("Play solo") => Plan::Solo,
         Some("Rejoin last party") => Plan::Resume,
@@ -721,13 +720,60 @@ fn join_plan(save: &Path) -> Result<Option<Plan>, Error> {
     let Some(name) = ask::text("Your name in the party", name, "Next")? else {
         return Ok(None);
     };
-    let Some(invite) = ask::text("Paste the invitation from your DM", "", "Join")? else {
+    let Some(invite) = choose_room()? else {
         return Ok(None);
     };
     Ok(Some(Plan::Join {
         name: name.trim().into(),
         invite: invite.trim().into(),
     }))
+}
+
+/// R268: the open games on this network, or an invitation when the DM's isn't among them.
+fn choose_room() -> Result<Option<String>, Error> {
+    const PASTE: &str = "Type or paste an invitation…";
+    loop {
+        let rooms = runtime()?.block_on(super::open_rooms(Vec::new()));
+        let rooms = rooms.as_array().map(Vec::as_slice).unwrap_or_default();
+        let choice = if rooms.is_empty() {
+            ask::buttons(
+                "No open games on your network yet. Check that you're on the same Wi-Fi as your \
+                 DM and that they started the session.",
+                &["Cancel", PASTE, "Look again"],
+            )?
+        } else {
+            let mut labels: Vec<String> = Vec::new();
+            for room in rooms {
+                let game = room["game"].as_str().unwrap_or_default();
+                let label = game.to_owned();
+                // Two games can share a name.
+                let same = labels.iter().filter(|known| known.starts_with(&label));
+                let label = match same.count() {
+                    0 => label,
+                    n => format!("{label} ({})", n + 1),
+                };
+                labels.push(label);
+            }
+            labels.push(PASTE.into());
+            let choice = ask::list(
+                "Which game do you want to join? Your DM lets you in.",
+                &labels,
+                0,
+            )?;
+            let picked = labels
+                .iter()
+                .position(|label| Some(label) == choice.as_ref());
+            if let Some(room) = picked.and_then(|index| rooms.get(index)) {
+                return Ok(room["invite"].as_str().map(String::from));
+            }
+            choice
+        };
+        match choice.as_deref() {
+            Some(PASTE) => return ask::text("The invitation from your DM", "", "Join"),
+            Some("Look again") => {}
+            _ => return Ok(None),
+        }
+    }
 }
 
 pub(super) fn open_browser(sheet: &Path) {
@@ -968,7 +1014,7 @@ pub(super) mod ask {
         }))
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     pub fn list(message: &str, items: &[String], default: usize) -> Result<Option<String>, Error> {
         let items: Vec<&str> = items.iter().map(String::as_str).collect();
         buttons_default(message, &items, default)

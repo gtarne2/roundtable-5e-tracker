@@ -276,6 +276,15 @@ async function main() {
     await fresh.locator(".settings-trigger").click(); await fresh.getByRole("button", {name: "Session", exact: true}).click();
     await fresh.locator("#import-session").setInputFiles({name: "broken.json", mimeType: "application/json", buffer: Buffer.from('{"version":42}')});
     await expectText(fresh.locator("#session-file-status"), "not a valid version 1 tracker backup");
+    // A file someone else tampered with can't bring a script along as a Bardic Inspiration die.
+    const trap = JSON.parse(fs.readFileSync(backup));
+    const effects = value => [{id: 1, name: "Bardic Inspiration", kind: "manual", target: "owner", mark: {kind: "bardic_inspiration", value}}];
+    trap.data.encounter.progress.effects = effects("<img src=x onerror=window.trapped=1>");
+    await fresh.locator("#import-session").setInputFiles({name: "trap.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(trap))});
+    await expectText(fresh.locator("#session-file-status"), "not a valid version 1 tracker backup");
+    trap.data.encounter.progress.effects = effects(8);
+    await fresh.locator("#import-session").setInputFiles({name: "real-die.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(trap))});
+    await expectText(fresh.locator("#restore-session-summary"), "Current session");
     await fresh.locator("#import-session").setInputFiles(backup);
     await expectText(fresh.locator("#restore-session-summary"), "Current session");
     await fresh.getByRole("button", {name: "Replace current tracker session"}).click();

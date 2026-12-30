@@ -178,11 +178,23 @@ const characterTrackers = (() => {
   });
   function renderHeader(state, on, level) {
     const bardic = effectControls.marked(state, "bardic_inspiration");
-    const next = [on ? `<span class="tracker-chip is-inspired" title="${inspirationName(state)}">★ ${inspirationName(state)}</span>` : "",
-      bardic ? `<button type="button" class="tracker-chip is-inspired" data-use-bardic title="Add it to one attack, check or save. Click when you roll it.">d${bardic.mark.value} Bardic Inspiration</button>` : "",
-      level ? `<span class="tracker-chip is-exhausted" title="${exhaustionEffect(level, state)}">Exhaustion ${level}</span>` : ""].join("");
-    if (chips.innerHTML !== next) chips.innerHTML = next;
-    chips.hidden = !next;
+    const chip = (tag, text, className, title) => {
+      const node = make(tag, text, "tracker-chip " + className);
+      node.title = title;
+      return node;
+    };
+    const next = [];
+    if (on) next.push(chip("span", "★ " + inspirationName(state), "is-inspired", inspirationName(state)));
+    if (bardic) {
+      const die = chip("button", "d" + bardic.mark.value + " Bardic Inspiration", "is-inspired", "Add it to one attack, check or save. Click when you roll it.");
+      die.type = "button";
+      die.dataset.useBardic = "";
+      next.push(die);
+    }
+    if (level) next.push(chip("span", "Exhaustion " + level, "is-exhausted", exhaustionEffect(level, state)));
+    // Unchanged chips stay as they are, so a refresh never takes one away under a click.
+    if (next.length !== chips.childNodes.length || next.some((node, i) => !node.isEqualNode(chips.childNodes[i]))) chips.replaceChildren(...next);
+    chips.hidden = !next.length;
   }
 
   // The short rest dialog spends Hit Dice: choose how many of each size, roll or type the total.

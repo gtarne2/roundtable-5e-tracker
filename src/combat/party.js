@@ -58,13 +58,13 @@ function initiativeWriter(request) {
   status.setAttribute("role", "status");
   panel.append(status);
   // Connection summary for styling and the sheet's header chip: online, pending, closed, left or offline.
-  function connection(value, waiting = 0) {
+  function connection(value, waiting = 0, label) {
     root.dataset.connection = value;
     const chip = document.getElementById("party-chip");
     if (!chip) return;
     chip.hidden = false;
     chip.dataset.connection = value;
-    chip.querySelector(".party-chip-text").textContent = {online:"Party", pending:"Connecting", closed:"Party closed", left:"Left party", offline:"Party offline", solo:"Solo"}[value];
+    chip.querySelector(".party-chip-text").textContent = label || {online:"Party", pending:"Connecting", closed:"Party closed", left:"Left party", offline:"Party offline", solo:"Solo"}[value];
     const badge = chip.querySelector(".party-chip-count");
     badge.hidden = !waiting;
     badge.textContent = String(waiting);
@@ -111,6 +111,36 @@ function initiativeWriter(request) {
   announcements.setAttribute("aria-label", "DM announcements");
   announcements.hidden = true;
   panel.append(announcements);
+  // R268: players who picked this game from their list, until the DM answers.
+  const knocks = document.getElementById("dm-knocks") || document.createElement("div");
+  if (!knocks.isConnected) { knocks.className = "party-knocks"; knocks.setAttribute("role", "status"); panel.append(knocks); }
+  let knocksShown = "[]";
+  function renderKnocks(state) {
+    const waiting = state && !state.ended && state.knocks || [];
+    const key = JSON.stringify(waiting);
+    if (key === knocksShown) return;
+    knocksShown = key;
+    knocks.replaceChildren(...waiting.map(({id, name, number}) => {
+      const row = document.createElement("p"), who = document.createElement("strong"), digits = document.createElement("strong");
+      who.textContent = name; digits.textContent = number + "?";
+      const answers = [["Let in", true], ["No", false]].map(([label, admit]) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = label;
+        b.setAttribute("aria-label", admit ? "Let " + name + " in" : "Keep " + name + " out");
+        if (admit) b.className = "dm-primary";
+        b.onclick = async () => {
+          for (const other of answers) other.disabled = true;
+          try { await request("answer_knock", {id, admit}); }
+          catch (error) { feedback.textContent = error.message; knocksShown = ""; }
+          await refresh();
+        };
+        return b;
+      });
+      // A fake game on the same Wi-Fi can pass a player on, but not with the same number.
+      row.append(who, " wants to join. Does their sheet say ", digits, ...answers);
+      return row;
+    }));
+  }
   const windows = hasSheet ? setupPartyWindows(panel, request, refresh, restoreEpoch) : null;
   const offers = document.createElement("section");
   offers.className = "party-offers";
@@ -810,7 +840,7 @@ function initiativeWriter(request) {
       b.disabled = true;
       try {
         const result = await request(action);
-        if (action === "invite") {
+        if (action === "invite" || action === "long_invite") {
           await navigator.clipboard.writeText(result.invite);
           feedback.textContent = "Invitation copied.";
           if (!hasSheet) setTimeout(() => { if (feedback.textContent === "Invitation copied.") feedback.textContent = ""; }, 4000);
@@ -859,8 +889,8 @@ function initiativeWriter(request) {
         document.dispatchEvent(new CustomEvent("dm-room", {detail: state}));
       }
       if (hasSheet) partyActions.setRoom(state);
-      status.textContent = (state.state === "Membership unavailable" ? "You're no longer in this game. To come back, use Join a party with the invitation from your DM."
-        : state.state === "Left party" ? "You left the party. To come back, use Join a party with the invitation from your DM."
+      status.textContent = (state.state === "Membership unavailable" ? "You're no longer in this game. To come back, use Join a party."
+        : state.state === "Left party" ? "You left the party. To come back, use Join a party."
         : state.state === "Room closed" ? "This game has ended." + (hasSheet ? "" : " Open the app to start a new one.") : state.state) + (state.role === "dm" && !state.ended ? " as DM" : "")
         + (/^Reconnecting.*Host unreachable/.test(state.state) ? ". If the DM is hosting again and this stays, ask them for a new invitation." : "");
       roster.replaceChildren(...(state.members || []).map(member => {
@@ -873,8 +903,10 @@ function initiativeWriter(request) {
       }));
       const waiting = (state.offers || []).filter(offer => offer.recipient === state.self_id
         && (offer.status === "pending" || offer.status === "claimed") && !(hasSheet && landing(offer))).length;
-      connection(state.state === "Left party" ? "left" : state.ended ? "closed" : /^(Connecting|Reconnecting)/.test(state.state) ? "pending" : "online", hasSheet ? waiting : 0);
+      connection(state.state === "Left party" ? "left" : state.ended ? "closed" : /^(Connecting|Reconnecting|Waiting for your DM)/.test(state.state) ? "pending" : "online", hasSheet ? waiting : 0,
+        /^Waiting for your DM/.test(state.state) ? "Waiting for DM · " + (/\d{4}/.exec(state.state) || [""])[0] : /didn't let you in/.test(state.state) ? "Not let in" : "");
       await initiative(state).catch(error => { feedback.textContent = error.message; });
+      renderKnocks(state);
       announcements.hidden = !state.announcements?.length;
       announcements.replaceChildren(...(state.announcements || []).map(text => {
         const item = document.createElement("li");
@@ -885,12 +917,12 @@ function initiativeWriter(request) {
       renderOffers(state);
       if (windows) await windows.sync(state).catch(error => { feedback.textContent = error.message; });
       if (hasSheet) await syncActions(state).catch(error => { feedback.textContent = error.message; });
-      const key = JSON.stringify([state.role,state.ended,state.open]);
+      const key = JSON.stringify([state.role,state.ended,state.open,state.short_invite]);
       if (key === last) return;
       last = key; actions.replaceChildren();
       // Nobody can join a practice fight (R156), so it has no invitation or room controls.
       if (state.ended || state.practice || state.planning) return;
-      if (state.role === "guest") button("Leave party","leave","Leave this party? To come back you need the DM's invitation again.");
+      if (state.role === "guest") button("Leave party","leave","Leave this party? To come back, you join again and your DM lets you in.");
       else if (state.role === "host" || state.role === "dm") {
         if (state.open) button("Copy invite","invite");
         // The DM's header keeps one row (playtest 6): the rarer room controls fold into a Room menu.
@@ -905,6 +937,8 @@ function initiativeWriter(request) {
           menu.append(mirror);
         }
         button(state.open ? "Replace invite" : "Open invitations","rotate",undefined,menu);
+        // The code needs this computer to answer on the network. The long invitation doesn't.
+        if (state.open && state.short_invite) button("Copy long invite","long_invite",undefined,menu);
         if (state.open) button("Close invitations","seal",undefined,menu);
         // R152: players who keep paper sheets join from a browser on their phone.
         if (!hasSheet && window.openPhones) {
@@ -926,6 +960,7 @@ function initiativeWriter(request) {
     } catch {
       view = null;
       windows?.render(null);
+      renderKnocks(null);
       announcements.hidden = true;
       await initiative(null);
       if (hasSheet) share(null);
