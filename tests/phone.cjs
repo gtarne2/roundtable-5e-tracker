@@ -157,6 +157,13 @@ async function main() {
   await bram.getByText("Bram (you)").waitFor();
   await dm.edit({kind: "start"});
   await mira.getByRole("heading", {name: "Your turn"}).waitFor();
+  // R273: enemies' AC only while the DM shows it.
+  assert.doesNotMatch(await mira.locator("#order").innerText(), /AC \d/);
+  await dm.api("owlbear_markers", {enemy_ac: true});
+  await until("the phone shows AC", async () => (await mira.locator("#order").innerText()).match(/AC 13/g)?.length === 2);
+  await shot(mira, "3-ac");
+  await dm.api("owlbear_markers", {enemy_ac: false});
+  await until("the phone hides AC again", async () => !/AC \d/.test(await mira.locator("#order").innerText()));
   await shot(mira, "3-your-turn");
   await shot(bram, "4-tablet");
 

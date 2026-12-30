@@ -13,6 +13,13 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+/// What the DM lets players see about revealed enemies, beyond names and conditions.
+#[derive(Clone, Copy, Default)]
+pub struct Shown {
+    pub bloodied: bool,
+    pub ac: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Enemy {
@@ -2840,8 +2847,8 @@ impl Fight {
     }
 
     /// R135: what players may see on each revealed enemy, by row: conditions, down and, when the
-    /// DM shows it, bloodied. Only what applies is present, and never a number.
-    pub fn enemy_statuses(&self, bloodied: bool) -> BTreeMap<Uuid, serde_json::Map<String, Value>> {
+    /// DM shows them, bloodied and AC (R273). Only what applies is present, and never its HP.
+    pub fn enemy_statuses(&self, shown: Shown) -> BTreeMap<Uuid, serde_json::Map<String, Value>> {
         self.position
             .rows
             .iter()
@@ -2861,8 +2868,16 @@ impl Fight {
                     if let Some(stance) = enemy.stance {
                         status.insert("stance".into(), json!(stance));
                     }
-                    if bloodied && enemy.bloodied() {
+                    if shown.bloodied && enemy.bloodied() {
                         status.insert("bloodied".into(), json!(true));
+                    }
+                    // Nobody attacks one that is down or gone.
+                    if shown.ac
+                        && enemy.hp != Some(0)
+                        && !enemy.gone()
+                        && let Some(ac) = enemy.ac
+                    {
+                        status.insert("ac".into(), json!(ac));
                     }
                     Some((row.id, status))
                 }
@@ -2873,10 +2888,10 @@ impl Fight {
 
     /// R153: the table screen's view, in initiative order. It is shown to the players, so it
     /// holds only what their own turn lists do: a hidden enemy reads "DM turn" and carries no
-    /// alias, condition or status, and no HP number, score or stat block is included. Player
-    /// rows carry `member_id` for the caller to add shared sheet statuses and then remove.
-    pub fn screen_view(&self, bloodied: bool) -> Value {
-        let statuses = self.enemy_statuses(bloodied);
+    /// alias, condition or status, and no HP number, score or stat block is included. A revealed
+    /// enemy's AC is there only when the DM shows it (R273). Player rows carry `member_id` for the caller to add shared sheet statuses and then remove.
+    pub fn screen_view(&self, shown: Shown) -> Value {
+        let statuses = self.enemy_statuses(shown);
         let rows: Vec<Value> = self
             .position
             .rows

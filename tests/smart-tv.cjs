@@ -131,6 +131,12 @@ async function main() {
   const text = (await get(address, "/state")).text;
   for (const secret of ["Private", "Cloaked", "Weak to", "member_id", "max_hp", '"ac"']) assert.ok(!text.includes(secret), "a TV never receives " + secret);
 
+  // R273: AC once the DM shows it, and never a hidden enemy's.
+  await dm.api("owlbear_markers", {enemy_ac: true});
+  await until("the wolf's AC", async () => /Wolf\s*AC 13/.test(await tv.locator("#next").innerText()));
+  assert.doesNotMatch(await tv.locator("#next").innerText(), /DM turn\s*AC/);
+  assert.equal((await get(address, "/state")).text.split('"ac"').length - 1, 2, "the two revealed enemies only");
+
   // The remote: OK fills the screen, and the silent video that holds off the screen saver plays.
   await tv.getByText("Press OK on the remote to fill the screen.").waitFor();
   await shot("2-fight");
@@ -164,6 +170,7 @@ async function main() {
   }
   await dm.edit({kind: "next"});
   await until("the next turn", async () => await tv.locator("#now-name").innerText() === "Goblin boss");
+  await until("the acting enemy's AC", async () => await tv.locator("#now-ac").innerText() === "AC 13");
 
   // The DM's computer restarts: the same address, and the TV carries on by itself.
   await dm.stop();

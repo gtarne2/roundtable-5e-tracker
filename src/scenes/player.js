@@ -10,11 +10,13 @@ function projectPlayerScene(board, ready, busy, attention, ownStats, companions)
       return {...base, kind:"Your companion", hp:card?.currentHp, max:card?.maxHp, temp:card?.temporary, resources:card?.resources?.map(({name,remaining,capacity}) => ({name,remaining,capacity}))};
     }
     const masked = row.score == null;
-    // R135/R141: what the player's own turn list already shows about others, never a number.
+    // R135/R141: what the player's own turn list already shows about others, never their HP.
     const shown = masked ? {} : {...(row.stance || row.conditions?.length ? {conditions:[{fled:"Fled", surrendered:"Surrendered", ally:"On your side"}[row.stance], ...(row.conditions || [])].filter(Boolean).join(", ")} : {}),
       // R242: the rest of a group that shares the turn lights up with it.
       ...(board.running && row.with && row.with === board.current ? {acts:true} : {}),
-      ...(row.down ? {down:true} : {}), ...(row.bloodied && !row.down ? {bloodied:true} : {})};
+      ...(row.down ? {down:true} : {}), ...(row.bloodied && !row.down ? {bloodied:true} : {}),
+      // R273: the scenes show it where a creature is opened, as they do for the DM.
+      ...(row.ac != null ? {ac:row.ac} : {})};
     return {...base, masked, kind:masked ? "DM turn" : "Combatant", ...shown};
   });
   // Hidden creatures that act one after another show as a single DM turn, so a player

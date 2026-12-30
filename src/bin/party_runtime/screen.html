@@ -54,7 +54,7 @@ ul, ol { list-style: none; }
 #next .name { font-weight: 700; overflow-wrap: break-word; }
 #next > li[data-side="hidden"] .name { color: var(--faint); font-weight: 400; }
 #next .chips { font-size: .66em; }
-#next .state { font-size: .66em; }
+#next .state, #next .armor { font-size: .66em; }
 #next > li.more { color: var(--faint); font-size: .66em; }
 #next > li.more::before { content: none; }
 
@@ -62,11 +62,11 @@ ul, ol { list-style: none; }
 .chips:empty { display: none; }
 .chips li { margin: .12em .35em .12em 0; border: 2px solid var(--line); border-radius: .3em; padding: .02em .4em; font-weight: 500; }
 .chips li[data-kind="concentration"] { color: var(--violet); border-color: currentColor; }
-.state { font-weight: 700; }
+.state, .armor { font-weight: 700; }
 .state[data-state="bloodied"] { color: var(--bloodied); }
 .state[data-state="down"], .state[data-state="dying"], .state[data-state="dead"] { color: var(--red); }
 .state[data-state="stable"] { color: var(--teal); }
-#now .state { font-size: calc(var(--u) * 4.2); }
+#now .state, #now .armor { font-size: calc(var(--u) * 4.2); }
 /* R113: a dying player's row beats until they are stable, healed or dead. */
 .beat .state[data-state="dying"] { animation: beat 1.4s ease-in-out infinite; }
 @keyframes beat { 0%, 45%, 100% { opacity: 1; } 10% { opacity: .35; } 22% { opacity: 1; } 32% { opacity: .55; } }
@@ -120,6 +120,7 @@ body.noticed #fight { padding-bottom: calc(var(--u) * 12); }
       <p class="label" id="now-label">Now</p>
       <h1 id="now-name"></h1>
       <p class="state" id="now-state" hidden></p>
+      <p class="armor" id="now-ac" hidden></p>
       <ul class="chips" id="now-chips"></ul>
     </div>
   </section>
@@ -168,6 +169,8 @@ function stateOf(row) {
   if (isGone(row)) return row.stance === "fled" ? "Fled" : "Surrendered";
   return row.bloodied ? "Bloodied" : "";
 }
+/** R273: a revealed enemy's AC, which the DM may choose to show. */
+const armorOf = (row) => (typeof row.ac === "number" ? `AC ${row.ac}` : "");
 function chips(list, row) {
   fill(list, (row.conditions || []).map((name) => {
     const chip = make("li", name);
@@ -264,6 +267,9 @@ function draw(view) {
   $("now-state").hidden = !state;
   $("now-state").textContent = state;
   $("now-state").dataset.state = state.toLowerCase();
+  const armor = view.rolling ? "" : armorOf(now);
+  $("now-ac").hidden = !armor;
+  $("now-ac").textContent = armor;
   $("now").classList.toggle("beat", state === "Dying" && view.moments.pulse);
   chips($("now-chips"), view.rolling ? {} : now);
 
@@ -278,6 +284,7 @@ function draw(view) {
       mark.dataset.state = state.toLowerCase();
       item.appendChild(mark);
     }
+    if (armorOf(row)) item.appendChild(make("span", armorOf(row), "armor"));
     if (state === "Dying" && view.moments.pulse) item.classList.add("beat");
     const list = make("ul", undefined, "chips");
     chips(list, row);

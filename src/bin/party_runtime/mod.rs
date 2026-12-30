@@ -562,6 +562,7 @@ async fn local_action(s: &Local, action: &str, body: &[u8]) -> Result<Value, Err
                             let sent = link.set_markers(markers);
                             // R135: players' turn lists follow the same choice.
                             h.service.show_bloodied(s.room, markers.bloodied);
+                            h.service.show_enemy_ac(s.room, markers.enemy_ac);
                             sent
                         }
                         "owlbear_disconnect" => link.disconnect(),
