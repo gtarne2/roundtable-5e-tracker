@@ -394,7 +394,11 @@ const effectControls = (() => {
     if (!active(effect)) return "Expired";
     if (effect.linkedFocus != null) return "While concentrating";
     switch (effect.kind) {
-      case "manual": return "Until ended manually";
+      // A buff from another player ends by itself when that player's spell or concentration does.
+      case "manual": {
+        const from = effect.partyOffer && String(effect.notes || "").match(/(?:^| · )From ([^·]+)$/)?.[1].trim();
+        return from ? `Until ${from === "the DM" ? "the DM" : from} ends it` : "Until you end it";
+      }
       case "short": return "Until the next short or long rest";
       case "long": return "Until the next long rest";
       case "rounds": {
@@ -452,8 +456,8 @@ const effectControls = (() => {
       const tags = node("div");
       tags.className = "status-chips";
       if (effect.category === "condition") tags.append(chip("Condition", "condition"));
-      tags.append(chip(kindLabel[effect.kind] || "Effect", effect.kind));
-      result.append(withConditionRule(node("h3", effect.name), effect.name), tags);
+      if (effect.kind !== "manual") tags.append(chip(kindLabel[effect.kind] || "Effect", effect.kind));
+      result.append(withConditionRule(node("h3", effect.name), effect.name), ...(tags.childElementCount ? [tags] : []));
       if (showTarget) result.append(node("p", names.get(effect.target) || "Unavailable participant"));
       const time = node("strong", remaining(effect));
       time.classList.toggle("is-last-round", active(effect) && lastRound(effect, state));
@@ -476,13 +480,31 @@ const effectControls = (() => {
       result.append(controls);
       return result;
     }
+    // R272: one spell held on several creatures is one card that names them all, with each one's buttons folded away.
+    function group(effects) {
+      const result = card(effects[0]);
+      const who = effects.map((effect) => names.get(effect.target) || "Unavailable participant");
+      result.querySelector(":scope > p").textContent = who.slice(0, -1).join(", ") + " and " + who.at(-1);
+      const fold = node("details");
+      fold.append(node("summary", "Edit or end one"), ...effects.map((effect, i) => {
+        const line = node("div");
+        line.className = "effect-line";
+        const edit = action(effect, "Edit", "edit"), end = action(effect, "End", "end");
+        for (const button of [edit, end]) button.setAttribute("aria-label", `${button.textContent} effect: ${effect.name} on ${who[i]}`);
+        edit.className = "quiet-button";
+        line.append(node("p", who[i]), edit, end);
+        return line;
+      }));
+      result.querySelector(":scope > .companion-card-actions").replaceWith(fold);
+      return result;
+    }
     const targets = new Map();
     for (const effect of entries(state)) {
       if (!active(effect)) continue;
       if (!targets.has(effect.target)) targets.set(effect.target, []);
       targets.get(effect.target).push(effect);
     }
-    return {names, order, remaining, card, activeFor: (target) => targets.get(target) || []};
+    return {names, order, remaining, card, group, activeFor: (target) => targets.get(target) || []};
   }
 
   // R97: conditions named like the 5e ones get their icon (icons/*.svg) in the chip.
@@ -537,8 +559,15 @@ const effectControls = (() => {
     const past = byId("ended-effect-list");
     live.replaceChildren();
     past.replaceChildren();
+    const groups = new Map();
     for (const effect of effects) {
-      (active(effect) ? live : past).append(display.card(effect));
+      const held = active(effect) && effect.linkedFocus != null && effect.category !== "condition";
+      const key = held ? JSON.stringify([effect.linkedFocus, effect.name, effect.notes, effectMods(effect)]) : effect.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(effect);
+    }
+    for (const list of groups.values()) {
+      (active(list[0]) ? live : past).append(list.length > 1 ? display.group(list) : display.card(list[0]));
     }
     if (!live.childElementCount && !state.focus.active) live.append(node("p", "No active effects."));
     byId("effects").classList.toggle("effects-empty", !activeBefore.size && !state.focus.active);

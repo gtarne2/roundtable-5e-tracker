@@ -1808,9 +1808,16 @@ function setupDmInitiative(request, refresh) {
   const actionRow = () => sceneActor ? room.combat.rows.find(row=>row.id === sceneActor) : selected();
   const renderActions = setupMonsterActions(el, change, id => { order.value = id; controls(); }, openGroup, tellGuests, castFocus);
 
+  // Only a table with its map open needs to hear about the map.
+  const mapPlaces = () => document.querySelector("[data-linked=true]") ? " Owlbear puts the tokens where they were saved." : "";
+  // What the status line says belongs to the turn it was said in.
+  const turnNow = () => room?.combat?.running ? room.combat.round + "/" + room.combat.current : "";
+  let saidIn = "";
+  new MutationObserver(() => { saidIn = turnNow(); }).observe(status, {childList:true});
   function controls() {
     const board = room?.combat;
     if (!board) return;
+    if (!busy && saidIn && status.textContent && saidIn !== turnNow()) status.textContent = "";
     const row = selected(), enemy = row?.enemy, foe = isFoe(row);
     const index = board.rows.indexOf(row);
     const allowed = {start:!board.running && board.rows.length, next:board.running, end:board.running,
@@ -1892,6 +1899,25 @@ function setupDmInitiative(request, refresh) {
     scene?.update(!panel.hidden);
   }
 
+  // A player's edit in the same moment makes the room refuse the DM's. The press still means
+  // what it meant if nothing it was aimed at has moved, so it goes again on the newer order.
+  function stillMeant(edit, before, now) {
+    if (!now || now.id !== before.id) return false;
+    if (["running", "current", "round"].some(key => now[key] !== before[key]) || Boolean(now.rolling) !== Boolean(before.rolling)) return false;
+    const row = combat => JSON.stringify(combat.rows.find(item => item.id === edit.id) ?? null);
+    return !edit.id || row(now) === row(before);
+  }
+  async function sendFresh(base, edit) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await send(base, edit); }
+      catch (error) {
+        if (attempt === 4 || !/^Initiative changed/.test(error.message)) throw error;
+        await refresh();
+        if (room?.room_id !== base.room_id || !stillMeant(edit, base.combat, room.combat)) throw error;
+        base = room;
+      }
+    }
+  }
   async function change(edit, base = room) {
     if (busy || !base?.combat) return false;
     if (leaving) {
@@ -1901,7 +1927,7 @@ function setupDmInitiative(request, refresh) {
     }
     busy = true; controls();
     try {
-      await send(base, edit);
+      await sendFresh(base, edit);
       // Putting the turn right by hand, or loading a fight, ends nobody's turn.
       if (["correct", "load", "import", "start"].includes(edit.kind)) { turnJumped = true; table.jump(); }
       if (edit.kind === "undo_turn") { turnUndone = true; table.jump(true); }
@@ -1913,7 +1939,7 @@ function setupDmInitiative(request, refresh) {
       form.querySelector("[role=status]").textContent = error.message;
       if (files.open) filesStatus.textContent = error.message;
       return false;
-    } finally { await refresh(); busy = false; controls(); }
+    } finally { await refresh(); saidIn = turnNow(); busy = false; controls(); }
   }
 
   // Refresh first so an add from a dialog that sat open uses the latest revision.
@@ -2372,12 +2398,13 @@ function setupDmInitiative(request, refresh) {
       const current = rows.find(r => r.id === encounter.current);
       const currentName = current && (current.actor.enemy ? current.actor.enemy.alias || current.actor.enemy.name : current.actor.name);
       el("dm-encounter-import-summary").textContent = [
-        enemies + (enemies === 1 ? " enemy" : " enemies"), (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players"),
-        spots ? spots + (spots === 1 ? " map position" : " map positions") : "",
-        "Round " + encounter.round, currentName ? currentName + "'s turn" : ""
+        enemies + (enemies === 1 ? " enemy" : " enemies"), seats.length + guests ? (seats.length + guests) + (seats.length + guests === 1 ? " player" : " players") : "",
+        spots ? spots + " placed on the map" : "",
+        encounter.round > 1 || currentName ? "Round " + encounter.round : "", currentName ? currentName + "'s turn" : ""
       ].filter(Boolean).join(" · ");
       const players = (room.members || []).filter(m => m.member_id !== room.self_id);
       const box = el("dm-encounter-seats");
+      el("dm-encounter-seats-hint").hidden = !seats.length;
       box.replaceChildren(...seats.map(seat => {
         const label = document.createElement("label");
         const companions = seat.actor.companions.map(c => c.name);
@@ -2393,6 +2420,7 @@ function setupDmInitiative(request, refresh) {
         return label;
       }));
       importForm.querySelector("[role=status]").textContent = "";
+      el("dm-encounter-import-confirm").textContent = room.combat?.rows.length ? "Replace current encounter" : "Load this fight";
       importDialog.showModal();
     } catch (error) { status.textContent = error.message; }
   };
@@ -2411,7 +2439,7 @@ function setupDmInitiative(request, refresh) {
     }
     if (await change({kind:"import", encounter:pendingEncounter.encounter, seats}, room)) {
       importDialog.close();
-      status.textContent = "Imported the encounter." + (pendingEncounter.encounter.rows.some(row => row.spot) ? " Owlbear puts the tokens where they were saved." : "") + " Review the order, then Start encounter.";
+      status.textContent = "Imported the encounter." + (pendingEncounter.encounter.rows.some(row => row.spot) ? mapPlaces() : "") + " Review the order, then Start encounter.";
     } else importForm.querySelector("[role=status]").textContent = status.textContent;
   };
 
@@ -3363,7 +3391,7 @@ function setupDmInitiative(request, refresh) {
     const running = room.combat.running;
     if (!await change({kind:"load", name:saved.name})) return;
     closeFiles();
-    status.textContent = (running ? "Added " : "Loaded ") + saved.name + "." + (saved.spots ? " Owlbear puts the tokens where they were saved." : "");
+    status.textContent = (running ? "Added " : "Loaded ") + saved.name + "." + (saved.spots ? mapPlaces() : "");
   }
 
   // Each name has one action, determined by the saved kind and the current phase.

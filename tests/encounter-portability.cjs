@@ -76,7 +76,7 @@ module.exports = async function encounterPortability({launch,pageFor,api,pkg}) {
   assert.equal(await seats.count(),2);
   await seats.nth(0).selectOption(rejoinId);
   await seats.nth(1).selectOption("");
-  await dialog.getByRole("button",{name:"Replace current encounter"}).click();
+  await dialog.getByRole("button",{name:"Load this fight"}).click();
   await dialog.waitFor({state:"hidden"});
   const imported = await eventually(async () => (await state(target)).combat, board => board.rows.length === 2, "import");
   assert.equal(imported.running,false);

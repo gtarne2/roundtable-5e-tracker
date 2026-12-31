@@ -1163,15 +1163,16 @@ const recapPopup = (() => {
 #recap-popup .recap-card > header { display: block; position: static; text-align: center; margin: 0 0 14px; padding: 0; border: 0; background: none; }
 #recap-popup .recap-card h2 { display: block; margin: 0; text-align: center; font: 600 26px var(--serif, Georgia, serif); color: var(--gold, #efc576); letter-spacing: .01em; }
 .recap-card header p { margin: 4px 0 0; color: var(--muted, #b9c7d7); }
-.recap-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
-.recap-awards li { padding: 8px 10px; border: 1px solid var(--line, #354458); border-radius: var(--round, 3px); background: var(--well, #0f1722); }
+.recap-awards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+.recap-awards li { flex: 1 1 150px; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line, #354458); border-radius: var(--round, 3px); background: var(--well, #0f1722); }
+.recap-awards[data-rows=even] li { flex-basis: 30%; }
 .recap-awards .recap-award-label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #b9c7d7); }
 .recap-awards strong { display: block; font-size: 15px; margin-top: 2px; overflow-wrap: anywhere; }
 .recap-awards .recap-award-value { font: 600 22px/1.2 var(--serif, Georgia, serif); color: var(--gold, #efc576); font-variant-numeric: tabular-nums; }
 .recap-awards .recap-award-note { display: block; font-size: 12px; color: var(--muted, #b9c7d7); overflow-wrap: anywhere; }
 .recap-awards li[data-tone=hurt] .recap-award-value { color: var(--red, #ef7b70); }
 .recap-awards li[data-tone=heal] .recap-award-value { color: var(--green, #79d39a); }
-.recap-awards li[data-tone=foe] .recap-award-value { color: var(--violet, #b9a2f5); }
+.recap-awards li[data-tone=foe] .recap-award-value { color: var(--red, #ef7b70); }
 .recap-table-wrap { overflow-x: auto; border: 1px solid var(--line, #354458); border-radius: var(--round, 3px); }
 .recap-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .recap-table th, .recap-table td { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line, #354458); }
@@ -1347,6 +1348,8 @@ const recapPopup = (() => {
     const tiles = awards(recap);
     if (tiles.length) {
       const list = element("ul", null, "recap-awards");
+      // Five or six tiles read as two even rows, not four and a leftover.
+      list.dataset.rows = tiles.length === 5 || tiles.length === 6 ? "even" : "";
       list.append(...tiles.map(tile => {
         const item = element("li");
         if (tile.tone) item.dataset.tone = tile.tone;

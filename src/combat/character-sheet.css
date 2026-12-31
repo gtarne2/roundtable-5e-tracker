@@ -86,14 +86,13 @@ body:not([data-session-page="character"]) .identity-edit { display: none; }
 .reference-meta { color: var(--gold); margin-block: 7px; }
 #inventory-content summary { cursor: pointer; }
 .inventory-currency {
-  min-width: 0; margin: 0 0 12px; padding: 10px 12px 12px; border: 1px solid var(--line);
-  border-radius: var(--round); background: var(--well);
+  display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px;
+  min-width: 0; margin: 0 0 18px; padding: 0; border: 0;
 }
-.inventory-currency legend { padding-inline: 4px; color: var(--gold); font-weight: 650; }
+.inventory-currency legend { padding: 0 0 6px; color: var(--gold); font-weight: 650; }
 .currency-balances, .currency-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .currency-balances label { display: grid; gap: 4px; font-weight: 650; }
 .currency-balances input { width: 12ch; }
-.currency-save { margin-top: 10px; }
 #currency-save-status { color: var(--muted); font-size: 12px; }
 #currency-save-status:empty { display: none; }
 
@@ -333,9 +332,9 @@ body:not([data-session-page="character"]) .purse { display: none; }
 
 /* Active effects keep their column only while there are some. The dialogs inside still open. */
 body[data-session-page="character"] #playbook,
-body[data-session-page="character"] #effects.effects-empty { display: none; }
+body:not([data-session-page="combat"], [data-session-page="companions"]) #effects.effects-empty { display: none; }
 @media (min-width: 1080px) {
-  body[data-session-page="character"]:has(#effects.effects-empty) .dashboard { grid-template-columns: minmax(0, 1fr); grid-template-areas: "overview" "combat"; }
-  body.has-companions[data-session-page="character"]:has(#effects.effects-empty) .dashboard { grid-template-columns: var(--companion-rail-width) minmax(0, 1fr); grid-template-areas: "overview overview" "initiative combat"; }
-  body[data-session-page="character"]:has(#effects.effects-empty) .combat-sidebar { position: absolute; width: 0; height: 0; overflow: hidden; }
+  body:not([data-session-page="combat"], [data-session-page="companions"]):has(#effects.effects-empty) .dashboard { grid-template-columns: minmax(0, 1fr); grid-template-areas: "overview" "combat"; }
+  body.has-companions:not([data-session-page="combat"], [data-session-page="companions"]):has(#effects.effects-empty) .dashboard { grid-template-columns: var(--companion-rail-width) minmax(0, 1fr); grid-template-areas: "overview overview" "initiative combat"; }
+  body:not([data-session-page="combat"], [data-session-page="companions"]):has(#effects.effects-empty) .combat-sidebar { position: absolute; width: 0; height: 0; overflow: hidden; }
 }
