@@ -26,16 +26,20 @@
       <label>Temporary HP <input name="temporary" type="number" min="0" max="4294967295"></label>
       <label>Armor Class <input name="armor" maxlength="120"></label>
       <label>Speed <input name="speed" maxlength="120"></label>
+      <label class="companion-wide">Attacks <textarea name="attacks" rows="2"></textarea></label>
+      <label class="companion-wide">Abilities <textarea name="abilities" rows="3"></textarea></label>
+    </div>
+    <details class="companion-more" id="companion-more"><summary>Duration and turn</summary><div class="companion-fields">
       <label>Duration <input name="duration" maxlength="160"></label>
-      <label>Remaining rounds <input name="rounds" type="number" min="0" max="4294967295"></label>
+      <label>Remaining duration <input name="remaining" type="number" min="0" max="4294967295"></label>
+      <label>Duration unit <select name="timerUnit"><option value="rounds">Rounds</option><option value="seconds">Seconds</option></select></label>
+      <label>At 0 HP <select name="zeroHp"><option value="keep">Keep available</option><option value="vanish">Vanish</option></select></label>
       <div><label for="companion-turn-mode">Turn</label>
         <select id="companion-turn-mode" name="turn"><option value="owner">With owner</option><option value="separate">Separate initiative</option></select></div>
       <label>Companion initiative <input name="initiative" type="number" min="-2147483648" max="2147483647" disabled></label>
       <label class="companion-wide">Command costs <textarea name="command" rows="2"></textarea></label>
       <label class="companion-wide">Other stats <textarea name="stats" rows="2"></textarea></label>
-      <label class="companion-wide">Attacks <textarea name="attacks" rows="2"></textarea></label>
-      <label class="companion-wide">Abilities <textarea name="abilities" rows="3"></textarea></label>
-    </div>
+    </div></details>
     <div class="focus-form companion-edit-actions">
       <button type="button" id="companion-cancel">Cancel</button>
       <button type="submit">Save companion</button>

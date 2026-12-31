@@ -1,0 +1,128 @@
+#combat-scene {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  margin: 0;
+  padding: 0;
+  background: #0c1727;
+  overflow: hidden;
+}
+#combat-scene[open] { display: block; }
+#combat-scene iframe { display: block; width: 100%; height: 100%; border: 0; }
+#combat-scene .scene-exit {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  border: 1px solid #f8d49566;
+  border-radius: 2em;
+  background: #0a1426cc;
+  color: #ffedc6;
+  padding: .45em 1em;
+  font: 500 15px Georgia, serif;
+}
+#combat-scene .scene-exit:hover { border-color: #f8d495; }
+#combat-scene[data-wallpaper] .scene-exit:not(:focus-visible) { opacity: 0; pointer-events: none; }
+#combat-scene .scene-loading { position: absolute; inset: 45% 0 auto; text-align: center; color: #ffedc6; }
+#scene-settings div { display: flex; gap: .75em; align-items: center; flex-wrap: wrap; }
+#scene-settings select { width: auto; }
+
+/* The scroll stays in the trusted sheet. Its top layer can host real forms
+   and lets the original confirmation dialogs open above the water. */
+#scene-folio {
+  --text:#fff0da; --gold:#ffda96; --muted:#d2bac0; --panel:#221c34;
+  --well:#161226; --raised:#362641; --line:#c99a665c; --line-soft:#c99a663b;
+  color-scheme:dark;
+  position:fixed; inset:clamp(54px,7vh,80px) auto auto 4vw; margin:0;
+  box-sizing:border-box; width:clamp(420px,36vw,650px);
+  max-width:92vw; max-height:min(77dvh,calc(85dvh - 54px)); padding:0; overflow:hidden;
+  background:repeating-linear-gradient(90deg,#ffcd9906 0 1px,transparent 1px 3px),
+    radial-gradient(ellipse at 35% 0,#41283e,#1c172dfc 68%);
+  color:var(--text); border:1px solid #b98e62; border-block:5px ridge #ba8058;
+  border-radius:5px; box-shadow:0 12px 38px #04031694,inset 0 0 0 5px #120e2266;
+  font:normal clamp(16px,1.04vw,19px)/1.38 Georgia,serif;
+  overflow-wrap:anywhere;
+}
+#scene-folio[open] { display:flex; flex-direction:column; }
+#scene-folio::backdrop { background:#09031d25; backdrop-filter:none; }
+#scene-folio > header { display:flex; align-items:center; gap:1em; position:static; flex:none;
+  padding:.65em 1em .55em 1.4em; background:transparent; border-bottom:1px solid var(--line); }
+#scene-folio > header h2 { margin:0; flex:1; font:normal 1.55em/1.15 Georgia,serif; color:var(--text); }
+#scene-folio button, #scene-folio select, #scene-folio input {
+  box-sizing:border-box; max-width:100%; min-width:0; min-height:34px;
+  border:1px solid var(--line); border-radius:4px; padding:.38em .66em;
+  background:#151226b8; color:var(--text); font:inherit; font-size:.93em;
+}
+#scene-folio input[type=checkbox] { min-height:0; accent-color:#ffc782; }
+#scene-folio button { color:var(--gold); cursor:pointer; }
+#scene-folio button:disabled { cursor:default; opacity:.55; }
+#scene-folio > header button { font:normal 1.5em/1 Georgia,serif; padding:0; border:0; background:none; width:38px; height:38px; }
+#scene-folio :is(button,summary):not(:disabled):hover { background:#f3be8820; color:#fff4ca; }
+#scene-folio :focus-visible { outline:2px solid #ffd996; outline-offset:-2px; }
+#scene-folio .folio-body { min-height:0; overflow:auto; padding:.8em 1.3em 1em; scrollbar-width:thin; scrollbar-color:#bc8f70 transparent; overscroll-behavior:contain; }
+#scene-folio .folio-state, #scene-folio .folio-facts, #scene-folio .folio-items p { font:normal .91em/1.45 system-ui,sans-serif; color:#e4d9de; margin:.45em 0 .8em; }
+#scene-folio .folio-state, #scene-folio .folio-slots {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.28em 1em; margin:0 0 .75em;
+  color:#ffdeb2; font:normal .84em/1.4 system-ui,sans-serif;
+}
+#scene-folio .folio-state strong { flex-basis:100%; font-weight:500; }
+#scene-folio .folio-state span, #scene-folio .folio-slots span { white-space:nowrap; }
+#scene-folio .folio-state span::before { content:"○"; margin-right:.28em; }
+#scene-folio .folio-state [data-state=ready]::before { content:"●"; color:#8cddbc; }
+#scene-folio .folio-state [data-state=spent] { color:#f8bdbb; }
+#scene-folio .folio-slots:empty { display:none; }
+#scene-folio .folio-slots strong { font-weight:500; }
+#scene-folio .folio-slots b { font-weight:400; color:#ffdc92; letter-spacing:.12em; }
+#scene-folio input[type=search]::placeholder { color:#c4adbf; }
+#scene-folio .folio-tabs { display:flex; margin-bottom:.7em; }
+#scene-folio .folio-tabs button { flex:1; border-radius:0; }
+#scene-folio .folio-tabs [aria-pressed=true] { background:#ffe4a817; box-shadow:inset 0 -2px #ffcd82; }
+#scene-folio input[type=search] { width:100%; margin:0 0 .5em; }
+#scene-folio .folio-items details { border-bottom:1px solid var(--line); padding:.1em 0; background:transparent; }
+#scene-folio .folio-items summary { cursor:pointer; display:flex; align-items:center; gap:.8em; padding:.72em .14em; color:var(--text); }
+#scene-folio .folio-items summary span { flex:1; font-size:1.1em; }
+#scene-folio .folio-items summary small { text-align:right; color:var(--gold); max-width:50%; font-size:.84em; }
+#scene-folio .folio-items summary.unavailable { color:var(--muted); }
+#scene-folio .folio-items summary::after { content:"+"; color:var(--gold); }
+#scene-folio .folio-items details[open] summary::after { content:"−"; }
+#scene-folio .folio-items details[open] summary span { color:var(--gold); }
+#scene-folio .folio-run { background:#69333a; color:#fff0d2; padding:.45em 1.4em; margin-bottom:.5em; }
+#scene-folio .folio-rolls, #scene-folio .folio-riders { display:flex; gap:.35em; flex-wrap:wrap; align-items:center; }
+#scene-folio output { display:block; color:var(--gold); text-align:center; font-size:1.25em; padding:.45em; }
+#scene-folio > p[role=status] { padding:.65em 1.4em; border-top:1px solid var(--line); color:var(--gold); margin:0; max-height:22vh; overflow:auto; font-size:.92em; }
+#scene-folio > p:empty { display:none; }
+#scene-folio .folio-log { padding:0; margin:0; }
+#scene-folio .folio-log li { display:grid; grid-template-columns:3em 1fr; padding:.62em 0; border-bottom:1px solid var(--line); }
+#scene-folio .folio-log small { color:var(--gold); }
+#scene-folio :is(.party-card,.party-questions,.dm-actions,.dm-areas,.dm-rule-detail) { min-width:0; max-height:none; background:transparent; border:0; border-bottom:1px solid var(--line); padding:.55em 0; color:var(--text); font:normal 15px/1.4 system-ui,sans-serif; }
+#scene-folio .dm-actions :is(.panel-heading,.dm-actor,.dm-action-catalog),
+#scene-folio .dm-action-pick:has(#dm-action-rule option:only-child) label:first-child, #scene-folio #dm-quick-strike, #scene-folio #dm-quick-status { display:none; }
+#scene-folio .dm-action-pick { display:flex; flex-wrap:wrap; }
+#scene-folio .dm-action-pick label { min-width:0; color:var(--muted); }
+#scene-folio .dm-actions summary { color:var(--muted); }
+#scene-folio .dm-actions .dm-primary .icon { color:inherit; }
+#scene-folio .dm-actions .dm-budget { margin-top:0; }
+#scene-folio .party-card { display:flex; flex-wrap:wrap; gap:.6em; align-items:center; }
+#scene-folio .party-card :is(strong,small) { flex-basis:100%; }
+#scene-folio .party-card label { max-width:100%; }
+#scene-folio :is(.dm-primary,.party-offer-accept) { background:#683342; }
+#scene-folio [hidden] { display:none !important; }
+body:has(#combat-scene[open]) :is(#cast-dialog,#dm-action-dialog,#damage-dialog,#heal-owner) {
+  --text:#fff0da; --muted:#d2bac0; --panel:#221c34; --well:#161226; --raised:#362641;
+  color:var(--text); background:linear-gradient(135deg,#302137,#18152a);
+  border:1px solid #cb995d; color-scheme:dark;
+}
+@media(max-aspect-ratio:5/4) {
+  #scene-folio { inset:6dvh auto auto 4vw; width:92vw; max-height:88dvh; }
+  #scene-folio .folio-body { padding:.7em .9em; }
+}
+#scene-folio .folio-health { display:flex; align-items:center; gap:.5em; margin:.3em 0 .65em; }
+#scene-folio .folio-health span { margin-right:auto; font-variant-numeric:tabular-nums; }
+#scene-folio .folio-health button:first-of-type { color:#ffb9ac; }
+#scene-folio .folio-health button:last-of-type { color:#aceacb; }
+/* R125: a form the letter scene is showing stays open for its own code, out of sight under the scene. */
+dialog.scene-ghost{position:fixed;left:-200vw;top:0;opacity:0;pointer-events:none}

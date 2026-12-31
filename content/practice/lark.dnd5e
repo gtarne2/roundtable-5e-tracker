@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<character version="1.0.3" preview="false">
+  <display-properties>
+    <race>Elf</race>
+    <class>Wizard</class>
+    <archetype>Evoker</archetype>
+    <level>5</level>
+    <background>Sage</background>
+  </display-properties>
+  <build>
+    <input>
+      <name>Lark</name>
+      <attacks>
+        <attack name="Quarterstaff" identifier="quarterstaff" range="5 ft." attack="+2 vs AC" damage="1d6-1 bludgeoning" displayed="true" />
+      </attacks>
+    </input>
+    <abilities><strength>8</strength><dexterity>14</dexterity><constitution>14</constitution><intelligence>18</intelligence><wisdom>12</wisdom><charisma>10</charisma></abilities>
+    <equipment>
+      <item id="ID_PRACTICE_ITEM_POTION_OF_HEALING" name="Potion of Healing" identifier="healing-potions" amount="2" />
+    </equipment>
+    <magic>
+      <spellcasting name="Wizard" ability="Intelligence" attack="7" dc="15">
+        <slots s1="4" s2="3" s3="2" />
+        <cantrips><spell id="ID_PRACTICE_SPELL_FIRE_BOLT" name="Fire Bolt" /><spell id="ID_PRACTICE_SPELL_RAY_OF_FROST" name="Ray of Frost" /><spell id="ID_PRACTICE_SPELL_MAGE_HAND" name="Mage Hand" /><spell id="ID_PRACTICE_SPELL_LIGHT" name="Light" /></cantrips>
+        <spells><spell id="ID_PRACTICE_SPELL_MAGIC_MISSILE" name="Magic Missile" level="1" prepared="true" /><spell id="ID_PRACTICE_SPELL_SHIELD" name="Shield" level="1" prepared="true" /><spell id="ID_PRACTICE_SPELL_THUNDERWAVE" name="Thunderwave" level="1" prepared="true" /><spell id="ID_PRACTICE_SPELL_MISTY_STEP" name="Misty Step" level="2" prepared="true" /><spell id="ID_PRACTICE_SPELL_SCORCHING_RAY" name="Scorching Ray" level="2" prepared="true" /><spell id="ID_PRACTICE_SPELL_HOLD_PERSON" name="Hold Person" level="2" prepared="true" /><spell id="ID_PRACTICE_SPELL_FIREBALL" name="Fireball" level="3" prepared="true" /><spell id="ID_PRACTICE_SPELL_COUNTERSPELL" name="Counterspell" level="3" prepared="true" /><spell id="ID_PRACTICE_SPELL_FLY" name="Fly" level="3" prepared="true" /></spells>
+      </spellcasting>
+    </magic>
+    <elements>
+      <element id="ID_LEVEL_1" type="Level" class="ID_PRACTICE_CLASS_WIZARD" />
+      <element id="ID_LEVEL_2" type="Level" class="ID_PRACTICE_CLASS_WIZARD" />
+      <element id="ID_LEVEL_3" type="Level" class="ID_PRACTICE_CLASS_WIZARD" />
+      <element id="ID_LEVEL_4" type="Level" class="ID_PRACTICE_CLASS_WIZARD" />
+      <element id="ID_LEVEL_5" type="Level" class="ID_PRACTICE_CLASS_WIZARD" />
+      <element id="ID_PRACTICE_FEATURE_ARCANE_RECOVERY" type="Class Feature" />
+      <element id="ID_PRACTICE_FEATURE_POTENT_CANTRIP" type="Class Feature" />
+    </elements>
+    <sum>
+      <element id="ID_PRACTICE_RACE_ELF" type="Race" />
+      <element id="ID_PRACTICE_CLASS_WIZARD" type="Class" />
+      <element id="ID_PRACTICE_FEATURE_ARCANE_RECOVERY" type="Class Feature" />
+      <element id="ID_PRACTICE_FEATURE_POTENT_CANTRIP" type="Class Feature" />
+      <element id="ID_PRACTICE_TRAIT_FEY_ANCESTRY" type="Racial Trait" />
+      <element id="ID_INTERNAL_OPTION_ALLOW_AVERAGE_HP" type="Option" />
+      <element id="ID_PROFICIENCY_SAVINGTHROW_INTELLIGENCE" type="Proficiency" />
+      <element id="ID_PROFICIENCY_SAVINGTHROW_WISDOM" type="Proficiency" />
+      <element id="ID_PROFICIENCY_SKILL_ARCANA" type="Proficiency" />
+      <element id="ID_PROFICIENCY_SKILL_HISTORY" type="Proficiency" />
+      <element id="ID_PROFICIENCY_SKILL_INVESTIGATION" type="Proficiency" />
+      <element id="ID_PROFICIENCY_SKILL_INSIGHT" type="Proficiency" />
+      <element id="ID_PROFICIENCY_SKILL_PERCEPTION" type="Proficiency" />
+    </sum>
+  </build>
+</character>

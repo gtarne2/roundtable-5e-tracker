@@ -1,0 +1,14 @@
+<dialog id="shape-dialog" aria-labelledby="shape-title">
+  <div class="dialog-heading"><h2 id="shape-title">Turn into a beast</h2><form method="dialog"><button>Close</button></form></div>
+  <form id="shape-form">
+    <label>With <select name="via"><option value="wild">Wild Shape</option><option value="spell">Polymorph</option></select></label>
+    <label>Find <input type="search" name="search" autocomplete="off"></label>
+    <label><input type="checkbox" name="every"> Show every beast</label>
+    <small id="shape-limit"></small>
+  </form>
+  <div id="shape-list" role="group" aria-label="Beasts"></div>
+  <p id="shape-empty" hidden>No beast here has that name.</p>
+  <details><summary>A beast that isn't listed</summary>
+    <form id="shape-other"><label>Name <input name="name" required maxlength="60"></label><label>HP <input name="hp" type="number" min="1" max="1000" required></label><label>AC <input name="ac" type="number" min="1" max="40"></label><button>Turn into it</button></form>
+  </details>
+</dialog>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<character version="1.0.3" preview="false">
+  <display-properties><name>Test Warden</name><race>Test Kin</race><class>Barbarian</class><level>9</level></display-properties>
+  <build>
+    <input>
+      <name>Test Warden</name>
+      <attacks><attack identifier="+1-maul" name="+1 Maul" range="5 ft." attack="+9 vs AC" damage="2d6+5 bludgeoning" displayed="true" /><attack identifier="longsword" name="Longsword" range="5 ft." attack="+8 vs AC" damage="1d8+4 slashing" displayed="true" /><attack identifier="longbow" name="Longbow" range="150/600 ft." attack="+6 vs AC" damage="1d8+2 piercing" displayed="true" /><attack identifier="rapier" name="Rapier" range="5 ft." attack="+8 vs AC" damage="1d8+4 piercing" displayed="true" /><attack identifier="greatsword" name="Greatsword" range="5 ft." attack="+8 vs AC" damage="2d6+4 slashing" displayed="true" /><attack identifier="test-axe" name="Test Axe" range="5 ft." attack="+8 vs AC" damage="1d12+4 slashing" displayed="true" /></attacks>
+    </input>
+    <abilities><strength>18</strength><dexterity>14</dexterity><constitution>14</constitution><intelligence>10</intelligence><wisdom>12</wisdom><charisma>16</charisma></abilities>
+    
+    <elements>
+      <element id="ID_LEVEL_9" type="Level" class="ID_TEST_CLASS_WARDEN" />
+      <element id="ID_TEST_RACE_KIN" type="Race" />
+      <element id="ID_TEST_FEATURE_MASTERY" type="Class Feature" />
+    </elements>
+    <sum>
+      <element id="ID_TEST_CLASS_WARDEN" type="Class" />
+      <element id="ID_TEST_RACE_KIN" type="Race" />
+      <element id="ID_TEST_FEATURE_MASTERY" type="Class Feature" />
+    </sum>
+  </build>
+</character>

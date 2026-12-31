@@ -21,9 +21,12 @@ pub struct KeyStats {
     pub max_hp: Option<i32>,
     pub armor_class: Option<i32>,
     pub speed: Option<String>,
+    pub scores: [Option<i32>; 6],
     pub modifiers: [Option<i32>; 6],
     pub saves: [Option<i32>; 6],
     pub checks: [Option<i32>; 6],
+    /// Hit Dice by die size, largest first, such as [(10, 2), (8, 3)] for a fighter 2 / rogue 3.
+    pub hit_dice: Vec<(u32, u32)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +76,7 @@ pub(super) fn read_profile(
     build: Node<'_, '_>,
     summary: &[SavedReference<'_, '_>],
     definitions: &BTreeMap<String, Option<ContentDefinition>>,
+    level: Option<u32>,
 ) -> CharacterProfile {
     use ProfileSection::{Background, Identity, Lore, Personality};
     let display = child(root, "display-properties");
@@ -149,11 +153,7 @@ pub(super) fn read_profile(
         .flat_map(|node| children_named(node, "element"))
         .filter(|node| node.attribute("type") == Some("Level"))
         .collect();
-    let level = display
-        .and_then(|node| child(node, "level"))
-        .and_then(number)
-        .or_else(|| (!levels.is_empty()).then_some(levels.len() as i32))
-        .filter(|level| *level > 0);
+    let level = level.and_then(|level| i32::try_from(level).ok());
     let inventory: BTreeMap<_, _> = child(build, "equipment")
         .into_iter()
         .flat_map(|items| children_named(items, "item"))
@@ -172,41 +172,74 @@ pub(super) fn read_profile(
                 .filter_map(|(&id, &equipped)| equipped.then_some(id)),
         )
         .collect::<BTreeSet<_>>();
+    let gear = worn_gear(build, definitions);
     // The summary lists actual active elements. Linked options can include unavailable grants.
     let modifiers: Vec<_> = active
         .iter()
         .filter_map(|id| definition(definitions, id))
         .flat_map(ContentDefinition::rules)
-        .filter(|rule| active_stat(rule, &active))
+        .filter(|rule| active_stat(rule, &active, gear))
         .collect();
 
-    let ability_modifiers = ABILITIES.map(|ability| {
+    let scores = ABILITIES.map(|ability| {
         let key = ability.to_ascii_lowercase();
         let base = child(build, "abilities")
             .and_then(|node| child(node, &key))
             .and_then(number)?;
         let bonus = stat_bonus(&modifiers, &key);
-        Some((base + bonus - 10).div_euclid(2))
+        Some(base + bonus)
     });
-    let rolls = read_rolls(summary, definitions, &active, level, ability_modifiers);
+    let ability_modifiers = scores.map(|score| score.map(|score| (score - 10).div_euclid(2)));
+    let rolls = read_rolls(
+        summary,
+        definitions,
+        &active,
+        gear,
+        level,
+        ability_modifiers,
+    );
     let max_hp = max_hp(&levels, summary, definitions, &active, ability_modifiers[2])
         .map(|base| base + stat_bonus(&modifiers, "hp"));
     let armor_class = armor_class(build, definitions, ability_modifiers[1])
-        .map(|base| base + stat_bonus(&modifiers, "ac"));
+        .map(|base| base + stat_bonus(&modifiers, "ac") + stat_bonus(&modifiers, "ac:misc"));
     let speed = movement(&modifiers);
     CharacterProfile {
         stats: KeyStats {
             max_hp,
             armor_class,
             speed,
+            scores,
             modifiers: ability_modifiers,
             saves: rolls.saves.map(|roll| roll.total()),
             checks: rolls.checks.map(|roll| roll.total()),
+            hit_dice: hit_dice(&levels, summary, definitions),
         },
         fields,
         rolls,
         senses: reference_names(summary, definitions, &["Vision", "Sense"]),
         languages: reference_names(summary, definitions, &["Language"]),
+    }
+}
+
+impl CharacterProfile {
+    /// R266: how many feet they see in the dark. "Darkvision" alone is the usual 60.
+    pub fn darkvision(&self) -> Option<u16> {
+        self.senses
+            .iter()
+            .flat_map(|sense| sense.split([',', ';']))
+            .filter_map(|sense| {
+                let sense = sense.to_lowercase();
+                let after = &sense[sense.find("darkvision")?..];
+                let digits: String = after
+                    .chars()
+                    .skip_while(|c| !c.is_ascii_digit())
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+                let usual = if sense.contains("superior") { 120 } else { 60 };
+                Some(digits.parse().unwrap_or(usual))
+            })
+            .filter(|feet| (5..=1000).contains(feet))
+            .max()
     }
 }
 
@@ -260,18 +293,79 @@ fn definition<'a>(
     definitions.get(id)?.as_ref()
 }
 
-fn active_stat(rule: &ContentElement, active: &BTreeSet<&str>) -> bool {
+fn active_stat(rule: &ContentElement, active: &BTreeSet<&str>, gear: WornGear) -> bool {
     if rule.tag != "stat"
         || rule.attributes.keys().any(|key| {
             !matches!(
                 key.as_str(),
-                "name" | "value" | "bonus" | "requirements" | "alt"
+                "name" | "value" | "bonus" | "requirements" | "alt" | "equipped"
             )
         })
     {
         return false;
     }
-    stat_requirement(rule, active) == Some(true)
+    stat_requirement(rule, active) == Some(true) && equipped_requirement(rule, gear) == Some(true)
+}
+
+/// The armor and shield the character has equipped, for rules that depend on them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct WornGear {
+    /// "light", "medium" or "heavy" when body armor is equipped.
+    armor: Option<&'static str>,
+    shield: bool,
+}
+
+fn worn_gear(
+    build: Node<'_, '_>,
+    definitions: &BTreeMap<String, Option<ContentDefinition>>,
+) -> WornGear {
+    let mut gear = WornGear::default();
+    for item in child(build, "equipment")
+        .into_iter()
+        .flat_map(|items| children_named(items, "item"))
+        .filter(|item| is_equipped(*item).is_some())
+    {
+        let Some(data) = item
+            .attribute("id")
+            .and_then(|id| definition(definitions, id))
+        else {
+            continue;
+        };
+        match setter(data, "armor") {
+            Some("Shield") => gear.shield = true,
+            Some("Light") => gear.armor = gear.armor.or(Some("light")),
+            Some("Medium") => gear.armor = gear.armor.or(Some("medium")),
+            Some("Heavy") => gear.armor = gear.armor.or(Some("heavy")),
+            _ => {}
+        }
+    }
+    gear
+}
+
+/// Whether a rule's `equipped` condition holds: `true` on an item's own rule (only equipped
+/// items reach the summary's active set), or bracketed armor and shield checks such as
+/// `[armor:none]` or `[armor:any],[shield:none]`. An unknown condition is unknown.
+pub(super) fn equipped_requirement(rule: &ContentElement, gear: WornGear) -> Option<bool> {
+    let Some(value) = rule.attributes.get("equipped").map(|value| value.trim()) else {
+        return Some(true);
+    };
+    if value.eq_ignore_ascii_case("true") {
+        return Some(true);
+    }
+    let mut holds = true;
+    for part in value.split(',').map(str::trim) {
+        let (kind, wanted) = part.strip_prefix('[')?.strip_suffix(']')?.split_once(':')?;
+        let wanted = wanted.trim().to_ascii_lowercase();
+        holds &= match (kind.trim().to_ascii_lowercase().as_str(), wanted.as_str()) {
+            ("armor", "none") => gear.armor.is_none(),
+            ("armor", "any") => gear.armor.is_some(),
+            ("armor", weight @ ("light" | "medium" | "heavy")) => gear.armor == Some(weight),
+            ("shield", "none") => !gear.shield,
+            ("shield", "any") => gear.shield,
+            _ => return None,
+        };
+    }
+    Some(holds)
 }
 
 pub(super) fn stat_requirement(rule: &ContentElement, active: &BTreeSet<&str>) -> Option<bool> {
@@ -319,6 +413,38 @@ fn setter<'a>(definition: &'a ContentDefinition, name: &str) -> Option<&'a str> 
         ContentNode::Text(value) if !value.trim().is_empty() => Some(value.trim()),
         _ => None,
     })
+}
+
+/// One Hit Die per level, sized by the class that level was taken in (the first class when a
+/// level names none). Empty when a class has no readable `hd` setter.
+fn hit_dice(
+    levels: &[Node<'_, '_>],
+    summary: &[SavedReference<'_, '_>],
+    definitions: &BTreeMap<String, Option<ContentDefinition>>,
+) -> Vec<(u32, u32)> {
+    let Some(main) = summary
+        .iter()
+        .find(|reference| reference.kind == Some("Class"))
+        .map(|reference| reference.id)
+    else {
+        return Vec::new();
+    };
+    let mut pool = BTreeMap::<u32, u32>::new();
+    for level in levels {
+        let class = level
+            .attribute("class")
+            .filter(|value| !value.is_empty())
+            .unwrap_or(main);
+        let Some(die) = definition(definitions, class)
+            .and_then(|class| setter(class, "hd"))
+            .and_then(|hd| hd.strip_prefix('d')?.parse::<u32>().ok())
+            .filter(|die| (4..=20).contains(die))
+        else {
+            return Vec::new();
+        };
+        *pool.entry(die).or_default() += 1;
+    }
+    pool.into_iter().rev().collect()
 }
 
 fn max_hp(
@@ -473,4 +599,26 @@ fn movement(modifiers: &[&ContentElement]) -> Option<String> {
         }
     }
     (!labels.is_empty()).then(|| labels.join(" · "))
+}
+
+#[cfg(test)]
+mod darkvision {
+    use super::CharacterProfile;
+
+    #[test]
+    fn reads_how_far_from_any_source() {
+        let far = |senses: &[&str]| {
+            CharacterProfile {
+                senses: senses.iter().map(|s| (*s).to_owned()).collect(),
+                ..Default::default()
+            }
+            .darkvision()
+        };
+        assert_eq!(far(&[]), None);
+        assert_eq!(far(&["Blindsight 10 ft."]), None);
+        assert_eq!(far(&["Darkvision"]), Some(60));
+        assert_eq!(far(&["Superior Darkvision", "Darkvision"]), Some(120));
+        assert_eq!(far(&["Passive Perception 14, Darkvision 90 ft."]), Some(90));
+        assert_eq!(far(&["Darkvision 60 ft.", "Darkvision 120 ft."]), Some(120));
+    }
 }

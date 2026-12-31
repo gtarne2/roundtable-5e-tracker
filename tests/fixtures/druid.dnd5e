@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<character version="1.0.3" preview="false">
+  <display-properties><name>Test Druid</name><race>Test Kin</race><class>Druid</class><level>4</level></display-properties>
+  <build>
+    <input>
+      <name>Test Druid</name>
+      <attacks><attack identifier="staff" name="Test Staff" range="5 ft." attack="+2 vs AC" damage="1d6 bludgeoning" displayed="true" /></attacks>
+    </input>
+    <abilities><strength>10</strength><dexterity>14</dexterity><constitution>14</constitution><intelligence>10</intelligence><wisdom>12</wisdom><charisma>16</charisma></abilities>
+    
+    <magic><spellcasting name="Test Druid" ability="Wisdom" attack="3" dc="11"><slots s1="4" s2="3" s4="1" /><spells><spell id="ID_TEST_SPELL_POLYMORPH" name="Polymorph" level="4" prepared="true" /></spells></spellcasting></magic>
+    <elements>
+      <element id="ID_LEVEL_4" type="Level" class="ID_TEST_CLASS_WARDEN" />
+      <element id="ID_TEST_RACE_KIN" type="Race" />
+      <element id="ID_TEST_FEATURE_SHAPE" type="Class Feature" />
+    </elements>
+    <sum>
+      <element id="ID_TEST_CLASS_WARDEN" type="Class" />
+      <element id="ID_TEST_RACE_KIN" type="Race" />
+      <element id="ID_TEST_FEATURE_SHAPE" type="Class Feature" />
+    </sum>
+  </build>
+</character>

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Roundtable ↔ Owlbear bridge</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f3ec; --fg: #2b2620; --muted: #6b6257; --ok: #2e7d32; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1f1d1a; --fg: #eee8df; --muted: #a99f92; --ok: #81c784; --bad: #ef9a9a; } }
+  body { margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 4px 0; }
+  #state { font-weight: 600; }
+  #state[data-tone="ok"] { color: var(--ok); }
+  #state[data-tone="bad"] { color: var(--bad); }
+  .hint { color: var(--muted); font-size: 13px; }
+  /* Inside the DM dashboard only the button shows, in the dashboard's own looks (R251). */
+  html[data-map], html[data-map] body { background: transparent; }
+  html[data-map] body { padding: 2px; overflow: hidden; }
+  html[data-map] :is(h1, p) { display: none; }
+  html[data-map] button {
+    display: block; width: 100%; height: 34px; padding: 0 12px; border: 1px solid var(--gold); border-radius: 3px;
+    background: transparent; color: var(--fg); font: 15px "Roundtable Sans", system-ui, sans-serif; cursor: pointer;
+  }
+  html[data-map] button:hover { background: color-mix(in srgb, var(--gold) 14%, transparent); }
+  html[data-map] button:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+  html:not([data-map]) button { display: none; }
+__FONTS__</style>
+</head>
+<body>
+<button type="button" id="map">Open map</button>
+<h1>Roundtable: 5e Tracker ↔ Owlbear Rodeo</h1>
+<p id="state" role="status">Starting…</p>
+<p class="hint">Keep this window open while you play. You can minimize it. Closing it disconnects Owlbear from the tracker.</p>
+<script>
+"use strict";
+// Served by the DM helper on 127.0.0.1. It relays requests from the Owlbear extension
+// (in an iframe inside the Owlbear tab that opened this window) to the helper, using
+// same-origin fetches. It only answers frames on the extension origin allowlist, and
+// only forwards the allowlisted actions. Every forwarded request still needs a token.
+const ORIGINS = "__ORIGINS__";
+const ACTIONS = "__ACTIONS__";
+const stateEl = document.getElementById("state");
+// R251: set when this page is a part of the DM dashboard. It then opens the Owlbear tab itself,
+// where the window above was opened by one, and pairs the extension without a typed code.
+const MAP = "__MAP__";
+let host = MAP ? null : window.opener && window.opener.top;
+let partner = null;
+let partnerOrigin = null;
+let lastHeard = 0;
+
+function show(text, tone) {
+  stateEl.textContent = text;
+  stateEl.dataset.tone = tone || "";
+}
+
+// How opening the map goes, for the dashboard to put into words.
+let told = "";
+function tell(state) {
+  if (!MAP || state === told) return;
+  told = state;
+  document.getElementById("map").textContent = state === "linked" ? "Show map" : "Open map";
+  window.parent.postMessage({type: "roundtable-map", state}, "*");
+}
+
+async function code() {
+  try {
+    return (await fetch(location.pathname + "/code", {method: "POST", cache: "no-store"}).then(r => r.json())).code;
+  } catch { return undefined; }
+}
+
+// Ask every frame in the Owlbear tab whether it is our extension's background page.
+// targetOrigin makes the browser drop the message for frames on any other origin.
+function hello() {
+  if (!host || host.closed) return;
+  const visit = (win, depth) => {
+    for (const origin of ORIGINS) {
+      try { win.postMessage({type: "aurora-obr-hello", v: 1}, origin); } catch {}
+    }
+    if (depth >= 4) return;
+    let count = 0;
+    try { count = win.frames.length; } catch {}
+    for (let i = 0; i < count; i++) {
+      try { visit(win.frames[i], depth + 1); } catch {}
+    }
+  };
+  visit(host, 0);
+}
+
+async function forward(action, payload) {
+  if (!ACTIONS.includes(action)) return {ok: false, status: 400, error: "Unknown request."};
+  try {
+    const response = await fetch("/obr/api/" + action, {
+      method: "POST",
+      cache: "no-store",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload ?? {}),
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch {}
+    return response.ok ? {ok: true, status: response.status, data}
+      : {ok: false, status: response.status, error: (data && data.error) || text || "Request refused."};
+  } catch {
+    return {ok: false, status: 0, error: "The tracker is not running. Start the DM session from the launcher."};
+  }
+}
+
+window.addEventListener("message", async (event) => {
+  if (!ORIGINS.includes(event.origin) || !event.source) return;
+  const msg = event.data;
+  if (!msg || typeof msg !== "object") return;
+  if (msg.type === "aurora-obr-claim") {
+    // The dashboard's page hands out the pairing code, so only the map it opened may ask.
+    if (MAP && (!host || event.source.top !== host)) return;
+    partner = event.source;
+    partnerOrigin = event.origin;
+    lastHeard = Date.now();
+    const ready = {type: "aurora-obr-ready", v: 1};
+    if (MAP) ready.code = await code();
+    event.source.postMessage(ready, event.origin);
+    show("Connected to Owlbear.", "ok");
+    return;
+  }
+  if (msg.type === "aurora-obr-request" && event.source === partner && event.origin === partnerOrigin) {
+    lastHeard = Date.now();
+    const result = await forward(String(msg.action || ""), msg.payload);
+    partner.postMessage({type: "aurora-obr-response", id: msg.id, ...result}, partnerOrigin);
+    if (result.ok && msg.action === "table") tell("linked");
+  }
+});
+
+if (MAP) {
+  document.documentElement.dataset.map = "";
+  const paint = () => {
+    for (const [name, value] of new URLSearchParams(location.hash.slice(1))) {
+      if (["fg", "gold"].includes(name)) document.documentElement.style.setProperty("--" + name, value);
+    }
+  };
+  addEventListener("hashchange", paint);
+  paint();
+  let opened = 0;
+  document.getElementById("map").onclick = () => {
+    if (host && !host.closed) { window.open("", "roundtable-map"); return; }
+    // Always the front page. A room's own address can first show Owlbear's security check, whose
+    // cross-origin-opener-policy cuts this page off from the tab for good. Walking from the front
+    // page to a room loads no new page, so the link holds.
+    host = window.open("https://www.owlbear.rodeo/", "roundtable-map");
+    partner = null;
+    opened = Date.now();
+    tell(host ? "opening" : "blocked");
+  };
+  setInterval(() => {
+    if (!host) return;
+    if (host.closed) {
+      // A browser that keeps Owlbear apart from the page that opened it says "closed" at once.
+      tell(partner || Date.now() - opened > 60000 ? "closed" : "apart");
+      host = partner = null;
+      return;
+    }
+    let gone = !partner;
+    try { gone = gone || partner.closed; } catch { gone = true; }
+    if (gone || Date.now() - lastHeard > 4000) {
+      if (partner) tell("waiting");
+      else if (Date.now() - opened > 20000) tell("missing");
+      hello();
+    } else {
+      // Browsers slow the clocks of a tab nobody looks at, but not its messages. This keeps the
+      // tokens moving while the DM has the dashboard in front.
+      partner.postMessage({type: "aurora-obr-tick", v: 1}, partnerOrigin);
+    }
+  }, 1000);
+} else if (!host) {
+  show("Open this window from the Aurora extension in Owlbear Rodeo.", "bad");
+} else {
+  show("Looking for the Owlbear tab…");
+  hello();
+  // Owlbear reloads replace the extension frames. Saying hello again lets the new
+  // background page claim this window without another click.
+  setInterval(() => {
+    if (host.closed) {
+      partner = null;
+      show("The Owlbear tab was closed. You can close this window.", "bad");
+      return;
+    }
+    // A reloaded Owlbear tab leaves the old frame closed. The extension polls every 2 seconds,
+    // so 4 seconds of silence also means the partner is gone.
+    let gone = !partner;
+    try { gone = gone || partner.closed; } catch { gone = true; }
+    if (gone || Date.now() - lastHeard > 4000) {
+      if (partner) show("Waiting for Owlbear to reconnect…");
+      hello();
+    }
+  }, 1000);
+}
+</script>
+</body>
+</html>

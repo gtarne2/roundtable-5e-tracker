@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#03231f">
+  <title>The Wishing Pool · Roundtable</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="pool.css">
+</head>
+<body>
+  <div id="scenery" aria-hidden="true">
+    <img id="landscape" alt="" src="art/pool.webp">
+    <canvas id="water"></canvas>
+    <canvas id="grove"></canvas>
+  </div>
+  <main>
+    <nav id="tools" aria-label="Sound and view">
+      <div id="sound">
+        <button data-action="audio" data-icon="mute" aria-label="Enable sound" aria-pressed="false" aria-keyshortcuts="M"></button>
+        <label class="volume">
+          <output for="volume">70%</output>
+          <input id="volume" aria-label="Volume" type="range" min="0" max="100" value="70" aria-valuetext="70%">
+        </label>
+      </div>
+      <button data-action="options" data-icon="lotus" aria-label="View options" aria-expanded="false" aria-controls="options"></button>
+      <div id="options" hidden>
+        <button data-action="table"><span data-icon="screen"></span>Public table</button>
+        <button data-action="wallpaper" aria-label="Wallpaper mode · Press W or tap the sky to return"><span data-icon="eye"></span>Wallpaper<kbd>W</kbd></button>
+        <button data-action="fullscreen"><span data-icon="expand"></span><span>Full screen</span></button>
+        <button data-action="reset"><span data-icon="focus"></span>Reset view<kbd>R</kbd></button>
+        <details id="graphics">
+          <summary>Graphics &amp; weather</summary>
+          <label>Weather<select id="weather"><option value="clear">Clear</option><option value="auto">Passing</option><option value="rain">Rain</option></select></label>
+          <label>Detail<select id="detail"><option value="auto">Auto</option><option value="high">High</option><option value="eco">Eco</option></select></label>
+          <label>Frame limit<select id="fps"><option value="60">60 fps</option><option value="30">30 fps</option><option value="0">Display</option></select></label>
+        </details>
+        <details id="mixer">
+          <summary>Sound mix</summary>
+          <label for="mix-ambience">River<input id="mix-ambience" type="range" min="0" max="100" value="100" data-bus="ambience" aria-label="River" aria-valuetext="100%"><output for="mix-ambience">100%</output></label>
+          <label for="mix-weather">Wind &amp; rain<input id="mix-weather" type="range" min="0" max="100" value="80" data-bus="weather" aria-label="Wind and rain" aria-valuetext="80%"><output for="mix-weather">80%</output></label>
+          <label for="mix-music">Music<input id="mix-music" type="range" min="0" max="100" value="100" data-bus="music" aria-label="Music" aria-valuetext="100%"><output for="mix-music">100%</output></label>
+          <label for="mix-effects">Effects<input id="mix-effects" type="range" min="0" max="100" value="100" data-bus="effects" aria-label="Effects" aria-valuetext="100%"><output for="mix-effects">100%</output></label>
+        </details>
+        <button data-action="victory" aria-label="Celebrate victory on both screens"><span data-icon="star"></span>Celebrate victory</button>
+        <button data-action="credits"><span data-icon="book"></span>Credits</button>
+        <button data-action="undo" hidden><span data-icon="undo"></span>Undo<kbd>Ctrl Z</kbd></button>
+      </div>
+    </nav>
+    <section id="scroll" aria-label="Inspector">
+      <div class="silk">
+        <i class="cord" aria-hidden="true"></i>
+        <header>
+          <button data-action="back" data-icon="left" aria-label="Back to turn order" hidden></button>
+          <span data-icon="lotus"></span>The Wishing Pool<span data-icon="lotus"></span>
+          <button data-action="close" data-icon="close" aria-label="Close scroll"></button>
+        </header>
+        <div id="sheet"></div>
+      </div>
+    </section>
+    <section id="order" aria-label="Turn order">
+      <button data-action="previous" aria-label="Previous lanterns" data-icon="left"></button>
+      <div id="lanterns"></div>
+      <button data-action="next" aria-label="Next lanterns" data-icon="right"></button>
+      <small id="range"></small>
+    </section>
+    <footer>
+      <button class="lacquer" data-action="abilities"><span data-icon="book"></span><span>Abilities</span></button>
+      <section class="vitals" id="actor" aria-label="Acting"></section>
+      <button id="round" data-action="order" aria-label="Turn order" aria-keyshortcuts="I" aria-controls="scroll" aria-expanded="false">
+        <span class="round-flower"></span>
+        <span class="round-face">Round<strong></strong></span>
+      </button>
+      <section class="vitals" id="target" aria-label="Target"></section>
+      <button class="lacquer red" data-action="end"><span data-icon="arrow"></span>End turn<small class="up-next"></small></button>
+    </footer>
+    <aside id="notice" role="status" hidden></aside>
+  </main>
+  <dialog aria-labelledby="heading"></dialog>
+  <div id="tip" role="tooltip" hidden></div>
+  <div id="result" aria-live="polite" class="sr-only"></div>
+  <noscript>Enable JavaScript to light the pool.</noscript>
+  <!-- embedded data -->
+  <script src="procession.js"></script>
+  <script src="ornaments.js"></script>
+  <script src="vendor/three.min.js"></script>
+  <script src="weather.js"></script>
+  <script src="stage.js"></script>
+  <script src="groom.js"></script>
+  <script src="sculpt.js"></script>
+  <script src="body.js"></script>
+  <script src="ruff.js"></script>
+  <script src="behavior.js"></script>
+  <script src="kitsune.js"></script>
+  <script src="garden.js"></script>
+  <script src="valley.js"></script>
+  <script src="offerings.js"></script>
+  <script src="shoal.js"></script>
+  <script src="channel.js"></script>
+  <script src="river.js"></script>
+  <script src="shrine.js"></script>
+  <script src="guardian.js"></script>
+  <script src="pond.js"></script>
+  <script src="wildlife.js"></script>
+  <script src="atmosphere.js"></script>
+  <script src="encounter.js"></script>
+  <script src="panels.js"></script>
+  <script src="pool.js"></script>
+</body>
+</html>

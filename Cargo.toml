@@ -2,6 +2,45 @@
 name = "aurora-combat-tracker"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+default-run = "combat-sheet"
+
+[features]
+default = ["book-lines"]
+# R261: our short lines for books that aren't free. Leave them out with --no-default-features.
+book-lines = []
 
 [dependencies]
+indexmap = { version = "2", features = ["serde"] }
+# Reads the form fields of character sheet PDFs.
+lopdf = { version = "0.48", default-features = false }
 roxmltree = "0.21"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+# The party helper runs on Windows and macOS. Only DPAPI is Windows-only.
+axum = "0.8"
+axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
+base64 = "0.22"
+rcgen = "0.13"
+rusty_mp3 = "1.8.1" # R262: writes the session recording.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+# R240: fetches, unpacks and loads the free speech recognizer the first time a DM turns listening on.
+bzip2 = "0.6"
+libloading = "0.8"
+rustls-native-certs = "0.8"
+tar = { version = "0.4", default-features = false }
+qrcode = { version = "0.15.0", default-features = false }
+spake2 = { version = "0.4", features = ["getrandom"] }
+crypto_box = "0.9.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2" # The Mac launcher lists network addresses with getifaddrs.
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation"] }
