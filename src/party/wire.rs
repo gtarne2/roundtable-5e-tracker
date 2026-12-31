@@ -137,6 +137,26 @@ pub enum Effect {
     /// R223: game seconds that pass outside a fight. Each sheet counts down its timed effects
     /// without asking.
     Time(NonZeroU32),
+    /// R274: damage, healing or temporary HP from the DM for a companion on this player's sheet.
+    /// A kind of its own, so a sheet that doesn't know it can't take the damage itself.
+    Companion(CompanionHp),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanionHp {
+    /// The companion's card on its owner's sheet.
+    pub local_id: u32,
+    pub change: HpKind,
+    pub amount: NonZeroU32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HpKind {
+    Healing,
+    TemporaryHp,
+    Damage,
 }
 
 /// The most time one [`Effect::Time`] can pass: a day.
@@ -155,6 +175,17 @@ impl Effect {
         match self {
             Self::Grant(grant) => Some(grant.grant_id),
             Self::Buff(buff) => Some(buff.grant_id),
+            _ => None,
+        }
+    }
+
+    /// The HP this offer moves, on a character or a companion.
+    pub fn hp(&self) -> Option<(HpKind, NonZeroU32)> {
+        match *self {
+            Self::Healing(amount) => Some((HpKind::Healing, amount)),
+            Self::TemporaryHp(amount) => Some((HpKind::TemporaryHp, amount)),
+            Self::Damage(amount) => Some((HpKind::Damage, amount)),
+            Self::Companion(hp) => Some((hp.change, hp.amount)),
             _ => None,
         }
     }
@@ -313,6 +344,9 @@ pub struct Offer {
     pub status: Status,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reversal_requested: bool,
+    /// The companion a [`Effect::Companion`] is for, by name (R274).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub companion: Option<String>,
     /// Who damage came from, when that isn't the sender: "the Giggling goblin" (R169). Only
     /// names the recipient may see.
     #[serde(default, skip_serializing_if = "Option::is_none")]

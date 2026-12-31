@@ -216,6 +216,21 @@ function initiativeWriter(request) {
     });
   };
 
+  // R274: an offer for one of this player's companions moves the HP on its card, not theirs.
+  // Everything here reads it as plain damage or healing, with the card's id beside it.
+  const flat = offer => offer.effect.kind !== "companion" ? offer
+    : {...offer, card: offer.effect.amount.local_id, effect: {kind: offer.effect.amount.change, amount: offer.effect.amount.amount}};
+  const cardOf = (offer, state) => state.companions?.cards?.find(card => card.id === offer.card);
+  // The HP an offer is about: { current, max, temporary }, or null when the sheet has none.
+  function hpFor(offer, state) {
+    if (offer.card == null) return encounterTracker.hp(state);
+    const card = cardOf(offer, state);
+    return card && card.currentHp != null && companionControls.available(card) ? {current: card.currentHp, max: card.maxHp ?? null, temporary: card.temporary || 0} : null;
+  }
+  const companionName = offer => (hasSheet && cardOf(offer, previewEncounter.current())?.name) || offer.companion || "Your companion";
+  const noHp = offer => offer.card == null ? "Set your HP on the sheet first"
+    : cardOf(offer, previewEncounter.current()) ? companionName(offer) + " has no HP on its card" : companionName(offer) + " is no longer on your sheet";
+
   async function decide(room, offer, choice, target) {
     const offer_id = offer.offer_id;
     const acknowledge = await previewEncounter.withWriter(async () => {
@@ -233,12 +248,12 @@ function initiativeWriter(request) {
       if (choice === "apply" && grant && !attackModifiers.eligibleTargets(grant.category).has(target)) {
         throw new Error("Choose an eligible attack on your sheet.");
       }
-      if (choice === "apply" && !grant && !buff && !inspiration && !time && !encounterTracker.hp(previewEncounter.current())) {
-        throw new Error("Set your HP on the combat sheet before accepting this offer.");
+      if (choice === "apply" && !grant && !buff && !inspiration && !time && !hpFor(offer, previewEncounter.current())) {
+        throw new Error(offer.card == null ? "Set your HP on the combat sheet before accepting this offer." : noHp(offer) + ".");
       }
       previewEncounter.claim(offer_id);
       await writeOffer(room, {kind: "claim", offer_id});
-      const before = previewEncounter.undoEntry()?.id;
+      const before = previewEncounter.undoEntry()?.id, cardBefore = offer.card == null ? null : hpFor(offer, previewEncounter.current());
       const saved = previewEncounter.receive(offer_id, (draft) => {
         if (choice === "handled") return false;
         const progress = draft.progress ||= previewEncounter.emptyProgress();
@@ -282,6 +297,10 @@ function initiativeWriter(request) {
           previewEncounter.log(draft, "action", "Accepted " + offer.source);
           return "applying " + offer.source;
         }
+        if (offer.card != null) {
+          const card = cardOf(offer, draft);
+          return Boolean(card) && companionControls.changeHp(card, draft, kind, amount, offer.from ? " from " + offer.from : offer.sender === view?.dm_id ? " from the DM" : "");
+        }
         if (kind === "damage") {
           return concentrationControls.applyDamage(draft, amount, hitReminders.fromOffer(offer)).changed && "recording party damage";
         }
@@ -295,7 +314,7 @@ function initiativeWriter(request) {
       if (saved !== "durable") throw new Error("Could not save the offer in browser storage. Try again.");
       const entry = previewEncounter.undoEntry();
       if (entry && entry.id !== before) {
-        appliedBy.set(offer_id, {entry: entry.id, hp: entry.hp});
+        appliedBy.set(offer_id, {entry: entry.id, hp: offer.card == null ? entry.hp : cardMoved(offer, cardBefore)});
         saveAppliedBy();
       }
       return true;
@@ -307,6 +326,11 @@ function initiativeWriter(request) {
     }
   }
 
+  // A destroyed companion has no HP to offer, but it did go to 0.
+  function cardMoved(offer, before) {
+    const card = cardOf(offer, previewEncounter.current());
+    return before && card ? {from: before, to: {current: card.currentHp, temporary: card.temporary || 0}} : null;
+  }
   // Offers on the encounter rail: incoming damage, healing and temporary HP with what accepting
   // would do to this sheet, short notices when an offer this sheet sent is answered, and the
   // automatic accepts. The Party panel keeps the full list and attack grants.
@@ -315,7 +339,7 @@ function initiativeWriter(request) {
   // R241: what applies itself carries on after a drop, also when only the claim got through.
   const unfinished = offer => offer.status === "pending" || offer.status === "claimed" && previewEncounter.claimed(offer.offer_id);
   const appliesItself = offer => HP_KINDS.includes(offer.effect.kind) && unfinished(offer) && !autoFailed.has(offer.offer_id)
-    && Boolean(sheetSettings.get("autoAcceptOffers") || ownSave(offer));
+    && (offer.card == null || Boolean(hpFor(offer, previewEncounter.current()))) && Boolean(sheetSettings.get("autoAcceptOffers") || ownSave(offer));
   // R243: what lands on this sheet with nothing to answer, so no badge or card flashes for it.
   let applying = null;
   const landing = offer => offer.offer_id === applying || appliesItself(offer)
@@ -385,25 +409,34 @@ function initiativeWriter(request) {
     const temporary = (hp.temporary || 0) === moved.to.temporary ? moved.from.temporary : hp.temporary || 0;
     return current === 0 && hp.current > 0 ? null : {...hp, current, temporary};
   }
+  // A companion at 0 gets its HP back too, even one that was destroyed.
+  function hpNow(offer, state) {
+    if (offer.card == null) return encounterTracker.hp(state);
+    const card = cardOf(offer, state);
+    return card && card.currentHp != null ? {current: card.currentHp, max: card.maxHp ?? null, temporary: card.temporary || 0} : null;
+  }
   function returnsItself(offer, state) {
     const by = appliedBy.get(offer.offer_id);
     return Boolean(by) && offer.sender === state.dm_id && sheetSettings.get("autoAcceptOffers") && !backFailed.has(offer.offer_id)
-      && (previewEncounter.undoEntry()?.id === by.entry || Boolean(hpGivenBack(encounterTracker.hp(previewEncounter.current()), by.hp)));
+      && (previewEncounter.undoEntry()?.id === by.entry || Boolean(hpGivenBack(hpNow(offer, previewEncounter.current()), by.hp)));
   }
   async function giveBack(offer) {
     const id = offer.offer_id, by = appliedBy.get(id);
-    const amount = offer.effect.amount + " " + (offer.effect.kind === "temporary_hp" ? "temporary HP" : offer.effect.kind);
-    const before = encounterTracker.hp(previewEncounter.current());
+    const amount = offer.effect.amount + " " + (offer.effect.kind === "temporary_hp" ? "temporary HP" : offer.effect.kind) + (offer.card == null ? "" : offer.effect.kind === "damage" ? " to " + companionName(offer) : " for " + companionName(offer));
+    const before = hpNow(offer, previewEncounter.current());
     let too = "";
     if (previewEncounter.undoEntry()?.id !== by.entry || !await previewEncounter.undo(by.entry)) {
       const saved = await previewEncounter.withWriter(() => {
         readTakenBack();
         if (takenBack.includes(id) || previewEncounter.received("back:" + id)) return "already";
         return previewEncounter.receive("back:" + id, draft => {
-          const hp = hpGivenBack(encounterTracker.hp(draft), by.hp);
+          const hp = hpGivenBack(hpNow(offer, draft), by.hp);
           if (!hp) return false;
-          (draft.progress ||= previewEncounter.emptyProgress()).hp = hp;
-          too = hitReminders.tookBack(draft, id);
+          if (offer.card != null) Object.assign(cardOf(offer, draft), {currentHp: hp.current, temporary: hp.temporary});
+          else {
+            (draft.progress ||= previewEncounter.emptyProgress()).hp = hp;
+            too = hitReminders.tookBack(draft, id);
+          }
           previewEncounter.log(draft, offer.effect.kind === "damage" ? "healing" : "damage", "The DM took back " + amount);
           return "taking back " + amount;
         });
@@ -412,7 +445,7 @@ function initiativeWriter(request) {
       if (saved === "already") return;
       if (saved !== "durable") throw new Error("Could not take back " + amount + ".");
     }
-    const now = encounterTracker.hp(previewEncounter.current());
+    const now = hpNow(offer, previewEncounter.current());
     notice("The DM took back " + amount + (before && now && before.current !== now.current ? " · HP " + before.current + " → " + now.current : "") + (too ? " · " + too : ""));
   }
   // R189: what a condition from the DM asks of the player.
@@ -452,6 +485,7 @@ function initiativeWriter(request) {
     const kind = incoming && offer.effect.kind === "damage" && offer.hit ? hitReminders.typeWords(offer.types) : "";
     if (incoming && offer.hit) return offer.hit + " for " + offer.effect.amount + (kind ? " " + kind : "");
     const giver = incoming && offer.from || who;
+    if (offer.card != null) return companionName(offer) + ": " + offer.effect.amount + " " + what + (incoming && giver ? " from " + giver : "");
     // "DM" and "DM damage" only repeat what "from the DM" says.
     const source = who === "the DM" && /^DM( damage)?$/.test(offer.source) ? "" : offer.source + " · ";
     return source + offer.effect.amount + " " + what + (giver ? (incoming ? " from " : " to ") + giver : "");
@@ -459,9 +493,16 @@ function initiativeWriter(request) {
   // What accepting would do, worked out on a copy of this sheet's HP and concentration.
   function preview(offer) {
     const state = previewEncounter.current();
-    const hp = encounterTracker.hp(state);
-    if (!hp) return "Set your HP on the sheet first";
+    const hp = hpFor(offer, state);
+    if (!hp) return noHp(offer);
     const temporary = hp.temporary || 0;
+    if (offer.card != null) {
+      const {kind, amount} = offer.effect, absorbed = kind === "damage" ? Math.min(temporary, amount) : 0;
+      if (kind === "temporary_hp") return amount <= temporary ? "It already has " + temporary + " temp HP, so it adds nothing" : "Temp HP " + temporary + " → " + amount;
+      const current = kind === "healing" ? Math.min(hp.max ?? 0xffffffff, hp.current + amount) : Math.max(0, hp.current - (amount - absorbed));
+      if (kind === "healing" && current === hp.current) return "It's at full HP, so it heals nothing";
+      return "HP " + hp.current + " → " + current + (absorbed ? " (" + absorbed + " from temp HP)" : "");
+    }
     // R200: what gets through the character's own resistances.
     const met = offer.effect.kind === "damage" && hitReminders.reduce(state, offer.effect.amount, offer.types);
     const amount = met ? met.taken : offer.effect.amount;
@@ -587,7 +628,7 @@ function initiativeWriter(request) {
       const sender = members.find(member => member.member_id === offer.sender);
       const who = !sender || offer.sender === state.dm_id ? "The DM" : partyActions.memberLabel(sender);
       heading.textContent = who + " wants to take back " + offer.effect.amount + " "
-        + {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind];
+        + {healing: "healing", temporary_hp: "temporary HP", damage: "damage"}[offer.effect.kind] + (offer.card == null ? "" : offer.effect.kind === "damage" ? " to " + companionName(offer) : " for " + companionName(offer));
       card.append(heading);
       const done = () => {
         markTakenBack(offer.offer_id);
@@ -595,7 +636,7 @@ function initiativeWriter(request) {
       };
       const entry = appliedBy.get(offer.offer_id)?.entry;
       const exact = Boolean(entry) && previewEncounter.undoEntry()?.id === entry;
-      if (!exact) card.append(Object.assign(document.createElement("p"), {textContent: "Fix your HP on the HP card."}));
+      if (!exact) card.append(Object.assign(document.createElement("p"), {textContent: offer.card == null ? "Fix your HP on the HP card." : "Fix the HP on " + companionName(offer) + "'s card."}));
       const button = Object.assign(document.createElement("button"), {type: "button",
         textContent: exact ? "Undo" : "Done", className: exact ? "party-offer-accept" : ""});
       button.onclick = async () => { if (!exact || await previewEncounter.undo(entry)) done(); };
@@ -656,13 +697,13 @@ function initiativeWriter(request) {
         const displayName = other && (hasSheet ? partyActions.memberLabel(other)
           : members.some(member => member !== other && member.name === other.name)
             ? other.name + " · " + other.member_id.slice(0, 8) : other.name);
-        const names = displayName ? ` · ${incoming ? "From" : "To"} ${displayName}` : "";
+        const names = displayName ? ` · ${incoming ? "From" : "To"} ${offer.card != null && !incoming ? companionName(offer) + " (" + displayName + ")" : displayName}` : "";
         const heading = document.createElement("p");
         const grant = offer.effect.kind === "grant" && offer.effect.amount;
         const buff = offer.effect.kind === "buff" && offer.effect.amount;
         const rest = offer.effect.kind === "rest" && offer.effect.amount;
         const what = offer.effect.kind === "time" ? timeText(offer.effect.amount) : offer.effect.kind === "inspiration" ? characterTrackers.inspirationName(previewEncounter.current()) : rest ? (rest === "long" ? "Long rest" : "Short rest") : buff ? effectControls.describeMods(effectControls.fromWire(buff)) || effectControls.conditionName(buff.condition) || effectControls.describeMark(buff.mark) || "Buff" : grant ? `${grant.category} attack · ${grant.attack} to hit · ${grant.damage} damage · ${{short_rest: "ends on short or long rest", long_rest: "ends on long rest", source_ends: "ends with source"}[grant.end_rule]}` : `${offer.effect.amount} ${effect}`;
-        heading.textContent = incoming && (offer.hit || offer.from) ? `${offerLine(offer, members, state)} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`
+        heading.textContent = incoming && (offer.hit || offer.from || offer.card != null) ? `${offerLine(offer, members, state)} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`
           : `${offer.source}${what === offer.source ? "" : " · " + what}${names} · ${offer.status[0].toUpperCase() + offer.status.slice(1)}`;
         row.append(heading);
         function action(label, work) {
@@ -725,8 +766,7 @@ function initiativeWriter(request) {
         && ["buff", "inspiration", "time"].includes(offer.effect.kind) && unfinished(offer));
       // R105: damage from a save the player answered on this sheet applies itself too.
       const automatic = !saved && !buff && !state.ended
-        && encounterTracker.hp(previewEncounter.current())
-        && addressed.find(offer => offer.recipient === state.self_id && appliesItself(offer));
+        && addressed.find(offer => offer.recipient === state.self_id && appliesItself(offer) && hpFor(offer, previewEncounter.current()));
       const back = !saved && !buff && !automatic && !state.ended && addressed.find(offer => offer.recipient === state.self_id
         && offer.reversal_requested && offer.status === "accepted" && HP_KINDS.includes(offer.effect.kind)
         && !takenBack.includes(offer.offer_id) && returnsItself(offer, state));
@@ -879,6 +919,7 @@ function initiativeWriter(request) {
   async function loadState() {
     try {
       const state = await request("state");
+      if (state.offers) state.offers = state.offers.map(flat);
       view = state;
       // R230: the DM's table rules. While reconnecting there is no room to read, so the last ones stay.
       if (hasSheet && state.combat) tableRules.follow(state.combat.rules);

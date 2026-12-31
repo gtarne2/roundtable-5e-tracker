@@ -673,6 +673,20 @@ impl RoomService {
                     },
                 }
             }
+            initiative::MapHp::Companion(recipient, local_id) => Operation::Send {
+                action_id: Uuid::new_v4(),
+                recipient,
+                source: "DM".into(),
+                effect: Effect::Companion(CompanionHp {
+                    local_id,
+                    change: if healing {
+                        HpKind::Healing
+                    } else {
+                        HpKind::Damage
+                    },
+                    amount: std::num::NonZeroU32::new(amount).ok_or(Rejection::InvalidInput)?,
+                }),
+            },
         })
     }
 
@@ -723,8 +737,10 @@ impl RoomService {
         let mut op = self.map_hp(principal, room_id, row, true, amount)?;
         match &mut op {
             Operation::Send { effect, .. } => {
-                if let Effect::Healing(amount) = *effect {
-                    *effect = Effect::TemporaryHp(amount);
+                match effect {
+                    Effect::Healing(amount) => *effect = Effect::TemporaryHp(*amount),
+                    Effect::Companion(hp) => hp.change = HpKind::TemporaryHp,
+                    _ => {}
                 }
                 Ok(op)
             }

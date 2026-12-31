@@ -6,7 +6,7 @@ use super::table::{
     CallAnswer, HpChange, HpSent, HpStep, LogEntry, LogEvent, MAX_CALL_RECIPIENTS, MAX_CALLS,
     MAX_HP_CHANGES, MAX_LOG, Named, NewCall, ReactionCall, short_text,
 };
-use super::wire::{Credit, DamageShare, Event, Rejection};
+use super::wire::{Credit, DamageShare, Event, HpKind, Rejection};
 use crate::monsters::Snapshot;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1155,6 +1155,14 @@ pub(super) struct AreaOffer {
 pub enum MapHp {
     Enemy(FightEdit),
     Player(Uuid),
+    /// A companion on this member's sheet, by its card (R274).
+    Companion(Uuid, u32),
+}
+
+/// A companion in the fight, whether it has a row or acts on its owner's turn (R274).
+pub(super) struct Ally {
+    row: Uuid,
+    pub name: String,
 }
 
 pub const ENCOUNTER_FORMAT: &str = "aurora-encounter";
@@ -1424,6 +1432,12 @@ fn first_turn(rows: &[Row], ended: Option<RoundEnd>) -> (usize, Vec<Uuid>) {
     let mut passed = ended.map(|end| end.past).unwrap_or_default();
     passed.extend(rows[..taking.start].iter().map(|r| r.id));
     (to, passed)
+}
+
+/// One of a group nobody told apart: "a Goblin", "an Ogre".
+fn one_of(stem: &str) -> String {
+    let vowel = stem.starts_with(|c: char| "aeiou".contains(c.to_ascii_lowercase()));
+    format!("{} {stem}", if vowel { "an" } else { "a" })
 }
 
 /// The name a group's members share: "Goblin" for Goblin 1 and Goblin 2.
@@ -1782,6 +1796,17 @@ impl Row {
                 }
                 if dm {
                     row["damage_recipient"] = json!(self.player());
+                    // R274: the ones without a row, so the DM can reach them too.
+                    let riders: Vec<Value> = companions
+                        .iter()
+                        .filter(|c| c.initiative.is_none())
+                        .map(|c| {
+                            json!({"id": companion_map_id(self.id, c.local_id), "name": c.name})
+                        })
+                        .collect();
+                    if !riders.is_empty() {
+                        row["riders"] = json!(riders);
+                    }
                 }
                 row["shared"] = json!(
                     companions
@@ -3886,9 +3911,8 @@ impl Fight {
             .map_or(vec![], |(row, block)| row.actions.possible_types(block));
         // R220: one of a group, and nobody said which, so there is no one row to answer.
         if let Some(stem) = by.group {
-            let vowel = stem.starts_with(|c: char| "aeiou".contains(c.to_ascii_lowercase()));
             return Credit {
-                from: Some(format!("{} {stem}", if vowel { "an" } else { "a" })),
+                from: Some(one_of(&stem)),
                 could,
                 ..Credit::default()
             };
@@ -3923,6 +3947,9 @@ impl Fight {
         if !(1..=100_000).contains(&amount) {
             return Err(Rejection::InvalidInput);
         }
+        if let Some((_, member, local, _)) = self.shared_companions().find(|(id, ..)| *id == row) {
+            return Ok(MapHp::Companion(member, local));
+        }
         let found = self
             .position
             .rows
@@ -3952,7 +3979,10 @@ impl Fight {
                 }))
             }
             Participant::Player { member, .. } => Ok(MapHp::Player(*member)),
-            Participant::Companion { .. } | Participant::Lair(_) => Err(Rejection::InvalidInput),
+            Participant::Companion {
+                member, local_id, ..
+            } => Ok(MapHp::Companion(*member, *local_id)),
+            Participant::Lair(_) => Err(Rejection::InvalidInput),
         }
     }
 
@@ -4031,16 +4061,88 @@ impl Fight {
         );
     }
 
+    /// One of a member's companions in this fight, by its card (R274).
+    pub(super) fn companion(&self, member: Uuid, local: u32) -> Option<Ally> {
+        let row = self.companion_spot(member, local)?;
+        let name = self
+            .shared_companions()
+            .find(|(id, ..)| *id == row)
+            .map(|(.., name)| name.to_owned())
+            .or_else(|| named(&self.position.rows, row).map(|named| named.name))?;
+        Some(Ally { row, name })
+    }
+
+    /// HP the DM sends a companion (R274), in the fight log under its own name. Gives who damage
+    /// came from, as its owner may read it.
+    pub(super) fn log_companion_offer(
+        &mut self,
+        member: Uuid,
+        companion: &Ally,
+        kind: HpKind,
+        amount: u32,
+        source: &str,
+        change: Uuid,
+    ) -> Option<String> {
+        if !self.running {
+            return None;
+        }
+        let rows = &self.position.rows;
+        let healing = kind != HpKind::Damage;
+        // One that shares its owner's turn is hurt on "its own" turn then.
+        let turn = if rows.iter().any(|row| row.id == companion.row) {
+            companion.row
+        } else {
+            player_row(rows, member)?
+        };
+        let by = turn_source(rows, self.position.current, turn, healing);
+        let from = by.as_ref().filter(|by| by.enemy && !healing);
+        let from = from.and_then(|by| match &by.group {
+            Some(stem) => Some(one_of(stem)),
+            None => spoken(rows, by.id),
+        });
+        let to = Named {
+            id: companion.row,
+            name: companion.name.clone(),
+            alias: None,
+            enemy: false,
+            // Without its owner, so the recap doesn't count this as the player's own.
+            member: None,
+            group: None,
+        };
+        let what = Some(source.trim().to_string()).filter(|s| !s.is_empty() && s != "DM");
+        let event = if healing {
+            LogEvent::Heal {
+                by,
+                to,
+                amount,
+                what,
+                temp: kind == HpKind::TemporaryHp,
+            }
+        } else {
+            LogEvent::Damage {
+                by,
+                to,
+                amount,
+                what,
+            }
+        };
+        push_change(&mut self.log, self.position.round, Some(change), event);
+        from
+    }
+
     /// What an offer really did to a player's HP, once their sheet has counted resistance and
     /// the HP they had. Until then the log holds what was sent.
     pub(super) fn log_took(&mut self, member: Uuid, offer: Uuid, took: u32) {
-        let sent = |change: &&HpChange| change.sent.iter().any(|sent| sent.offer == offer);
-        let change = (self.hp_changes.iter().find(sent)).map_or(offer, |change| change.id);
+        let found = (self.hp_changes.iter())
+            .find_map(|change| Some((change, change.sent.iter().find(|s| s.offer == offer)?)));
+        let change = found.map_or(offer, |(change, _)| change.id);
+        // A companion's entry names no member (R274).
+        let member = Some(member).filter(|_| found.is_none_or(|(_, s)| s.companion.is_none()));
         for entry in &mut self.log {
             if let LogEvent::Damage { to, amount, .. } | LogEvent::Heal { to, amount, .. } =
                 &mut entry.event
                 && entry.change == Some(change)
-                && to.member == Some(member)
+                && to.member == member
                 && *amount != took
             {
                 *amount = took;

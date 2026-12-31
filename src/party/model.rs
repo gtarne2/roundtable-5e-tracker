@@ -333,10 +333,41 @@ impl Room {
                 source,
                 effect,
             } => {
+                // R274: only the DM reaches a companion, and only one that is in the fight.
+                let companion = match effect {
+                    Effect::Companion(hp) => {
+                        if principal != Principal::LocalHost || self.mode != HostMode::Dm {
+                            return Err(Rejection::Forbidden);
+                        }
+                        let found = self.fight.companion(*recipient, hp.local_id);
+                        Some(found.ok_or(Rejection::InvalidInput)?)
+                    }
+                    _ => None,
+                };
                 let mut change = self.send(id, *recipient, *action_id, source, *effect)?;
                 let Receipt::Offer { offer_id, .. } = change.receipt else {
                     unreachable!()
                 };
+                if let (Some(companion), Some((kind, amount))) = (&companion, effect.hp()) {
+                    let from = self.fight.log_companion_offer(
+                        *recipient,
+                        companion,
+                        kind,
+                        amount.get(),
+                        source,
+                        offer_id,
+                    );
+                    if let Some(offer) = self.offers.get_mut(&offer_id) {
+                        offer.companion = Some(companion.name.clone());
+                    }
+                    self.credit(
+                        &mut change,
+                        Credit {
+                            from,
+                            ..Credit::default()
+                        },
+                    );
+                }
                 // Healing one player gives another goes in the fight log (R94), and so does
                 // temporary HP (R101).
                 if let Effect::Healing(amount) | Effect::TemporaryHp(amount) = effect {
@@ -356,9 +387,7 @@ impl Room {
                     }
                 }
                 // R173: the DM can take either back.
-                if let Effect::Damage(amount)
-                | Effect::Healing(amount)
-                | Effect::TemporaryHp(amount) = effect
+                if let Some((kind, amount)) = effect.hp()
                     && principal == Principal::LocalHost
                     && self.mode == HostMode::Dm
                 {
@@ -366,8 +395,9 @@ impl Room {
                         member: *recipient,
                         offer: offer_id,
                         amount: amount.get(),
-                        healing: !matches!(effect, Effect::Damage(_)),
-                        temp: matches!(effect, Effect::TemporaryHp(_)),
+                        healing: kind != HpKind::Damage,
+                        temp: kind == HpKind::TemporaryHp,
+                        companion: companion.map(|companion| companion.name),
                     };
                     self.fight.keep_sent(sent, source, None);
                 }
@@ -415,9 +445,7 @@ impl Room {
                 let offer = (self.offers.get(offer_id))
                     .filter(|offer| offer.recipient == id && offer.status == Status::Accepted)
                     .ok_or(Rejection::Forbidden)?;
-                let (Effect::Damage(sent) | Effect::Healing(sent) | Effect::TemporaryHp(sent)) =
-                    offer.effect
-                else {
+                let Some((_, sent)) = offer.effect.hp() else {
                     return Err(Rejection::InvalidInput);
                 };
                 self.fight
@@ -531,6 +559,7 @@ impl Room {
                                     amount: amount.get(),
                                     healing: false,
                                     temp: false,
+                                    companion: None,
                                 });
                             }
                         }
@@ -872,6 +901,7 @@ impl Room {
                         amount,
                         healing: false,
                         temp: false,
+                        companion: None,
                     };
                     self.fight.keep_sent(sent, "", Some(strike_id));
                 }
@@ -1001,6 +1031,7 @@ impl Room {
             offer_id,
             source: source.into(),
             reversal_requested: false,
+            companion: None,
             effect,
             status,
             from: None,

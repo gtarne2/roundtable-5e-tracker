@@ -1243,6 +1243,8 @@ function setupDmInitiative(request, refresh) {
   const auraOf = row => (room?.combat?.templates || []).find(area => area.spell === "Protector aura" && area.member_id === row.damage_recipient);
   // Another change can still be on its way when Space is pressed. The press waits for it.
   const ready = async () => { for (let i = 0; busy && i < 60; i++) await new Promise(resolve => setTimeout(resolve, 50)); };
+  // R274: a companion that acts on its owner's turn has no row of its own, but damage still reaches it.
+  const reached = id => room?.combat?.rows.find(row => row.id === id) || room?.combat?.rows.flatMap(row => row.riders || []).find(rider => rider.id === id);
   const voice = window.setupTableVoice?.({
     // Notes only reach the fight log, so they never hold up the DM's own presses.
     async note(edit) {
@@ -1267,9 +1269,9 @@ function setupDmInitiative(request, refresh) {
     // Healing or temporary HP. Gives what `takeBack` needs, or null when nobody got it.
     async heal(id, amount, temp) {
       await ready();
-      const row = room?.combat?.rows.find(r => r.id === id);
+      const row = reached(id);
       if (!row || busy) return null;
-      if (row.damage_recipient) { if (!await sendPlayerHp(row, amount, true, temp)) return null; }
+      if (row.damage_recipient || !row.enemy) { if (!await sendPlayerHp(row, amount, true, temp)) return null; }
       else if (row.enemy?.hp == null) {
         status.textContent = row.guest ? "Tell " + shownName(row) + ": " + amount + (temp ? " temporary HP." : " healing.") : shownName(row) + " has no HP yet. Type it and press Set HP.";
         return row.guest ? {id, amount:0} : null;
@@ -1284,7 +1286,7 @@ function setupDmInitiative(request, refresh) {
     // Gives what `takeBack` needs, or null when nothing was dealt.
     async deal(id, parts) {
       await ready();
-      const row = room?.combat?.rows.find(r => r.id === id);
+      const row = reached(id);
       if (!row || busy) return null;
       const list = typedDamage(row, parts), raw = parts.reduce((sum, part) => sum + part.amount, 0), taken = list.reduce((sum, part) => sum + part.taken, 0);
       if (!row.enemy) {
@@ -1341,12 +1343,14 @@ function setupDmInitiative(request, refresh) {
     // The latest change is undone. An earlier one is healed back.
     async takeBack({id, amount, undo, healed, temp}) {
       await ready();
-      const row = room?.combat?.rows.find(r => r.id === id);
-      if (!row || busy) return false;
+      const row = reached(id);
+      // A destroyed companion has left the fight, but its last hit can still be undone.
+      if (busy || !row && !undo) return false;
       if (!amount) return true;
       if (undo && room.combat.hp_undo?.id === undo) return Boolean(await change({kind:"undo_hp", id:undo}));
       // Temporary HP doesn't add up, so a new amount replaces it by itself.
       if (temp) return true;
+      if (!row) return false;
       return row.enemy ? await applyEnemyHp(row, healed ? -amount : amount) != null : sendPlayerHp(row, amount, !healed);
     }
   });
@@ -1357,7 +1361,8 @@ function setupDmInitiative(request, refresh) {
     busy = true; controls();
     try {
       await request("row_hp", {room_id:room.room_id, row:row.id, healing, temp, amount});
-      status.textContent = (temp ? "Gave " + shownName(row) + " " + amount + " temporary HP." : healing ? "Healed " + shownName(row) + " by " + amount + "." : "Sent " + shownName(row) + " " + amount + " damage.") + " It's on their sheet.";
+      const owner = !row.damage_recipient && room.members?.find(m => m.member_id === (row.member_id || room.combat.rows.find(r => r.riders?.some(rider => rider.id === row.id))?.damage_recipient))?.name;
+      status.textContent = (temp ? "Gave " + shownName(row) + " " + amount + " temporary HP." : healing ? "Healed " + shownName(row) + " by " + amount + "." : "Sent " + shownName(row) + " " + amount + " damage.") + " It's on " + (owner ? owner + "'s" : "their") + " sheet.";
       return true;
     } catch (error) {
       status.textContent = error.message;
@@ -1369,11 +1374,12 @@ function setupDmInitiative(request, refresh) {
   const undoHp = el("dm-hp-undo"), undoTurn = el("dm-turn-undo");
   function hpUndoText(last) {
     const rows = last.rows.map(step => ({name:shownName(room.combat.rows.find(r => r.id === step.row) || {name:"?"}), ...step}));
-    const sent = last.sent.map(part => ({name:room.members?.find(m => m.member_id === part.member_id)?.name || "a player", ...part}));
+    const member = part => room.members?.find(m => m.member_id === part.member_id)?.name || "a player";
+    const sent = last.sent.map(part => ({name:part.companion || member(part), sheet:member(part), ...part}));
     const count = rows.length + sent.length;
     const back = [...rows.map(step => step.told != null ? "tell " + step.name + " to take back " + step.told + " damage"
       : step.name + " goes back to " + (step.then == null ? "no HP" : step.then + " HP")),
-      ...sent.map(part => part.name + "'s sheet takes back " + part.amount + (part.temp ? " temporary HP" : part.healing ? " healing" : " damage"))];
+      ...sent.map(part => part.sheet + "'s sheet takes back " + part.amount + (part.temp ? " temporary HP" : part.healing ? " healing" : " damage") + (part.companion ? (part.healing ? " for " : " to ") + part.companion : ""))];
     let label;
     if (count > 1) label = "Undo " + (last.what || "damage") + " on " + count + " creatures";
     else if (sent.length) label = "Undo " + sent[0].amount + (sent[0].temp ? " temporary HP on " : sent[0].healing ? " healing on " : " damage to ") + sent[0].name;
@@ -1444,7 +1450,7 @@ function setupDmInitiative(request, refresh) {
       renderAreas();
     }
     for (const {row, from, to} of last.rows) forgetDamage(last.id, row, to < from ? from - to : 0);
-    for (const {member_id, amount, healing} of last.sent) if (!healing) {
+    for (const {member_id, amount, healing, companion} of last.sent) if (!healing && !companion) {
       const row = room.combat.rows.find(r => r.damage_recipient === member_id);
       if (row) forgetDamage(last.id, row.id, amount);
     }
