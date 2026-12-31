@@ -217,25 +217,29 @@ const companionControls = (() => {
     card.scrollIntoView({block: "nearest"});
   }
 
+  // Damage, healing or temporary HP on a card, however it got there. Gives what Undo names.
+  function changeHp(target, state, kind, amount, from = "") {
+    if (target.currentHp == null || !available(target)) return false;
+    const priorHp = target.currentHp, priorTemp = target.temporary || 0;
+    if (kind === "healing") {
+      target.currentHp = Math.min(target.maxHp ?? 0xffffffff, target.currentHp + amount);
+    } else if (kind === "temporary_hp") {
+      target.temporary = encounterTracker.temporaryHp(target, amount);
+    } else {
+      const absorbed = Math.min(priorTemp, amount);
+      target.temporary = priorTemp - absorbed;
+      target.currentHp = Math.max(0, target.currentHp - (amount - absorbed));
+      if (destroyed(target)) effectControls.endForRemovedTarget(state, "companion:" + target.id);
+    }
+    const moved = Math.abs(priorHp - target.currentHp) + Math.abs(priorTemp - (target.temporary || 0));
+    if (!moved) return false;
+    previewEncounter.log(state, kind, `${target.name} · ${moved} ${{healing: "HP restored", temporary_hp: "temporary HP", damage: "damage"}[kind]}${from} · ${target.currentHp} HP left`);
+    return {healing: "healing ", temporary_hp: "temporary HP for ", damage: "damaging "}[kind] + target.name;
+  }
+
   function hpControls(card) {
     return encounterTracker.hpAdjustment((change, isHealing) => {
-      updateCard(card.id, (target, _, state) => {
-        if (target.currentHp == null || !available(target)) return false;
-        const priorHp = target.currentHp;
-        const priorTemp = target.temporary || 0;
-        if (isHealing) {
-          target.currentHp = Math.min(target.maxHp ?? 0xffffffff, target.currentHp + change);
-        } else {
-          const absorbed = Math.min(target.temporary || 0, change);
-          target.temporary = (target.temporary || 0) - absorbed;
-          target.currentHp = Math.max(0, target.currentHp - (change - absorbed));
-          if (destroyed(target)) effectControls.endForRemovedTarget(state, "companion:" + target.id);
-        }
-        const moved = Math.abs(priorHp - target.currentHp) + Math.abs(priorTemp - (target.temporary || 0));
-        if (!moved) return false;
-        previewEncounter.log(state, isHealing ? "healing" : "damage", `${target.name} · ${moved} ${isHealing ? "HP restored" : "damage"} · ${target.currentHp} HP left`);
-        return (isHealing ? "healing " : "damaging ") + target.name;
-      });
+      updateCard(card.id, (target, _, state) => changeHp(target, state, isHealing ? "healing" : "damage", change));
     }, card.currentHp != null && available(card));
   }
 
@@ -603,5 +607,5 @@ const companionControls = (() => {
       previewEncounter.transact(syncSeeds, { undo: false });
     }
   }
-  return { cannonTemplates, createCannon, summon, conjure, place, showCard, start, available, advance };
+  return { cannonTemplates, createCannon, summon, conjure, place, showCard, start, available, advance, changeHp };
 })();

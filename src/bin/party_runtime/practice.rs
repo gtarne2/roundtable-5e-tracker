@@ -128,7 +128,7 @@ impl Health {
                 self.inspiration = inspiration;
             }
             Effect::Inspiration => self.inspiration = true,
-            Effect::Grant(_) | Effect::Buff(_) | Effect::Time(_) => {}
+            Effect::Grant(_) | Effect::Buff(_) | Effect::Time(_) | Effect::Companion(_) => {}
         }
     }
 }

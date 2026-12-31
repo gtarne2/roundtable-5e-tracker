@@ -120,7 +120,7 @@ const tableTalk = (() => {
           if (typeof after === 'number' && after > 9 && number !== null && !numbers.has(after) && numbers.has(+String(after)[0])) after = +String(after)[0];
           s = Math.max(s, number === null ? typeof after === 'number' && numbers.has(after) ? 4 : 5 : after === number ? 5 : typeof after === 'number' && enemies.some(e => e.name.endsWith(' ' + after)) ? 0 : 2);
         }
-        if (typeof ws[i] === 'string' && parts.length > 1 && parts.some(p => p.length > 3 && near(ws[i], p))) s = Math.max(s, 1);
+        if (typeof ws[i] === 'string' && parts.length > 1 && parts.some(p => p.length > 3 && !TYPES.includes(p) && near(ws[i], p))) s = Math.max(s, 1);
       }
       if (s > score) { score = s; best = [enemy]; } else if (s && s === score) best.push(enemy);
     }
@@ -353,7 +353,7 @@ const guards = /\b(shields?|parry|parries|deflects?|mirror image|illusion)\b/.te
   // ---- Healing and temporary HP ----
   // "Temp HP" comes out of the recognizer as "tempo p" or "tempy", which only counts beside a number.
   const HEALING = /\bheal(s|ed|ing)?\b|\bcures?\b|\b(re)?gain(s|ed)?\b|\bgets? back\b|\brestores?\b|\b(temps?|temporar(y|ily))\b/;
-  const MENDS = /\bheal(s|ed|ing)?\b|\bcure wounds?\b|\bhealing words?\b|\blay(ing)? (on|our|my) hands\b|\bgoodberr(y|ies)\b|\bpotions?\b|\bsecond wind\b/;
+  const MENDS = /\bheal(s|ed|ing)?\b|\bmend(s|ed|ing)?\b|\brepair(s|ed|ing)?\b|\bcure wounds?\b|\bhealing words?\b|\blay(ing)? (on|our|my) hands\b|\bgoodberr(y|ies)\b|\bpotions?\b|\bsecond wind\b/;
   const SHIELDS = /\b(temps?|temporar(y|ily))\b|\bfalse life\b|\bprotector\b|\bcannon\b/;
   // What was healed or given in `text`. creatures: everyone it can reach, as [{ name }]. side: the
   // names on the actor's own side, for "everyone". Gives [{ amount, temp, targets, range }]: no
@@ -692,6 +692,7 @@ const guards = /\b(shields?|parry|parries|deflects?|mirror image|illusion)\b/.te
   const HEADS = 'bad guy|big bad|guy|one|dude|man|fella|fellow|creature|enemy|target|monster|thing|person|boy|ally|friend';
   const BIG = 'biggest|bigger|big|largest|larger|large|huge|giant|massive', TOUGH = 'strongest|stronger|strong|toughest|tougher|tough|beefiest|beefy|scariest|scary|main';
   const SMALL = 'smallest|smaller|small|littlest|little|tiniest|tiny|weakest|weaker|weak', HURT = 'hurt|wounded|injured|bloodied|bloody|damaged|dying';
+  const PERSON = /\b(bad guy|guy|dude|man|fella|fellow|person|boy)\b/i;
   const ME = /^(me|myself|you|yourself)\b/i, THEM = /^(him|her|it|them|himself|herself|itself)\b/i;
   // Squares between two tokens: 0 is side by side. A tiny creature still has a square.
   const gap = (a, b) => Math.max(Math.abs(a.place.x - b.place.x), Math.abs(a.place.y - b.place.y)) - (Math.max(1, a.place.size) + Math.max(1, b.place.size)) / 2;
@@ -774,6 +775,9 @@ const guards = /\b(shields?|parry|parries|deflects?|mirror image|illusion)\b/.te
         const whole = match[0], at = match.findIndex((part, i) => i && typeof part === 'number'), before = match[at + 1].slice(0, match[at]);
         const got = pick(match, before, match[at + 1].slice(match[at] + whole.length));
         if (!got) return whole;
+        // "The guy next to Lark" is a person before it is Lark's owl.
+        const people = PERSON.test(got.kind === undefined ? whole : match.find(part => PERSON.test(part)) || '') ? got.list.filter(one => !one.pet) : [];
+        if (people.length) got.list = people;
         const said = whole.slice(0, got.length ?? whole.length), id = said.toLowerCase(), nth = (seen.get(id) || 0) + 1, key = id + '/' + nth;
         seen.set(id, nth);
         const names = settled.get(key) || (got.of.length === 1 ? got.of : got.list.length < got.of.length ? got.list : []).map(one => one.name);
@@ -895,6 +899,57 @@ const guards = /\b(shields?|parry|parries|deflects?|mirror image|illusion)\b/.te
     return { text, found };
   }
 
+  // ---- Companions ----
+  // "Lark's cannon", "the turret", "her familiar" and "the owl", as the companion's own name.
+  // pets: [{ name, owner }]. owners: every player's name, so a companion nobody knows of is asked
+  // about instead of landing on its owner. me: who "my" is. taken: the names of the other creatures,
+  // and loose: whether "the owl" counts too, which is only right when no enemy could be meant.
+  const CANNON = /\b(cannon|turret|ballista|flamethrower|protector)\b/i, GUN = ['cannon', 'canon', 'turret'];
+  const KIN = ['familiar', 'companion', 'pet', 'summon', 'critter'], NOT_NAME = /^(the|of|and|or|old|big|sir|mrs?|von|der|one|two|a|an)$/;
+  const LOOKS = '(?:(?:poor|little|small|tiny|big|giant|stupid|pet|animal|summoned|new|magic|magical|spectral)\\s+)*';
+  // Followed by one of these, it is the one doing something.
+  const ACTS = /^\s+(attacks?|bites?|claws?|hits|swings?|shoots?|fires|moves?|goes|charges?|lunges?|casts?|uses?|flies|gives|grants|lets)\b/i;
+  function companions(text, { pets = [], owners = [], me = '', taken = [], loose = true } = {}) {
+    const wordsOf = name => name.toLowerCase().match(/[a-z']+/g) || [];
+    const known = pets.map(pet => ({ ...pet, own: wordsOf(pet.name).filter(word => word.length > 2 && !NOT_NAME.test(word) && !TYPES.includes(word)), gun: CANNON.test(pet.name) }));
+    const fits = (list, said) => {
+      let best = [], score = 0;
+      for (const pet of list) {
+        const s = said.reduce((n, word) => n + (pet.own.includes(word) ? 2 : (pet.gun ? GUN : KIN).includes(word) ? 1 : 0), 0);
+        if (s > score) { score = s; best = [pet]; } else if (s && s === score) best.push(pet);
+      }
+      return best;
+    };
+    const nouns = [...new Set([...known.flatMap(pet => pet.own), ...GUN, ...KIN])].sort((a, b) => b.length - a.length).join('|');
+    const noun = '(' + LOOKS + '(?:' + nouns + ')(?:\\s+(?:' + nouns + '))*)(?![a-z])', said = part => part.toLowerCase().match(/[a-z']+/g);
+    const full = known.map(pet => pet.name).sort((a, b) => b.length - a.length).map(name => name.replace(/[^\p{L}\p{N} ]/gu, '.')).join('|');
+    const some = list => list.map(pet => pet.name).join(' or ');
+    // "Lark's" or "Larks", with the rest of a longer name before it.
+    const owned = new RegExp("\\b((?:[a-z]+\\s+){0,2}?)([a-z]+['’]?s|my)\\s+(" + (full ? '(?:' + full + ')|' : '') + noun + ')', 'gi');
+    text = text.replace(owned, (whole, before, whose, thing) => {
+      const mine = /^my$/i.test(whose), stem = whose.toLowerCase().replace(/['’]?s$/, '');
+      const owner = mine ? me : /^(it|he|she|that|who|what|there|let|hit|attack|take|this|his)$/.test(stem) ? '' : owners.find(name => wordsOf(name).some(word => word.length > 2 && alike(stem, word)));
+      if (!owner) return whole;
+      const theirs = known.filter(pet => pet.owner === owner), exact = known.find(pet => pet.name.toLowerCase() === thing.toLowerCase());
+      const found = exact ? [exact] : fits(theirs, said(thing));
+      const lead = before.replace(/(?:[a-z]+\s+)+$/i, all => { const parts = all.trim().split(/\s+/); while (!mine && parts.length && wordsOf(owner).some(word => word.length > 2 && alike(parts.at(-1).toLowerCase(), word))) parts.pop(); return parts.length ? parts.join(' ') + ' ' : ''; });
+      if (found.length) return lead + some(found);
+      const other = fits(known, said(thing));
+      return mine ? whole : lead + (other.length ? some(other) : 'somebody');
+    });
+    if (!loose || !known.length) return text;
+    // A short name such as "owl" also counts without "the". Longer ones are found by `mentioned`.
+    const busy = new Set(taken.flatMap(wordsOf)), short = [...new Set(known.flatMap(pet => pet.own))].filter(word => word.length < 4 && !busy.has(word));
+    const plainly = new RegExp('\\b(?:(?:the|that|this|your|his|her|their)\\s+' + noun + (short.length ? '|(' + short.join('|') + ')(?![a-z])' : '') + ')', 'gi');
+    // Names already in full stay as they are.
+    return text.split(new RegExp('(' + full + ')', 'gi')).map((piece, i, all) => i % 2 ? piece : piece.replace(plainly, (whole, thing, brief, at) => {
+      const got = said(thing || brief), rest = piece.slice((typeof brief === 'number' ? brief : at) + whole.length) + (all[i + 1] || '');
+      if (ACTS.test(rest) || got.some(word => busy.has(word))) return whole;
+      const found = fits(known, got);
+      return found.length ? some(found) : whole;
+    })).join('');
+  }
+
   // ---- Attacks on someone else's turn ----
   // "Kharax gets an opportunity attack" on the ogre's turn: what follows is Kharax's until that hit
   // is over. theirs: the names on the side whose turn it is not; ours: the side whose turn it is.
@@ -968,6 +1023,6 @@ const guards = /\b(shields?|parry|parries|deflects?|mirror image|illusion)\b/.te
     }
     return out;
   }
-  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves, spellings, respell, pointed, asides };
+  return { read, mends, words, mentioned, abilities, fit, ends, conditions, saves, spellings, respell, pointed, asides, companions };
 })();
 if (typeof module !== 'undefined') module.exports = tableTalk;

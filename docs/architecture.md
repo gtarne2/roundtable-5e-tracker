@@ -339,6 +339,8 @@ An `AreaTemplate` with `centred` is a cube that sits on its aim (Web), where oth
 
 **More ways to say a hit (R245).** `apart` turns "X for 8 and Y for 6" into one plain sentence per hit before `read` sees it, so `read` only knows single hits. `asides` takes an opportunity attack out of the turn's text, and the dashboard reads that piece with the two sides swapped. Its answers are kept in `turn.reacted`, apart from the turn's own, because both are matched by their order. A hit that was halved or doubled out loud is dealt without its damage type, so the stat block's resistance isn't applied a second time.
 
+**Companions (R274).** A companion's HP lives only on its owner's sheet, so the DM sends an offer of its own kind, `companion`, with the card's `local_id`. It is not a field on a damage offer, because an older sheet would ignore the field and take the damage itself. `party.js` flattens it back to plain damage or healing with a `card` beside it. One that acts on its owner's turn has no row: the owner's row gives the DM its map ID in `riders`, and `row_hp` accepts that ID. In the log a hurt companion names no member, so the recap counts it apart from its owner. `companions` in `table-talk.js` puts the names in. Whose it is ("Lark's cannon") is read before descriptions, and "the owl" after them and only where the enemy side is speaking, since on a player's turn "the wolf" is an enemy.
+
 A page opened from a file can't load an audio worklet from a blob, so it comes from a data address. Safari also refuses such a page the microphone; there, `/{cap}/microphone` opens as a small window from `localhost` and posts its audio to the dashboard.
 
 ### Record the session

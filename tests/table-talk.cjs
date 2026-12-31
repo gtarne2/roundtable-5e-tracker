@@ -341,6 +341,34 @@ for (const [text, want] of [
   assert.strictEqual(cut('Kharax gets an opportunity attack on Goblin 2. 9 damage.', false).length, 1);
 }
 
+// R274: companions, by name, by what they are and by whose they are. Never their owner.
+{
+  const pets = [['Eldritch Cannon Protector', 'Lark'], ['Giant Owl', 'Lark'], ['Shadow the wolf', 'Rowan']].map(([name, owner]) => ({ name, owner })), owners = ['Lark', 'Brannoc', 'Rowan'], enemies = ['Goblin 1', 'Ogre'];
+  const known = { pets, owners, taken: [...owners, ...enemies] }, short = hits => hits.map(hit => hit.parts[0].amount + ' ' + hit.targets.map(one => one.name).join(hit.targets.all ? ' and ' : ' or '));
+  const hurt = text => short(talk.read(talk.companions(talk.companions(text, { ...known, loose: false }), known), rows([...owners, ...pets.map(pet => pet.name)]), enemies, { settled: true, actor: 'Ogre', enemyTurn: true }));
+  for (const [text, ...want] of [
+    ['I swing at the cannon. 19? Hits. 9 slashing damage.', '9 Eldritch Cannon Protector'],
+    ['I attack Larks turret. Hits. 8 damage.', '8 Eldritch Cannon Protector'],
+    ['I bite the owl. Does 18 hit? Yes. 5 piercing damage.', '5 Giant Owl'],
+    ["I attack Lark's familiar. Hits. 4 damage.", '4 Giant Owl'],
+    ['I attack the familiar. Hits. 4 damage.', '4 Giant Owl or Shadow the wolf'],
+    ["I attack Brannoc's familiar. Hits. 4 damage.", '4 Giant Owl or Shadow the wolf'],
+    ['I attack Lark. Hits. 3 damage. I hit Shadow for 2 damage.', '3 Lark', '2 Shadow the wolf'],
+    ["I hit the owl for 6 and Lark's cannon for 5.", '6 Giant Owl', '5 Eldritch Cannon Protector'],
+    ['The owl flies away. I attack Rowan. Hits. 5 damage.', '5 Rowan'],
+    ['I attack Lark. Hits. 9 force damage.', '9 Lark'],
+  ]) assert.deepStrictEqual(hurt(text), want, text);
+  // A companion nobody knows of is asked about.
+  assert.strictEqual(talk.companions("I attack Brannoc's familiar.", { owners }), 'I attack somebody.');
+  assert.strictEqual(talk.companions('I heal my owl for 7.', { ...known, me: 'Lark' }), 'I heal Giant Owl for 7.');
+  // On a player's turn "the wolf" is an enemy.
+  assert.strictEqual(talk.companions('I attack the wolf.', { ...known, loose: false }), 'I attack the wolf.');
+  // A guy beside Lark is a person before it is Lark's owl.
+  const place = (x, y) => ({ x, y, size: 1 }), foes = [{ name: 'Lark', place: place(1, 1) }, { name: 'Rowan', place: place(2, 1) }, { name: 'Brannoc', place: place(9, 9) }, { name: 'Giant Owl', pet: true, place: place(1, 2) }];
+  assert.strictEqual(talk.pointed('I attack the guy next to Lark.', { foes, friends: rows(['Ogre']), actor: 'Ogre', enemyTurn: true }).text, 'I attack Rowan.');
+  assert.strictEqual(talk.pointed('I attack the thing next to Lark.', { foes, friends: rows(['Ogre']), actor: 'Ogre', enemyTurn: true }).text, 'I attack Rowan or Giant Owl.');
+}
+
 // A long turn is read again several times a second, so a repeat must cost next to nothing.
 const turn = 'Okay, I swing at the bugbear. Does a 17 hit? It hits. 8 slashing damage. Then I cast healing word on Kharax for 7. Did anyone want more chips? '.repeat(8);
 const many = Array.from({ length: 500 }, (_, i) => `Spell of Number ${i}`), reread = () => talk.abilities(turn, { own: sheets.Eggwig, rules: many, creatures: rows([...foes, ...party]), actor: 'Eggwig' });

@@ -570,6 +570,99 @@ fn map_damage_reaches_enemies_and_players() {
     );
 }
 
+/// R274: the DM's damage, healing and temporary HP for a player's companion, with or without a row
+/// of its own, are offers for its card. The log keeps them apart from the player's own.
+#[test]
+fn a_companion_takes_its_own_damage() {
+    let mut t = table();
+    try_edit(
+        &mut t.service,
+        t.room,
+        ALLY,
+        json!({"kind": "submit", "score": 15, "companions": [
+            {"local_id": 3, "name": "Cannon", "initiative": null},
+            {"local_id": 4, "name": "Owl", "initiative": 2}]}),
+    )
+    .unwrap();
+    let rows = view(&t.service, t.room, HOST)["rows"].clone();
+    let row = |name: &str| {
+        let rows = rows.as_array().unwrap();
+        rows.iter().find(|r| r["name"] == name).unwrap().clone()
+    };
+    let id = |value: &Value| -> Uuid { serde_json::from_value(value.clone()).unwrap() };
+    let cannon = id(&row("Wren")["riders"][0]["id"]);
+    let owl = id(&row("Owl")["id"]);
+    // Players' own lists don't carry the DM's handle on it.
+    assert!(
+        !view(&t.service, t.room, PLAYER)
+            .to_string()
+            .contains("riders")
+    );
+    let hit = t.service.map_hp(HOST, t.room, cannon, false, 9).unwrap();
+    t.service.execute(HOST, &command(t.room, hit)).unwrap();
+    let heal = t.service.map_hp(HOST, t.room, owl, true, 4).unwrap();
+    t.service.execute(HOST, &command(t.room, heal)).unwrap();
+    let temp = t.service.temporary_hp(HOST, t.room, owl, 5).unwrap();
+    t.service.execute(HOST, &command(t.room, temp)).unwrap();
+    let offers = t.service.poll(ALLY, t.room, 0).unwrap().offers;
+    let sent = |name: &str, kind: &str| {
+        let found = offers.iter().find(|o| {
+            o.companion.as_deref() == Some(name)
+                && serde_json::to_value(o.effect).unwrap()["amount"]["change"] == kind
+        });
+        serde_json::to_value(found.unwrap().effect).unwrap()["amount"].clone()
+    };
+    assert_eq!(
+        sent("Cannon", "damage"),
+        json!({"local_id": 3, "change": "damage", "amount": 9})
+    );
+    assert_eq!(sent("Owl", "healing")["local_id"], 4);
+    assert_eq!(sent("Owl", "temporary_hp")["amount"], 5);
+    let entry = |t: &Table| {
+        let log = view(&t.service, t.room, HOST)["log"].clone();
+        let log = log.as_array().unwrap().clone();
+        log.into_iter()
+            .find(|e| e["to"]["name"] == "Cannon")
+            .unwrap()
+    };
+    assert_eq!(entry(&t)["amount"], 9);
+    assert!(entry(&t)["to"]["member_id"].is_null());
+    // The sheet says what the cannon had left to lose.
+    let offer_id = offers
+        .iter()
+        .find(|o| o.companion.as_deref() == Some("Cannon"))
+        .unwrap()
+        .offer_id;
+    for op in [
+        Claim { offer_id },
+        Accept { offer_id },
+        Took {
+            offer_id,
+            amount: 6,
+        },
+    ] {
+        t.service.execute(ALLY, &command(t.room, op)).unwrap();
+    }
+    assert_eq!(entry(&t)["amount"], 6);
+    // Only the DM, and only a companion that is in the fight.
+    let send = |local_id| Send {
+        action_id: Uuid::new_v4(),
+        recipient: offers[0].recipient,
+        source: "DM".into(),
+        effect: Effect::Companion(CompanionHp {
+            local_id,
+            change: HpKind::Damage,
+            amount: 1.try_into().unwrap(),
+        }),
+    };
+    assert!(
+        t.service
+            .execute(PLAYER, &command(t.room, send(3)))
+            .is_err()
+    );
+    assert!(t.service.execute(HOST, &command(t.room, send(9))).is_err());
+}
+
 #[test]
 fn an_enemy_only_roster_resumes_the_same_turn_even_after_restart() {
     let mut t = table();
