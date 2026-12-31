@@ -47,13 +47,19 @@ export function turnBar(table) {
   };
   const next = [];
   const round = Number(encounter.round) || 1;
+  // R272: hidden enemies that act one after another read as one DM turn, as on the players'
+  // sheets, so the bar doesn't tell how many there are.
+  let before = entry(rows[at]).kind;
   for (let step = 1; step < rows.length && next.length < AHEAD; step += 1) {
     const index = at + step;
     const row = rows[index % rows.length];
     if (skipped(row)) continue;
     const shown = entry(row);
+    const newRound = index >= rows.length && !next.some((n) => n.round);
+    if (shown.kind === "hidden" && before === "hidden" && !newRound) continue;
+    before = shown.kind;
     // The first turn of the next round says so, so the table can see the round coming.
-    if (index >= rows.length && !next.some((n) => n.round)) shown.round = round + 1;
+    if (newRound) shown.round = round + 1;
     next.push(shown);
   }
   const now = entry(rows[at]);
