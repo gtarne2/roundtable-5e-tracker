@@ -87,6 +87,20 @@ async function main() {
     assert.match(await invisible.textContent(), /Can't be seen/);
     // R211: it is marked as the kind that ends when its target acts.
     assert.equal(await page.evaluate(() => effectControls.marked(previewEncounter.current(), "invisibility")?.name), "Invisible");
+
+    // R272: one spell held on several creatures is one card that names them all; each can still be ended.
+    await page.evaluate(() => previewEncounter.transact((state) => {
+      const focus = state.focus.active = {id: ++state.focus.sequence, name: "Bless", label: "Bless", remaining: 10};
+      for (const target of ["owner", "ghost"]) state.progress.effects.push({id: ++state.progress.sequence, name: "Bless",
+        category: "effect", kind: "manual", target, linkedFocus: focus.id, notes: "+1d4 to attack rolls"});
+      return "blessing two";
+    }));
+    const blessed = page.locator("#effect-list article").filter({has: page.getByRole("heading", {name: "Bless", exact: true})});
+    await blessed.getByText("Edit or end one").click();
+    assert.equal(await blessed.count(), 1);
+    await blessed.getByRole("button", {name: /^End effect: Bless on /}).first().click();
+    await blessed.getByRole("button", {name: "End effect: Bless", exact: true}).waitFor();
+    assert.equal(await blessed.count(), 1);
     if (process.env.AURORA_SHOTS) await page.screenshot({path: path.join(process.env.AURORA_SHOTS, "r78-custom-effect.png")});
     assert.deepEqual(errors, []);
     console.log("Longstrider speed, custom effect AC, attack and save changes passed.");

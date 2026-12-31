@@ -51,6 +51,12 @@ const table = (current, extra = {}) => ({
   assert(!text.includes("Shadow"), "an unrevealed enemy's name is never shared");
   assert(!/"id"|member_id|"m"/.test(text), "no row or member ids are shared");
 
+  // R272: hidden enemies in a row read as one DM turn, so the bar doesn't tell how many there are.
+  const lurking = ["h1", "h2", "h3"].map((id) => ({ id, kind: "enemy", name: id, revealed: false }));
+  const ambush = (current) => mod.turnBar(table(current, { rows: [rows[0], ...lurking, rows[3], rows[5]] })).next.map((n) => n.name);
+  assert(JSON.stringify(ambush("a")) === JSON.stringify(["DM turn", "Hound", "Thorn"]), "one DM turn for three hidden enemies: " + ambush("a"));
+  assert(JSON.stringify(ambush("h1")) === JSON.stringify(["Hound", "Thorn", "Mira"]), "a hidden enemy's turn doesn't announce the next one: " + ambush("h1"));
+
   // Hound's turn: the down enemy is skipped, the down player keeps the turn, and the wrap says
   // which round is coming. The shared companion never appears.
   bar = mod.turnBar(table("d"));
